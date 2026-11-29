@@ -9,6 +9,7 @@ Popup {
     width: Math.min(parent.width * 0.8, 480 * Theme.scale)
     height: parent.height
     modal: true
+    focus: true
     padding: Theme.spacing
     enter: null
     exit: null

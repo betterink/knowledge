@@ -15,6 +15,7 @@ Popup {
     anchors.centerIn: parent
     width: Math.min(parent.width - 2 * Theme.spacing, 640 * Theme.scale)
     modal: true
+    focus: true
     padding: Theme.spacing * 1.5
     enter: null
     exit: null

@@ -6,6 +6,7 @@ Popup {
     id: menu
     default property list<Action> actions
     width: 360 * Theme.scale
+    focus: true
     padding: Theme.spacing / 2
     enter: null
     exit: null
