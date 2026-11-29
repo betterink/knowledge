@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, test, package and deploy the rm-knowledge tablet app."""
+"""Build, test, package and deploy the knowledge tablet app."""
 import argparse
 import json
 import os
@@ -20,7 +20,7 @@ DIST = ROOT / 'dist'
 MAC_BUILD = ROOT / 'build/tablet-mac'
 # App name -> executable path within a build directory.
 APPS = {
-    'rm-knowledge': 'app/rm-knowledge',
+    'knowledge': 'app/knowledge',
     'interaction-benchmark': 'toolkit/examples/interaction-benchmark/interaction-benchmark',
 }
 
@@ -52,8 +52,8 @@ def build_tablet(url=None):
               f"tablet target: {configuration['targetFirmware']}.", flush=True)
     target = 'linux/arm64' if architecture == 'aarch64' else 'linux/amd64'
     run(executable, 'build', '--progress=plain', '--platform', target, '--build-arg', f'SDK_URL={url}',
-        '--build-arg', f'SDK_HOST_ARCH={architecture}', '-t', 'rm-knowledge-sdk:local', DEPLOY)
-    run(executable, 'run', '--rm', '--platform', target, '-v', f'{ROOT}:/workspace', 'rm-knowledge-sdk:local')
+        '--build-arg', f'SDK_HOST_ARCH={architecture}', '-t', 'knowledge-sdk:local', DEPLOY)
+    run(executable, 'run', '--rm', '--platform', target, '-v', f'{ROOT}:/workspace', 'knowledge-sdk:local')
 
 
 def package(binary, name):
@@ -119,10 +119,10 @@ def main():
     package_parser = commands.add_parser('package', help='Package an SDK-built AArch64 executable')
     package_parser.add_argument('--binary', required=True)
     for command in (preview, package_parser):
-        command.add_argument('--app', choices=APPS, default='rm-knowledge')
+        command.add_argument('--app', choices=APPS, default='knowledge')
     for name in ('deploy', 'run', 'stop', 'logs'):
         command = commands.add_parser(name)
-        command.add_argument('--app', choices=APPS, default='rm-knowledge')
+        command.add_argument('--app', choices=APPS, default='knowledge')
         command.add_argument('--host', default='rm')
         if name == 'run':
             command.add_argument('--pen-input', choices=['none', 'evdevtablet'], default='none')
@@ -151,7 +151,7 @@ def main():
         if args.command == 'deploy':
             deploy(args.host, args.app)
         elif args.command == 'run':
-            run('ssh', *SSH_OPTIONS, args.host, f'RM_KNOWLEDGE_SERVER={shlex.quote(args.server)} '
+            run('ssh', *SSH_OPTIONS, args.host, f'KNOWLEDGE_SERVER={shlex.quote(args.server)} '
                 f'/home/root/{args.app}/current/run-on-tablet.sh ' + shlex.quote(args.pen_input))
         elif args.command == 'stop':
             run('ssh', *SSH_OPTIONS, args.host, f'systemctl stop {args.app}.service')

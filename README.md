@@ -1,10 +1,10 @@
-# rm-knowledge
+# knowledge
 
 Obsidian-backed knowledge base for the reMarkable Paper Pro.
 
 | Directory | Contents |
 | --- | --- |
-| `client/tablet/app/` | Qt Quick tablet application (QML module `RmKnowledge`); `main.cpp` wires dependencies |
+| `client/tablet/app/` | Qt Quick tablet application (QML module `KnowledgeApp`); `main.cpp` wires dependencies |
 | `client/tablet/app/ui/` | `Main.qml` window shell, `Theme` tokens, app-wide overlays; `components/` shared controls |
 | `client/tablet/app/<feature>/` | One domain: `screens/` QML views, `stores/` C++ state exposed to QML |
 | `client/tablet/toolkit/` | Reusable tablet modules; `rm::toolkit` links all of them |
@@ -31,16 +31,16 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 python3 tools/tablet.py test                  # Mac build and native tests
 python3 tools/tablet.py preview               # Mac preview window
 python3 tools/tablet.py build                 # SDK container build -> dist/<app>.tar.gz
-python3 tools/tablet.py deploy                # install to /home/root/rm-knowledge
+python3 tools/tablet.py deploy                # install to /home/root/knowledge
 python3 tools/tablet.py run --pen-input evdevtablet --server https://host:8080
 python3 tools/tablet.py stop
 ```
 
-`preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `rm-knowledge`.
+`preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `knowledge`.
 
 `run` stops Xochitl for a 10-minute session and restores it on exit. See `client/tablet/toolkit/interaction/DISPLAY.md` for display-bridge limitations.
 
-The app reads the backend URL from `RM_KNOWLEDGE_SERVER` and stores its database at `/home/root/.local/share/rm-knowledge/rm-knowledge.db` on the tablet.
+The app reads the backend URL from `KNOWLEDGE_SERVER` and stores its database at `/home/root/.local/share/knowledge/knowledge.db` on the tablet.
 
 ## Backend
 

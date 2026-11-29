@@ -10,7 +10,7 @@ Window {
     height: fullscreen ? Screen.height : 1200
     visible: true
     color: Theme.background
-    title: "rm-knowledge"
+    title: "knowledge"
     Binding {
         target: Theme
         property: "scale"
@@ -19,7 +19,7 @@ Window {
     AppHeader {
         id: header
         width: parent.width
-        title: window.workspaceStore.name || "rm-knowledge"
+        title: window.workspaceStore.name || "knowledge"
         onMenuClicked: sidebar.open()
         onActionsClicked: actions.open()
     }
@@ -31,7 +31,7 @@ Window {
     }
     Sidebar {
         id: sidebar
-        title: "rm-knowledge"
+        title: "knowledge"
         AppButton {
             width: parent.width
             variant: "ghost"
@@ -55,12 +55,12 @@ Window {
     }
     AppDialog {
         id: aboutDialog
-        title: "rm-knowledge"
+        title: "knowledge"
         message: "Obsidian-backed knowledge base for the reMarkable Paper Pro."
     }
     AppDialog {
         id: exitDialog
-        title: "Exit rm-knowledge?"
+        title: "Exit knowledge?"
         message: "The tablet returns to its home screen."
         acceptText: "Exit"
         rejectText: "Cancel"

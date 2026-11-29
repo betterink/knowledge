@@ -13,18 +13,18 @@
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         if (QByteArray(argv[i]) == "--probe") {
-            qInfo() << "rm-knowledge; compiled Qt" << QT_VERSION_STR << "runtime Qt" << qVersion() << "architecture"
+            qInfo() << "knowledge; compiled Qt" << QT_VERSION_STR << "runtime Qt" << qVersion() << "architecture"
                     << QSysInfo::currentCpuArchitecture();
             return 0;
         }
     }
     QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTabletEvents, true);
     QGuiApplication app(argc, argv);
-    app.setApplicationName("rm-knowledge");
+    app.setApplicationName("knowledge");
     const bool fullscreen = app.arguments().contains("--fullscreen");
     const bool smokeTest = app.arguments().contains("--smoke-test");
     QStandardPaths::setTestModeEnabled(smokeTest);
-    const QString databasePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/rm-knowledge.db";
+    const QString databasePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/knowledge.db";
     QString error;
     const auto database = Database::open(databasePath, WorkspaceStore::migrations, &error);
     if (!database) {
@@ -32,7 +32,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     qInfo().noquote() << "Database:" << databasePath;
-    const QString server = qEnvironmentVariable("RM_KNOWLEDGE_SERVER");
+    const QString server = qEnvironmentVariable("KNOWLEDGE_SERVER");
     const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
     WorkspaceStore workspaceStore(*database, http.get());
     Ink::registerTypes();
@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
-    engine.loadFromModule("RmKnowledge", "Main");
+    engine.loadFromModule("KnowledgeApp", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (window) {
