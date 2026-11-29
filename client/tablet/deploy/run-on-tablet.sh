@@ -19,6 +19,10 @@ name=$(basename "$(dirname "$current")")
 app=$current/$name
 test -x "$app" || { echo 'Deploy the tablet binary first.' >&2; exit 1; }
 "$app" --probe
+# One launch at a time across all apps, until the unit has stopped Xochitl.
+lock=/run/tablet-app-launch.lock
+mkdir "$lock" 2>/dev/null || { echo 'Another tablet app launch is in progress.' >&2; exit 1; }
+trap 'rmdir "$lock"' EXIT
 systemctl is-active --quiet xochitl || {
     echo "Xochitl must be running before starting $name." >&2; exit 1;
 }
