@@ -63,12 +63,14 @@ class FileService(
 
     fun version(path: String): Version {
         val file = existingFile(path)
+        val size = Files.size(file)
+        val modified = Files.getLastModifiedTime(file).toMillis()
         val digest = MessageDigest.getInstance("SHA-256")
         DigestInputStream(Files.newInputStream(file), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
         return Version(
             hash = digest.digest().toHexString(),
-            size = Files.size(file),
-            modified = Files.getLastModifiedTime(file).toMillis(),
+            size = size,
+            modified = modified,
         )
     }
 
