@@ -1,0 +1,26 @@
+package ink.knowledge.controller.vault
+
+import ink.knowledge.configuration.core.ApiJson
+import ink.knowledge.service.vault.VaultState
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.route
+import io.ktor.server.sse.sse
+import io.ktor.sse.ServerSentEvent
+import kotlinx.coroutines.flow.onSubscription
+
+fun Route.eventsController(state: VaultState) {
+    route("/v1") {
+        sse("/events") {
+            state.changes
+                .onSubscription {
+                    // Subscribed, so no change after this revision is missed
+                    val revision =
+                        state.snapshot.value.index.revision
+                            .toString()
+                    send(ServerSentEvent(revision, event = "ready", id = revision))
+                }.collect { change ->
+                    send(ServerSentEvent(ApiJson.encodeToString(change), event = "change", id = change.revision.toString()))
+                }
+        }
+    }
+}
