@@ -1,9 +1,9 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.configuration.properties.VaultProperties
-import ink.knowledge.models.vault.VaultIndex
-import ink.knowledge.models.workspace.Workspace
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.VaultState
+import ink.knowledge.service.vault.VaultWatcher
 import ink.knowledge.service.workspace.WorkspaceService
 import io.ktor.server.application.Application
 import io.ktor.server.application.log
@@ -11,6 +11,7 @@ import io.ktor.server.config.property
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.provide
 import io.ktor.server.plugins.di.resolve
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 fun Application.configureDependencies() {
@@ -20,17 +21,15 @@ fun Application.configureDependencies() {
         provide<VaultProperties> { vault }
         provide(::FileService)
         provide(::WorkspaceService)
-        provide<VaultIndex> {
+        provide<VaultState> {
             val started = TimeSource.Monotonic.markNow()
-            val index = resolve<FileService>().let {
-                it.index()
-            }.also {
+            VaultState(resolve(), resolve()).also {
+                val index = it.snapshot.value.index
                 log.info(
-                    "Indexed vault: ${it.files.size} files, ${it.folders.size} folders in ${started.elapsedNow().inWholeMilliseconds} ms",
+                    "Indexed vault: ${index.files.size} files, ${index.folders.size} folders in ${started.elapsedNow().inWholeMilliseconds} ms",
                 )
             }
-            index
         }
-        provide<Workspace> { resolve<WorkspaceService>().load(resolve()) }
+        provide<VaultWatcher> { VaultWatcher(resolve<FileService>().root, resolve(), vault.rescanSeconds.seconds) }
     }
 }
