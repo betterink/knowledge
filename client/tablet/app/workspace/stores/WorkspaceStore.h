@@ -26,4 +26,5 @@ private:
     HttpClient *m_http;
     std::optional<api::Workspace> m_workspace;
     QString m_status;
+    quint64 m_refreshGeneration = 0;
 };

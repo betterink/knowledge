@@ -21,7 +21,9 @@ WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, QObject *parent)
 
 void WorkspaceStore::refresh() {
     if (!m_http) return;
-    m_http->get(path, this, [this](const HttpResponse &response) {
+    const quint64 generation = ++m_refreshGeneration;
+    m_http->get(path, this, [this, generation](const HttpResponse &response) {
+        if (generation != m_refreshGeneration) return; // Superseded by a newer refresh.
         QString error = response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error;
         auto workspace = response.ok() ? api::parse<api::Workspace>(response.body, &error) : std::nullopt;
         if (!workspace) {
