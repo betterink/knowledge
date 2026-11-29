@@ -49,6 +49,14 @@ int main(int argc, char **argv) {
     QTimer::singleShot(400, &wait, &QEventLoop::quit);
     wait.exec();
     if (!surface.timingSummary().contains("2 samples") || !surface.timingSummary().contains("1 paints")) return 4;
+    // Shrinking the viewport, as Rotate does, must not discard ink.
+    surface.setHeight(60);
+    surface.setHeight(200);
+    {
+        QPainter painter(&result);
+        surface.paint(&painter);
+    }
+    if (result.pixelColor(90, 90) != QColor(Qt::black)) return 5;
     surface.clear();
     {
         QPainter painter(&result);

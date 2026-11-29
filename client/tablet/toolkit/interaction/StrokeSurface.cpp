@@ -36,7 +36,9 @@ void StrokeSurface::setFingerEnabled(bool enabled) {
 }
 void StrokeSurface::geometryChange(const QRectF &next, const QRectF &old) {
     QQuickPaintedItem::geometryChange(next, old);
-    const QSize size(qMax(1, int(std::ceil(next.width()))), qMax(1, int(std::ceil(next.height()))));
+    // Grow only, so a smaller viewport keeps ink outside it.
+    const QSize size =
+        QSize(qMax(1, int(std::ceil(next.width()))), qMax(1, int(std::ceil(next.height())))).expandedTo(m_image.size());
     if (size == m_image.size()) return;
     QImage resized(size, QImage::Format_RGB32);
     resized.fill(Qt::white);
