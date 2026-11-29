@@ -44,7 +44,7 @@ class VaultWatcher(
                     delay(SETTLE)
                     signals.tryReceive()
                     try {
-                        state.reconcile() ?: continue
+                        state.reconcile()
                     } catch (_: NoSuchFileException) {
                         signals.trySend(Unit)
                         continue
@@ -78,12 +78,13 @@ class VaultWatcher(
         keys: MutableMap<String, WatchKey>,
     ) {
         val folders = state.snapshot.value.index.folders + ""
+        keys.values.removeIf { !it.isValid }
         (keys.keys - folders.toSet()).forEach { keys.remove(it)?.cancel() }
         folders.filter { it !in keys }.forEach { folder ->
             try {
                 keys[folder] = root.resolve(folder).register(service, ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY)
-            } catch (_: NoSuchFileException) {
-                // Deleted since the scan, the next reconcile drops it
+            } catch (_: IOException) {
+                // Changed since the scan, retried on the next one
             }
         }
     }
