@@ -21,12 +21,12 @@ import java.security.MessageDigest
 class FileService(
     private val properties: VaultProperties,
 ) {
-    private val root: Path = validateVaultRoot(Path.of(properties.root).toAbsolutePath().normalize())
+    val root: Path = validateVaultRoot(Path.of(properties.root).toAbsolutePath().normalize())
 
     // ------ Public read operations ------
 
-    /** Every allowed folder and file version, vault-relative, sorted. */
-    fun index(): VaultIndex {
+    /** Every allowed folder and file version, reusing [previous] hashes when size and mtime match. */
+    fun index(previous: VaultIndex? = null): VaultIndex {
         val folders = mutableListOf<String>()
         val files = mutableMapOf<String, Version>()
         Files.walkFileTree(
@@ -48,7 +48,9 @@ class FileService(
                 ): FileVisitResult {
                     if (attrs.isRegularFile && isAllowed(file.fileName.toString())) {
                         val path = relativize(file)
-                        files[path] = version(path)
+                        val known = previous?.files?.get(path)
+                        val unchanged = known?.size == attrs.size() && known.modified == attrs.lastModifiedTime().toMillis()
+                        files[path] = if (unchanged) known else version(path)
                     }
                     return FileVisitResult.CONTINUE
                 }
