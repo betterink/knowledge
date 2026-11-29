@@ -61,4 +61,4 @@ The backend runs in Docker Compose and serves a vault folder that the host alrea
 4. `curl localhost:8080/health` prints `ok` (use your `PORT` if changed).
 5. For tablet access, set `BIND_ADDRESS=0.0.0.0` (or a Tailscale IP) and run `docker compose up -d`. There is no auth yet, so anyone who can reach the port can read the vault.
 
-The index updates on file events and on a full rescan every `VAULT_RESCAN_SECONDS` (default 60). `GET /v1/events` streams each change as a server-sent event.
+The index updates on file events and on a full rescan every `VAULT_RESCAN_SECONDS` (default 60). `GET /v1/events` streams each change as a server-sent event with consecutive revisions. A client that sees a revision gap has missed changes and reloads `/v1/manifest` or `/v1/workspace`.
