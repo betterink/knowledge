@@ -21,6 +21,8 @@ import java.nio.file.WatchService
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+private val log = LoggerFactory.getLogger(VaultWatcherService::class.java)
+
 /** Reconciles the vault on file events and on a fixed rescan interval. */
 class VaultWatcherService(
     private val root: Path,
@@ -91,6 +93,5 @@ class VaultWatcherService(
 
     private companion object {
         val SETTLE = 300.milliseconds
-        val log = LoggerFactory.getLogger(VaultWatcherService::class.java)
     }
 }
