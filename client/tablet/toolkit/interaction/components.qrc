@@ -2,4 +2,5 @@
   <file alias="Button.qml">components/Button.qml</file>
   <file alias="DocumentList.qml">components/DocumentList.qml</file>
   <file alias="DragSurface.qml">components/DragSurface.qml</file>
+  <file alias="RotatedSurface.qml">components/RotatedSurface.qml</file>
 </qresource></RCC>
