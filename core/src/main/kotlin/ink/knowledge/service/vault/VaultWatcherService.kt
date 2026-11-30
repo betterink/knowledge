@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystems
@@ -30,9 +31,11 @@ class VaultWatcherService(
     private val rescan: Duration,
 ) {
     suspend fun run(): Unit =
-        coroutineScope {
-            val signals = Channel<Unit>(Channel.CONFLATED)
-            FileSystems.getDefault().newWatchService().use { service ->
+        withContext(Dispatchers.IO) {
+            FileSystems.getDefault().newWatchService()
+        }.use { service ->
+            coroutineScope {
+                val signals = Channel<Unit>(Channel.CONFLATED)
                 val keys = mutableMapOf<String, WatchKey>()
                 register(service, keys)
                 launch { watch(service, signals) }
@@ -66,6 +69,7 @@ class VaultWatcherService(
         service: WatchService,
         signals: Channel<Unit>,
     ) {
+        // Continuously watch in a background threat until service shuts down
         while (true) {
             val key = runInterruptible(Dispatchers.IO) { service.take() }
             key.pollEvents()
