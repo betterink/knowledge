@@ -12,7 +12,7 @@ default:
 
 # Run the backend against a vault folder
 server vault port="8080":
-    cd core && VAULT_ROOT="$(cd "{{vault}}" && pwd)" PORT={{port}} ./gradlew run
+    cd core && vault_root="$(cd "{{vault}}" && pwd)" && VAULT_ROOT="$vault_root" PORT={{port}} ./gradlew run
 
 # Run the backend in Docker Compose (reads .env)
 compose-up:
@@ -46,7 +46,8 @@ preview server=server_url:
 demo:
     #!/usr/bin/env bash
     set -euo pipefail
-    export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
+    VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
+    export VERIFY_RUN
     trap '.claude/skills/verify-core/verify.sh stop' EXIT
     echo "Vault: $VERIFY_RUN/instance/$(cat "$VERIFY_RUN/vault")"
     KNOWLEDGE_SERVER="http://127.0.0.1:$(cat "$VERIFY_RUN/port")" {{tablet}} preview
