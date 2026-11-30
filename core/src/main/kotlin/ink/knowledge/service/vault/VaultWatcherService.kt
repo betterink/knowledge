@@ -22,9 +22,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Reconciles the vault on file events and on a fixed rescan interval. */
-class VaultWatcher(
+class VaultWatcherService(
     private val root: Path,
-    private val state: VaultState,
+    private val state: VaultStateService,
     private val rescan: Duration,
 ) {
     suspend fun run(): Unit =
@@ -91,6 +91,6 @@ class VaultWatcher(
 
     private companion object {
         val SETTLE = 300.milliseconds
-        val log = LoggerFactory.getLogger(VaultWatcher::class.java)
+        val log = LoggerFactory.getLogger(VaultWatcherService::class.java)
     }
 }

@@ -2,7 +2,7 @@ package ink.knowledge.controller.workspace
 
 import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.service.vault.FileService
-import ink.knowledge.service.vault.VaultState
+import ink.knowledge.service.vault.VaultStateService
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.server.response.header
@@ -13,7 +13,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 
 fun Route.workspaceController(
-    state: VaultState,
+    state: VaultStateService,
     fileService: FileService,
 ) {
     route("/v1") {

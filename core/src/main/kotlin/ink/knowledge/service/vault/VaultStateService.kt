@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Current vault snapshot and the stream of changes between revisions. */
-class VaultState(
+class VaultStateService(
     private val fileService: FileService,
     private val workspaceService: WorkspaceService,
 ) {

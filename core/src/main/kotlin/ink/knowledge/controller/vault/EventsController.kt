@@ -1,14 +1,14 @@
 package ink.knowledge.controller.vault
 
 import ink.knowledge.configuration.core.ApiJson
-import ink.knowledge.service.vault.VaultState
+import ink.knowledge.service.vault.VaultStateService
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.route
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
 import kotlinx.coroutines.flow.onSubscription
 
-fun Route.eventsController(state: VaultState) {
+fun Route.eventsController(state: VaultStateService) {
     route("/v1") {
         sse("/events") {
             state.changes

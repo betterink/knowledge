@@ -12,9 +12,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
-class VaultStateTest {
+class VaultStateServiceTest {
     private val root = VaultFactory.create()
-    private val state = FileService(VaultFactory.properties(root)).let { VaultState(it, WorkspaceService(it)) }
+    private val state = FileService(VaultFactory.properties(root)).let { VaultStateService(it, WorkspaceService(it)) }
 
     @Test
     fun unchangedVaultPublishesNothing() {
