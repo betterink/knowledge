@@ -1,22 +1,25 @@
 package ink.knowledge.configuration.core
 
+import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.workspaceController
-import ink.knowledge.models.vault.VaultIndex
-import ink.knowledge.models.workspace.Workspace
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.VaultStateService
 import io.ktor.server.application.Application
+import io.ktor.server.application.install
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.ktor.server.sse.SSE
 
 suspend fun Application.configureRouting() {
-    val index = dependencies.resolve<VaultIndex>()
-    val workspace = dependencies.resolve<Workspace>()
+    val state = dependencies.resolve<VaultStateService>()
     val fileService = dependencies.resolve<FileService>()
 
+    install(SSE)
     routing {
         get("/health") { call.respondText("ok") }
-        workspaceController(index, workspace, fileService)
+        workspaceController(state, fileService)
+        eventsController(state)
     }
 }

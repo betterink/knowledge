@@ -246,7 +246,8 @@ bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
     return field(r, object, "folders", out.folders)
-        && field(r, object, "files", out.files);
+        && field(r, object, "files", out.files)
+        && field(r, object, "revision", out.revision);
 }
 } // namespace
 

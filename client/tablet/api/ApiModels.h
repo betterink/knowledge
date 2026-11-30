@@ -98,6 +98,7 @@ struct Page {
 struct VaultIndex {
     std::vector<QString> folders{};
     std::map<QString, Version> files{};
+    qint64 revision{};
 };
 
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".

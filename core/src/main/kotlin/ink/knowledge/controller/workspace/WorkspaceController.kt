@@ -1,9 +1,8 @@
 package ink.knowledge.controller.workspace
 
 import ink.knowledge.enums.vault.FileFormat
-import ink.knowledge.models.vault.VaultIndex
-import ink.knowledge.models.workspace.Workspace
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.VaultStateService
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.server.response.header
@@ -14,17 +13,16 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 
 fun Route.workspaceController(
-    index: VaultIndex,
-    workspace: Workspace,
+    state: VaultStateService,
     fileService: FileService,
 ) {
     route("/v1") {
         get("/workspace") {
-            call.respond(workspace)
+            call.respond(state.snapshot.value.workspace)
         }
 
         get("/manifest") {
-            call.respond(index)
+            call.respond(state.snapshot.value.index)
         }
 
         get("/files/{path...}") {
