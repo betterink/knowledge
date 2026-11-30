@@ -77,9 +77,7 @@ const QStringList WorkspaceStore::migrations{
 
 // SQLite CURRENT_TIMESTAMP text, which is UTC.
 static QDateTime fromSqlite(const QString &timestamp) {
-    QDateTime time = QDateTime::fromString(timestamp, "yyyy-MM-dd HH:mm:ss");
-    time.setTimeZone(QTimeZone::UTC);
-    return time;
+    return QDateTime::fromString(timestamp + "Z", "yyyy-MM-dd HH:mm:sst");
 }
 
 WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, QObject *parent)

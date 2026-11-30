@@ -50,6 +50,7 @@ static void serve(QTcpServer &server, const QByteArray &body) {
 }
 
 int main(int argc, char **argv) {
+    qputenv("TZ", "America/New_York");
     QCoreApplication app(argc, argv);
     QTemporaryDir directory;
     QString error;
@@ -154,5 +155,15 @@ int main(int argc, char **argv) {
         || !empty.property("root").toMap().value("children").toList().isEmpty())
         return 20;
     qInfo() << "PASS: no saved copy and no server is not synced";
+
+    if (!db->exec("INSERT INTO response(path, body, fetched_at) VALUES(?, ?, ?)",
+                  {"v1/workspace", workspace, "2026-03-08 02:30:00"}))
+        return 21;
+    const WorkspaceStore gap(*db, nullptr);
+    if (syncedAt(gap) != QDateTime(QDate(2026, 3, 8), QTime(2, 30), QTimeZone::UTC)) {
+        qWarning() << syncedAt(gap);
+        return 22;
+    }
+    qInfo() << "PASS: cached time in a local DST gap stays UTC";
     return 0;
 }
