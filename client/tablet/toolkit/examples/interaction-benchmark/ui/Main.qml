@@ -16,14 +16,9 @@ Window {
         displayControl.setCanvasActive(page === 2)
         displayControl.requestCleanup()
     }
-    property int quarterTurns: 0
     property real u: Math.max(0.65, surface.width / 900)
-    Item {
+    RotatedSurface {
     id: surface
-    anchors.centerIn: parent
-    width: window.quarterTurns % 2 ? window.height : window.width
-    height: window.quarterTurns % 2 ? window.width : window.height
-    rotation: window.quarterTurns * 90
     Column {
         id: header
         anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
@@ -42,7 +37,7 @@ Window {
                     label: modelData
                     onClicked: {
                         if (index === 4) Qt.quit()
-                        else if (index === 3) window.quarterTurns = (window.quarterTurns + 1) % 4
+                        else if (index === 3) surface.rotate()
                         else window.page = index
                     }
                 }

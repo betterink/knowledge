@@ -1,16 +1,19 @@
 add_executable(knowledge main.cpp)
 qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
-set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(knowledge
     URI KnowledgeApp
+    # Where qmllint and qmlcachegen find Ink.Design.
+    IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h
     QML_FILES
-        ui/Main.qml ui/Theme.qml ui/AppHeader.qml ui/Sidebar.qml ui/ActionMenu.qml
-        ui/AppDialog.qml ui/Toast.qml ui/components/AppButton.qml
-        workspace/screens/WorkspaceScreen.qml)
+        ui/Main.qml
+        workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
+        workspace/screens/FolderView.qml)
+# Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
+set_property(TARGET knowledge APPEND PROPERTY _qt_generated_qrc_files ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
 target_include_directories(knowledge PRIVATE workspace/stores)
-target_link_libraries(knowledge PRIVATE rm::toolkit rm::api Qt6::QuickControls2)
+target_link_libraries(knowledge PRIVATE rm::toolkit rm::api)
 add_test(NAME app-smoke COMMAND knowledge --smoke-test)
 set_tests_properties(app-smoke PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

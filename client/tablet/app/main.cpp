@@ -5,6 +5,7 @@
 #include <QtCore/QDebug>
 #include <QtCore/QSysInfo>
 #include <QtCore/QStandardPaths>
+#include "InkDesign.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "WorkspaceStore.h"
@@ -21,6 +22,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTabletEvents, true);
     QGuiApplication app(argc, argv);
     app.setApplicationName("knowledge");
+    InkDesign::install(app);
     const bool fullscreen = app.arguments().contains("--fullscreen");
     const bool smokeTest = app.arguments().contains("--smoke-test");
     QStandardPaths::setTestModeEnabled(smokeTest);
