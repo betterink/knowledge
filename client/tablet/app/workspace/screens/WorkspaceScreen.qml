@@ -7,7 +7,7 @@ Item {
     id: screen
     required property WorkspaceStore store
     property string folderPath: ""
-    property var expanded: ({})
+    property var expanded: Object.create(null)
     property string layout: "list"
     readonly property var folder: screen.store.folders[screen.folderPath] ?? screen.store.root
     readonly property string vaultName: screen.store.name || "Vault"
@@ -26,10 +26,10 @@ Item {
     signal exitRequested()
     // Opens path and expands it and its ancestors in the tree.
     function open(path: string) {
-        const chain = {}
+        const chain = Object.create(null)
         const parts = path.split("/")
         for (let i = 1; i <= parts.length; ++i) chain[parts.slice(0, i).join("/")] = true
-        screen.expanded = Object.assign({}, screen.expanded, chain)
+        screen.expanded = Object.assign(Object.create(null), screen.expanded, chain)
         screen.folderPath = path
     }
     VaultSidebar {
@@ -44,7 +44,7 @@ Item {
         onFolderOpened: path => screen.open(path)
         onFileOpened: node => screen.fileOpened(node)
         onToggled: path => {
-            screen.expanded = Object.assign({}, screen.expanded, { [path]: !screen.expanded[path] })
+            screen.expanded = Object.assign(Object.create(null), screen.expanded, { [path]: !screen.expanded[path] })
         }
         onRotateRequested: screen.rotateRequested()
         onAboutRequested: screen.aboutRequested()
