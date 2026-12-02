@@ -5,10 +5,11 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | Directory | Contents |
 | --- | --- |
 | `client/tablet/app/` | Qt Quick tablet application (QML module `KnowledgeApp`); `main.cpp` wires dependencies |
-| `client/tablet/app/ui/` | `Main.qml` window shell, `Theme` tokens, app-wide overlays; `components/` shared controls |
+| `client/tablet/app/ui/` | `Main.qml` window shell and app-wide overlays |
 | `client/tablet/app/<feature>/` | One domain: `screens/` QML views, `stores/` C++ state exposed to QML |
 | `client/tablet/toolkit/` | Reusable tablet modules; `rm::toolkit` links all of them |
 | `client/tablet/toolkit/interaction/` | Ink, pen navigation, display control and QML components (`rm::interaction`) |
+| `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist fonts, Lucide icons and controls; `InkDesign::install` registers it |
 | `client/tablet/toolkit/network/` | HTTP(S) client over Qt Network (`rm::network`) |
 | `client/tablet/toolkit/storage/` | SQLite database with versioned migrations, statically linked (`rm::storage`) |
 | `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |

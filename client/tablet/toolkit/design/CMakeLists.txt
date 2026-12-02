@@ -1,0 +1,23 @@
+qt_policy(SET QTP0001 NEW)
+set_source_files_properties(Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# The library is its own static QML plugin; InkDesign::install imports it.
+qt_add_qml_module(rm-design
+    URI Ink.Design
+    STATIC
+    PLUGIN_TARGET rm-design
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Ink/Design
+    SOURCES InkDesign.cpp InkDesign.h
+    QML_FILES
+        Tokens.qml InkText.qml Icon.qml lucide.js Rule.qml LocationMark.qml RegistrationTick.qml
+        Button.qml IconButton.qml SegmentedControl.qml SectionHeading.qml Breadcrumb.qml
+        Menu.qml Dialog.qml Toast.qml OverflowCue.qml
+    RESOURCES
+        fonts/Geist-Regular.ttf fonts/Geist-Medium.ttf fonts/Geist-SemiBold.ttf
+        fonts/GeistMono-Regular.ttf fonts/GeistMono-Medium.ttf fonts/GeistMono-SemiBold.ttf)
+add_library(rm::design ALIAS rm-design)
+target_include_directories(rm-design PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(rm-design PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick)
+if(RM_TOOLKIT_BUILD_TESTS)
+    add_test(NAME design-qmllint COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target rm-design_qmllint)
+    set_tests_properties(design-qmllint PROPERTIES FAIL_REGULAR_EXPRESSION "Warning: ")
+endif()

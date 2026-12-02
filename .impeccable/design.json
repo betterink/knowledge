@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T00:00:00Z",
+  "title": "Design System: knowledge",
+  "extensions": {
+    "colorMeta": {
+      "accent": { "role": "primary", "displayName": "Register Blue", "canonical": "#2b4fd6", "monochromeFallback": "#000000", "tonalRamp": ["#0f1d52", "#172b7a", "#1f3aa3", "#2b4fd6", "#5571e0", "#8097e8", "#aebdf1", "#dbe2f9"] },
+      "paper": { "role": "neutral", "displayName": "Paper", "canonical": "#ffffff", "tonalRamp": ["#000000", "#4a4a4a", "#6b6b6b", "#c4c4c4", "#ebebeb", "#ffffff"] },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "#000000", "tonalRamp": ["#000000", "#4a4a4a", "#6b6b6b", "#c4c4c4", "#ebebeb", "#ffffff"] },
+      "ink-secondary": { "role": "neutral", "displayName": "Graphite", "canonical": "#4a4a4a", "tonalRamp": ["#000000", "#4a4a4a", "#6b6b6b", "#c4c4c4", "#ebebeb", "#ffffff"] },
+      "ink-meta": { "role": "neutral", "displayName": "Pencil", "canonical": "#6b6b6b", "tonalRamp": ["#000000", "#4a4a4a", "#6b6b6b", "#c4c4c4", "#ebebeb", "#ffffff"] },
+      "rule": { "role": "neutral", "displayName": "Hairline Grey", "canonical": "#c4c4c4", "tonalRamp": ["#000000", "#4a4a4a", "#6b6b6b", "#c4c4c4", "#ebebeb", "#ffffff"] },
+      "wash": { "role": "neutral", "displayName": "Wash", "canonical": "#ebebeb", "tonalRamp": ["#000000", "#4a4a4a", "#6b6b6b", "#c4c4c4", "#ebebeb", "#ffffff"] },
+      "scrim": { "role": "neutral", "displayName": "Scrim", "canonical": "#ffffffb3", "note": "Qt source value #b3ffffff (ARGB): paper at 70% behind modal dialogs." }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "Open folder name in the content pane; dialog titles." },
+      "body": { "displayName": "Body", "purpose": "Page names, folder tile names, menu items, toast and dialog text." },
+      "body-strong": { "displayName": "Body Strong", "purpose": "Button labels, vault name, page-cover titles." },
+      "nav": { "displayName": "Nav", "purpose": "Tree rows, breadcrumb parents and separators." },
+      "nav-strong": { "displayName": "Nav Strong", "purpose": "Selected tree row and current breadcrumb segment." },
+      "meta": { "displayName": "Meta", "purpose": "Counts, kinds, dates, sync status, +N overflow. 12dp in Pencil unverified on the physical panel." },
+      "label": { "displayName": "Label", "purpose": "Uppercase tracked section headings and their [nn] counts. 11dp in Pencil unverified on the physical panel." }
+    },
+    "units": { "name": "dp", "value": "1dp = min(width, height) / 900 device px, floored at 0.65", "paperPro": "1dp = 1.8 device px", "hairline": "max(1, round(scale)) device px" },
+    "iconography": { "set": "Lucide 1.84.0", "rendering": "Qt Quick Shapes from 24-unit SVG paths", "size": "20dp", "stroke": "1.5dp", "caps": "round", "joins": "round", "fill": "none" },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [
+      { "name": "portrait", "value": "height > width", "sidebar": "260dp" },
+      { "name": "landscape", "value": "width > height", "sidebar": "300dp" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Ink-filled square button for the one accept action in a dialog.",
+      "html": "<button class=\"ds-btn-primary\">Exit</button>",
+      "css": ".ds-btn-primary { height: 40px; padding: 0 16px; background: #000000; color: #ffffff; border: none; border-radius: 0; font: 500 16px Geist, sans-serif; } .ds-btn-primary:active { background: #4a4a4a; } .ds-btn-primary:focus-visible { outline: 2px solid #000000; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Paper square button with an ink hairline; dialog reject action.",
+      "html": "<button class=\"ds-btn-secondary\">Cancel</button>",
+      "css": ".ds-btn-secondary { height: 40px; padding: 0 16px; background: #ffffff; color: #000000; border: 2px solid #000000; border-radius: 0; font: 500 16px Geist, sans-serif; } .ds-btn-secondary:active { background: #ebebeb; } .ds-btn-secondary:focus-visible { outline: 2px solid #000000; outline-offset: 2px; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "icon-button",
+      "description": "List/grid choice: 40dp icon segments in a hairline frame, chosen segment washed.",
+      "html": "<div class=\"ds-seg\"><button class=\"ds-seg-item ds-seg-on\" aria-label=\"List\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"6\" height=\"6\"/><rect x=\"3\" y=\"13\" width=\"6\" height=\"6\"/><path d=\"M13 6h8M13 10h8M13 14h8M13 18h8\"/></svg></button><button class=\"ds-seg-item\" aria-label=\"Grid\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\"/></svg></button></div>",
+      "css": ".ds-seg { display: inline-flex; border: 2px solid #c4c4c4; background: #ffffff; } .ds-seg-item { width: 40px; height: 40px; display: grid; place-items: center; border: none; border-radius: 0; background: transparent; color: #6b6b6b; } .ds-seg-on { background: #ebebeb; color: #000000; } .ds-seg-item:active { background: #ebebeb; } .ds-seg-item:focus-visible { outline: 2px solid #000000; outline-offset: -2px; }"
+    },
+    {
+      "name": "Sidebar Tree",
+      "kind": "nav",
+      "refersTo": "tree-row",
+      "description": "Text-only Obsidian-style tree: chevrons on folders, hairline indent guides, 36dp rows, wash selection with a location mark, grey underline for folders with notes.",
+      "html": "<div class=\"ds-tree\"><div class=\"ds-tree-row\"><span class=\"ds-chev\">&#8250;</span><span>Archive</span></div><div class=\"ds-tree-row\"><span class=\"ds-chev\">&#8964;</span><span class=\"ds-note\">Projects</span></div><div class=\"ds-tree-row ds-tree-sel ds-d1\"><span class=\"ds-chev\">&#8250;</span><span class=\"ds-note\">Knowledge tablet</span><i class=\"ds-mark\"></i></div><div class=\"ds-tree-row ds-d1\"><span class=\"ds-chev\"></span><span>Home server</span></div><div class=\"ds-tree-row\"><span class=\"ds-chev\"></span><span>Inbox</span></div></div>",
+      "css": ".ds-tree { width: 260px; background: #ffffff; } .ds-tree-row { position: relative; height: 36px; display: flex; align-items: center; padding: 0 12px 0 20px; font: 400 15px Geist, sans-serif; color: #000000; } .ds-tree-row:active { background: #ebebeb; } .ds-chev { width: 16px; margin-right: 4px; color: #6b6b6b; text-align: center; } .ds-d1 { padding-left: 36px; } .ds-d1::before { content: ''; position: absolute; left: 28px; top: 0; bottom: 0; border-left: 2px solid #c4c4c4; } .ds-note { text-decoration: underline; text-decoration-color: #c4c4c4; text-underline-offset: 3px; } .ds-tree-sel { background: #ebebeb; font-weight: 500; } .ds-mark { margin-left: auto; width: 8px; height: 8px; background: #2b4fd6; }"
+    },
+    {
+      "name": "Breadcrumb",
+      "kind": "nav",
+      "refersTo": "location-mark",
+      "description": "Tappable path above the folder title: Graphite parents, Pencil slashes, current segment Ink Nav Strong with the location mark.",
+      "html": "<nav class=\"ds-crumb\"><a>Field notes</a><span class=\"ds-sep\">/</span><a>Projects</a><span class=\"ds-sep\">/</span><a class=\"ds-cur\"><i class=\"ds-mark\"></i>Knowledge tablet</a></nav>",
+      "css": ".ds-crumb { display: flex; align-items: center; height: 40px; font: 400 15px Geist, sans-serif; } .ds-crumb a { padding: 0 8px; height: 40px; display: flex; align-items: center; gap: 8px; color: #4a4a4a; } .ds-crumb a:active { background: #ebebeb; } .ds-sep { width: 16px; text-align: center; color: #6b6b6b; } .ds-cur { color: #000000; font-weight: 500; } .ds-mark { width: 8px; height: 8px; background: #2b4fd6; display: inline-block; }"
+    },
+    {
+      "name": "Folder Tile",
+      "kind": "card",
+      "refersTo": "folder-tile",
+      "description": "48dp bordered tile for a subfolder with its [nn] child count.",
+      "html": "<button class=\"ds-tile\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#4a4a4a\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/></svg><span class=\"ds-tile-name\">Projects</span><span class=\"ds-count\">[03]</span></button>",
+      "css": ".ds-tile { width: 190px; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #ffffff; border: 2px solid #c4c4c4; border-radius: 0; font: 400 16px Geist, sans-serif; color: #000000; text-align: left; } .ds-tile:active { background: #ebebeb; } .ds-tile:focus-visible { outline: 2px solid #000000; } .ds-tile-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-count { font: 400 12px 'Geist Mono', monospace; color: #6b6b6b; }"
+    },
+    {
+      "name": "Page Row",
+      "kind": "custom",
+      "refersTo": "page-row",
+      "description": "48dp list row: kind icon, name, mono kind and date, hairline dividers between rows.",
+      "html": "<div class=\"ds-rows\"><div class=\"ds-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#4a4a4a\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2zM14 2v6h6M16 13H8M16 17H8\"/></svg><span class=\"ds-row-name\">Inbox</span><span class=\"ds-kind\">NOTE</span><span class=\"ds-date\">NOV 30</span></div><div class=\"ds-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#4a4a4a\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2zM14 2v6h6\"/></svg><span class=\"ds-row-name\">Paper Pro manual</span><span class=\"ds-kind\">PDF</span><span class=\"ds-date\">OCT 08, 2025</span></div></div>",
+      "css": ".ds-rows { width: 560px; } .ds-row { height: 48px; display: flex; align-items: center; gap: 12px; font: 400 16px Geist, sans-serif; color: #000000; } .ds-row + .ds-row { border-top: 2px solid #c4c4c4; } .ds-row:active { background: #ebebeb; } .ds-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-kind { width: 64px; font: 400 12px 'Geist Mono', monospace; color: #6b6b6b; } .ds-date { width: 96px; text-align: right; font: 400 12px 'Geist Mono', monospace; color: #6b6b6b; }"
+    },
+    {
+      "name": "Section Heading",
+      "kind": "custom",
+      "refersTo": "label",
+      "description": "Uppercase tracked mono label in Graphite with a Pencil [nn] count.",
+      "html": "<div class=\"ds-heading\">FOLDERS <span>[06]</span></div>",
+      "css": ".ds-heading { font: 400 11px 'Geist Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #4a4a4a; } .ds-heading span { margin-left: 8px; color: #6b6b6b; }"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "Failure message at the pane bottom with a ghost Retry action; no motion.",
+      "html": "<div class=\"ds-toast\"><span>Couldn't reach the server. Showing the saved copy.</span><button class=\"ds-ghost\">Retry</button></div>",
+      "css": ".ds-toast { display: inline-flex; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; background: #ffffff; border: 2px solid #000000; border-radius: 0; font: 400 16px Geist, sans-serif; color: #000000; } .ds-ghost { height: 40px; padding: 0 16px; border: none; border-radius: 0; background: transparent; font: 500 16px Geist, sans-serif; color: #000000; } .ds-ghost:active { background: #ebebeb; } .ds-ghost:focus-visible { outline: 2px solid #000000; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Well-Set Index",
+    "overview": "The vault reads like the index of a carefully typeset book: black Geist on pure white, quiet density, hierarchy carried by weight, size and grey rather than by boxes or colour. The panel is reMarkable Paper Pro colour e-ink (1620x2160, 229 ppi), so every decision is made for a reflective, slow-refreshing surface: flat ink, hairlines, no motion, no soft edges.\n\nOne blue square says \"you are here\". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element in the system. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.\n\nAll dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scale = max(0.65, min(w, h) / 900)`; on the Paper Pro, 1dp is 1.8 device px. Frontmatter `px` values are dp.",
+    "keyCharacteristics": [
+      "Pure white ground, black text, four greys, one accent.",
+      "Square corners everywhere; borders are hairlines.",
+      "Geist for words, Geist Mono for data.",
+      "Lucide line icons drawn as vector Shapes at one stroke weight.",
+      "No shadows, gradients, blur, transitions or animation.",
+      "Every control is at least 40dp for fingertip and pen."
+    ],
+    "rules": [
+      { "name": "The Four Greys Rule", "body": "Greys are exactly Graphite, Pencil, Hairline Grey and Wash. No new grey, no opacity tint that produces one.", "section": "colors" },
+      { "name": "The One Square Rule", "body": "The accent appears only as a square location mark: one per location indicator (current tree row, current breadcrumb segment, sync state), plus the vault-row square while the vault root is open. It never fills a button, a text run, an icon or a border.", "section": "colors" },
+      { "name": "The Pure Ground Rule", "body": "The ground is #ffffff. No off-white, cream or tinted surface.", "section": "colors" },
+      { "name": "The Bracket Count Rule", "body": "Counts are Geist Mono, zero-padded to two digits, in square brackets: `[06]`, `[12]`.", "section": "typography" },
+      { "name": "The Mono Is Data Rule", "body": "Geist Mono sets only data: counts, kinds, dates, sync state, section labels. Names and titles are always Geist.", "section": "typography" },
+      { "name": "The Breadcrumb Above Title Rule", "body": "The breadcrumb lives in the content pane, immediately above the folder title, never in the top bar. Parents read Graphite in Nav; the current segment reads Ink in Nav Strong with a location mark. Long paths collapse the middle to `…`, then elide the root, then the current segment.", "section": "layout" },
+      { "name": "The Obsidian Tree Rule", "body": "The sidebar tree is text only: no file or folder icons. Folders come before files and carry a 14dp Pencil chevron; files have none. Rows are 36dp, indented 16dp per level from a 20dp inset, with Hairline Grey indent guides. Selection is a Wash row in Nav Strong with a location mark at the right. A folder with a folder note gets a Hairline Grey underline under its name, and its note is not listed separately. Tapping left of the name toggles; tapping the name opens.", "section": "layout" },
+      { "name": "The Flat Ink Rule", "body": "Nothing casts a shadow and nothing animates. State changes are a single redraw: pressed is Wash, selected is Wash plus weight.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep every interactive target at least 40dp (Tokens.target). The 36dp tree row is the owner-approved exception.",
+      "Do draw every divider and border as a hairline (Tokens.hairline) in Hairline Grey, and every popup border in Ink.",
+      "Do format counts as `[nn]` in Geist Mono.",
+      "Do use one location mark per location indicator, square, 8dp, Register Blue.",
+      "Do show pressed and selected state with Wash only.",
+      "Do route every colour, size and font through Tokens; no literal values in screens."
+    ],
+    "donts": [
+      "Don't use rounded corners, shadows, gradients, blur, transitions or animation.",
+      "Don't introduce a fifth grey or a tinted background.",
+      "Don't use the accent for text, icons, fills, borders or buttons.",
+      "Don't put icons in the sidebar tree, or put the breadcrumb in the top bar.",
+      "Don't use solid black badges or slabs to carry counts or kinds.",
+      "Don't set names or titles in Geist Mono."
+    ]
+  },
+  "openItems": [
+    "Label (11dp) and Meta (12dp) text in Pencil (#6b6b6b) is unverified on the physical Paper Pro panel."
+  ]
+}

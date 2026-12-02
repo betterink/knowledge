@@ -1,4 +1,4 @@
-foreach(name canvas navigation display drag)
+foreach(name canvas navigation display drag rotation)
     add_executable(${name}-test ${name}_test.cpp)
     target_link_libraries(${name}-test PRIVATE rm::interaction)
     add_test(NAME ${name} COMMAND ${name}-test)

@@ -1,0 +1,57 @@
+pragma Singleton
+import QtQuick
+
+// Ink.Design tokens. Sizes are in dp; dp() converts to device px.
+QtObject {
+    // Device px per dp; the host binds it to the short side / 900.
+    property real scale: 1
+    // Maps the accent to ink for monochrome panels.
+    property bool monochrome: false
+
+    readonly property color paper: "#ffffff"
+    readonly property color ink: "#000000"
+    readonly property color ink2: "#4a4a4a"
+    readonly property color ink3: "#6b6b6b"
+    readonly property color rule: "#c4c4c4"
+    readonly property color wash: "#ebebeb"
+    readonly property color accent: monochrome ? ink : "#2b4fd6"
+    readonly property color scrim: "#b3ffffff"
+
+    readonly property real hairline: Math.max(1, Math.round(scale))
+    readonly property real space4: dp(4)
+    readonly property real space8: dp(8)
+    readonly property real space12: dp(12)
+    readonly property real space16: dp(16)
+    readonly property real space24: dp(24)
+    readonly property real space32: dp(32)
+    readonly property real target: dp(40)
+    readonly property real iconSize: dp(20)
+    readonly property real stroke: dp(1.5)
+
+    readonly property var type: ({
+        title: { family: "Geist", size: 24, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0 },
+        body: { family: "Geist", size: 16, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        bodyStrong: { family: "Geist", size: 16, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
+        nav: { family: "Geist", size: 15, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        navStrong: { family: "Geist", size: 15, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
+        small: { family: "Geist", size: 14, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        meta: { family: "Geist Mono", size: 12, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        label: { family: "Geist Mono", size: 11, weight: Font.Normal, caps: Font.AllUppercase, tracking: 0.08 }
+    })
+
+    function dp(value: real): real {
+        return value * scale
+    }
+
+    function font(variant: string): font {
+        const role = type[variant]
+        const size = Math.round(dp(role.size))
+        return Qt.font({
+            family: role.family,
+            pixelSize: size,
+            weight: role.weight,
+            capitalization: role.caps,
+            letterSpacing: size * role.tracking
+        })
+    }
+}

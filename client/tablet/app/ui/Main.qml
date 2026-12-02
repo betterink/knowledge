@@ -1,6 +1,8 @@
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Templates as T
 import QtQuick.Window
+import Ink.Design
+import "qrc:/toolkit" as Toolkit
 
 Window {
     id: window
@@ -9,56 +11,31 @@ Window {
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
     visible: true
-    color: Theme.background
+    color: Tokens.paper
     title: "knowledge"
     Binding {
-        target: Theme
+        target: Tokens
         property: "scale"
-        value: Math.max(0.65, window.width / 900)
+        value: Math.max(0.65, Math.min(surface.width, surface.height) / 900)
     }
-    AppHeader {
-        id: header
-        width: parent.width
-        title: window.workspaceStore.name || "knowledge"
-        onMenuClicked: sidebar.open()
-        onActionsClicked: actions.open()
-    }
-    WorkspaceScreen {
-        anchors.top: header.bottom
-        anchors.bottom: parent.bottom
-        width: parent.width
-        store: window.workspaceStore
-    }
-    Sidebar {
-        id: sidebar
-        title: "knowledge"
-        AppButton {
-            width: parent.width
-            variant: "ghost"
-            text: "Workspace"
-            onClicked: sidebar.close()
-        }
-        AppButton {
-            width: parent.width
-            variant: "ghost"
-            text: "Exit"
-            onClicked: { sidebar.close(); exitDialog.open() }
+    Toolkit.RotatedSurface {
+        id: surface
+        WorkspaceScreen {
+            id: workspace
+            anchors.fill: parent
+            store: window.workspaceStore
+            onFileOpened: toast.show("Pages can't be opened on the tablet yet.", null)
+            onRotateRequested: surface.rotate()
+            onAboutRequested: aboutDialog.open()
+            onExitRequested: exitDialog.open()
         }
     }
-    ActionMenu {
-        id: actions
-        parent: header
-        x: header.width - width - Theme.spacing / 2
-        y: header.height
-        Action { text: "Refresh"; onTriggered: window.workspaceStore.refresh() }
-        Action { text: "About"; onTriggered: aboutDialog.open() }
-    }
-    AppDialog {
+    Dialog {
         id: aboutDialog
         title: "knowledge"
-        message: "Obsidian-backed knowledge base for the reMarkable Paper Pro."
+        message: "Your Obsidian vault on the reMarkable Paper Pro."
     }
-    AppDialog {
+    Dialog {
         id: exitDialog
         title: "Exit knowledge?"
         message: "The tablet returns to its home screen."
@@ -66,9 +43,21 @@ Window {
         rejectText: "Cancel"
         onAccepted: Qt.quit()
     }
-    Toast { id: toast }
+    T.Action {
+        id: retry
+        text: "Retry"
+        onTriggered: window.workspaceStore.refresh()
+    }
+    Toast {
+        id: toast
+        parent: workspace.pane
+    }
     Connections {
         target: window.workspaceStore
-        function onChanged() { toast.show(window.workspaceStore.status) }
+        function onRefreshFailed() {
+            const saved = window.workspaceStore.syncState === WorkspaceStore.SyncState.Offline
+            toast.show(saved ? "Couldn't reach the server. Showing the saved copy." : "Couldn't reach the server.",
+                       retry)
+        }
     }
 }
