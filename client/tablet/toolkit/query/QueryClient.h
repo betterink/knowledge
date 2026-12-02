@@ -85,7 +85,7 @@ public:
     void define(const QString &prefix, QueryDefinition definition);
     // Marks keys under prefix stale; observed ones refetch.
     void invalidate(const QStringList &prefix);
-    // Marks key stale unless it holds this body SHA-256.
+    // Marks key stale unless it holds this version: the answer's ETag, else its body's SHA-256.
     void setVersion(const QStringList &key, const QString &hash);
 private:
     friend class Query;

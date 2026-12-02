@@ -31,6 +31,14 @@ struct QueryEntry {
     quint64 usedAt = 0;
 };
 
+// The server's ETag without quotes, else the body's SHA-256.
+static QString versionOf(const HttpResponse &response) {
+    QByteArray tag = response.etag;
+    if (tag.size() >= 2 && tag.startsWith('"') && tag.endsWith('"')) tag = tag.mid(1, tag.size() - 2);
+    if (!tag.isEmpty()) return QString::fromUtf8(tag);
+    return QCryptographicHash::hash(response.body, QCryptographicHash::Sha256).toHex();
+}
+
 static QString idOf(const QStringList &key) {
     return QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(key)).toJson(QJsonDocument::Compact));
 }
@@ -189,7 +197,7 @@ void QueryClient::settle(QueryEntry *entry, const HttpResponse &response) {
     QString error = response.ok()    ? QString()
                     : transferFailed ? response.error
                                      : QString("HTTP %1").arg(response.status);
-    const QString hash = QCryptographicHash::hash(response.body, QCryptographicHash::Sha256).toHex();
+    const QString hash = versionOf(response);
     const bool changed = error.isEmpty() && (hash != entry->hash || !entry->data);
     QVariant data = changed ? m_definitions.at(entry->key.value(0)).parse(response.body, &error) : QVariant();
     if (!error.isEmpty()) {

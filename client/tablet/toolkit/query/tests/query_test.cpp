@@ -26,11 +26,12 @@ static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
     return done();
 }
 
-// Answers GET <path> after delayMs with bodies[path] as it was when asked, or 404; counts requests by
-// path. Held paths never answer; broken paths send a truncated body.
+// Answers GET <path> after delayMs with bodies[path] and etags[path] as they were when asked, or 404;
+// counts requests by path. Held paths never answer; broken paths send a truncated body.
 struct FakeServer {
     QTcpServer server;
     QHash<QByteArray, QByteArray> bodies;
+    QHash<QByteArray, QByteArray> etags;
     QHash<QByteArray, int> requests;
     QSet<QByteArray> held;
     QSet<QByteArray> broken;
@@ -48,6 +49,7 @@ struct FakeServer {
                     response = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{";
                 else if (bodies.contains(path))
                     response = "HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(bodies[path].size())
+                               + (etags.contains(path) ? "\r\nETag: " + etags[path] : QByteArray())
                                + "\r\nConnection: close\r\n\r\n" + bodies[path];
                 QTimer::singleShot(delayMs, socket, [socket, response] {
                     socket->write(response);
@@ -184,6 +186,29 @@ int main(int argc, char **argv) {
         }
     }
     qInfo() << "PASS: setVersion at the held hash makes no request; at a new hash it refetches once";
+
+    {
+        FakeServer server;
+        server.bodies["/note/a"] = "alpha";
+        server.etags["/note/a"] = "\"v1\"";
+        HttpClient http(server.url());
+        const auto db = open(directory.filePath("etag.db"));
+        QueryClient client(&http, *db, 1 << 20);
+        QHash<QString, int> parses;
+        define(client, parses);
+        const Query query(&client, a);
+        if (!waitUntil([&] { return query.status() == Status::Success; })) return 30;
+        client.setVersion(a, "v1");
+        if (waitUntil([&] { return server.requests["/note/a"] > 1; }, 300)) return 31;
+        server.bodies["/note/a"] = "beta";
+        server.etags["/note/a"] = "\"v2\"";
+        client.setVersion(a, "v2");
+        if (!waitUntil([&] { return query.data() == "beta"; }) || server.requests["/note/a"] != 2) {
+            qWarning() << server.requests << query.data();
+            return 32;
+        }
+    }
+    qInfo() << "PASS: an answer's ETag is its version, so setVersion at that tag makes no request";
 
     {
         const QString path = directory.filePath("restart.db");

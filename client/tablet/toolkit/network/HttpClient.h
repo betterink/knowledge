@@ -8,6 +8,7 @@
 struct HttpResponse {
     int status = 0;
     QByteArray body;
+    QByteArray etag; // The ETag header as sent; empty when absent.
     QString error;
     bool ok() const { return error.isEmpty() && status >= 200 && status < 300; }
 };
