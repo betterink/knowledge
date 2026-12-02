@@ -6,7 +6,7 @@ qt_add_qml_module(knowledge
     # Where qmllint and qmlcachegen find Ink.Design.
     IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
-        workspace/stores/VaultEvents.h
+        workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml

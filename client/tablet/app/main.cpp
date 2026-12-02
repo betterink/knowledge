@@ -9,6 +9,7 @@
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "VaultEvents.h"
+#include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <memory>
 
@@ -29,7 +30,7 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(smokeTest);
     const QString databasePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/knowledge.db";
     QString error;
-    const auto database = Database::open(databasePath, WorkspaceStore::migrations, &error);
+    const auto database = Database::open(databasePath, VaultQueries::migrations, &error);
     if (!database) {
         qCritical().noquote() << "Database" << databasePath << "failed:" << error;
         return 1;
@@ -38,7 +39,9 @@ int main(int argc, char **argv) {
     const QString server = qEnvironmentVariable("KNOWLEDGE_SERVER");
     const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
     VaultEvents vaultEvents(http.get());
-    WorkspaceStore workspaceStore(*database, http.get(), vaultEvents);
+    QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
+    VaultQueries::follow(vaultEvents, queryClient);
+    WorkspaceStore workspaceStore(queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;

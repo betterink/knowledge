@@ -1,15 +1,11 @@
 #pragma once
-#include "ApiModels.h"
-#include "Database.h"
-#include "HttpClient.h"
-#include "VaultEvents.h"
+#include "QueryClient.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QObject>
-#include <QtCore/QTimer>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
-// Shows the cached workspace immediately, then replaces it with the backend copy and refetches on vault changes.
+// The vault tree from the {"workspace"} query: the saved copy at once, then the server's.
 class WorkspaceStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -26,29 +22,19 @@ public:
     // Cached: saved copy, no server asked yet. Offline: the server failed; the saved copy stays.
     enum class SyncState { NotSynced, Cached, Syncing, Synced, Offline };
     Q_ENUM(SyncState)
-    static const QStringList migrations;
-    WorkspaceStore(Database &db, HttpClient *http, VaultEvents &events, QObject *parent = nullptr);
-    QString name() const { return m_workspace ? m_workspace->name : QString(); }
-    QVariantMap root() const { return m_root; }
-    QVariantMap folders() const { return m_folders; }
-    SyncState syncState() const { return m_syncState; }
-    QDateTime syncedAt() const { return m_syncedAt; }
+    explicit WorkspaceStore(QueryClient &client, QObject *parent = nullptr);
+    QString name() const { return workspace().value("name").toString(); }
+    QVariantMap root() const { return workspace().value("root").toMap(); }
+    QVariantMap folders() const { return workspace().value("folders").toMap(); }
+    SyncState syncState() const;
+    QDateTime syncedAt() const { return m_query.updatedAt(); }
     Q_INVOKABLE void refresh();
 signals:
     void changed();
     void syncChanged();
     void refreshFailed(const QString &reason);
 private:
-    void show(std::optional<api::Workspace> workspace);
-    void setSync(SyncState state, const QDateTime &syncedAt);
-    Database &m_db;
-    HttpClient *m_http;
-    std::optional<api::Workspace> m_workspace;
-    QByteArray m_body;
-    QVariantMap m_root;
-    QVariantMap m_folders;
-    SyncState m_syncState = SyncState::NotSynced;
-    QDateTime m_syncedAt;
-    quint64 m_refreshGeneration = 0;
-    QTimer m_changeDelay; // Folds a burst of vault changes into one refresh.
+    QVariantMap workspace() const;
+    QueryClient &m_client;
+    Query m_query;
 };
