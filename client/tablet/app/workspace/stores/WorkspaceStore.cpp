@@ -4,6 +4,8 @@
 #include <QtCore/QTimeZone>
 
 static const QString path = "v1/workspace";
+static const QString eventsPath = "v1/events";
+static constexpr int maxReconnectMs = 60000;
 
 template <class... Visitors> struct Overloaded : Visitors... {
     using Visitors::operator()...;
@@ -87,9 +89,39 @@ WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, QObject *parent)
     auto cached =
         rows && !rows->isEmpty() ? api::parse<api::Workspace>(rows->first()[0].toByteArray(), &error) : std::nullopt;
     if (!error.isEmpty()) qWarning().noquote() << "Workspace cache unreadable:" << error;
+    if (cached) m_body = rows->first()[0].toByteArray();
     show(std::move(cached));
     if (m_workspace) setSync(SyncState::Cached, fromSqlite(rows->first()[1].toString()));
+    m_changeDelay.setSingleShot(true);
+    m_changeDelay.setInterval(300);
+    connect(&m_changeDelay, &QTimer::timeout, this, &WorkspaceStore::refresh);
+    m_reconnect.setSingleShot(true);
+    connect(&m_reconnect, &QTimer::timeout, this, &WorkspaceStore::listen);
     refresh();
+    listen();
+}
+
+void WorkspaceStore::listen() {
+    if (!m_http) return;
+    m_http->stream(
+        eventsPath, this,
+        [this](const ServerEvent &event) {
+            if (event.type == "ready") {
+                // Changes since the last fetch are unknown, so fetch again.
+                m_reconnectMs = 1000;
+                m_changeDelay.stop();
+                refresh();
+            } else if (event.type == "change" && !m_changeDelay.isActive()) {
+                m_changeDelay.start();
+            }
+        },
+        [this](const QString &error) {
+            qWarning().noquote() << QString("Workspace events closed (%1), retrying in %2 ms")
+                                        .arg(error.isEmpty() ? "by server" : error)
+                                        .arg(m_reconnectMs);
+            m_reconnect.start(m_reconnectMs);
+            m_reconnectMs = std::min(m_reconnectMs * 2, maxReconnectMs);
+        });
 }
 
 void WorkspaceStore::refresh() {
@@ -110,7 +142,10 @@ void WorkspaceStore::refresh() {
                        " DO UPDATE SET body = excluded.body, fetched_at = CURRENT_TIMESTAMP",
                        {path, response.body}))
             qWarning().noquote() << "Workspace cache write failed:" << m_db.lastError();
-        show(std::move(workspace));
+        if (response.body != m_body) {
+            m_body = response.body;
+            show(std::move(workspace));
+        }
         setSync(SyncState::Synced, QDateTime::currentDateTimeUtc());
     });
 }

@@ -4,10 +4,11 @@
 #include "HttpClient.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QObject>
+#include <QtCore/QTimer>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
-// Shows the cached workspace immediately, then replaces it with the backend copy.
+// Shows the cached workspace immediately, then replaces it with the backend copy and refetches on vault changes.
 class WorkspaceStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -37,14 +38,19 @@ signals:
     void syncChanged();
     void refreshFailed(const QString &reason);
 private:
+    void listen();
     void show(std::optional<api::Workspace> workspace);
     void setSync(SyncState state, const QDateTime &syncedAt);
     Database &m_db;
     HttpClient *m_http;
     std::optional<api::Workspace> m_workspace;
+    QByteArray m_body;
     QVariantMap m_root;
     QVariantMap m_folders;
     SyncState m_syncState = SyncState::NotSynced;
     QDateTime m_syncedAt;
     quint64 m_refreshGeneration = 0;
+    QTimer m_changeDelay; // Folds a burst of vault changes into one refresh.
+    QTimer m_reconnect;
+    int m_reconnectMs = 1000;
 };
