@@ -29,6 +29,8 @@ public:
     SyncState syncState() const;
     QDateTime syncedAt() const { return m_query.updatedAt(); }
     Q_INVOKABLE void refresh();
+    // The file node a wikilink or embed's raw text in host resolves to; empty when unresolved.
+    Q_INVOKABLE QVariantMap linkTarget(const QString &host, const QString &raw) const;
 signals:
     void changed();
     void syncChanged();

@@ -146,6 +146,36 @@ int main(int argc, char **argv) {
                " folder notes, cached sync time";
 
     {
+        QueryClient queries(nullptr, *db, 32 << 20);
+        const WorkspaceStore store(queries);
+        const auto target = [&store](const QString &host, const QString &raw) {
+            const QVariantMap node = store.linkTarget(host, raw);
+            return QStringList{node.value("path").toString(), node.value("format").toString(),
+                               node.value("label").toString()};
+        };
+        const QStringList none{"", "", ""};
+        const QList<std::pair<QStringList, QStringList>> cases{
+            {target("Projects/Projects.md", "Home|Start"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Projects/Projects.md", "Home\\|Escaped"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Projects/Projects.md", "image.png|300"), {"Projects/image.png", "IMAGE_PNG", "image"}},
+            {target("Projects/Projects.md", "Diagram.excalidraw"),
+             {"Projects/Diagram.excalidraw.md", "EXCALIDRAW", "Diagram"}},
+            {target("A/Other.md", "Same"), {"A/Same.md", "MARKDOWN", "Same"}},
+            {target("Home.md", "#Local"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Home.md", "Missing"), none},
+            {target("A/Other.md", "Home|Start"), none},
+            {target("Gone.md", "Same"), none},
+        };
+        for (const auto &[actual, expected] : cases)
+            if (actual != expected) {
+                qWarning() << actual << "expected" << expected;
+                return 29;
+            }
+    }
+    qInfo() << "PASS: a link's raw text resolves from its host page to the target file; unresolved and other hosts'"
+               " links resolve to nothing";
+
+    {
         QTcpServer closed;
         closed.listen(QHostAddress::LocalHost);
         const quint16 port = closed.serverPort();

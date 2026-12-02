@@ -62,17 +62,36 @@ static QVariantMap toNode(const api::Folder &folder) {
     return node;
 }
 
-static void indexFolders(const QVariantMap &folder, QVariantMap &folders) {
+// Folders and files by path.
+static void index(const QVariantMap &folder, QVariantMap &folders, QVariantMap &files) {
     folders.insert(folder.value("path").toString(), folder);
-    for (const QVariant &child : folder.value("children").toList())
-        if (child.toMap().value("kind") == "folder") indexFolders(child.toMap(), folders);
+    for (const QVariant &child : folder.value("children").toList()) {
+        const QVariantMap node = child.toMap();
+        if (node.value("kind") == "folder") index(node, folders, files);
+        else files.insert(node.value("path").toString(), node);
+    }
+}
+
+// Host page path to {raw link text: target path, empty when unresolved}.
+static void indexLinks(const api::Folder &folder, QVariantMap &links) {
+    for (const api::Node &child : folder.children) {
+        if (const auto *page = std::get_if<api::Page>(&child)) {
+            QVariantMap targets;
+            for (const api::Link &link : page->links)
+                targets.insert(link.raw, link.target.value_or(QString()));
+            links.insert(page->path, targets);
+        } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
+            indexLinks(*subfolder, links);
+        }
+    }
 }
 
 static QVariantMap toWorkspace(const api::Workspace &workspace) {
     const QVariantMap root = toNode(workspace.root);
-    QVariantMap folders;
-    indexFolders(root, folders);
-    return {{"name", workspace.name}, {"root", root}, {"folders", folders}};
+    QVariantMap folders, files, links;
+    index(root, folders, files);
+    indexLinks(workspace.root, links);
+    return {{"name", workspace.name}, {"root", root}, {"folders", folders}, {"files", files}, {"links", links}};
 }
 
 WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(parent), m_client(client) {
@@ -100,6 +119,12 @@ WorkspaceStore::SyncState WorkspaceStore::syncState() const {
 }
 
 void WorkspaceStore::refresh() { m_client.invalidate({"workspace"}); }
+
+QVariantMap WorkspaceStore::linkTarget(const QString &host, const QString &raw) const {
+    const QVariantMap data = workspace();
+    const QString target = data.value("links").toMap().value(host).toMap().value(raw).toString();
+    return data.value("files").toMap().value(target).toMap();
+}
 
 QVariantMap WorkspaceStore::workspace() const {
     static const QVariantMap empty = toWorkspace({});
