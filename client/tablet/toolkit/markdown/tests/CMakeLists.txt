@@ -1,3 +1,8 @@
 add_executable(inline-text-test inline_text_test.cpp)
 target_link_libraries(inline-text-test PRIVATE rm::markdown)
 add_test(NAME markdown-inline COMMAND inline-text-test)
+add_executable(blocks-test blocks_test.cpp)
+target_link_libraries(blocks-test PRIVATE rm::markdown)
+target_compile_definitions(blocks-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME markdown-blocks COMMAND blocks-test)
+set_tests_properties(markdown-blocks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
