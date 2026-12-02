@@ -34,6 +34,12 @@ Rectangle {
         else if (node.path) toast.show("This file can't be opened on the tablet yet.", null)
         else toast.show("There is no page named " + destination + ".", null)
     }
+    // Opens a Base row's file.
+    function openRow(path: string) {
+        const node = screen.store.file(path)
+        if (node.format === "MARKDOWN") screen.pageOpened(node)
+        else toast.show("This file can't be opened on the tablet yet.", null)
+    }
     // Puts this page's heading with that text at the top.
     function scrollTo(heading: string) {
         const index = markdown.blocks.findIndex(block => block.kind === "heading"
@@ -101,8 +107,17 @@ Rectangle {
         visible: screen.status === "shown" || screen.status === "saved"
         blocks: query.data ?? []
         embedSource: screen.imageSources(screen.store.name)
+        components: ({ baseEmbed: baseEmbed })
         onLinkActivated: (kind, value) => {
             if (kind === "wikilink") screen.openLink(value)
+        }
+    }
+    Component {
+        id: baseEmbed
+        BaseBlock {
+            client: screen.client
+            host: screen.path
+            onRowOpened: path => screen.openRow(path)
         }
     }
     InkText {

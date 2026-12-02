@@ -121,9 +121,11 @@ WorkspaceStore::SyncState WorkspaceStore::syncState() const {
 void WorkspaceStore::refresh() { m_client.invalidate({"workspace"}); }
 
 QVariantMap WorkspaceStore::linkTarget(const QString &host, const QString &raw) const {
-    const QVariantMap data = workspace();
-    const QString target = data.value("links").toMap().value(host).toMap().value(raw).toString();
-    return data.value("files").toMap().value(target).toMap();
+    return file(workspace().value("links").toMap().value(host).toMap().value(raw).toString());
+}
+
+QVariantMap WorkspaceStore::file(const QString &path) const {
+    return workspace().value("files").toMap().value(path).toMap();
 }
 
 QVariantMap WorkspaceStore::workspace() const {

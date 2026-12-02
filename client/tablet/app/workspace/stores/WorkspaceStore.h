@@ -31,6 +31,8 @@ public:
     Q_INVOKABLE void refresh();
     // The file node a wikilink or embed's raw text in host resolves to; empty when unresolved.
     Q_INVOKABLE QVariantMap linkTarget(const QString &host, const QString &raw) const;
+    // The file node at path; empty when there is none.
+    Q_INVOKABLE QVariantMap file(const QString &path) const;
 signals:
     void changed();
     void syncChanged();
