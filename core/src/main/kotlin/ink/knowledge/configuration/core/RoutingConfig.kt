@@ -1,6 +1,7 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.controller.vault.eventsController
+import ink.knowledge.controller.workspace.viewsController
 import ink.knowledge.controller.workspace.workspaceController
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
@@ -20,6 +21,7 @@ suspend fun Application.configureRouting() {
     routing {
         get("/health") { call.respondText("ok") }
         workspaceController(state, fileService)
+        viewsController(state)
         eventsController(state)
     }
 }
