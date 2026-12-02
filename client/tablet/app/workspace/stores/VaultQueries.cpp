@@ -1,5 +1,7 @@
 #include "VaultQueries.h"
+#include "MarkdownParser.h"
 #include <QtCore/QTimer>
+#include <QtCore/QUrl>
 
 const QStringList VaultQueries::migrations{
     "CREATE TABLE response(path TEXT PRIMARY KEY, body BLOB NOT NULL,"
@@ -7,6 +9,15 @@ const QStringList VaultQueries::migrations{
     "CREATE TABLE query_cache(key TEXT PRIMARY KEY, hash TEXT, body BLOB, fetched_at TEXT);"
     "DROP TABLE response",
 };
+
+void VaultQueries::defineFiles(QueryClient &client) {
+    client.define("file", {[](const QStringList &key) {
+                               return "v1/files/" + QString::fromLatin1(QUrl::toPercentEncoding(key.value(1), "/"));
+                           },
+                           [](const QByteArray &body, QString *) {
+                               return QVariant(MarkdownParser::parse(QString::fromUtf8(body)));
+                           }});
+}
 
 void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
     auto *workspaceDelay = new QTimer(&client);

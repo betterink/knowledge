@@ -2,7 +2,7 @@ add_executable(workspace-store-test workspace_store_test.cpp ../workspace/stores
                ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
                ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h)
 target_include_directories(workspace-store-test PRIVATE ../workspace/stores)
-target_link_libraries(workspace-store-test PRIVATE rm::query rm::api Qt6::Qml)
+target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::api Qt6::Qml)
 target_compile_definitions(workspace-store-test PRIVATE FIXTURE="${PROJECT_SOURCE_DIR}/api/tests/workspace.json")
 add_test(NAME workspace-store COMMAND workspace-store-test)
 
