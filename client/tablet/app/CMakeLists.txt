@@ -6,14 +6,16 @@ qt_add_qml_module(knowledge-app
     STATIC
     PLUGIN_TARGET knowledge-app
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/KnowledgeApp
-    # Where qmllint and qmlcachegen find Ink.Design.
-    IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design
+    # Where qmllint and qmlcachegen find Ink.Design, Ink.Markdown and Ink.Query.
+    IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design ${PROJECT_BINARY_DIR}/toolkit/markdown
+        ${PROJECT_BINARY_DIR}/toolkit/query
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
-        workspace/screens/FolderView.qml)
+        workspace/screens/FolderView.qml
+        page/PageScreen.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)

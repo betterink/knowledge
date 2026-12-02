@@ -11,3 +11,8 @@ add_executable(vault-events-test vault_events_test.cpp ../workspace/stores/Vault
 target_include_directories(vault-events-test PRIVATE ../workspace/stores)
 target_link_libraries(vault-events-test PRIVATE rm::network rm::api)
 add_test(NAME vault-events COMMAND vault-events-test)
+
+add_executable(page-screen-test page_screen_test.cpp)
+target_link_libraries(page-screen-test PRIVATE knowledge-app)
+add_test(NAME page-screen COMMAND page-screen-test)
+set_tests_properties(page-screen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

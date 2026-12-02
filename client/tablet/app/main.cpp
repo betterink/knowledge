@@ -8,6 +8,7 @@
 #include <QtCore/QTemporaryDir>
 #include <QtQml/QQmlExtensionPlugin>
 #include "InkDesign.h"
+#include "InkMarkdown.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "VaultEvents.h"
@@ -16,6 +17,7 @@
 #include <memory>
 #include <optional>
 
+Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 int main(int argc, char **argv) {
@@ -30,6 +32,7 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("knowledge");
     InkDesign::install(app);
+    InkMarkdown::install();
     const bool fullscreen = app.arguments().contains("--fullscreen");
     const bool smokeTest = app.arguments().contains("--smoke-test");
     // The smoke test gets a fresh database that no other build has migrated.
@@ -49,6 +52,7 @@ int main(int argc, char **argv) {
     const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
     VaultEvents vaultEvents(http.get());
     QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
+    VaultQueries::defineFiles(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
     WorkspaceStore workspaceStore(queryClient);
     Ink::registerTypes();
@@ -56,6 +60,8 @@ int main(int argc, char **argv) {
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
+        {"queryClient", QVariant::fromValue(&queryClient)},
+        {"server", server},
         {"fullscreen", fullscreen},
     });
     QObject::connect(
