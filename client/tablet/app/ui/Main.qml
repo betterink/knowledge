@@ -12,10 +12,14 @@ Window {
     required property QueryClient queryClient
     required property string server
     required property bool fullscreen
-    // Markdown pages stack over the workspace, newest on top.
-    function openFile(node: var) {
-        if (node.format === "MARKDOWN") pages.append({ path: node.path, label: node.label })
-        else toast.show("This file can't be opened on the tablet yet.", null)
+    // Pages stack in the workspace pane; fresh clears it first.
+    function openFile(node: var, fresh: bool) {
+        if (node.format !== "MARKDOWN") {
+            toast.show("This file can't be opened on the tablet yet.", null)
+            return
+        }
+        if (fresh) pages.clear()
+        pages.append({ path: node.path, label: node.label })
     }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
@@ -32,26 +36,27 @@ Window {
         WorkspaceScreen {
             id: workspace
             anchors.fill: parent
-            visible: pages.count === 0
+            pageOpen: pages.count > 0
             store: window.workspaceStore
-            onFileOpened: node => window.openFile(node)
+            onFileOpened: node => window.openFile(node, true)
+            onFolderOpened: pages.clear()
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
-        }
-        Repeater {
-            model: ListModel {
-                id: pages
-            }
-            PageScreen {
-                required property int index
-                anchors.fill: parent
-                visible: index === pages.count - 1
-                store: window.workspaceStore
-                client: window.queryClient
-                server: window.server
-                onBack: pages.remove(index)
-                onPageOpened: node => window.openFile(node)
+            Repeater {
+                model: ListModel {
+                    id: pages
+                }
+                PageScreen {
+                    required property int index
+                    anchors.fill: parent
+                    visible: index === pages.count - 1
+                    store: window.workspaceStore
+                    client: window.queryClient
+                    server: window.server
+                    onBack: pages.remove(index)
+                    onPageOpened: node => window.openFile(node, false)
+                }
             }
         }
     }
