@@ -47,8 +47,11 @@ preview server=server_url:
 demo vault="":
     #!/usr/bin/env bash
     set -euo pipefail
-    vault="{{vault}}"
-    [ -z "$vault" ] && [ -f .env ] && vault="$(sed -n 's/^VAULT_PATH=//p' .env)"
+    vault={{quote(vault)}}
+    if [ -z "$vault" ] && [ -f .env ]; then
+        vault="$(sed -n 's/^VAULT_PATH=//p' .env | tr -d '\r')"
+        vault="${vault#[\"\']}"; vault="${vault%[\"\']}"
+    fi
     VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch ${vault:+"$vault"})"
     export VERIFY_RUN
     trap '.claude/skills/verify-core/verify.sh stop' EXIT
