@@ -68,6 +68,17 @@ bool read(Reader &, const QJsonValue &, Page &);
 bool read(Reader &, const QJsonValue &, PageReference &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
+bool read(Reader &, const QJsonValue &, Dataview &);
+bool read(Reader &, const QJsonValue &, ViewRow &);
+bool read(Reader &, const QJsonValue &, PropertyValue &);
+bool read(Reader &, const QJsonValue &, BoolValue &);
+bool read(Reader &, const QJsonValue &, DateValue &);
+bool read(Reader &, const QJsonValue &, LinkValue &);
+bool read(Reader &, const QJsonValue &, ListValue &);
+bool read(Reader &, const QJsonValue &, NullValue &);
+bool read(Reader &, const QJsonValue &, NumberValue &);
+bool read(Reader &, const QJsonValue &, TextValue &);
+bool read(Reader &, const QJsonValue &, ViewEntry &);
 template <typename T> struct IsOptional : std::false_type {};
 template <typename T> struct IsOptional<std::optional<T>> : std::true_type {};
 
@@ -257,7 +268,99 @@ bool read(Reader &r, const QJsonValue &json, VaultChange &out) {
     return field(r, object, "revision", out.revision)
         && field(r, object, "upserted", out.upserted)
         && field(r, object, "removed", out.removed)
-        && field(r, object, "folders", out.folders);
+        && field(r, object, "folders", out.folders)
+        && field(r, object, "views", out.views)
+        && field(r, object, "removedViews", out.removedViews);
+}
+
+bool read(Reader &r, const QJsonValue &json, Dataview &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "id", out.id)
+        && field(r, object, "host", out.host)
+        && field(r, object, "raw", out.raw)
+        && field(r, object, "base", out.base)
+        && field(r, object, "view", out.view)
+        && field(r, object, "columns", out.columns)
+        && field(r, object, "rows", out.rows)
+        && field(r, object, "resultHash", out.resultHash)
+        && field(r, object, "error", out.error);
+}
+
+bool read(Reader &r, const QJsonValue &json, ViewRow &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "path", out.path)
+        && field(r, object, "values", out.values)
+        && field(r, object, "group", out.group);
+}
+
+bool read(Reader &r, const QJsonValue &json, PropertyValue &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, PropertyValue &);
+    static const std::map<QString, Read> kinds{
+        {"boolValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<BoolValue>(r, json, out); }},
+        {"dateValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<DateValue>(r, json, out); }},
+        {"linkValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<LinkValue>(r, json, out); }},
+        {"listValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<ListValue>(r, json, out); }},
+        {"nullValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<NullValue>(r, json, out); }},
+        {"numberValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<NumberValue>(r, json, out); }},
+        {"textValue", [](Reader &r, const QJsonValue &json, PropertyValue &out) { return readAs<TextValue>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, BoolValue &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "value", out.value);
+}
+
+bool read(Reader &r, const QJsonValue &json, DateValue &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "value", out.value);
+}
+
+bool read(Reader &r, const QJsonValue &json, LinkValue &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "raw", out.raw);
+}
+
+bool read(Reader &r, const QJsonValue &json, ListValue &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "items", out.items);
+}
+
+bool read(Reader &r, const QJsonValue &json, NullValue &) {
+    return json.isObject() || r.fail("expected object");
+}
+
+bool read(Reader &r, const QJsonValue &json, NumberValue &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "value", out.value);
+}
+
+bool read(Reader &r, const QJsonValue &json, TextValue &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "value", out.value);
+}
+
+bool read(Reader &r, const QJsonValue &json, ViewEntry &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "id", out.id)
+        && field(r, object, "host", out.host)
+        && field(r, object, "raw", out.raw)
+        && field(r, object, "hash", out.hash);
 }
 } // namespace
 
@@ -275,4 +378,6 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
+template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
+template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 }

@@ -1,9 +1,18 @@
 package ink.knowledge.service.vault
 
+import ink.knowledge.enums.vault.FileFormat
+import ink.knowledge.enums.workspace.LinkKind
 import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
 import ink.knowledge.models.vault.VaultSnapshot
+import ink.knowledge.models.workspace.link.Link
+import ink.knowledge.models.workspace.node.Folder
+import ink.knowledge.models.workspace.node.Page
+import ink.knowledge.service.base.BaseEvaluator
+import ink.knowledge.service.base.BaseParser
+import ink.knowledge.service.page.FrontmatterParser
 import ink.knowledge.service.workspace.WorkspaceService
+import ink.knowledge.util.LinkUtils
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,24 +35,56 @@ class VaultStateService(
     /** Rescans the vault and publishes the difference, or returns null when nothing changed. */
     @Synchronized
     fun reconcile(): VaultChange? {
-        val old = current.value.index
-        val scanned = fileService.index(old)
-        val change = diff(old, scanned) ?: return null
-        current.value = snapshot(scanned.copy(revision = change.revision))
+        val old = current.value
+        val scanned = fileService.index(old.index)
+        // Views derive from files, so an unchanged scan skips rebuilding
+        if (scanned.files == old.index.files && scanned.folders == old.index.folders) return null
+        val new = snapshot(scanned.copy(revision = old.index.revision + 1))
+        val change = diff(old, new) ?: return null
+        current.value = new
         published.tryEmit(change)
         return change
     }
 
-    private fun snapshot(index: VaultIndex) = VaultSnapshot(index, workspaceService.load(index))
+    /** Builds the tree, page properties and every Base embed's result. */
+    private fun snapshot(index: VaultIndex): VaultSnapshot {
+        val workspace = workspaceService.load(index)
+        val paths = index.files.keys
+        val properties = paths.filter { FileFormat.of(it) in NOTES }.associateWith { FrontmatterParser.parse(readText(it)) }
+        val bases = paths.filter { FileFormat.of(it) == FileFormat.BASE }.associateWith { BaseParser.parse(readText(it)) }
+        val evaluator = BaseEvaluator(paths, properties, bases)
+        val views = baseEmbeds(workspace.root).map { (host, raw) -> evaluator.evaluate(host, raw) }.associateBy { it.id }
+        return VaultSnapshot(index, workspace, properties, views)
+    }
+
+    /** Host page path and raw text of every `![[*.base]]` embed. */
+    private fun baseEmbeds(folder: Folder): Set<Pair<String, String>> =
+        folder.children.flatMapTo(linkedSetOf()) { node ->
+            when (node) {
+                is Folder -> baseEmbeds(node)
+                is Page -> node.links.filter(::isBaseEmbed).map { node.path to it.raw }
+                else -> emptyList()
+            }
+        }
+
+    private fun isBaseEmbed(link: Link) = link.kind == LinkKind.EMBED && FileFormat.of(LinkUtils.linkpath(link.raw)) == FileFormat.BASE
+
+    private fun readText(path: String): String = fileService.read(path).decodeToString()
 
     private fun diff(
-        old: VaultIndex,
-        new: VaultIndex,
+        old: VaultSnapshot,
+        new: VaultSnapshot,
     ): VaultChange? {
-        val upserted = new.files.filter { (path, version) -> old.files[path] != version }
-        val removed = (old.files.keys - new.files.keys).sorted()
-        val folders = new.folders.takeIf { it != old.folders }
-        if (upserted.isEmpty() && removed.isEmpty() && folders == null) return null
-        return VaultChange(old.revision + 1, upserted, removed, folders)
+        val upserted = new.index.files.filter { (path, version) -> old.index.files[path] != version }
+        val removed = (old.index.files.keys - new.index.files.keys).sorted()
+        val folders = new.index.folders.takeIf { it != old.index.folders }
+        val views = new.views.filter { (id, view) -> old.views[id]?.resultHash != view.resultHash }.mapValues { it.value.resultHash }
+        val removedViews = (old.views.keys - new.views.keys).sorted()
+        if (upserted.isEmpty() && removed.isEmpty() && folders == null && views.isEmpty() && removedViews.isEmpty()) return null
+        return VaultChange(new.index.revision, upserted, removed, folders, views, removedViews)
+    }
+
+    private companion object {
+        val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW)
     }
 }

@@ -21,24 +21,31 @@ object LinkUtils {
             .toList()
     }
 
+    /** The vault path part of [raw], before any `#` subpath or `|` alias. */
+    fun linkpath(raw: String): String = destination(raw).substringBefore('#').trim()
+
+    /** The heading, block or Base view after `#` in [raw]. */
+    fun subpath(raw: String): String? = destination(raw).substringAfter('#', missingDelimiterValue = "").ifEmpty { null }
+
+    private fun destination(raw: String): String = raw.substringBefore('|').removeSuffix("\\")
+
     private fun toParsedLink(
         source: String,
         match: MatchResult,
     ): ParsedLink {
         val raw = match.groupValues[2]
-        val destination = raw.substringBefore('|').removeSuffix("\\")
         val alias = raw.substringAfter('|', missingDelimiterValue = "").ifEmpty { null }
         val link =
             Link(
                 source = source,
                 target = null,
                 raw = raw,
-                subpath = destination.substringAfter('#', missingDelimiterValue = "").ifEmpty { null },
+                subpath = subpath(raw),
                 alias = alias,
                 kind = if (match.groupValues[1] == "!") LinkKind.EMBED else LinkKind.LINK,
                 start = match.range.first,
                 end = match.range.last + 1,
             )
-        return ParsedLink(linkpath = destination.substringBefore('#').trim(), link = link)
+        return ParsedLink(linkpath = linkpath(raw), link = link)
     }
 }

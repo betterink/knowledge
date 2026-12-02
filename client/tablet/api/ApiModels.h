@@ -21,8 +21,20 @@ struct Page;
 struct PageReference;
 struct VaultIndex;
 struct VaultChange;
+struct Dataview;
+struct ViewRow;
+struct BoolValue;
+struct DateValue;
+struct LinkValue;
+struct ListValue;
+struct NullValue;
+struct NumberValue;
+struct TextValue;
+struct ViewEntry;
 // Selected by the "kind" field.
 using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
+// Selected by the "kind" field.
+using PropertyValue = std::variant<BoolValue, DateValue, LinkValue, ListValue, NullValue, NumberValue, TextValue>;
 
 struct Version {
     QString hash{};
@@ -107,6 +119,60 @@ struct VaultChange {
     std::map<QString, Version> upserted{};
     std::vector<QString> removed{};
     std::optional<std::vector<QString>> folders{};
+    std::map<QString, QString> views{};
+    std::vector<QString> removedViews{};
+};
+
+struct Dataview {
+    QString id{};
+    QString host{};
+    QString raw{};
+    std::optional<QString> base{};
+    std::optional<QString> view{};
+    std::vector<QString> columns{};
+    std::vector<ViewRow> rows{};
+    QString resultHash{};
+    std::optional<QString> error{};
+};
+
+struct BoolValue {
+    bool value{};
+};
+
+struct DateValue {
+    QString value{};
+};
+
+struct LinkValue {
+    QString raw{};
+};
+
+struct ListValue {
+    std::vector<PropertyValue> items{};
+};
+
+struct NullValue {
+};
+
+struct NumberValue {
+    double value{};
+};
+
+struct TextValue {
+    QString value{};
+};
+
+struct ViewRow {
+    QString path{};
+    std::map<QString, PropertyValue> values{};
+    std::optional<PropertyValue> group{};
+};
+
+struct ViewEntry {
+    QString id{};
+    QString host{};
+    QString raw{};
+    QString hash{};
 };
 
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
@@ -114,4 +180,6 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
+extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
+extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 }
