@@ -2,11 +2,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Ink.Design
 
-// Wire-schema blocks drawn one component per kind.
+// Wire-schema blocks drawn one component per kind. Hosts set blocks, or source to parse markdown text.
 ListView {
     id: markdown
     // Maps with kind, id, start and end plus the kind's fields. A new list keeps the first visible block on top.
     property var blocks: []
+    // Markdown text; setting it replaces blocks, whose offsets index into it.
+    property string source
     // Host components by kind; they add to or replace builtins. Each gets required block and view.
     property var components: ({})
     // The image URL for an embed block, or "" to show its placeholder.
@@ -49,6 +51,7 @@ ListView {
         block: modelData
         view: markdown
     }
+    onSourceChanged: markdown.blocks = MarkdownParser.parse(markdown.source)
     onBlocksChanged: {
         const top = markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
         const item = top >= 0 ? markdown.itemAtIndex(top) as BlockLoader : null

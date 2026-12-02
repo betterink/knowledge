@@ -168,8 +168,14 @@ int main(int argc, char **argv) {
               && qAbs(kept->y() - view->property("contentY").toReal() - offset) < 1,
           "replacing blocks keeps p30 at the same place on screen");
 
+    // source parses markdown into the blocks the view draws.
+    linked->setProperty("source", "# Title\n\nBody with [[Link]]");
+    const QVariantList parsed = linked->property("blocks").toList();
+    check(linked->property("count") == 2 && parsed.value(0).toMap().value("kind") == "heading",
+          "source parses into blocks");
+
     if (failures) return 1;
-    std::fprintf(stderr, "PASS: %d components load, host extension, fallback, links, top-block anchoring\n",
+    std::fprintf(stderr, "PASS: %d components load, host extension, fallback, links, anchoring, source\n",
                  int(blocks.size()));
     return 0;
 }
