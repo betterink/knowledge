@@ -6,6 +6,7 @@
 #include <QtCore/QSysInfo>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
+#include <QtQml/QQmlExtensionPlugin>
 #include "InkDesign.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
@@ -14,6 +15,8 @@
 #include "WorkspaceStore.h"
 #include <memory>
 #include <optional>
+
+Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
