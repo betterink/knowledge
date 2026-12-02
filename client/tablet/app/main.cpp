@@ -8,6 +8,7 @@
 #include "InkDesign.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
+#include "VaultEvents.h"
 #include "WorkspaceStore.h"
 #include <memory>
 
@@ -36,7 +37,8 @@ int main(int argc, char **argv) {
     qInfo().noquote() << "Database:" << databasePath;
     const QString server = qEnvironmentVariable("KNOWLEDGE_SERVER");
     const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
-    WorkspaceStore workspaceStore(*database, http.get());
+    VaultEvents vaultEvents(http.get());
+    WorkspaceStore workspaceStore(*database, http.get(), vaultEvents);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;

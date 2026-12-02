@@ -82,7 +82,9 @@ struct LiveServer {
         });
     }
     void change(int revision) {
-        streams.last()->write("event: change\r\nid: " + QByteArray::number(revision) + "\r\ndata: {}\r\n\r\n");
+        const QByteArray id = QByteArray::number(revision);
+        streams.last()->write("event: change\r\ndata: {\"revision\":" + id
+                              + ",\"upserted\":{},\"removed\":[],\"folders\":null}\r\nid: " + id + "\r\n\r\n");
     }
 };
 
@@ -102,9 +104,10 @@ int main(int argc, char **argv) {
     if (!db->exec("INSERT INTO response(path, body, fetched_at) VALUES(?, ?, ?)",
                   {"v1/workspace", workspace, "2026-11-30 11:02:00"}))
         return 2;
+    VaultEvents idle(nullptr);
 
     {
-        const WorkspaceStore store(*db, nullptr);
+        const WorkspaceStore store(*db, nullptr, idle);
         // Read through the properties QML binds to.
         if (store.property("name") != "vault-20261127-160605-98622") return 3;
         const QVariantMap root = store.property("root").toMap();
@@ -147,7 +150,8 @@ int main(int argc, char **argv) {
         const quint16 port = closed.serverPort();
         closed.close();
         HttpClient offline(QUrl(QString("http://127.0.0.1:%1/").arg(port)));
-        WorkspaceStore store(*db, &offline);
+        VaultEvents events(&offline);
+        WorkspaceStore store(*db, &offline, events);
         if (syncState(store) != SyncState::Syncing) return 12;
         QStringList reasons;
         QObject::connect(&store, &WorkspaceStore::refreshFailed,
@@ -167,7 +171,8 @@ int main(int argc, char **argv) {
         serve(server, QByteArray(workspace).replace("vault-20261127-160605-98622", "Renamed vault"));
         HttpClient client(QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())));
         const QDateTime before = QDateTime::currentDateTimeUtc();
-        WorkspaceStore store(*db, &client);
+        VaultEvents events(&client);
+        WorkspaceStore store(*db, &client, events);
         int failures = 0;
         QObject::connect(&store, &WorkspaceStore::refreshFailed, [&failures] { ++failures; });
         if (!waitFor(store, &WorkspaceStore::syncChanged)) return 16;
@@ -177,7 +182,7 @@ int main(int argc, char **argv) {
             qWarning() << failures << syncState(store) << syncedAt(store);
             return 17;
         }
-        const WorkspaceStore reopened(*db, nullptr);
+        const WorkspaceStore reopened(*db, nullptr, idle);
         if (reopened.property("name") != "Renamed vault" || syncState(reopened) != SyncState::Cached
             || syncedAt(reopened) < before.addSecs(-1) || syncedAt(reopened) > after) {
             qWarning() << syncedAt(reopened) << before << after;
@@ -192,7 +197,8 @@ int main(int argc, char **argv) {
         if (!live.server.listen(QHostAddress::LocalHost)) return 23;
         live.start();
         HttpClient client(QUrl(QString("http://127.0.0.1:%1/").arg(live.server.serverPort())));
-        WorkspaceStore store(*db, &client);
+        VaultEvents events(&client);
+        WorkspaceStore store(*db, &client, events);
         int redraws = 0;
         QObject::connect(&store, &WorkspaceStore::changed, [&redraws] { ++redraws; });
         // Startup fetch, then a fetch on ready so changes before the subscription are not missed.
@@ -218,7 +224,7 @@ int main(int argc, char **argv) {
                " a closed stream reconnects and refetches";
 
     if (!db->exec("DELETE FROM response")) return 19;
-    const WorkspaceStore empty(*db, nullptr);
+    const WorkspaceStore empty(*db, nullptr, idle);
     if (syncState(empty) != SyncState::NotSynced || syncedAt(empty).isValid()
         || !empty.property("root").toMap().value("children").toList().isEmpty())
         return 20;
@@ -227,7 +233,7 @@ int main(int argc, char **argv) {
     if (!db->exec("INSERT INTO response(path, body, fetched_at) VALUES(?, ?, ?)",
                   {"v1/workspace", workspace, "2026-03-08 02:30:00"}))
         return 21;
-    const WorkspaceStore gap(*db, nullptr);
+    const WorkspaceStore gap(*db, nullptr, idle);
     if (syncedAt(gap) != QDateTime(QDate(2026, 3, 8), QTime(2, 30), QTimeZone::UTC)) {
         qWarning() << syncedAt(gap);
         return 22;

@@ -2,6 +2,7 @@
 #include "ApiModels.h"
 #include "Database.h"
 #include "HttpClient.h"
+#include "VaultEvents.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QObject>
 #include <QtCore/QTimer>
@@ -26,7 +27,7 @@ public:
     enum class SyncState { NotSynced, Cached, Syncing, Synced, Offline };
     Q_ENUM(SyncState)
     static const QStringList migrations;
-    WorkspaceStore(Database &db, HttpClient *http, QObject *parent = nullptr);
+    WorkspaceStore(Database &db, HttpClient *http, VaultEvents &events, QObject *parent = nullptr);
     QString name() const { return m_workspace ? m_workspace->name : QString(); }
     QVariantMap root() const { return m_root; }
     QVariantMap folders() const { return m_folders; }
@@ -38,7 +39,6 @@ signals:
     void syncChanged();
     void refreshFailed(const QString &reason);
 private:
-    void listen();
     void show(std::optional<api::Workspace> workspace);
     void setSync(SyncState state, const QDateTime &syncedAt);
     Database &m_db;
@@ -51,6 +51,4 @@ private:
     QDateTime m_syncedAt;
     quint64 m_refreshGeneration = 0;
     QTimer m_changeDelay; // Folds a burst of vault changes into one refresh.
-    QTimer m_reconnect;
-    int m_reconnectMs = 1000;
 };

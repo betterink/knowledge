@@ -4,8 +4,6 @@
 #include <QtCore/QTimeZone>
 
 static const QString path = "v1/workspace";
-static const QString eventsPath = "v1/events";
-static constexpr int maxReconnectMs = 60000;
 
 template <class... Visitors> struct Overloaded : Visitors... {
     using Visitors::operator()...;
@@ -82,7 +80,7 @@ static QDateTime fromSqlite(const QString &timestamp) {
     return QDateTime::fromString(timestamp + "Z", "yyyy-MM-dd HH:mm:sst");
 }
 
-WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, QObject *parent)
+WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, VaultEvents &events, QObject *parent)
     : QObject(parent), m_db(db), m_http(http) {
     const auto rows = m_db.query("SELECT body, fetched_at FROM response WHERE path = ?", {path});
     QString error;
@@ -95,33 +93,15 @@ WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, QObject *parent)
     m_changeDelay.setSingleShot(true);
     m_changeDelay.setInterval(300);
     connect(&m_changeDelay, &QTimer::timeout, this, &WorkspaceStore::refresh);
-    m_reconnect.setSingleShot(true);
-    connect(&m_reconnect, &QTimer::timeout, this, &WorkspaceStore::listen);
+    connect(&events, &VaultEvents::ready, this, [this] {
+        // Changes since the last fetch are unknown, so fetch again.
+        m_changeDelay.stop();
+        refresh();
+    });
+    connect(&events, &VaultEvents::changed, this, [this] {
+        if (!m_changeDelay.isActive()) m_changeDelay.start();
+    });
     refresh();
-    listen();
-}
-
-void WorkspaceStore::listen() {
-    if (!m_http) return;
-    m_http->stream(
-        eventsPath, this,
-        [this](const ServerEvent &event) {
-            if (event.type == "ready") {
-                // Changes since the last fetch are unknown, so fetch again.
-                m_reconnectMs = 1000;
-                m_changeDelay.stop();
-                refresh();
-            } else if (event.type == "change" && !m_changeDelay.isActive()) {
-                m_changeDelay.start();
-            }
-        },
-        [this](const QString &error) {
-            qWarning().noquote() << QString("Workspace events closed (%1), retrying in %2 ms")
-                                        .arg(error.isEmpty() ? "by server" : error)
-                                        .arg(m_reconnectMs);
-            m_reconnect.start(m_reconnectMs);
-            m_reconnectMs = std::min(m_reconnectMs * 2, maxReconnectMs);
-        });
 }
 
 void WorkspaceStore::refresh() {
