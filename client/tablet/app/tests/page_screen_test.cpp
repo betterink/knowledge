@@ -125,7 +125,9 @@ struct FakeVault {
         const QByteArray data = QJsonDocument(QJsonObject{{"revision", revision},
                                                           {"upserted", upserted},
                                                           {"removed", removed},
-                                                          {"folders", QJsonValue()}})
+                                                          {"folders", QJsonValue()},
+                                                          {"views", QJsonObject()},
+                                                          {"removedViews", QJsonArray()}})
                                     .toJson(QJsonDocument::Compact);
         streams.last()->write("event: change\r\ndata: " + data + "\r\nid: " + QByteArray::number(revision)
                               + "\r\n\r\n");

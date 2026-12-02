@@ -84,8 +84,10 @@ struct LiveServer {
     }
     void change(int revision) {
         const QByteArray id = QByteArray::number(revision);
-        streams.last()->write("event: change\r\ndata: {\"revision\":" + id
-                              + ",\"upserted\":{},\"removed\":[],\"folders\":null}\r\nid: " + id + "\r\n\r\n");
+        streams.last()->write(
+            "event: change\r\ndata: {\"revision\":" + id
+            + ",\"upserted\":{},\"removed\":[],\"folders\":null,\"views\":{},\"removedViews\":[]}\r\nid: " + id
+            + "\r\n\r\n");
     }
 };
 

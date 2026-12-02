@@ -53,7 +53,8 @@ int main(int argc, char **argv) {
         live.scripts = {
             ": heartbeat\r\n\r\nevent: ready\r\ndata: 7\r\nid: 7\r\n\r\n"
             "event: change\r\ndata: {\"revision\":8,\"upserted\":{\"A/New.md\":{\"hash\":\"7aa7a535\",\"size\":4,"
-            "\"modified\":1796181460085}},\"removed\":[\"B/Same.md\"],\"folders\":[\"A\",\"C\"]}\r\nid: 8\r\n\r\n"
+            "\"modified\":1796181460085}},\"removed\":[\"B/Same.md\"],\"folders\":[\"A\",\"C\"],"
+            "\"views\":{\"v1\":\"h1\"},\"removedViews\":[\"v2\"]}\r\nid: 8\r\n\r\n"
             "event: change\r\ndata: {\"revision\":\"nine\"}\r\nid: 9\r\n\r\n"};
         if (!live.server.listen(QHostAddress::LocalHost)) return 1;
         live.start();
@@ -72,8 +73,9 @@ int main(int argc, char **argv) {
         if (!parsed || parsed->revision != 8 || parsed->upserted.size() != 1
             || parsed->upserted.at("A/New.md").hash != "7aa7a535" || parsed->upserted.at("A/New.md").size != 4
             || parsed->upserted.at("A/New.md").modified != 1796181460085
-            || parsed->removed != std::vector<QString>{"B/Same.md"}
-            || parsed->folders != std::vector<QString>{"A", "C"})
+            || parsed->removed != std::vector<QString>{"B/Same.md"} || parsed->folders != std::vector<QString>{"A", "C"}
+            || parsed->views != std::map<QString, QString>{{"v1", "h1"}}
+            || parsed->removedViews != std::vector<QString>{"v2"})
             return 3;
         if (changes.last() || warnings != 1) {
             qWarning() << "unreadable change parsed or not logged once:" << warnings;
