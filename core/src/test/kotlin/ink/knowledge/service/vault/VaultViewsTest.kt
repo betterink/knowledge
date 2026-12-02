@@ -14,7 +14,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** Each refresh case re-evaluates Home.md's `![[Notes.base#Table]]` in the same revision as the file change. */
+/** Refresh cases for Home.md's `![[Notes.base#Table]]`. */
 class VaultViewsTest {
     private val root = VaultFactory.create()
     private val state = FileService(VaultFactory.properties(root)).let { VaultStateService(it, WorkspaceService(it)) }
@@ -23,7 +23,7 @@ class VaultViewsTest {
         state.snapshot.value.views.values
             .single { it.host == "Home.md" && it.raw == "Notes.base#Table" }
 
-    /** Applies [edit], reconciles, and returns the new row paths after checking the published hash. */
+    /** Applies [edit], checks the published hash, returns row paths. */
     private fun refresh(edit: () -> Unit): List<String> {
         val before = table()
         edit()

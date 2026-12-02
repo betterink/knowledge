@@ -1,6 +1,6 @@
 package ink.knowledge.models.base
 
-/** A value a Base expression produces while it is evaluated. */
+/** A runtime value of a Base expression. */
 sealed interface Value {
     data class Text(
         val value: String,

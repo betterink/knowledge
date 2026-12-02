@@ -20,9 +20,9 @@ import ink.knowledge.models.base.Value
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-/** Reads a `.base` file into typed views. Never throws: unsupported syntax becomes an error value. */
+/** Reads a `.base` file into views; unsupported syntax becomes an error. */
 object BaseParser {
-    // Ignores keys outside the subset, such as columnSize and properties
+    // Ignores keys outside the subset, such as columnSize
     private val yaml = Yaml(configuration = YamlConfiguration(strictMode = false))
     private val always = Expr.Literal(Value.Bool(true))
 
@@ -61,7 +61,7 @@ object BaseParser {
         }
     }
 
-    /** A filter is an expression string or a single `and`, `or` or `not` list; an empty list matches everything. */
+    /** An expression, or one `and`/`or`/`not` list; empty lists match all. */
     private fun filter(node: YamlNode): Expr =
         when (node) {
             is YamlScalar -> {

@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** Reads the operator's real vault, `~/docs`, without writing to it. Skipped when it is absent. */
+/** Reads `~/docs` read-only; skipped when absent. */
 class DocsVaultBasesTest {
     private val docs = Path.of(System.getProperty("user.home"), "docs")
 

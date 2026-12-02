@@ -1,6 +1,6 @@
 package ink.knowledge.models.base
 
-/** A `.base` file read into its views, or why it could not be read. */
+/** A parsed `.base` file, or why it failed to parse. */
 sealed interface BaseDefinition {
     data class Valid(
         val views: List<BaseView>,
@@ -16,7 +16,7 @@ sealed interface BaseView {
     val name: String
 }
 
-/** A table view with the Base filters already joined into [filter]. */
+/** A table view; [filter] includes the Base-level filters. */
 data class TableView(
     override val name: String,
     val filter: Expr,
@@ -32,7 +32,7 @@ data class UnsupportedView(
     val error: String,
 ) : BaseView
 
-/** One `order` entry; [key] is the text as written in the `.base` file. */
+/** One `order` entry; [key] is its text as written. */
 data class Column(
     val key: String,
     val expr: Expr,
@@ -43,7 +43,7 @@ data class SortKey(
     val descending: Boolean,
 )
 
-/** `groupBy`, and `groupOrder` when present: only those groups are shown, in that order. */
+/** `groupBy`; a non-null [order] shows only those groups, in order. */
 data class Grouping(
     val key: SortKey,
     val order: List<String>?,

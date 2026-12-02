@@ -3,7 +3,7 @@ package ink.knowledge.models.base
 import ink.knowledge.models.page.PropertyValue
 import kotlinx.serialization.Serializable
 
-/** One Base embed evaluated against the vault: the rows its host page shows. */
+/** One Base embed evaluated against the vault. */
 @Serializable
 data class Dataview(
     val id: String, // hex SHA-256 of host + "\n" + raw
@@ -24,7 +24,7 @@ data class ViewRow(
     val group: PropertyValue?, // groupBy value, null without groupBy
 )
 
-/** A `/v1/views` entry: the view id the tablet finds by host page and embed text. */
+/** A `/v1/views` entry; the tablet finds ids by host and raw. */
 @Serializable
 data class ViewEntry(
     val id: String,

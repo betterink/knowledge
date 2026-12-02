@@ -75,7 +75,7 @@ class CppModelGenerator(
 
     private fun subtypes(sealed: SerialDescriptor) = sealed.getElementDescriptor(1).elementDescriptors.toList()
 
-    /** A class or a field-less object, such as a `data object` kind. */
+    /** A class, or a field-less `data object` kind. */
     private fun isStruct(descriptor: SerialDescriptor) = descriptor.kind == StructureKind.CLASS || descriptor.kind == StructureKind.OBJECT
 
     private fun cppType(descriptor: SerialDescriptor): String {

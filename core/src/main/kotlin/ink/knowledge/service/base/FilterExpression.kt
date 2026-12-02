@@ -92,7 +92,7 @@ object FilterExpression {
                 else -> Expr.NoteProperty(Subject.ROW, name)
             }
 
-        /** `this` alone is the embedding page; `this.x` and `this["x"]` read its properties. */
+        /** `this` is the host page; `this.x` reads its properties. */
         private fun self(): Expr {
             if (peek('[')) return Expr.NoteProperty(Subject.THIS, key())
             if (!accept(".")) return Expr.FileOf(Subject.THIS)

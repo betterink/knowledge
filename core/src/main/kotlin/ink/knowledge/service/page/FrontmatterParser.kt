@@ -17,7 +17,7 @@ import ink.knowledge.models.page.PropertyValue
 import ink.knowledge.models.page.TextValue
 import kotlinx.serialization.SerializationException
 
-/** Reads a page's YAML frontmatter into typed properties; invalid YAML has none. */
+/** Typed frontmatter properties; invalid YAML yields none. */
 object FrontmatterParser {
     private val number = Regex("""[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?""")
     private val date = Regex("""\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?""")

@@ -47,7 +47,7 @@ sealed interface Expr {
     ) : Expr
 }
 
-/** Whose file an expression reads: the row being filtered, or the embedding page. */
+/** Whose file an expression reads: the row or the embedding page. */
 enum class Subject { ROW, THIS }
 
 enum class FileField(

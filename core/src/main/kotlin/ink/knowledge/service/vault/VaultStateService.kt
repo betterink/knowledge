@@ -37,7 +37,7 @@ class VaultStateService(
     fun reconcile(): VaultChange? {
         val old = current.value
         val scanned = fileService.index(old.index)
-        // Views read only files, so an unchanged scan skips the rebuild
+        // Views derive from files, so an unchanged scan skips rebuilding
         if (scanned.files == old.index.files && scanned.folders == old.index.folders) return null
         val new = snapshot(scanned.copy(revision = old.index.revision + 1))
         val change = diff(old, new) ?: return null

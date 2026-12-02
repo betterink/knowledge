@@ -24,10 +24,7 @@ import ink.knowledge.service.workspace.LinkResolverService
 import ink.knowledge.util.LinkUtils
 import java.security.MessageDigest
 
-/**
- * Evaluates Base embeds against one vault snapshot.
- * Every file is a candidate row; [properties] holds each page's frontmatter and [bases] each parsed `.base` file.
- */
+/** Evaluates Base embeds; every vault file is a candidate row. */
 class BaseEvaluator(
     files: Collection<String>,
     private val properties: Map<String, Map<String, PropertyValue>>,
@@ -90,13 +87,16 @@ class BaseEvaluator(
                     val scope = Scope(path, host)
                     Row(path, grouping?.let { eval(it.key.expr, scope) } ?: Value.Null, view.sort.map { eval(it.expr, scope) })
                 }.filter { row -> grouping?.order?.contains(display(row.group)) ?: true }
-        var order: Comparator<Row> =
+        val byGroup: Comparator<Row> =
             when {
                 grouping == null -> Comparator { _, _ -> 0 }
                 grouping.order != null -> compareBy { grouping.order.indexOf(display(it.group)) }
                 else -> Comparator { a, b -> compareKeys(a.group, b.group, grouping.key.descending) }
             }
-        view.sort.forEachIndexed { i, key -> order = order.then { a, b -> compareKeys(a.sort[i], b.sort[i], key.descending) } }
+        val order =
+            view.sort.withIndex().fold(byGroup) { order, (i, key) ->
+                order.then { a, b -> compareKeys(a.sort[i], b.sort[i], key.descending) }
+            }
         return rows
             .sortedWith(order.thenBy { it.path })
             .take(view.limit ?: rows.size)
@@ -232,7 +232,7 @@ class BaseEvaluator(
             else -> null
         }
 
-    /** Orders numbers, booleans and text or dates; null when the two cannot be compared. */
+    /** Orders like values; null when they cannot be compared. */
     private fun compare(
         a: Value,
         b: Value,
@@ -284,7 +284,7 @@ class BaseEvaluator(
             FileField.TAGS -> Value.List(tags(path).map(Value::Text))
         }
 
-    /** Frontmatter `tags`, without `#`. Inline body tags are not indexed. */
+    /** Frontmatter `tags` without `#`; inline tags are not read. */
     private fun tags(path: String): List<String> {
         val texts =
             when (val tags = properties[path]?.get("tags")) {
@@ -312,7 +312,7 @@ class BaseEvaluator(
         return wanted.isEmpty() || parent == wanted || parent.startsWith("$wanted/")
     }
 
-    /** Reads a frontmatter value; links resolve from the page that holds them. */
+    /** Links resolve from the page that holds them. */
     private fun value(
         property: PropertyValue,
         source: String,
