@@ -1,6 +1,7 @@
 package ink.knowledge.codegen
 
 import ink.knowledge.configuration.core.ApiJson
+import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
 import ink.knowledge.models.workspace.Workspace
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -16,7 +17,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /** Response bodies the tablet parses. Add a root when a route returns a new type. */
-val clientRoots: List<KSerializer<*>> = listOf(Workspace.serializer(), VaultIndex.serializer())
+val clientRoots: List<KSerializer<*>> = listOf(Workspace.serializer(), VaultIndex.serializer(), VaultChange.serializer())
 
 const val HEADER = "ApiModels.h"
 const val SOURCE = "ApiModels.cpp"

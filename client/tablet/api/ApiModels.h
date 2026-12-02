@@ -20,6 +20,7 @@ struct Link;
 struct Page;
 struct PageReference;
 struct VaultIndex;
+struct VaultChange;
 // Selected by the "kind" field.
 using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
 
@@ -101,8 +102,16 @@ struct VaultIndex {
     qint64 revision{};
 };
 
+struct VaultChange {
+    qint64 revision{};
+    std::map<QString, Version> upserted{};
+    std::vector<QString> removed{};
+    std::optional<std::vector<QString>> folders{};
+};
+
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
+extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 }

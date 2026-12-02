@@ -67,6 +67,7 @@ bool read(Reader &, const QJsonValue &, LinkKind &);
 bool read(Reader &, const QJsonValue &, Page &);
 bool read(Reader &, const QJsonValue &, PageReference &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
+bool read(Reader &, const QJsonValue &, VaultChange &);
 template <typename T> struct IsOptional : std::false_type {};
 template <typename T> struct IsOptional<std::optional<T>> : std::true_type {};
 
@@ -249,6 +250,15 @@ bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
         && field(r, object, "files", out.files)
         && field(r, object, "revision", out.revision);
 }
+
+bool read(Reader &r, const QJsonValue &json, VaultChange &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "revision", out.revision)
+        && field(r, object, "upserted", out.upserted)
+        && field(r, object, "removed", out.removed)
+        && field(r, object, "folders", out.folders);
+}
 } // namespace
 
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error) {
@@ -264,4 +274,5 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
 }
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
+template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 }
