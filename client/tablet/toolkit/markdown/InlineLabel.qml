@@ -7,11 +7,13 @@ Text {
     required property var inlines
     required property MarkdownView view
     property string variant: "body"
+    readonly property var formatted: InlineText.format(label.inlines, Tokens.type.meta.family, Tokens.wash,
+                                                       label.linkColor)
     color: Tokens.ink
     linkColor: Tokens.ink2
     font: Tokens.font(label.variant)
     wrapMode: Text.Wrap
-    textFormat: Text.StyledText
-    text: InlineText.styledText(label.inlines)
+    textFormat: label.formatted.rich ? Text.RichText : Text.StyledText
+    text: label.formatted.text
     onLinkActivated: href => label.view.openLink(href)
 }

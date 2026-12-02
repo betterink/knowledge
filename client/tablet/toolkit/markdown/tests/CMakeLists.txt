@@ -1,6 +1,7 @@
 add_executable(inline-text-test inline_text_test.cpp)
 target_link_libraries(inline-text-test PRIVATE rm::markdown)
 add_test(NAME markdown-inline COMMAND inline-text-test)
+set_tests_properties(markdown-inline PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_executable(parser-test parser_test.cpp)
 target_link_libraries(parser-test PRIVATE rm::markdown)
 target_compile_definitions(parser-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")

@@ -1,28 +1,40 @@
 #include "InlineText.h"
 #include <QtCore/QUrl>
+#include <algorithm>
 #include <utility>
 
 using namespace Qt::StringLiterals;
 
 namespace {
-// StyledText has no background or font family, so HIGHLIGHT underlines and code spans use <tt>.
-const std::pair<QString, QString> markTags[] = {
-    {u"STRONG"_s, u"b"_s}, {u"EMPHASIS"_s, u"i"_s}, {u"STRIKE"_s, u"s"_s}, {u"HIGHLIGHT"_s, u"u"_s}};
+const std::pair<QString, QString> markTags[] = {{u"STRONG"_s, u"b"_s}, {u"EMPHASIS"_s, u"i"_s}, {u"STRIKE"_s, u"s"_s}};
 
 QString encoded(const QString &value) { return QString::fromLatin1(QUrl::toPercentEncoding(value)); }
 
-QString anchor(const QString &href, const QString &label) {
-    return "<a href=\""_L1 + href + "\">"_L1 + label.toHtmlEscaped() + "</a>"_L1;
+QString span(const QString &style, const QString &content) {
+    return "<span style=\""_L1 + style + "\">"_L1 + content + "</span>"_L1;
+}
+
+// Text.StyledText has no font family or background.
+bool needsRichText(const QVariant &value) {
+    const QVariantMap in = value.toMap();
+    return in.value(u"kind"_s) == "codeSpan"_L1 || in.value(u"marks"_s).toStringList().contains(u"HIGHLIGHT"_s);
 }
 } // namespace
 
-QString InlineText::styledText(const QVariantList &inlines) {
+QVariantMap InlineText::format(const QVariantList &inlines, const QString &mono, const QColor &highlight,
+                               const QColor &link) {
+    const bool rich = std::any_of(inlines.begin(), inlines.end(), needsRichText);
+    // Text.RichText ignores Text.linkColor.
+    const QString linkStyle = rich ? " style=\"color:"_L1 + link.name() + '"' : QString();
+    const auto anchor = [&linkStyle](const QString &href, const QString &label) {
+        return "<a href=\""_L1 + href + '"' + linkStyle + '>' + label.toHtmlEscaped() + "</a>"_L1;
+    };
     QString out;
     for (const QVariant &value : inlines) {
         const QVariantMap in = value.toMap();
         const QString kind = in.value(u"kind"_s).toString();
         if (kind == "codeSpan"_L1) {
-            out += "<tt>"_L1 + in.value(u"text"_s).toString().toHtmlEscaped() + "</tt>"_L1;
+            out += span("font-family:'"_L1 + mono + '\'', in.value(u"text"_s).toString().toHtmlEscaped());
         } else if (kind == "wikilink"_L1) {
             const QString raw = in.value(u"raw"_s).toString();
             const QString alias = in.value(u"alias"_s).toString();
@@ -45,10 +57,13 @@ QString InlineText::styledText(const QVariantList &inlines) {
                     open += '<' + tag + '>';
                     close.prepend("</"_L1 + tag + '>');
                 }
-            out += open + in.value(u"text"_s).toString().toHtmlEscaped() + close;
+            const QString text = in.value(u"text"_s).toString().toHtmlEscaped();
+            out += open
+                   + (marks.contains(u"HIGHLIGHT"_s) ? span("background-color:"_L1 + highlight.name(), text) : text)
+                   + close;
         }
     }
-    return out;
+    return {{u"text"_s, out}, {u"rich"_s, rich}};
 }
 
 QVariantMap InlineText::link(const QString &href) {
