@@ -53,6 +53,7 @@ int main(int argc, char **argv) {
     VaultEvents vaultEvents(http.get());
     QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);
+    VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
     WorkspaceStore workspaceStore(queryClient);
     Ink::registerTypes();

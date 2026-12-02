@@ -1,5 +1,6 @@
 #include "VaultQueries.h"
 #include "MarkdownParser.h"
+#include <QtCore/QLocale>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 
@@ -16,6 +17,68 @@ void VaultQueries::defineFiles(QueryClient &client) {
                            },
                            [](const QByteArray &body, QString *) {
                                return QVariant(MarkdownParser::parse(QString::fromUtf8(body)));
+                           }});
+}
+
+static QString text(const api::PropertyValue &value);
+static QString text(const api::TextValue &value) { return value.value; }
+static QString text(const api::NumberValue &value) {
+    return QString::number(value.value, 'f', QLocale::FloatingPointShortest);
+}
+static QString text(const api::BoolValue &value) { return value.value ? "Yes" : "No"; }
+static QString text(const api::DateValue &value) { return value.value; }
+// [[target|alias]] shows its alias, else the target as written.
+static QString text(const api::LinkValue &value) { return value.raw.section('|', -1); }
+static QString text(const api::ListValue &value) {
+    QStringList items;
+    for (const api::PropertyValue &item : value.items)
+        items << text(item);
+    return items.join(", ");
+}
+static QString text(const api::NullValue &) { return {}; }
+static QString text(const api::PropertyValue &value) {
+    return std::visit([](const auto &kind) { return text(kind); }, value);
+}
+
+static QVariantMap toTable(const api::Dataview &view) {
+    QVariantList columns;
+    for (const QString &column : view.columns)
+        columns << (column.startsWith("note.") ? column.mid(5) : column);
+    QList<std::pair<QString, QVariantList>> groups;
+    for (const api::ViewRow &row : view.rows) {
+        QVariantList cells;
+        for (const QString &column : view.columns) {
+            const auto value = row.values.find(column);
+            cells << (value == row.values.end() ? QString() : text(value->second));
+        }
+        const QString title = row.group ? text(*row.group) : QString();
+        if (groups.isEmpty() || groups.last().first != title) groups.append({title, {}});
+        groups.last().second << QVariantMap{{"path", row.path}, {"cells", cells}};
+    }
+    QVariantList sections;
+    for (const auto &[title, rows] : groups)
+        sections << QVariantMap{{"title", title}, {"rows", rows}};
+    const bool grouped = !view.rows.empty() && view.rows.front().group.has_value();
+    return {{"columns", columns}, {"grouped", grouped}, {"groups", sections}, {"error", view.error.value_or("")}};
+}
+
+void VaultQueries::defineViews(QueryClient &client) {
+    client.define("views", {[](const QStringList &) { return QString("v1/views"); },
+                            [](const QByteArray &body, QString *error) {
+                                const auto entries = api::parse<std::vector<api::ViewEntry>>(body, error);
+                                if (!entries) return QVariant();
+                                QVariantMap hosts;
+                                for (const api::ViewEntry &entry : *entries) {
+                                    QVariantMap ids = hosts.value(entry.host).toMap();
+                                    ids.insert(entry.raw, entry.id);
+                                    hosts.insert(entry.host, ids);
+                                }
+                                return QVariant(hosts);
+                            }});
+    client.define("view", {[](const QStringList &key) { return "v1/views/" + key.value(1); },
+                           [](const QByteArray &body, QString *error) {
+                               const auto view = api::parse<api::Dataview>(body, error);
+                               return view ? QVariant(toTable(*view)) : QVariant();
                            }});
 }
 
@@ -37,6 +100,11 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
                              client.setVersion({"file", path}, version.hash);
                          for (const QString &path : change->removed)
                              client.invalidate({"file", path});
+                         for (const auto &[id, hash] : change->views)
+                             client.setVersion({"view", id}, hash);
+                         for (const QString &id : change->removedViews)
+                             client.invalidate({"view", id});
+                         if (!change->views.empty() || !change->removedViews.empty()) client.invalidate({"views"});
                          if (!workspaceDelay->isActive()) workspaceDelay->start();
                      });
 }

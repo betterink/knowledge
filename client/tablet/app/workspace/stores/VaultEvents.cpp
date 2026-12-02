@@ -23,10 +23,13 @@ void VaultEvents::listen() {
                 const auto change = api::parse<api::VaultChange>(event.data, &error);
                 if (!change) qWarning().noquote() << "Vault change unreadable:" << error;
                 else
-                    qInfo().noquote() << QString("Vault change at revision %1: %2 upserted, %3 removed")
+                    qInfo().noquote() << QString("Vault change at revision %1: %2 upserted, %3 removed, %4 views, "
+                                                 "%5 removed views")
                                              .arg(change->revision)
                                              .arg(change->upserted.size())
-                                             .arg(change->removed.size());
+                                             .arg(change->removed.size())
+                                             .arg(change->views.size())
+                                             .arg(change->removedViews.size());
                 emit changed(change);
             }
         },
