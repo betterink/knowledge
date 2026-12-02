@@ -5,6 +5,7 @@
 #include <QtCore/QDebug>
 #include <QtCore/QSysInfo>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTemporaryDir>
 #include "InkDesign.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
@@ -12,6 +13,7 @@
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <memory>
+#include <optional>
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
@@ -27,8 +29,12 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     const bool fullscreen = app.arguments().contains("--fullscreen");
     const bool smokeTest = app.arguments().contains("--smoke-test");
-    QStandardPaths::setTestModeEnabled(smokeTest);
-    const QString databasePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/knowledge.db";
+    // The smoke test gets a fresh database that no other build has migrated.
+    std::optional<QTemporaryDir> smokeData;
+    if (smokeTest) smokeData.emplace();
+    const QString dataPath =
+        smokeData ? smokeData->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString databasePath = dataPath + "/knowledge.db";
     QString error;
     const auto database = Database::open(databasePath, VaultQueries::migrations, &error);
     if (!database) {
