@@ -40,10 +40,16 @@ static QString text(const api::PropertyValue &value) {
     return std::visit([](const auto &kind) { return text(kind); }, value);
 }
 
+// note.status and note["module type"] show as the property name.
+static QString header(const QString &column) {
+    if (column.startsWith("note[\"") && column.endsWith("\"]")) return column.mid(6, column.size() - 8);
+    return column.startsWith("note.") ? column.mid(5) : column;
+}
+
 static QVariantMap toTable(const api::Dataview &view) {
     QVariantList columns;
     for (const QString &column : view.columns)
-        columns << (column.startsWith("note.") ? column.mid(5) : column);
+        columns << header(column);
     QList<std::pair<QString, QVariantList>> groups;
     for (const api::ViewRow &row : view.rows) {
         QVariantList cells;

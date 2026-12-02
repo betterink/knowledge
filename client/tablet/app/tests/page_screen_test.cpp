@@ -174,7 +174,7 @@ static QJsonObject version(const QByteArray &body) {
 
 static QJsonObject value(const QString &kind, const QJsonValue &value) { return {{"kind", kind}, {"value", value}}; }
 
-// A row of the board's view: its file name and status, in group (null without groupBy).
+// A row of the board's view: its file name and status, no module type, in group (null without groupBy).
 static QJsonObject row(const QString &path, const QJsonObject &status, const QJsonValue &group = QJsonValue()) {
     return {{"path", path},
             {"values", QJsonObject{{"file.name", value("textValue", path.section('/', -1))}, {"note.status", status}}},
@@ -183,9 +183,12 @@ static QJsonObject row(const QString &path, const QJsonObject &status, const QJs
 
 // Board's ![[Tasks.base]] view; resultHash covers the other fields, as in core.
 static QJsonObject dataview(const QJsonArray &rows, const QJsonValue &error = QJsonValue()) {
-    QJsonObject view{{"id", viewId},         {"host", boardPath}, {"raw", "Tasks.base"},
-                     {"base", "Tasks.base"}, {"view", "Open"},    {"columns", QJsonArray{"file.name", "note.status"}},
-                     {"rows", rows},         {"resultHash", ""},  {"error", error}};
+    QJsonObject view{
+        {"id", viewId},        {"host", boardPath},
+        {"raw", "Tasks.base"}, {"base", "Tasks.base"},
+        {"view", "Open"},      {"columns", QJsonArray{"file.name", "note.status", "note[\"module type\"]"}},
+        {"rows", rows},        {"resultHash", ""},
+        {"error", error}};
     view["resultHash"] = sha256(QJsonDocument(view).toJson(QJsonDocument::Compact));
     return view;
 }
@@ -415,7 +418,8 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return baseStatus() == "shown"; }), "the view is shown");
         check(vault.requests["/v1/views"] == 1 && vault.requests[viewRequest] == 1,
               "the index and the view are fetched once each");
-        check(shows(screen.get(), "file.name") && shows(screen.get(), "status"), "column headers drop note.");
+        check(shows(screen.get(), "file.name") && shows(screen.get(), "status") && shows(screen.get(), "module type"),
+              "column headers name note properties without note. or note[\"\"]");
         check(shows(screen.get(), "Ink, draft") && shows(screen.get(), "2.5") && shows(screen.get(), "Yes"),
               "links show their alias, lists join, numbers and booleans read plainly");
         pass(before, "a page with a Base embed loads, then fetches the views index and its view once each");
