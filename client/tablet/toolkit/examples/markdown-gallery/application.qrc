@@ -1,0 +1,5 @@
+<RCC><qresource prefix="/gallery">
+  <file alias="Main.qml">ui/Main.qml</file>
+  <file alias="reference.md">../../markdown/tests/reference.md</file>
+  <file alias="blocks.json">../../markdown/tests/blocks.json</file>
+</qresource></RCC>

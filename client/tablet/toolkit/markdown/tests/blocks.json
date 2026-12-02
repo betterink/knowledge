@@ -1,0 +1,102 @@
+[
+  {
+    "kind": "heading", "id": "a1-0", "start": 0, "end": 16, "level": 1,
+    "inlines": [{ "kind": "text", "text": "Reference page", "marks": [] }]
+  },
+  {
+    "kind": "paragraph", "id": "a2-0", "start": 18, "end": 160,
+    "inlines": [
+      { "kind": "text", "text": "Plain, ", "marks": [] },
+      { "kind": "text", "text": "strong", "marks": ["STRONG"] },
+      { "kind": "text", "text": ", ", "marks": [] },
+      { "kind": "text", "text": "emphasis", "marks": ["EMPHASIS"] },
+      { "kind": "text", "text": ", ", "marks": [] },
+      { "kind": "text", "text": "struck", "marks": ["STRIKE"] },
+      { "kind": "text", "text": ", ", "marks": [] },
+      { "kind": "text", "text": "highlighted", "marks": ["HIGHLIGHT"] },
+      { "kind": "text", "text": ", ", "marks": [] },
+      { "kind": "codeSpan", "text": "code <span>" },
+      { "kind": "text", "text": ", a link to ", "marks": [] },
+      { "kind": "wikilink", "raw": "Other page|another page", "alias": "another page", "start": 112, "end": 139 },
+      { "kind": "text", "text": ", a ", "marks": [] },
+      { "kind": "url", "href": "https://example.org", "text": "web link" },
+      { "kind": "text", "text": " and a tag ", "marks": [] },
+      { "kind": "tag", "name": "reference" },
+      { "kind": "lineBreak" },
+      { "kind": "text", "text": "after a hard break.", "marks": [] }
+    ]
+  },
+  {
+    "kind": "listItem", "id": "a3-0", "start": 162, "end": 176, "level": 0, "ordered": false, "number": null,
+    "inlines": [{ "kind": "text", "text": "A bullet item", "marks": [] }]
+  },
+  {
+    "kind": "listItem", "id": "a4-0", "start": 179, "end": 202, "level": 1, "ordered": true, "number": 2,
+    "inlines": [{ "kind": "text", "text": "A nested numbered item", "marks": [] }]
+  },
+  {
+    "kind": "task", "id": "a5-0", "start": 204, "end": 220, "level": 0, "checked": true,
+    "inlines": [{ "kind": "text", "text": "A finished task", "marks": [] }]
+  },
+  {
+    "kind": "task", "id": "a6-0", "start": 221, "end": 238, "level": 0, "checked": false,
+    "inlines": [{ "kind": "text", "text": "An open task", "marks": [] }]
+  },
+  {
+    "kind": "quote", "id": "a7-0", "start": 240, "end": 266,
+    "children": [
+      {
+        "kind": "paragraph", "id": "a8-0", "start": 242, "end": 266,
+        "inlines": [{ "kind": "text", "text": "A quoted paragraph.", "marks": [] }]
+      }
+    ]
+  },
+  {
+    "kind": "callout", "id": "a9-0", "start": 268, "end": 320, "type": "warning", "folded": false,
+    "title": [{ "kind": "text", "text": "Mind the gap", "marks": [] }],
+    "children": [
+      {
+        "kind": "paragraph", "id": "a10-0", "start": 292, "end": 320,
+        "inlines": [{ "kind": "text", "text": "Callout body text.", "marks": [] }]
+      }
+    ]
+  },
+  {
+    "kind": "codeBlock", "id": "a11-0", "start": 322, "end": 371, "language": "kotlin",
+    "text": "fun main() {\n    println(\"<hello>\")\n}"
+  },
+  {
+    "kind": "table", "id": "a12-0", "start": 373, "end": 430, "align": ["LEFT", "CENTER", "RIGHT"],
+    "header": {
+      "cells": [
+        { "inlines": [{ "kind": "text", "text": "Name", "marks": [] }] },
+        { "inlines": [{ "kind": "text", "text": "Status", "marks": [] }] },
+        { "inlines": [{ "kind": "text", "text": "Count", "marks": [] }] }
+      ]
+    },
+    "rows": [
+      {
+        "cells": [
+          { "inlines": [{ "kind": "text", "text": "Alpha", "marks": [] }] },
+          { "inlines": [{ "kind": "text", "text": "done", "marks": ["EMPHASIS"] }] },
+          { "inlines": [{ "kind": "text", "text": "12", "marks": [] }] }
+        ]
+      },
+      {
+        "cells": [
+          { "inlines": [{ "kind": "text", "text": "Beta", "marks": [] }] },
+          { "inlines": [{ "kind": "text", "text": "open", "marks": [] }] },
+          { "inlines": [{ "kind": "text", "text": "3", "marks": [] }] }
+        ]
+      }
+    ]
+  },
+  { "kind": "thematicBreak", "id": "a13-0", "start": 432, "end": 435 },
+  {
+    "kind": "embed", "id": "a14-0", "start": 437, "end": 452, "raw": "diagram.png", "subpath": null, "alias": null
+  },
+  {
+    "kind": "unsupported", "id": "a15-0", "start": 454, "end": 490,
+    "text": "```dataview\nTABLE file.name FROM #reference\n```"
+  }
+]
