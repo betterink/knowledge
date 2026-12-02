@@ -21,6 +21,8 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 4. Starts the server on a free port with `PORT` and `VAULT_ROOT` set, and stores `pid`, `port` and `vault` in the run dir.
 5. Ready means `/health` returns `ok`. It prints the run dir only when ready, or exits non-zero with the server log.
 
+`launch <vault>` serves that folder instead of seeding one; `stop` never deletes it.
+
 Each launch gets its own port and vault, so parallel runs are safe. Never drive port 8080 or a server this run did not start.
 
 ## Doctor

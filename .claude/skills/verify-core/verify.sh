@@ -30,17 +30,24 @@ seed() {
   ln -s "$out/secret.md" "$v/Escape.md"
 }
 
+# launch [vault]: serves vault, or a freshly seeded fixture when none is given.
 cmd_launch() {
+  local vault=""
+  [[ -n "${1:-}" ]] && { vault="$(cd "$1" && pwd)" || die "no vault folder at $1"; }
   (cd "$CORE" && ./gradlew installDist -q)
   local id run p
   id="$(date +%Y%m%d-%H%M%S)-$$"
   run="$BASE/$id"
   mkdir -p "$run/instance" "$run/evidence"
-  seed "$run/instance/vault-$id" "$run/instance/outside"
+  if [[ -z "$vault" ]]; then
+    vault="$run/instance/vault-$id"
+    seed "$vault" "$run/instance/outside"
+  fi
   p="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
   echo "$p" > "$run/port"
-  echo "vault-$id" > "$run/vault"
-  PORT="$p" VAULT_ROOT="$run/instance/vault-$id" nohup "$BIN" > "$run/instance/server.log" 2>&1 &
+  basename "$vault" > "$run/vault"
+  echo "$vault" > "$run/root"
+  PORT="$p" VAULT_ROOT="$vault" nohup "$BIN" > "$run/instance/server.log" 2>&1 &
   echo $! > "$run/pid"
   for _ in $(seq 1 60); do
     if curl -sf "http://127.0.0.1:$p/health" > /dev/null; then echo "$run"; return; fi
@@ -83,9 +90,9 @@ cmd_stop() {
 }
 
 case "${1:-}" in
-  launch) cmd_launch ;;
+  launch) shift; cmd_launch "$@" ;;
   doctor) cmd_doctor ;;
   req) shift; cmd_req "$@" ;;
   stop) cmd_stop ;;
-  *) die "usage: verify.sh launch | doctor | req <label> <path> | stop" ;;
+  *) die "usage: verify.sh launch [vault] | doctor | req <label> <path> | stop" ;;
 esac
