@@ -31,6 +31,8 @@ class Query : public QObject {
     Q_PROPERTY(Status status READ status NOTIFY stateChanged)
     Q_PROPERTY(FetchStatus fetchStatus READ fetchStatus NOTIFY stateChanged)
     Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+    // The last answer's HTTP status; 0 before one or after a failed transfer.
+    Q_PROPERTY(int httpStatus READ httpStatus NOTIFY stateChanged)
     // When data was last fetched; invalid while there is none.
     Q_PROPERTY(QDateTime updatedAt READ updatedAt NOTIFY stateChanged)
 public:
@@ -51,6 +53,7 @@ public:
     Status status() const;
     FetchStatus fetchStatus() const;
     QString error() const;
+    int httpStatus() const;
     QDateTime updatedAt() const;
 signals:
     void clientChanged();

@@ -251,14 +251,16 @@ int main(int argc, char **argv) {
         // One request, then retries after 50, 100 and 200 ms.
         const qint64 elapsed = clock.elapsed();
         if (server.requests["/note/a"] != 4 || elapsed < 350 || failures.size() != 1 || query.error().isEmpty()
-            || query.status() != Status::Error || query.fetchStatus() != FetchStatus::Paused) {
-            qWarning() << server.requests << elapsed << failures << query.status() << query.fetchStatus();
+            || query.status() != Status::Error || query.fetchStatus() != FetchStatus::Paused
+            || query.httpStatus() != 0) {
+            qWarning() << server.requests << elapsed << failures << query.status() << query.fetchStatus()
+                       << query.httpStatus();
             return 16;
         }
         server.broken.clear();
         client.invalidate({});
         if (!waitUntil([&] { return query.status() == Status::Success; }) || query.data() != "alpha"
-            || query.fetchStatus() != FetchStatus::Idle || !query.error().isEmpty())
+            || query.fetchStatus() != FetchStatus::Idle || !query.error().isEmpty() || query.httpStatus() != 200)
             return 17;
 
         // An HTTP error is the server's answer, so it fails at once.
@@ -267,11 +269,12 @@ int main(int argc, char **argv) {
         QObject::connect(&missing, &Query::failed,
                          [&missingFailures](const QString &error) { missingFailures.append(error); });
         if (!waitUntil([&] { return !missingFailures.isEmpty(); }) || server.requests["/note/missing"] != 1
-            || missing.status() != Status::Error || missing.fetchStatus() != FetchStatus::Idle)
+            || missing.status() != Status::Error || missing.fetchStatus() != FetchStatus::Idle
+            || missing.httpStatus() != 404)
             return 18;
     }
     qInfo() << "PASS: a failed transfer retries three times with backoff, then pauses until invalidated;"
-               " an HTTP error fails without retries";
+               " an HTTP error fails without retries; httpStatus holds the last answer's status, 0 without one";
 
     {
         const QByteArray bodies[] = {QByteArray(60, 'a'), QByteArray(60, 'b'), QByteArray(60, 'c')};

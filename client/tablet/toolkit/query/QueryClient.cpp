@@ -23,6 +23,7 @@ struct QueryEntry {
     Query::Status status = Query::Status::Pending;
     Query::FetchStatus fetchStatus = Query::FetchStatus::Idle;
     QString error;
+    int httpStatus = 0;
     bool stale = true; // Needs a request sent after the last invalidation.
     int failures = 0;
     std::unique_ptr<QObject> fetch; // Request or retry wait; deleting it cancels.
@@ -74,6 +75,7 @@ QVariant Query::data() const { return entry() && entry()->data ? *entry()->data 
 Query::Status Query::status() const { return entry() ? entry()->status : Status::Pending; }
 Query::FetchStatus Query::fetchStatus() const { return entry() ? entry()->fetchStatus : FetchStatus::Idle; }
 QString Query::error() const { return entry() ? entry()->error : QString(); }
+int Query::httpStatus() const { return entry() ? entry()->httpStatus : 0; }
 QDateTime Query::updatedAt() const { return entry() ? entry()->updatedAt : QDateTime(); }
 
 QueryClient::QueryClient(HttpClient *http, Database &db, qint64 memoryLimitBytes, int retryDelayMs, QObject *parent)
@@ -183,6 +185,7 @@ void QueryClient::settle(QueryEntry *entry, const HttpResponse &response) {
     }
     entry->fetch.release()->deleteLater(); // This reply's handler is still running.
     entry->failures = 0;
+    entry->httpStatus = transferFailed ? 0 : response.status;
     QString error = response.ok()    ? QString()
                     : transferFailed ? response.error
                                      : QString("HTTP %1").arg(response.status);

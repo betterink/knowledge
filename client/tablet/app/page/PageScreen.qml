@@ -15,7 +15,7 @@ Rectangle {
     required property string server
     // loading, failed, deleted, saved (offline copy) or shown.
     readonly property string status: {
-        if (query.status === Query.Status.Error && query.error === "HTTP 404") return "deleted"
+        if (query.status === Query.Status.Error && query.httpStatus === 404) return "deleted"
         const unreachable = query.status === Query.Status.Error || query.fetchStatus === Query.FetchStatus.Paused
         if (query.data === undefined) return unreachable ? "failed" : "loading"
         return unreachable ? "saved" : "shown"
