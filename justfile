@@ -42,14 +42,20 @@ tablet-test:
 preview server=server_url:
     KNOWLEDGE_SERVER={{server}} {{tablet}} preview
 
-# Seeded demo backend plus preview window; stops the backend on exit
-demo:
+# Backend on a vault plus preview window; stops the backend on exit.
+# vault defaults to VAULT_PATH in .env, else a seeded fixture.
+demo vault="":
     #!/usr/bin/env bash
     set -euo pipefail
-    VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
+    vault={{quote(vault)}}
+    if [ -z "$vault" ] && [ -f .env ]; then
+        vault="$(sed -n 's/^VAULT_PATH=//p' .env | tr -d '\r')"
+        vault="${vault#[\"\']}"; vault="${vault%[\"\']}"
+    fi
+    VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch ${vault:+"$vault"})"
     export VERIFY_RUN
     trap '.claude/skills/verify-core/verify.sh stop' EXIT
-    echo "Vault: $VERIFY_RUN/instance/$(cat "$VERIFY_RUN/vault")"
+    echo "Vault: $(cat "$VERIFY_RUN/root")"
     KNOWLEDGE_SERVER="http://127.0.0.1:$(cat "$VERIFY_RUN/port")" {{tablet}} preview
 
 # Lint and format

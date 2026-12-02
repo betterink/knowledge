@@ -21,6 +21,8 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 4. Starts the server on a free port with `PORT` and `VAULT_ROOT` set, and stores `pid`, `port` and `vault` in the run dir.
 5. Ready means `/health` returns `ok`. It prints the run dir only when ready, or exits non-zero with the server log.
 
+`launch <vault>` serves that folder instead of seeding one; `stop` never deletes it.
+
 Each launch gets its own port and vault, so parallel runs are safe. Never drive port 8080 or a server this run did not start.
 
 ## Doctor
@@ -42,7 +44,7 @@ Sends `GET http://127.0.0.1:<port><path>` with `curl --path-as-is` and prints `<
 1. `GET /health` returns `ok`.
 2. `GET /v1/workspace` returns the vault tree as JSON. Nodes carry a `kind` discriminator: `folder`, `page`, `diagram`, `base`, `attachment`.
 3. `GET /v1/manifest` returns the live vault index as JSON: `revision`, `folders` (sorted paths) and `files` (path to `{hash, size, modified}`).
-4. `GET /v1/events` is a server-sent event stream: one `ready` event carrying the current revision, then `change` events with consecutive revisions carrying `upserted`, `removed` and `folders`. A slow subscriber can miss changes past a 64-event buffer; on a revision gap, reload `/v1/manifest` or `/v1/workspace`. Drive it with `curl -sN` in the background, edit `$VERIFY_RUN/instance/$(cat $VERIFY_RUN/vault)`, then read the saved stream.
+4. `GET /v1/events` is a server-sent event stream: one `ready` event carrying the current revision, then `change` events with consecutive revisions carrying `upserted`, `removed` and `folders`. A slow subscriber can miss changes past a 64-event buffer; on a revision gap, reload `/v1/manifest` or `/v1/workspace`. Drive it with `curl -sN` in the background, edit `$(cat "$VERIFY_RUN/root")`, then read the saved stream.
 5. `GET /v1/files/{path...}` returns raw bytes with `ETag: "<sha256>"` and a `Content-Type` from `FileFormat`.
 
 Assert with `jq` on the saved body, for example:

@@ -1,5 +1,6 @@
 #include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QDebug>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFile>
@@ -48,6 +49,42 @@ static void serve(QTcpServer &server, const QByteArray &body) {
         });
     });
 }
+
+// Runs the event loop until done() holds, or gives up after ms.
+static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
+    const QDeadlineTimer deadline(ms);
+    while (!done() && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+    return done();
+}
+
+// Live vault: answers /v1/workspace with body and holds /v1/events open after a ready event.
+struct LiveServer {
+    QTcpServer server;
+    QByteArray body;
+    int workspaceRequests = 0;
+    QList<QTcpSocket *> streams;
+    void start() {
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                if (!socket->readAll().startsWith("GET /v1/events ")) {
+                    ++workspaceRequests;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size())
+                                  + "\r\nConnection: close\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                    return;
+                }
+                streams.append(socket);
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                              "event: ready\r\ndata: 0\r\n\r\n");
+            });
+        });
+    }
+    void change(int revision) {
+        streams.last()->write("event: change\r\nid: " + QByteArray::number(revision) + "\r\ndata: {}\r\n\r\n");
+    }
+};
 
 int main(int argc, char **argv) {
     qputenv("TZ", "America/New_York");
@@ -148,6 +185,37 @@ int main(int argc, char **argv) {
         }
     }
     qInfo() << "PASS: server copy replaces the cache and reports synced now";
+
+    {
+        LiveServer live;
+        live.body = db->query("SELECT body FROM response")->first()[0].toByteArray();
+        if (!live.server.listen(QHostAddress::LocalHost)) return 23;
+        live.start();
+        HttpClient client(QUrl(QString("http://127.0.0.1:%1/").arg(live.server.serverPort())));
+        WorkspaceStore store(*db, &client);
+        int redraws = 0;
+        QObject::connect(&store, &WorkspaceStore::changed, [&redraws] { ++redraws; });
+        // Startup fetch, then a fetch on ready so changes before the subscription are not missed.
+        if (!waitUntil([&] { return live.workspaceRequests == 2 && syncState(store) == SyncState::Synced; })) return 24;
+        for (int revision = 1; revision <= 3; ++revision)
+            live.change(revision);
+        if (!waitUntil([&] { return live.workspaceRequests == 3; })
+            || waitUntil([&] { return live.workspaceRequests > 3; }, 800)) {
+            qWarning() << live.workspaceRequests;
+            return 25;
+        }
+        if (redraws) return 26;
+        live.body.replace("Renamed vault", "Live vault");
+        live.change(4);
+        if (!waitUntil([&] { return store.property("name") == "Live vault"; }) || redraws != 1) return 27;
+        live.streams.last()->disconnectFromHost();
+        if (!waitUntil([&] { return live.streams.size() == 2 && live.workspaceRequests == 5; })) {
+            qWarning() << live.streams.size() << live.workspaceRequests;
+            return 28;
+        }
+    }
+    qInfo() << "PASS: ready refetches, a burst of changes refetches once, unchanged data skips the redraw,"
+               " a closed stream reconnects and refetches";
 
     if (!db->exec("DELETE FROM response")) return 19;
     const WorkspaceStore empty(*db, nullptr);
