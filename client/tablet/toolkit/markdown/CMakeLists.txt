@@ -1,4 +1,6 @@
 qt_policy(SET QTP0001 NEW)
+# md4c is C.
+enable_language(C)
 # The library is its own static QML plugin; InkMarkdown::install imports it.
 qt_add_qml_module(rm-markdown
     URI Ink.Markdown
@@ -7,7 +9,9 @@ qt_add_qml_module(rm-markdown
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Ink/Markdown
     # Where qmllint and qmlcachegen find Ink.Design.
     IMPORT_PATH ${CMAKE_CURRENT_BINARY_DIR}/../design
-    SOURCES InkMarkdown.cpp InkMarkdown.h InlineText.cpp InlineText.h
+    SOURCES
+        InkMarkdown.cpp InkMarkdown.h InlineText.cpp InlineText.h MarkdownParser.cpp MarkdownParser.h
+        third_party/md4c/md4c.c third_party/md4c/md4c.h
     QML_FILES
         MarkdownView.qml BlockLoader.qml InlineLabel.qml
         HeadingBlock.qml ParagraphBlock.qml ListItemBlock.qml TaskBlock.qml QuoteBlock.qml CalloutBlock.qml
