@@ -27,6 +27,12 @@ Item {
             Item {
                 width: column.width
                 height: header.height
+                // Below the title so its links take their taps.
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: callout.foldable
+                    onClicked: callout.expanded = !callout.expanded
+                }
                 Column {
                     id: header
                     width: parent.width - (callout.foldable ? Tokens.iconSize + Tokens.space8 : 0)
@@ -49,11 +55,6 @@ Item {
                     anchors.right: parent.right
                     name: callout.expanded ? "chevron-down" : "chevron-right"
                     color: Tokens.ink3
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: callout.foldable
-                    onClicked: callout.expanded = !callout.expanded
                 }
             }
             Repeater {

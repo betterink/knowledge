@@ -118,7 +118,8 @@ int main(int argc, char **argv) {
                       [](QQuickItem *item) { return item->property("text").toString() == "mystery raw"; }),
           "an unknown kind shows its raw text");
 
-    // Tapping a wikilink emits linkActivated with its kind, raw target and source offset, in styled and rich text.
+    // Tapping a wikilink emits linkActivated with its kind, raw target and source offset, in styled and rich text,
+    // and in a foldable callout's title.
     const auto linked = create("MarkdownView {\n"
                                "    property var activated: []\n"
                                "    width: 600; height: 400\n"
@@ -128,10 +129,17 @@ int main(int argc, char **argv) {
     const QVariantMap wikilink{
         {"kind", "wikilink"}, {"raw", "Other page"}, {"alias", QVariant()}, {"start", 42}, {"end", 56}};
     const QVariantMap code{{"kind", "codeSpan"}, {"text", "code"}};
-    for (const auto &[inlines, format] : {std::pair{QVariantList{wikilink}, Qt::TextFormat(4)}, // Text.StyledText
-                                          std::pair{QVariantList{wikilink, code}, Qt::RichText}}) {
+    const QVariantMap callout{{"kind", "callout"},
+                              {"id", "c"},
+                              {"type", "note"},
+                              {"folded", false},
+                              {"title", QVariantList{wikilink}},
+                              {"children", QVariantList()}};
+    for (const auto &[block, format] :
+         {std::pair{paragraph("w4", {wikilink}), Qt::TextFormat(4)}, // Text.StyledText
+          std::pair{paragraph("w1", {wikilink, code}), Qt::RichText}, std::pair{callout, Qt::TextFormat(4)}}) {
         linked->setProperty("activated", QVariantList());
-        linked->setProperty("blocks", QVariantList{paragraph("w" + QString::number(format), inlines)});
+        linked->setProperty("blocks", QVariantList{block});
         QMetaObject::invokeMethod(linked.get(), "forceLayout");
         app.processEvents();
         const QList<QQuickItem *> texts = descendants(linked.get());
@@ -139,7 +147,7 @@ int main(int argc, char **argv) {
             return item->property("text").toString().contains("wikilink:");
         });
         check(label != texts.end() && (*label)->property("textFormat").toInt() == format,
-              QString("the wikilink is drawn in text format %1").arg(format));
+              QString("the %1 wikilink is drawn in text format %2").arg(block.value("kind").toString()).arg(format));
         if (label == texts.end()) continue;
         const QPointF point = (*label)->mapToScene({4, (*label)->property("topPadding").toReal() + 8});
         for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
@@ -149,9 +157,10 @@ int main(int argc, char **argv) {
         }
         app.processEvents();
         const QVariantList activated = linked->property("activated").value<QJSValue>().toVariant().toList();
-        check(
-            activated == QVariantList{"wikilink", "Other page", 42},
-            QString("tapping a wikilink in text format %1 emits linkActivated(wikilink, Other page, 42)").arg(format));
+        check(activated == QVariantList{"wikilink", "Other page", 42},
+              QString("tapping a %1 wikilink in text format %2 emits linkActivated(wikilink, Other page, 42)")
+                  .arg(block.value("kind").toString())
+                  .arg(format));
     }
 
     // A new blocks list keeps the first visible block, and its offset, at the top.
