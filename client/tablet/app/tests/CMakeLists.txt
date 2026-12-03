@@ -12,6 +12,11 @@ target_include_directories(vault-events-test PRIVATE ../workspace/stores)
 target_link_libraries(vault-events-test PRIVATE rm::network rm::api)
 add_test(NAME vault-events COMMAND vault-events-test)
 
+add_executable(workarea-state-test workarea_state_test.cpp ../workarea/WorkareaState.cpp ../workarea/WorkareaState.h)
+target_include_directories(workarea-state-test PRIVATE ../workarea)
+target_link_libraries(workarea-state-test PRIVATE Qt6::Qml)
+add_test(NAME workarea-state COMMAND workarea-state-test)
+
 add_executable(page-screen-test page_screen_test.cpp)
 target_link_libraries(page-screen-test PRIVATE knowledge-app)
 add_test(NAME page-screen COMMAND page-screen-test)

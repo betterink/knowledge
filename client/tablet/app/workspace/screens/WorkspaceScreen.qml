@@ -9,9 +9,6 @@ Item {
     property string folderPath: ""
     property var expanded: Object.create(null)
     property string layout: "list"
-    // Pages fill the right pane over the toolbar and folder.
-    default property alias content: pane.data
-    property bool pageOpen: false
     readonly property var folder: screen.store.folders[screen.folderPath] ?? screen.store.root
     readonly property string vaultName: screen.store.name || "Vault"
     readonly property real barHeight: Tokens.dp(56)
@@ -37,6 +34,10 @@ Item {
         screen.folderPath = path
         screen.folderOpened()
     }
+    // Expands or collapses path in the tree.
+    function toggle(path: string) {
+        screen.expanded = Object.assign(Object.create(null), screen.expanded, { [path]: !screen.expanded[path] })
+    }
     VaultSidebar {
         id: sidebar
         width: Tokens.dp(screen.width > screen.height ? 300 : 260)
@@ -48,9 +49,7 @@ Item {
         barHeight: screen.barHeight
         onFolderOpened: path => screen.open(path)
         onFileOpened: node => screen.fileOpened(node)
-        onToggled: path => {
-            screen.expanded = Object.assign(Object.create(null), screen.expanded, { [path]: !screen.expanded[path] })
-        }
+        onToggled: path => screen.toggle(path)
         onRotateRequested: screen.rotateRequested()
         onAboutRequested: screen.aboutRequested()
         onExitRequested: screen.exitRequested()
@@ -71,7 +70,6 @@ Item {
         anchors.left: divider.right
         anchors.right: screen.right
         height: screen.barHeight
-        visible: !screen.pageOpen
         SegmentedControl {
             anchors.right: toolbar.right
             anchors.rightMargin: Tokens.space16
@@ -90,7 +88,6 @@ Item {
         anchors.right: screen.right
         anchors.top: barRule.bottom
         anchors.bottom: screen.bottom
-        visible: !screen.pageOpen
         folder: screen.folder
         layout: screen.layout
         crumbs: screen.crumbs

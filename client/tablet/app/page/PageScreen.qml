@@ -9,6 +9,7 @@ Rectangle {
     id: screen
     required property WorkspaceStore store
     required property QueryClient client
+    required property WorkareaState workarea
     required property string path
     required property string label
     // Server base URL for embedded images; empty shows placeholders.
@@ -20,8 +21,11 @@ Rectangle {
         if (query.data === undefined) return unreachable ? "failed" : "loading"
         return unreachable ? "saved" : "shown"
     }
-    readonly property real barHeight: Tokens.dp(56)
-    signal back()
+    readonly property var columns: ({
+        [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,
+        [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
+        [WorkareaState.Columns.Context]: Tokens.columns.context
+    })[screen.workarea.columns]
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
 
@@ -63,53 +67,75 @@ Rectangle {
         key: ["file", screen.path]
     }
     Item {
-        id: bar
+        id: header
         width: screen.width
-        height: screen.barHeight
-        IconButton {
-            id: backButton
-            x: Tokens.space8
-            anchors.verticalCenter: bar.verticalCenter
-            text: "Back"
-            icon.name: "chevron-right"
-            rotation: 180
-            onClicked: screen.back()
-        }
+        height: Tokens.headerHeight
         InkText {
-            anchors.left: backButton.right
-            anchors.leftMargin: Tokens.space8
+            anchors.left: header.left
+            anchors.leftMargin: Tokens.pagePad
             anchors.right: syncLabel.left
             anchors.rightMargin: Tokens.space16
-            anchors.verticalCenter: bar.verticalCenter
-            variant: "navStrong"
-            text: screen.label
+            anchors.verticalCenter: header.verticalCenter
+            variant: "small"
+            color: Tokens.ink3
+            elide: Text.ElideLeft
+            text: screen.path.split("/").slice(0, -1).concat(screen.label).join(" / ")
         }
         InkText {
             id: syncLabel
-            anchors.right: bar.right
+            anchors.right: contextButton.left
             anchors.rightMargin: Tokens.space16
-            anchors.verticalCenter: bar.verticalCenter
+            anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
             text: screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
         }
+        IconButton {
+            id: contextButton
+            anchors.right: header.right
+            anchors.rightMargin: Tokens.space8
+            anchors.verticalCenter: header.verticalCenter
+            text: "Context panel"
+            icon.name: "panel-right"
+            checked: screen.workarea.contextOpen
+            onClicked: screen.workarea.toggleContext()
+        }
     }
     Rule {
-        id: barRule
-        y: screen.barHeight
+        id: headerRule
+        y: Tokens.headerHeight
         width: screen.width
     }
     MarkdownView {
         id: markdown
-        anchors.top: barRule.bottom
+        anchors.top: headerRule.bottom
         anchors.bottom: screen.bottom
         width: screen.width
+        leftMargin: Tokens.pagePad
+        rightMargin: markdown.width - Tokens.pagePad - screen.columns.text
         visible: screen.status === "shown" || screen.status === "saved"
         blocks: query.data ?? []
         embedSource: screen.imageSources(screen.store.name)
         components: ({ baseEmbed: baseEmbed })
         onLinkActivated: (kind, value) => {
             if (kind === "wikilink") screen.openLink(value)
+        }
+        header: InkText {
+            width: screen.columns.text
+            bottomPadding: Tokens.space8
+            variant: "h1"
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Tokens.dp(Tokens.type.h1.leading)
+            wrapMode: Text.Wrap
+            text: screen.label
+        }
+        // The writing margin's rule scrolls with the page.
+        Rule {
+            parent: markdown.contentItem
+            vertical: true
+            x: screen.columns.text + screen.columns.gutter / 2
+            y: markdown.originY - markdown.topMargin
+            height: Math.max(markdown.contentHeight + markdown.topMargin + markdown.bottomMargin, markdown.height)
         }
     }
     Component {
