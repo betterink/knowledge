@@ -118,8 +118,12 @@ void QueryClient::invalidate(const QStringList &prefix) {
 void QueryClient::setVersion(const QStringList &key, const QString &hash) {
     const auto found = m_entries.find(idOf(key));
     if (found == m_entries.end()) return;
-    if (found->second->hash == hash) found->second->stale = false;
-    else markStale(found->second.get());
+    QueryEntry *entry = found->second.get();
+    // The hash is only current for a settled success.
+    if (entry->hash == hash && entry->status == Query::Status::Success
+        && entry->fetchStatus != Query::FetchStatus::Fetching)
+        entry->stale = false;
+    else markStale(entry);
 }
 
 QueryEntry *QueryClient::observe(Query *query, const QStringList &key) {
@@ -128,7 +132,7 @@ QueryEntry *QueryClient::observe(Query *query, const QStringList &key) {
     if (!slot) slot.reset(new QueryEntry{key, id});
     QueryEntry *entry = slot.get();
     load(entry);
-    if (entry->stale && entry->fetchStatus == Query::FetchStatus::Idle) fetch(entry);
+    if (entry->stale && entry->fetchStatus != Query::FetchStatus::Fetching) fetch(entry);
     entry->observers.append(query);
     entry->usedAt = ++m_clock;
     evict();
@@ -151,15 +155,19 @@ void QueryClient::markStale(QueryEntry *entry) {
 void QueryClient::load(QueryEntry *entry) {
     const auto definition = m_definitions.find(entry->key.value(0));
     if (entry->data || !entry->updatedAt.isValid() || definition == m_definitions.end()) return;
-    const auto rows = m_db.query("SELECT body FROM query_cache WHERE key = ?", {entry->id});
-    QString error = !rows ? m_db.lastError() : rows->isEmpty() ? QString("no saved body") : QString();
-    const QByteArray body = error.isEmpty() ? rows->first()[0].toByteArray() : QByteArray();
+    const auto rows = m_db.query("SELECT hash, body FROM query_cache WHERE key = ?", {entry->id});
+    QString error = !rows                                        ? m_db.lastError()
+                    : rows->isEmpty()                            ? QString("no saved body")
+                    : rows->first()[0].toString() != entry->hash ? QString("saved body is another version")
+                                                                 : QString();
+    const QByteArray body = error.isEmpty() ? rows->first()[1].toByteArray() : QByteArray();
     QVariant data = error.isEmpty() ? definition->second.parse(body, &error) : QVariant();
     if (!error.isEmpty()) {
         qWarning().noquote() << "Query cache unreadable for" << entry->id << error;
         entry->hash.clear();
         entry->updatedAt = {};
         entry->status = Query::Status::Pending;
+        entry->stale = true;
         return;
     }
     entry->data = std::move(data);
@@ -202,11 +210,13 @@ void QueryClient::settle(QueryEntry *entry, const HttpResponse &response) {
     QVariant data = changed ? m_definitions.at(entry->key.value(0)).parse(response.body, &error) : QVariant();
     if (!error.isEmpty()) {
         qWarning().noquote() << "Query" << entry->id << "failed:" << error;
+        const bool invalidated = entry->stale;
         entry->stale = true;
         entry->status = Query::Status::Error;
         entry->error = error;
         entry->fetchStatus = transferFailed ? Query::FetchStatus::Paused : Query::FetchStatus::Idle;
         notify(entry, false, error);
+        if (invalidated && !entry->observers.isEmpty()) fetch(entry); // Invalidated while in flight.
         return;
     }
     if (changed) {

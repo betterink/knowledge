@@ -360,6 +360,119 @@ int main(int argc, char **argv) {
         FakeServer server;
         server.bodies["/note/a"] = "alpha";
         HttpClient http(server.url());
+        const auto db = open(directory.filePath("aba.db"));
+        QueryClient client(&http, *db, 1 << 20);
+        QHash<QString, int> parses;
+        define(client, parses);
+        const Query query(&client, a);
+        if (!waitUntil([&] { return query.status() == Status::Success; })) return 33;
+        server.delayMs = 300;
+        server.bodies["/note/a"] = "beta";
+        client.setVersion(a, sha256("beta"));
+        if (!waitUntil([&] { return server.requests["/note/a"] == 2; })) return 34;
+        server.bodies["/note/a"] = "alpha";
+        client.setVersion(a, sha256("alpha"));
+        if (!waitUntil([&] { return query.data() == "alpha" && server.requests["/note/a"] == 3; })) {
+            qWarning() << server.requests << query.data();
+            return 35;
+        }
+    }
+    qInfo() << "PASS: setVersion back to the held hash during a fetch still refetches after it settles";
+
+    {
+        FakeServer server;
+        server.bodies["/note/a"] = "alpha";
+        HttpClient http(server.url());
+        const auto db = open(directory.filePath("recreate.db"));
+        QueryClient client(&http, *db, 1 << 20);
+        QHash<QString, int> parses;
+        define(client, parses);
+        const Query query(&client, a);
+        if (!waitUntil([&] { return query.status() == Status::Success; })) return 36;
+        server.delayMs = 300;
+        server.bodies.remove("/note/a");
+        client.invalidate(a);
+        if (!waitUntil([&] { return server.requests["/note/a"] == 2; })) return 37;
+        server.bodies["/note/a"] = "beta";
+        client.invalidate(a);
+        if (!waitUntil([&] { return query.status() == Status::Success && query.data() == "beta"; })) {
+            qWarning() << server.requests << query.status() << query.httpStatus();
+            return 38;
+        }
+    }
+    qInfo() << "PASS: an invalidation during a failing fetch refetches after the failure";
+
+    {
+        FakeServer server;
+        server.bodies["/note/a"] = "alpha";
+        HttpClient http(server.url());
+        const auto db = open(directory.filePath("restore.db"));
+        QueryClient client(&http, *db, 1 << 20);
+        QHash<QString, int> parses;
+        define(client, parses);
+        const Query query(&client, a);
+        if (!waitUntil([&] { return query.status() == Status::Success; })) return 39;
+        server.bodies.remove("/note/a");
+        client.invalidate(a);
+        if (!waitUntil([&] { return query.httpStatus() == 404; })) return 40;
+        server.bodies["/note/a"] = "alpha";
+        client.setVersion(a, sha256("alpha"));
+        if (!waitUntil([&] { return query.status() == Status::Success; }) || server.requests["/note/a"] != 3) {
+            qWarning() << server.requests << query.status();
+            return 41;
+        }
+    }
+    qInfo() << "PASS: setVersion at the held hash refetches a failed query";
+
+    {
+        FakeServer server;
+        server.bodies["/note/a"] = "alpha";
+        HttpClient http(server.url());
+        const auto db = open(directory.filePath("mismatch.db"));
+        QueryClient client(&http, *db, 1);
+        QHash<QString, int> parses;
+        define(client, parses);
+        {
+            const Query query(&client, a);
+            if (!waitUntil([&] { return query.status() == Status::Success; })) return 42;
+        }
+        // A failed cache write leaves an older version on disk.
+        if (!db->exec("UPDATE query_cache SET hash = ?, body = ?", {sha256("older"), QByteArray("older")})) return 43;
+        const Query query(&client, a);
+        if (query.data() == "older"
+            || !waitUntil([&] { return query.data() == "alpha" && server.requests["/note/a"] == 2; })) {
+            qWarning() << server.requests << query.data();
+            return 44;
+        }
+    }
+    qInfo() << "PASS: a saved body at another version is not shown and the key refetches";
+
+    {
+        FakeServer server;
+        server.bodies["/note/a"] = "alpha";
+        server.broken << "/note/a";
+        HttpClient http(server.url());
+        const auto db = open(directory.filePath("reopen.db"));
+        QueryClient client(&http, *db, 1 << 20, 10);
+        QHash<QString, int> parses;
+        define(client, parses);
+        {
+            const Query query(&client, a);
+            if (!waitUntil([&] { return query.fetchStatus() == FetchStatus::Paused; })) return 45;
+        }
+        server.broken.clear();
+        const Query query(&client, a);
+        if (!waitUntil([&] { return query.status() == Status::Success; }) || query.data() != "alpha") {
+            qWarning() << server.requests << query.status() << query.fetchStatus();
+            return 46;
+        }
+    }
+    qInfo() << "PASS: observing a paused key retries it";
+
+    {
+        FakeServer server;
+        server.bodies["/note/a"] = "alpha";
+        HttpClient http(server.url());
         const auto db = open(directory.filePath("qml.db"));
         QueryClient client(&http, *db, 1 << 20);
         QHash<QString, int> parses;
