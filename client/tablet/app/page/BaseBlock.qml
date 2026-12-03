@@ -19,6 +19,7 @@ Item {
                                      || query.fetchStatus === Query.FetchStatus.Paused
         if (!base.viewId) {
             if (viewsIndex.data === undefined) return unreachable(viewsIndex) ? "failed" : "loading"
+            if (unreachable(viewsIndex)) return "failed"
             return viewsIndex.fetchStatus === Query.FetchStatus.Fetching ? "loading" : "missing"
         }
         if (viewQuery.status === Query.Status.Error && viewQuery.httpStatus === 404) return "missing"

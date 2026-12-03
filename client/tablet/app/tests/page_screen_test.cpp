@@ -97,7 +97,7 @@ static QByteArray workspace() {
 }
 
 // Fake core: workspace, files (404 when absent), Base views by id with the views index, held event stream.
-// While holdViews is set, view requests wait for release().
+// While holdViews is set, view requests wait for release(); while indexDown is set, the index is 404.
 struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
@@ -105,6 +105,7 @@ struct FakeVault {
     QHash<QByteArray, int> requests;
     QList<QTcpSocket *> streams;
     bool holdViews = false;
+    bool indexDown = false;
     QList<std::pair<QTcpSocket *, QByteArray>> held;
     FakeVault() {
         server.listen(QHostAddress::LocalHost);
@@ -128,7 +129,7 @@ struct FakeVault {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || path == "/v1/views" || view
+        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
         const QByteArray body = path == "/v1/workspace" ? workspace()
                                 : path == "/v1/views"   ? index()
@@ -494,6 +495,12 @@ int main(int argc, char **argv) {
                   && shows(screen.get(), "This view is no longer in the vault."),
               "a removed view is missing");
         pass(before, "removedViews shows the view as missing");
+
+        before = failures;
+        vault.indexDown = true;
+        vault.change(10, {}, {}, {}, {viewId});
+        check(waitUntil([&] { return baseStatus() == "failed"; }), "a failed index refresh is not a missing view");
+        pass(before, "an unreachable views index shows the embed as failed");
     }
     return failures ? 1 : 0;
 }
