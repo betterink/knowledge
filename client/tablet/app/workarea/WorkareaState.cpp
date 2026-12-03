@@ -2,12 +2,12 @@
 
 WorkareaState::PanelMode WorkareaState::treeMode() const {
     if (!m_treeOpen) return PanelMode::Hidden;
-    return m_landscape && !m_contextOpen ? PanelMode::Docked : PanelMode::Overlay;
+    return m_landscape && !(m_contextOpen && !m_contextLast) ? PanelMode::Docked : PanelMode::Overlay;
 }
 
 WorkareaState::PanelMode WorkareaState::contextMode() const {
     if (!m_contextOpen) return PanelMode::Hidden;
-    return m_landscape ? PanelMode::Docked : PanelMode::Overlay;
+    return m_landscape && !(m_treeOpen && m_contextLast) ? PanelMode::Docked : PanelMode::Overlay;
 }
 
 WorkareaState::Columns WorkareaState::columns() const {
@@ -47,6 +47,8 @@ void WorkareaState::fileChosen() { setOpen(treeMode() == PanelMode::Docked, m_co
 
 void WorkareaState::setOpen(bool tree, bool context) {
     if (m_treeOpen == tree && m_contextOpen == context) return;
+    if (tree && !m_treeOpen) m_contextLast = false;
+    if (context && !m_contextOpen) m_contextLast = true;
     m_treeOpen = tree;
     m_contextOpen = context;
     emit changed();

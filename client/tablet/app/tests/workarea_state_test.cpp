@@ -113,8 +113,19 @@ int main() {
             {"tap scrim", scrimTap, {Hidden, Docked, false, N}},
             {"open tree", tree, {Overlay, Docked, true, N}},
             {"close context", context, {Docked, Hidden, false, N}},
-            {"open context", context, {Overlay, Docked, true, N}},
+            {"open context", context, {Docked, Overlay, true, N}},
             {"close tree", tree, {Hidden, Docked, false, N}},
+        });
+    run("landscape lays the context panel over a tree that was open first",
+        {
+            {"rotate", landscape, {Hidden, Hidden, false, L}},
+            {"open tree", tree, {Docked, Hidden, false, N}},
+            {"open context", context, {Docked, Overlay, true, N}},
+            {"choose file", fileChosen, {Docked, Overlay, true, N}},
+            {"tap scrim", scrimTap, {Docked, Hidden, false, N}},
+            {"open context", context, {Docked, Overlay, true, N}},
+            {"rotate", portrait, {Hidden, Overlay, true, P}},
+            {"rotate back", landscape, {Hidden, Docked, false, N}},
         });
     run("rotating to portrait with both open closes the tree",
         {

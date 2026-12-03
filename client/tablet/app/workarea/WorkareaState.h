@@ -46,5 +46,7 @@ private:
     bool m_landscape = false;
     bool m_treeOpen = false;
     bool m_contextOpen = false;
+    // The later-opened panel lies over the earlier.
+    bool m_contextLast = false;
     Tool m_tool = Tool::Pen;
 };
