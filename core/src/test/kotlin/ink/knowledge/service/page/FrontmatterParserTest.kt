@@ -65,4 +65,12 @@ class FrontmatterParserTest {
     fun windowsLineEndingsAreRead() {
         assertEquals(mapOf("status" to TextValue("Done")), FrontmatterParser.parse("---\r\nstatus: Done\r\n---\r\nbody"))
     }
+
+    @Test
+    fun outOfRangeNumberIsText() {
+        assertEquals(
+            mapOf("amount" to TextValue("1e309"), "ratio" to NumberValue(1.5)),
+            FrontmatterParser.parse("---\namount: 1e309\nratio: 1.5\n---\n"),
+        )
+    }
 }

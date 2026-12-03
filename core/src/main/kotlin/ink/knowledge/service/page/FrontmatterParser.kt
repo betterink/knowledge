@@ -59,7 +59,7 @@ object FrontmatterParser {
     private fun scalar(content: String): PropertyValue =
         when {
             content == "true" || content == "false" -> BoolValue(content.toBoolean())
-            number.matches(content) -> NumberValue(content.toDouble())
+            number.matches(content) -> content.toDouble().takeIf { it.isFinite() }?.let(::NumberValue) ?: TextValue(content)
             date.matches(content) -> DateValue(content.replace(' ', 'T'))
             else -> link.matchEntire(content)?.let { LinkValue(it.groupValues[1]) } ?: TextValue(content)
         }
