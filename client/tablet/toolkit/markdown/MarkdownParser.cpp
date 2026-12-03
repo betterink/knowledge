@@ -5,6 +5,7 @@
 #include <QtCore/QRegularExpression>
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -87,8 +88,9 @@ struct Builder {
     int lastLink = -1;
 
     qsizetype position(const char *pointer) const {
-        const qsizetype offset = pointer - bytes;
-        return offset >= 0 && offset < qsizetype(utf16.size()) ? utf16[offset] : -1;
+        // md4c may pass pointers outside the buffer; compare before subtracting.
+        if (std::less<>{}(pointer, bytes) || !std::less<>{}(pointer, bytes + utf16.size())) return -1;
+        return utf16[pointer - bytes];
     }
     int marks() const {
         int bits = 0;
