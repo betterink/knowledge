@@ -16,7 +16,8 @@ qt_add_qml_module(knowledge-app
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
         workspace/screens/FolderView.qml
-        page/PageScreen.qml page/BaseBlock.qml)
+        page/PageScreen.qml page/BaseBlock.qml
+        workarea/WorkareaScreen.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)

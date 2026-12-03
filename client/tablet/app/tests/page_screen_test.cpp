@@ -2,6 +2,7 @@
 #include "InkMarkdown.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
+#include "WorkareaState.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDeadlineTimer>
@@ -241,13 +242,16 @@ static QQuickItem *baseBlock(QQuickItem *screen) {
     return nullptr;
 }
 
-// Presses and releases the mouse on item's centre.
-static void tap(QQuickWindow &window, QQuickItem *item) {
-    const QPointF point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+// Presses and releases the mouse at a scene point.
+static void tapAt(QQuickWindow &window, QPointF point) {
     QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
     QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&window, &press);
     QCoreApplication::sendEvent(&window, &release);
+}
+
+static void tap(QQuickWindow &window, QQuickItem *item) {
+    tapAt(window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
 }
 
 // Prints what a section proved when it added no failures.
@@ -285,6 +289,7 @@ int main(int argc, char **argv) {
     if (!waitUntil([&] { return vault.requests["/v1/workspace"] == 2 && store.property("name") == "vault"; })) return 3;
 
     QQmlEngine engine;
+    WorkareaState workarea;
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -293,12 +298,13 @@ int main(int argc, char **argv) {
         component.setData("import KnowledgeApp\n"
                           "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
                           QUrl());
-        std::unique_ptr<QQuickItem> screen(
-            qobject_cast<QQuickItem *>(component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
-                                                                              {"client", QVariant::fromValue(&client)},
-                                                                              {"path", path},
-                                                                              {"label", path},
-                                                                              {"server", vault.url().toString()}})));
+        std::unique_ptr<QQuickItem> screen(qobject_cast<QQuickItem *>(
+            component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
+                                                   {"client", QVariant::fromValue(&client)},
+                                                   {"workarea", QVariant::fromValue(&workarea)},
+                                                   {"path", path},
+                                                   {"label", path},
+                                                   {"server", vault.url().toString()}})));
         if (!screen) qFatal() << component.errors();
         screen->setParentItem(window.contentItem());
         screen->setSize({600, 800});
@@ -501,6 +507,76 @@ int main(int argc, char **argv) {
         vault.change(10, {}, {}, {}, {viewId});
         check(waitUntil([&] { return baseStatus() == "failed"; }), "a failed index refresh is not a missing view");
         pass(before, "an unreachable views index shows the embed as failed");
+    }
+
+    {
+        int before = failures;
+        QQmlComponent component(&engine);
+        component.setData("import KnowledgeApp\nMain {}", QUrl());
+        const std::unique_ptr<QObject> main(
+            component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
+                                                   {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"server", vault.url().toString()},
+                                                   {"fullscreen", false}}));
+        if (!main) qFatal() << component.errors();
+        QQuickWindow &shell = *qobject_cast<QQuickWindow *>(main.get());
+        QQuickItem *root = shell.contentItem();
+        // Taps visible text after a frame lays it out.
+        bool drawn = false;
+        QObject::connect(&shell, &QQuickWindow::frameSwapped, &shell, [&] { drawn = true; });
+        const auto press = [&](const QString &text) {
+            drawn = false;
+            shell.update();
+            if (!waitUntil([&] { return drawn && shows(root, text); })) return false;
+            tap(shell, showing(root, text));
+            return true;
+        };
+        const auto page = [&]() -> QQuickItem * {
+            for (QQuickItem *item : descendants(root))
+                if (item->isVisible() && item->metaObject()->indexOfProperty("workarea") >= 0
+                    && item->metaObject()->indexOfProperty("status") >= 0)
+                    return item;
+            return nullptr;
+        };
+        // The first block's width: the page's text column.
+        const auto column = [&] {
+            QQuickItem *first = nullptr;
+            QMetaObject::invokeMethod(markdownView(page()), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, first),
+                                      Q_ARG(int, 0));
+            return first ? first->width() : -1;
+        };
+        check(press("Notes") && press("Other")
+                  && waitUntil([&] { return page() && page()->property("status") == "shown"; }),
+              "a file in the tree opens its page");
+        check(column() == 540 && !shows(root, "vault"), "a portrait page sets a 540dp column without the tree");
+        check(press("Context panel") && shows(root, "Close panel") && column() == 540,
+              "the portrait context panel lies over the page");
+        check(press("Files") && shows(root, "vault") && !shows(root, "Close panel"),
+              "opening the tree in portrait closes the context panel");
+        check(press("My Page") && waitUntil([&] { return page()->property("path") == pagePath; })
+                  && !shows(root, "vault"),
+              "choosing a file in the tree overlay opens it and closes the tree");
+        pass(before, "portrait lays one panel at a time over a 540dp column; a chosen file closes the tree");
+
+        before = failures;
+        check(press("More") && press("Rotate") && press("Context panel") && waitUntil([&] { return column() == 520; })
+                  && shows(root, "Close panel"),
+              "landscape docks the context panel beside a 520dp column");
+        check(press("Files") && shows(root, "vault"), "the tree opens over the page beside the docked context panel");
+        QQuickItem *pane = page()->parentItem();
+        tapAt(shell, pane->mapToScene(QPointF(pane->width() - 1, pane->height() / 2)));
+        check(!shows(root, "vault") && shows(root, "Close panel"), "a scrim tap closes the tree and keeps the context");
+        check(press("Close panel") && press("Files") && shows(root, "vault") && column() == 540
+                  && pane->x() == 56 + 320,
+              "landscape docks the tree alone and moves the 540dp page past it");
+        pass(before, "landscape docks the context panel, lays the tree over it, and docks the tree alone");
+
+        before = failures;
+        QQuickItem *pen = showing(root, "Pen");
+        check(pen && pen->property("checked").toBool() && press("Select")
+                  && showing(root, "Select")->property("checked").toBool() && !pen->property("checked").toBool(),
+              "the rail's Pen and Select are one checked tool");
+        pass(before, "the rail starts on the pen and switches to select");
     }
     return failures ? 1 : 0;
 }

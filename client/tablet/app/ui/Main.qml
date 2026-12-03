@@ -12,7 +12,7 @@ Window {
     required property QueryClient queryClient
     required property string server
     required property bool fullscreen
-    // Pages stack in the workspace pane; fresh clears it first.
+    // Pages stack in the workarea pane; fresh clears it first.
     function openFile(node: var, fresh: bool) {
         if (node.format !== "MARKDOWN") {
             toast.show("This file can't be opened on the tablet yet.", null)
@@ -34,12 +34,22 @@ Window {
     Toolkit.RotatedSurface {
         id: surface
         WorkspaceScreen {
-            id: workspace
+            id: workspaceScreen
             anchors.fill: parent
-            pageOpen: pages.count > 0
+            visible: pages.count === 0
             store: window.workspaceStore
             onFileOpened: node => window.openFile(node, true)
             onFolderOpened: pages.clear()
+            onRotateRequested: surface.rotate()
+            onAboutRequested: aboutDialog.open()
+            onExitRequested: exitDialog.open()
+        }
+        WorkareaScreen {
+            id: workareaScreen
+            anchors.fill: parent
+            visible: pages.count > 0
+            workspace: workspaceScreen
+            onFileOpened: node => window.openFile(node, true)
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
@@ -53,8 +63,8 @@ Window {
                     visible: index === pages.count - 1
                     store: window.workspaceStore
                     client: window.queryClient
+                    workarea: workareaScreen.workarea
                     server: window.server
-                    onBack: pages.remove(index)
                     onPageOpened: node => window.openFile(node, false)
                 }
             }
@@ -80,7 +90,7 @@ Window {
     }
     Toast {
         id: toast
-        parent: workspace.pane
+        parent: pages.count > 0 ? workareaScreen.pane : workspaceScreen.pane
     }
     Connections {
         target: window.workspaceStore
