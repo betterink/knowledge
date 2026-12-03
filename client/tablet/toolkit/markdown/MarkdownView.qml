@@ -62,6 +62,7 @@ ListView {
         const index = found >= 0 ? found : Math.min(anchor.index, markdown.count - 1)
         markdown.positionViewAtIndex(index, ListView.Beginning)
         markdown.contentY = markdown.itemAtIndex(index).y + anchor.offset
+        markdown.returnToBounds()
     }
 
     Component {
