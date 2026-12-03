@@ -137,6 +137,8 @@ static void blockKinds() {
 
     block = only("![[Tasks.base#Open]]", "baseEmbed", "![[Tasks.base#Open]]");
     check(block.value("raw") == "Tasks.base#Open" && block.value("viewId") == "", "base embed", block);
+    only("![[chart.baseline.png]]", "embed", "![[chart.baseline.png]]");
+    only("![[x.png|a .base doc]]", "embed", "![[x.png|a .base doc]]");
 
     const QString dataview = "```dataview\nTABLE x\n```";
     check(only(dataview, "unsupported", dataview).value("text") == dataview, "plugin fence keeps its source");

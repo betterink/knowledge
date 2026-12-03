@@ -363,11 +363,11 @@ struct Converter {
         const Piece *only = content.size() == 1 ? content.front() : nullptr;
         if (only && (only->kind == Piece::Image || (only->kind == Piece::Link && links[only->link].embed))) {
             const QString raw = only->kind == Piece::Image ? only->href : links[only->link].raw;
-            if (raw.contains(".base"_L1))
-                return leaf({{u"kind"_s, u"baseEmbed"_s}, {u"raw"_s, raw}, {u"viewId"_s, QString()}}, node.first,
-                            node.last, depth);
             QString destination = raw.section('|', 0, 0);
             if (destination.endsWith('\\')) destination.chop(1);
+            if (destination.section('#', 0, 0).endsWith(".base"_L1))
+                return leaf({{u"kind"_s, u"baseEmbed"_s}, {u"raw"_s, raw}, {u"viewId"_s, QString()}}, node.first,
+                            node.last, depth);
             const QString subpath = destination.section('#', 1);
             const QVariant alias = only->kind == Piece::Image
                                        ? (only->text.isEmpty() ? QVariant() : QVariant(only->text))
