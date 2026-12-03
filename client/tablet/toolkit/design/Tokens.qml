@@ -28,7 +28,22 @@ QtObject {
     readonly property real iconSize: dp(20)
     readonly property real stroke: dp(1.5)
 
+    // Page workarea: rail, header, page inset and side panels.
+    readonly property real railWidth: dp(56)
+    readonly property real headerHeight: dp(48)
+    readonly property real pagePad: dp(40)
+    readonly property real treeWidth: dp(320)
+    readonly property real contextOverlayWidth: dp(380)
+    readonly property real contextDockedWidth: dp(300)
+    // Page text column, gutter and writing margin per column set.
+    readonly property var columns: ({
+        portrait: { text: dp(540), gutter: dp(32), margin: dp(232) },
+        landscape: { text: dp(540), gutter: dp(32), margin: dp(240) },
+        context: { text: dp(520), gutter: dp(32), margin: dp(220) }
+    })
+
     readonly property var type: ({
+        h1: { family: "Geist", size: 28, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 36 },
         title: { family: "Geist", size: 24, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0 },
         body: { family: "Geist", size: 16, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
         bodyStrong: { family: "Geist", size: 16, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },

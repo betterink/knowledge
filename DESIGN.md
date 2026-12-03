@@ -11,6 +11,12 @@ colors:
   accent: "#2b4fd6"
   scrim: "#ffffffb3"
 typography:
+  h1:
+    fontFamily: "Geist"
+    fontSize: "28px"
+    fontWeight: 600
+    lineHeight: "36px"
+    letterSpacing: "0em"
   title:
     fontFamily: "Geist"
     fontSize: "24px"
@@ -35,6 +41,11 @@ typography:
     fontFamily: "Geist"
     fontSize: "15px"
     fontWeight: 500
+    letterSpacing: "0em"
+  small:
+    fontFamily: "Geist"
+    fontSize: "14px"
+    fontWeight: 400
     letterSpacing: "0em"
   meta:
     fontFamily: "Geist Mono"
@@ -139,6 +150,27 @@ components:
     typography: "{typography.body}"
     rounded: "{rounded.none}"
     padding: "4px 16px"
+  rail:
+    backgroundColor: "{colors.paper}"
+    width: "56px"
+    padding: "12px 0"
+  page-header:
+    textColor: "{colors.ink-meta}"
+    typography: "{typography.small}"
+    height: "48px"
+    padding: "0 8px 0 40px"
+  page:
+    backgroundColor: "{colors.paper}"
+    padding: "16px 0 0 40px"
+  tree-panel:
+    backgroundColor: "{colors.paper}"
+    width: "320px"
+  context-panel-overlay:
+    backgroundColor: "{colors.paper}"
+    width: "380px"
+  context-panel-docked:
+    backgroundColor: "{colors.paper}"
+    width: "300px"
 ---
 
 # Design System: knowledge
@@ -175,7 +207,7 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 - **Pencil** (ink-meta): meta data (counts, kinds, dates, `/` separators, `+N` cues, empty-state text), tree chevrons, unselected segment icons.
 - **Hairline Grey** (rule): dividers, column rules, tree indent guides, tile and card borders, segmented-control frame, folder-note underline.
 - **Wash** (wash): selected tree row, checked segment, and every pressed state.
-- **Scrim** (scrim): 70% paper over the screen behind a modal dialog.
+- **Scrim** (scrim): 70% paper over the screen behind a modal dialog, and over the page behind an overlay panel.
 
 ### Named Rules
 **The Four Greys Rule.** Greys are exactly Graphite, Pencil, Hairline Grey and Wash. No new grey, no opacity tint that produces one.
@@ -192,11 +224,13 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 **Character:** A neutral grotesk for names and titles, a monospace for anything that is data. The pairing reads like an index: words in the column, numbers in the margin.
 
 ### Hierarchy
+- **H1** (600, 28dp on a 36dp line): the open page's title, first in the page.
 - **Title** (600, 24dp): the open folder's name in the content pane; dialog titles.
 - **Body** (400, 16dp): page names in lists, folder tile names, menu items, toast text, dialog message.
 - **Body Strong** (500, 16dp): button labels, vault name, page-cover titles.
 - **Nav** (400, 15dp): tree rows, breadcrumb parents and separators.
 - **Nav Strong** (500, 15dp): the selected tree row and the current breadcrumb segment.
+- **Small** (400, 14dp): the page header path.
 - **Meta** (Mono 400, 12dp): counts, file kinds (NOTE, DRAWING, PDF), dates (NOV 28; NOV 28, 2025), sync status (SYNCED hh:mm), `+N` overflow.
 - **Label** (Mono 400, 11dp, uppercase, 0.08em tracking): section headings (FOLDERS, PAGES) and their counts.
 
@@ -211,12 +245,21 @@ Font size is rounded to whole device px at render time. Text is plain, single-li
 
 ## Layout
 
-Two panes under a single toolbar rule.
+Folder browsing is two panes under a single toolbar rule.
 
 1. **Sidebar:** 260dp wide in portrait, 300dp in landscape, separated by a vertical hairline. Top: a 56dp vault row (12dp square, vault name). Middle: the folder tree. Bottom: a hairline, a 36dp sync-status line, and a row of 40dp icon buttons (refresh, rotate, more).
 2. **Toolbar:** 56dp high across the content pane, holding only the list/grid segmented control at the right, 16dp from the edge. A full-width hairline sits at 56dp.
 3. **Content pane:** 24dp gutters. Breadcrumb first, directly above the folder title. Then FOLDERS [nn] with 48dp tiles in columns of at least 180dp, 8dp gaps. Then PAGES [nn] as a 48dp-row list or as square covers in columns of at least 160dp, 16dp gaps.
 4. **Registration ticks** sit where the sidebar rule crosses the toolbar rule and the footer rule.
+
+An open page replaces both panes with the page workarea.
+
+1. **Rail:** 56dp wide at the left edge with a Hairline Grey right rule, 12dp top and bottom padding and 8dp between 40dp icon buttons. Top: Files, a 16dp space, then the Pen and Select tools, the chosen one Wash. Bottom: the sync location mark above More (Refresh, Rotate, About, Exit).
+2. **Header:** 48dp high over the page with a hairline below. The page's folder path and name in Small Pencil sit 40dp from its left edge; the context panel button sits 8dp from its right edge, Wash while the panel is open.
+3. **Page:** the H1 title then the blocks in a text column 40dp from the left and 16dp below the header. A gutter and a writing margin follow the column, with a Hairline Grey rule down the middle of the gutter. The margin is page space: it scrolls with the text and never collapses. Column, gutter and margin are 540, 32 and 232dp in portrait, 540, 32 and 240dp in landscape, and 520, 32 and 220dp in landscape beside the docked context panel.
+4. **Tree panel:** 320dp of the sidebar's vault row, tree and footer, opened by Files.
+5. **Context panel:** a 48dp header row with a Close button over an empty panel, opened by the header button; 380dp as an overlay and 300dp docked.
+6. **Panel modes:** a docked panel sits beside the page behind a Hairline Grey rule. An overlay panel lies over the page behind a one-hairline Ink rule, with the Scrim over the rest of the page; tapping the Scrim closes it. In portrait every open panel is an overlay and opening one closes the other. In landscape the context panel docks; the tree docks when it is open alone and is an overlay beside the docked context panel. Choosing a file closes the tree overlay. Rotating to portrait with both open closes the tree.
 
 Spacing steps are 4, 8, 12, 16, 24, 32dp. Section gaps: 24dp before FOLDERS, 32dp before PAGES, 12dp from a heading to its content.
 
@@ -229,7 +272,7 @@ Rotation is software quarter turns. The tree and content are long scroll views w
 
 ## Elevation & Depth
 
-The system is flat. There are no shadows, gradients or blur. Depth is stated by borders: popups (menu, dialog, toast) are Paper with a one-hairline Ink border; in-page containers (tiles, covers, segmented control) use a Hairline Grey border. A modal dialog lays the Scrim over the screen behind it.
+The system is flat. There are no shadows, gradients or blur. Depth is stated by borders: popups (menu, dialog, toast) and overlay panels are Paper with a one-hairline Ink border; in-page containers (tiles, covers, segmented control) use a Hairline Grey border. A modal dialog lays the Scrim over the screen behind it.
 
 ### Named Rules
 **The Flat Ink Rule.** Nothing casts a shadow and nothing animates. State changes are a single redraw: pressed is Wash, selected is Wash plus weight.
