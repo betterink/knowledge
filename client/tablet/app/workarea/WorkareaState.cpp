@@ -12,7 +12,8 @@ WorkareaState::PanelMode WorkareaState::contextMode() const {
 
 WorkareaState::Columns WorkareaState::columns() const {
     if (!m_landscape) return Columns::Portrait;
-    return m_contextOpen ? Columns::Context : Columns::Landscape;
+    const bool docked = treeMode() == PanelMode::Docked || contextMode() == PanelMode::Docked;
+    return docked ? Columns::Narrow : Columns::Landscape;
 }
 
 void WorkareaState::setLandscape(bool landscape) {

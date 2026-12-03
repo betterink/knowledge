@@ -73,7 +73,7 @@ int main() {
     const Action context = &WorkareaState::toggleContext;
     const Action scrimTap = &WorkareaState::closeOverlays;
     const Action fileChosen = &WorkareaState::fileChosen;
-    const Columns P = Columns::Portrait, L = Columns::Landscape, C = Columns::Context;
+    const Columns P = Columns::Portrait, L = Columns::Landscape, N = Columns::Narrow;
 
     run("portrait lays any open panel over the page, one at a time",
         {
@@ -95,42 +95,42 @@ int main() {
             {"open tree", tree, {Overlay, Hidden, true, P}},
             {"tap scrim", scrimTap, {Hidden, Hidden, false, P}},
         });
-    run("landscape docks the tree alone, and it stays on a file choice",
+    run("landscape docks the tree alone beside narrow columns, and it stays on a file choice",
         {
             {"rotate", landscape, {Hidden, Hidden, false, L}},
-            {"open tree", tree, {Docked, Hidden, false, L}},
-            {"choose file", fileChosen, {Docked, Hidden, false, L}},
-            {"tap outside", scrimTap, {Docked, Hidden, false, L}},
+            {"open tree", tree, {Docked, Hidden, false, N}},
+            {"choose file", fileChosen, {Docked, Hidden, false, N}},
+            {"tap outside", scrimTap, {Docked, Hidden, false, N}},
             {"close tree", tree, {Hidden, Hidden, false, L}},
         });
     run("landscape docks the context panel and lays the tree over the page",
         {
             {"rotate", landscape, {Hidden, Hidden, false, L}},
-            {"open context", context, {Hidden, Docked, false, C}},
-            {"open tree", tree, {Overlay, Docked, true, C}},
-            {"choose file", fileChosen, {Hidden, Docked, false, C}},
-            {"open tree", tree, {Overlay, Docked, true, C}},
-            {"tap scrim", scrimTap, {Hidden, Docked, false, C}},
-            {"open tree", tree, {Overlay, Docked, true, C}},
-            {"close context", context, {Docked, Hidden, false, L}},
-            {"open context", context, {Overlay, Docked, true, C}},
-            {"close tree", tree, {Hidden, Docked, false, C}},
+            {"open context", context, {Hidden, Docked, false, N}},
+            {"open tree", tree, {Overlay, Docked, true, N}},
+            {"choose file", fileChosen, {Hidden, Docked, false, N}},
+            {"open tree", tree, {Overlay, Docked, true, N}},
+            {"tap scrim", scrimTap, {Hidden, Docked, false, N}},
+            {"open tree", tree, {Overlay, Docked, true, N}},
+            {"close context", context, {Docked, Hidden, false, N}},
+            {"open context", context, {Overlay, Docked, true, N}},
+            {"close tree", tree, {Hidden, Docked, false, N}},
         });
     run("rotating to portrait with both open closes the tree",
         {
             {"rotate", landscape, {Hidden, Hidden, false, L}},
-            {"open context", context, {Hidden, Docked, false, C}},
-            {"open tree", tree, {Overlay, Docked, true, C}},
+            {"open context", context, {Hidden, Docked, false, N}},
+            {"open tree", tree, {Overlay, Docked, true, N}},
             {"rotate", portrait, {Hidden, Overlay, true, P}},
-            {"rotate back", landscape, {Hidden, Docked, false, C}},
+            {"rotate back", landscape, {Hidden, Docked, false, N}},
         });
     run("rotating keeps a single open panel and re-derives its mode",
         {
             {"open context", context, {Hidden, Overlay, true, P}},
-            {"rotate", landscape, {Hidden, Docked, false, C}},
+            {"rotate", landscape, {Hidden, Docked, false, N}},
             {"rotate back", portrait, {Hidden, Overlay, true, P}},
             {"open tree", tree, {Overlay, Hidden, true, P}},
-            {"rotate", landscape, {Docked, Hidden, false, L}},
+            {"rotate", landscape, {Docked, Hidden, false, N}},
             {"rotate back", portrait, {Overlay, Hidden, true, P}},
         });
 

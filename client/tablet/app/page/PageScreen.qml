@@ -24,7 +24,7 @@ Rectangle {
     readonly property var columns: ({
         [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,
         [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
-        [WorkareaState.Columns.Context]: Tokens.columns.context
+        [WorkareaState.Columns.Narrow]: Tokens.columns.narrow
     })[screen.workarea.columns]
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
@@ -47,8 +47,12 @@ Rectangle {
     // Puts this page's heading with that text at the top.
     function scrollTo(heading: string) {
         const index = markdown.blocks.findIndex(block => block.kind === "heading"
-                                                && block.inlines.map(inline => inline.text ?? "").join("") === heading)
+                                                && screen.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
+    }
+    // A block's inline text as one plain string.
+    function plainText(block: var): string {
+        return block.inlines.map(inline => inline.text ?? "").join("")
     }
     // Embed to image URL; re-resolves when the workspace changes.
     function imageSources(workspace: string): var {
@@ -114,7 +118,13 @@ Rectangle {
         leftMargin: Tokens.pagePad
         rightMargin: markdown.width - Tokens.pagePad - screen.columns.text
         visible: screen.status === "shown" || screen.status === "saved"
-        blocks: query.data ?? []
+        // Drops a leading H1 that repeats the title above.
+        blocks: {
+            const blocks = query.data ?? []
+            const first = blocks[0]
+            const repeated = first?.kind === "heading" && first.level === 1 && screen.plainText(first) === screen.label
+            return repeated ? blocks.slice(1) : blocks
+        }
         embedSource: screen.imageSources(screen.store.name)
         components: ({ baseEmbed: baseEmbed })
         onLinkActivated: (kind, value) => {

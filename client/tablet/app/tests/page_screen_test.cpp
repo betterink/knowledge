@@ -31,6 +31,7 @@ static const QString pagePath = "Notes/My Page.md";
 static const QByteArray pageRequest = "/v1/files/Notes/My%20Page.md";
 static const QByteArray page = "# Title\n\nFirst paragraph links [[Other]] and [[Missing]].\n\n![[image.png]]\n";
 static const QByteArray edited = page + "\nAdded paragraph.\n";
+static const QByteArray other = "# Other\n\nOther text.\n";
 static const QString boardPath = "Notes/Board.md";
 static const QByteArray boardRequest = "/v1/files/Notes/Board.md";
 static const QString viewId = "c0ffee";
@@ -83,7 +84,7 @@ static QByteArray workspace() {
         markdownPage(pagePath, page,
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
                       link("image.png", "Notes/image.png", "EMBED")}),
-        markdownPage("Notes/Other.md", "# Other\n", {}),
+        markdownPage("Notes/Other.md", other, {}),
         file("attachment", "Notes/image.png", "IMAGE_PNG", "png"),
     };
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
@@ -277,7 +278,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     FakeVault vault;
-    vault.files = {{pagePath, page}, {"Notes/Other.md", "# Other\n"}};
+    vault.files = {{pagePath, page}, {"Notes/Other.md", other}};
     HttpClient http(vault.url());
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
@@ -317,7 +318,7 @@ int main(int argc, char **argv) {
         check(status(screen.get()) == "loading" && shows(screen.get(), "Loading…"), "a page with no copy is loading");
         check(waitUntil([&] { return status(screen.get()) == "shown"; }), "the page is shown");
         check(kinds(screen.get()) == QStringList{"heading", "paragraph", "embed"},
-              "the page draws its blocks: " + kinds(screen.get()).join(' '));
+              "the page draws its blocks and keeps an H1 unlike its title: " + kinds(screen.get()).join(' '));
         check(vault.requests[pageRequest] == 1, "opening the page fetches it once");
         pass(before, "opening a page shows loading, then fetches it once and draws its blocks");
 
@@ -548,6 +549,10 @@ int main(int argc, char **argv) {
         check(press("Notes") && press("Other")
                   && waitUntil([&] { return page() && page()->property("status") == "shown"; }),
               "a file in the tree opens its page");
+        check(kinds(page()) == QStringList{"paragraph"}, "the leading # Other under the Other title is dropped");
+        pass(before, "a page drops a leading H1 that repeats its title");
+
+        before = failures;
         check(column() == 540 && !shows(root, "vault"), "a portrait page sets a 540dp column without the tree");
         check(press("Context panel") && shows(root, "Close panel") && column() == 540,
               "the portrait context panel lies over the page");
@@ -566,9 +571,9 @@ int main(int argc, char **argv) {
         QQuickItem *pane = page()->parentItem();
         tapAt(shell, pane->mapToScene(QPointF(pane->width() - 1, pane->height() / 2)));
         check(!shows(root, "vault") && shows(root, "Close panel"), "a scrim tap closes the tree and keeps the context");
-        check(press("Close panel") && press("Files") && shows(root, "vault") && column() == 540
+        check(press("Close panel") && press("Files") && shows(root, "vault") && column() == 520
                   && pane->x() == 56 + 320,
-              "landscape docks the tree alone and moves the 540dp page past it");
+              "landscape docks the tree alone and moves the 520dp page past it");
         pass(before, "landscape docks the context panel, lays the tree over it, and docks the tree alone");
 
         before = failures;
