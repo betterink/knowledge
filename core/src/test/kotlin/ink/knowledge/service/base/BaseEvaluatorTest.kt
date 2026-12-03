@@ -301,6 +301,11 @@ class BaseEvaluatorTest {
     fun unsupportedOperatorIsAnError() = assertTrue("*" in error(table("priority * 2 > 3")))
 
     @Test
+    fun nonAsciiDigitIsAnError() {
+        error(table("priority > \u0661"))
+    }
+
+    @Test
     fun unsupportedColumnIsAnError() = assertTrue("formula" in error(table("true", "    order:\n      - formula.total\n")))
 
     @Test

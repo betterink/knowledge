@@ -68,7 +68,7 @@ object FilterExpression {
                     Expr.Literal(Value.Text(string()))
                 }
 
-                c.isDigit() -> {
+                c in '0'..'9' -> {
                     Expr.Literal(Value.Number(number()))
                 }
 
@@ -170,10 +170,10 @@ object FilterExpression {
 
         private fun number(): Double {
             val start = pos
-            while (pos < text.length && text[pos].isDigit()) pos++
-            if (text.getOrNull(pos) == '.' && text.getOrNull(pos + 1)?.isDigit() == true) {
+            while (text.getOrNull(pos) in '0'..'9') pos++
+            if (text.getOrNull(pos) == '.' && text.getOrNull(pos + 1) in '0'..'9') {
                 pos++
-                while (pos < text.length && text[pos].isDigit()) pos++
+                while (text.getOrNull(pos) in '0'..'9') pos++
             }
             return text.substring(start, pos).toDouble()
         }
