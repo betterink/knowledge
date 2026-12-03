@@ -1,0 +1,506 @@
+#include "InkDesign.h"
+#include "InkMarkdown.h"
+#include "VaultEvents.h"
+#include "VaultQueries.h"
+#include "WorkspaceStore.h"
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QDeadlineTimer>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QTemporaryDir>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QMouseEvent>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
+#include <QtQml/QJSValue>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExtensionPlugin>
+#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickWindow>
+#include <cstdio>
+#include <functional>
+#include <memory>
+
+Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
+Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
+
+static const QString pagePath = "Notes/My Page.md";
+static const QByteArray pageRequest = "/v1/files/Notes/My%20Page.md";
+static const QByteArray page = "# Title\n\nFirst paragraph links [[Other]] and [[Missing]].\n\n![[image.png]]\n";
+static const QByteArray edited = page + "\nAdded paragraph.\n";
+static const QString boardPath = "Notes/Board.md";
+static const QByteArray boardRequest = "/v1/files/Notes/Board.md";
+static const QString viewId = "c0ffee";
+static const QByteArray viewRequest = "/v1/views/c0ffee";
+
+static int failures = 0;
+
+static void check(bool ok, const QString &what) {
+    if (ok) return;
+    std::fprintf(stderr, "FAIL: %s\n", qPrintable(what));
+    ++failures;
+}
+
+// Runs the event loop until done() holds, or gives up after ms.
+static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
+    const QDeadlineTimer deadline(ms);
+    while (!done() && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+    return done();
+}
+
+static QString sha256(const QByteArray &body) {
+    return QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
+}
+
+static QJsonObject link(const QString &raw, const QJsonValue &target, const QString &kind = "LINK") {
+    return {{"source", pagePath},    {"target", target}, {"raw", raw}, {"subpath", QJsonValue()},
+            {"alias", QJsonValue()}, {"kind", kind},     {"start", 0}, {"end", 0}};
+}
+
+static QJsonObject file(const QString &kind, const QString &path, const QString &format, const QByteArray &body) {
+    return {{"kind", kind},
+            {"path", path},
+            {"name", path.section('/', -1).section('.', 0, 0)},
+            {"parent", "Notes"},
+            {"format", format},
+            {"version", QJsonObject{{"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
+}
+
+static QJsonObject markdownPage(const QString &path, const QByteArray &body, const QJsonArray &links) {
+    QJsonObject node = file("page", path, "MARKDOWN", body);
+    node["title"] = "";
+    node["links"] = links;
+    return node;
+}
+
+// Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
+static QByteArray workspace() {
+    const QJsonArray children{
+        markdownPage(pagePath, page,
+                     {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
+                      link("image.png", "Notes/image.png", "EMBED")}),
+        markdownPage("Notes/Other.md", "# Other\n", {}),
+        file("attachment", "Notes/image.png", "IMAGE_PNG", "png"),
+    };
+    const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
+                            {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
+    const QJsonObject root{{"path", ""},
+                           {"name", "vault"},
+                           {"parent", QJsonValue()},
+                           {"folderNote", QJsonValue()},
+                           {"format", "FOLDER"},
+                           {"children", QJsonArray{notes}}};
+    return QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson(QJsonDocument::Compact);
+}
+
+// Fake core: workspace, files (404 when absent), Base views by id with the views index, held event stream.
+// While holdViews is set, view requests wait for release(); while indexDown is set, the index is 404.
+struct FakeVault {
+    QTcpServer server;
+    QHash<QString, QByteArray> files;
+    QHash<QString, QJsonObject> views;
+    QHash<QByteArray, int> requests;
+    QList<QTcpSocket *> streams;
+    bool holdViews = false;
+    bool indexDown = false;
+    QList<std::pair<QTcpSocket *, QByteArray>> held;
+    FakeVault() {
+        server.listen(QHostAddress::LocalHost);
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                const QByteArray path = socket->readAll().split(' ').value(1);
+                if (path == "/v1/events") {
+                    streams.append(socket);
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                                  "event: ready\r\ndata: 0\r\n\r\n");
+                    return;
+                }
+                ++requests[path];
+                if (holdViews && path.startsWith("/v1/views")) held.append({socket, path});
+                else answer(socket, path);
+            });
+        });
+    }
+    void answer(QTcpSocket *socket, const QByteArray &path) {
+        const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
+        const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
+        const bool view = path.startsWith("/v1/views/") && views.contains(id);
+        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+                           || (path.startsWith("/v1/files/") && files.contains(name));
+        const QByteArray body = path == "/v1/workspace" ? workspace()
+                                : path == "/v1/views"   ? index()
+                                : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
+                                                        : files.value(name);
+        // Core's view ETag is the result hash that change events carry.
+        const QByteArray etag = view ? "\r\nETag: \"" + views[id]["resultHash"].toString().toUtf8() + "\"" : "";
+        socket->write((found ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found") + QByteArray("\r\nContent-Length: ")
+                      + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
+                      + (found ? body : QByteArray()));
+        socket->disconnectFromHost();
+    }
+    void release() {
+        holdViews = false;
+        for (const auto &[socket, path] : std::exchange(held, {}))
+            answer(socket, path);
+    }
+    QByteArray index() const {
+        QJsonArray entries;
+        for (const QJsonObject &view : views)
+            entries.append(QJsonObject{
+                {"id", view["id"]}, {"host", view["host"]}, {"raw", view["raw"]}, {"hash", view["resultHash"]}});
+        return QJsonDocument(entries).toJson(QJsonDocument::Compact);
+    }
+    QUrl url() const { return QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())); }
+    void change(int revision, const QJsonObject &upserted, const QJsonArray &removed = {},
+                const QJsonObject &changedViews = {}, const QJsonArray &removedViews = {}) {
+        const QByteArray data = QJsonDocument(QJsonObject{{"revision", revision},
+                                                          {"upserted", upserted},
+                                                          {"removed", removed},
+                                                          {"folders", QJsonValue()},
+                                                          {"views", changedViews},
+                                                          {"removedViews", removedViews}})
+                                    .toJson(QJsonDocument::Compact);
+        streams.last()->write("event: change\r\ndata: " + data + "\r\nid: " + QByteArray::number(revision)
+                              + "\r\n\r\n");
+    }
+};
+
+static QJsonObject version(const QByteArray &body) {
+    return {{"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}};
+}
+
+static QJsonObject value(const QString &kind, const QJsonValue &value) { return {{"kind", kind}, {"value", value}}; }
+
+// A row of the board's view: its file name and status, no module type, in group (null without groupBy).
+static QJsonObject row(const QString &path, const QJsonObject &status, const QJsonValue &group = QJsonValue()) {
+    return {{"path", path},
+            {"values", QJsonObject{{"file.name", value("textValue", path.section('/', -1))}, {"note.status", status}}},
+            {"group", group}};
+}
+
+// Board's ![[Tasks.base]] view; resultHash covers the other fields, as in core.
+static QJsonObject dataview(const QJsonArray &rows, const QJsonValue &error = QJsonValue()) {
+    QJsonObject view{
+        {"id", viewId},        {"host", boardPath},
+        {"raw", "Tasks.base"}, {"base", "Tasks.base"},
+        {"view", "Open"},      {"columns", QJsonArray{"file.name", "note.status", "note[\"module type\"]"}},
+        {"rows", rows},        {"resultHash", ""},
+        {"error", error}};
+    view["resultHash"] = sha256(QJsonDocument(view).toJson(QJsonDocument::Compact));
+    return view;
+}
+
+// A QML var property's value as C++ data.
+static QVariant plain(const QVariant &value) {
+    return value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
+}
+
+static QVariantList list(const QVariant &value) { return plain(value).toList(); }
+
+// Every item drawn inside item.
+static QList<QQuickItem *> descendants(QQuickItem *item) {
+    QList<QQuickItem *> all;
+    for (QQuickItem *child : item->childItems())
+        all << child << descendants(child);
+    return all;
+}
+
+static QQuickItem *markdownView(QQuickItem *screen) {
+    for (QQuickItem *item : descendants(screen))
+        if (item->metaObject()->indexOfProperty("embedSource") >= 0) return item;
+    return nullptr;
+}
+
+static QVariantList blocks(QQuickItem *screen) { return list(markdownView(screen)->property("blocks")); }
+
+static QStringList kinds(QQuickItem *screen) {
+    QStringList all;
+    for (const QVariant &block : blocks(screen))
+        all << block.toMap().value("kind").toString();
+    return all;
+}
+
+static QString status(QQuickItem *screen) { return screen->property("status").toString(); }
+
+// The visible item in screen that shows text.
+static QQuickItem *showing(QQuickItem *screen, const QString &text) {
+    for (QQuickItem *item : descendants(screen))
+        if (item->isVisible() && item->property("text").toString() == text) return item;
+    return nullptr;
+}
+
+static bool shows(QQuickItem *screen, const QString &text) { return showing(screen, text); }
+
+static QQuickItem *baseBlock(QQuickItem *screen) {
+    for (QQuickItem *item : descendants(screen))
+        if (item->metaObject()->indexOfProperty("viewId") >= 0) return item;
+    return nullptr;
+}
+
+// Presses and releases the mouse on item's centre.
+static void tap(QQuickWindow &window, QQuickItem *item) {
+    const QPointF point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    QMouseEvent press(QEvent::MouseButtonPress, point, point, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, point, point, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &press);
+    QCoreApplication::sendEvent(&window, &release);
+}
+
+// Prints what a section proved when it added no failures.
+static void pass(int failuresBefore, const char *what) {
+    if (failures == failuresBefore) std::fprintf(stderr, "PASS: %s\n", what);
+}
+
+static bool toastOpen(QQuickItem *screen) {
+    for (QObject *object : screen->findChildren<QObject *>())
+        if (object->inherits("QQuickPopup") && object->property("opened").toBool()) return true;
+    return false;
+}
+
+int main(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    InkDesign::install(app);
+    InkMarkdown::install();
+    QTemporaryDir directory;
+    QString error;
+    const auto db = Database::open(directory.filePath("knowledge.db"), VaultQueries::migrations, &error);
+    if (!db) {
+        qWarning() << error;
+        return 2;
+    }
+    FakeVault vault;
+    vault.files = {{pagePath, page}, {"Notes/Other.md", "# Other\n"}};
+    HttpClient http(vault.url());
+    VaultEvents events(&http);
+    QueryClient queries(&http, *db, 32 << 20, 10);
+    VaultQueries::defineFiles(queries);
+    VaultQueries::defineViews(queries);
+    VaultQueries::follow(events, queries);
+    WorkspaceStore store(queries);
+    // Skip the startup and ready workspace fetches.
+    if (!waitUntil([&] { return vault.requests["/v1/workspace"] == 2 && store.property("name") == "vault"; })) return 3;
+
+    QQmlEngine engine;
+    QQuickWindow window;
+    window.resize(600, 800);
+    window.show();
+    const auto open = [&](QueryClient &client, const QString &path) {
+        QQmlComponent component(&engine);
+        component.setData("import KnowledgeApp\n"
+                          "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
+                          QUrl());
+        std::unique_ptr<QQuickItem> screen(
+            qobject_cast<QQuickItem *>(component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
+                                                                              {"client", QVariant::fromValue(&client)},
+                                                                              {"path", path},
+                                                                              {"label", path},
+                                                                              {"server", vault.url().toString()}})));
+        if (!screen) qFatal() << component.errors();
+        screen->setParentItem(window.contentItem());
+        screen->setSize({600, 800});
+        return screen;
+    };
+
+    {
+        const auto screen = open(queries, pagePath);
+        int before = failures;
+        check(status(screen.get()) == "loading" && shows(screen.get(), "Loading…"), "a page with no copy is loading");
+        check(waitUntil([&] { return status(screen.get()) == "shown"; }), "the page is shown");
+        check(kinds(screen.get()) == QStringList{"heading", "paragraph", "embed"},
+              "the page draws its blocks: " + kinds(screen.get()).join(' '));
+        check(vault.requests[pageRequest] == 1, "opening the page fetches it once");
+        pass(before, "opening a page shows loading, then fetches it once and draws its blocks");
+
+        before = failures;
+        vault.change(1, {{pagePath, version(page)}});
+        vault.change(2, {{"Notes/Elsewhere.md", version("other")}});
+        check(!waitUntil([&] { return vault.requests[pageRequest] > 1; }, 600),
+              "the same hash or another path refetches");
+        pass(before, "a change with the same hash or another path makes no request");
+
+        before = failures;
+        const QString firstId = blocks(screen.get()).value(0).toMap().value("id").toString();
+        vault.files[pagePath] = edited;
+        vault.change(3, {{pagePath, version(edited)}});
+        check(waitUntil([&] { return blocks(screen.get()).size() == 4; }), "a new hash redraws the page");
+        const QVariantMap added = blocks(screen.get()).value(3).toMap();
+        check(added.value("kind") == "paragraph"
+                  && added.value("inlines").toList().value(0).toMap().value("text") == "Added paragraph.",
+              "the added paragraph is drawn last");
+        check(blocks(screen.get()).value(0).toMap().value("id") == firstId, "the unchanged heading keeps its id");
+        check(vault.requests[pageRequest] == 2, "a new hash refetches once");
+        pass(before, "a change with a new hash refetches and the blocks update");
+    }
+
+    {
+        const int before = failures;
+        QTcpServer closed;
+        closed.listen(QHostAddress::LocalHost);
+        HttpClient unreachable(QUrl(QString("http://127.0.0.1:%1/").arg(closed.serverPort())));
+        closed.close();
+        QueryClient offline(&unreachable, *db, 32 << 20, 10);
+        VaultQueries::defineFiles(offline);
+        const auto saved = open(offline, pagePath);
+        check(waitUntil([&] { return status(saved.get()) == "saved"; }), "an unreachable server shows the saved copy");
+        check(blocks(saved.get()).size() == 4 && shows(saved.get(), "OFFLINE · SAVED COPY"),
+              "the saved copy is drawn and marked offline");
+        const auto unsaved = open(offline, "Notes/Other.md");
+        check(waitUntil([&] { return status(unsaved.get()) == "failed"; })
+                  && shows(unsaved.get(), "Couldn't load this page."),
+              "an unreachable server with no saved copy fails");
+        pass(before, "offline, a saved page shows marked offline and an unsaved one fails");
+    }
+
+    {
+        int before = failures;
+        // Without the saved row, only memory can serve it.
+        if (!db->exec("DELETE FROM query_cache")) return 4;
+        const auto screen = open(queries, pagePath);
+        check(status(screen.get()) == "shown" && blocks(screen.get()).size() == 4, "a reopened page shows at once");
+        check(!waitUntil([&] { return vault.requests[pageRequest] > 2; }, 400), "reopening a loaded page refetches");
+        pass(before, "reopening a loaded page makes no request and no parse");
+
+        before = failures;
+        QQuickItem *view = markdownView(screen.get());
+        QMetaObject::invokeMethod(view, "forceLayout");
+        app.processEvents();
+        const QList<QQuickItem *> items = descendants(screen.get());
+        check(std::any_of(items.begin(), items.end(),
+                          [&](QQuickItem *item) {
+                              return item->metaObject()->indexOfProperty("shown") >= 0
+                                     && item->property("source").toString()
+                                            == vault.url().toString() + "v1/files/Notes/image.png";
+                          }),
+              "an image embed loads from /v1/files");
+        QMetaObject::invokeMethod(view, "linkActivated", Q_ARG(QString, "wikilink"), Q_ARG(QString, "Missing"),
+                                  Q_ARG(int, 0));
+        check(toastOpen(screen.get()) && plain(screen->property("opened")).toMap().isEmpty(),
+              "an unresolved wikilink shows a toast and opens nothing");
+        QMetaObject::invokeMethod(view, "linkActivated", Q_ARG(QString, "wikilink"), Q_ARG(QString, "Other"),
+                                  Q_ARG(int, 0));
+        const QVariantMap opened = plain(screen->property("opened")).toMap();
+        check(opened.value("path") == "Notes/Other.md" && opened.value("format") == "MARKDOWN",
+              "a wikilink to a page opens it");
+        pass(before, "wikilinks and image embeds resolve by raw text through the workspace");
+
+        before = failures;
+        vault.files.remove(pagePath);
+        vault.change(4, {}, {pagePath});
+        check(waitUntil([&] { return status(screen.get()) == "deleted"; }), "a removed page is deleted");
+        check(shows(screen.get(), "This page was deleted.") && !view->isVisible(),
+              "a deleted page says so in place of its blocks");
+        pass(before, "a removed page shows that it was deleted");
+    }
+
+    {
+        int before = failures;
+        vault.files[boardPath] = "# Board\n\n![[Tasks.base]]\n";
+        const QJsonObject link{{"kind", "linkValue"}, {"raw", "Projects/Ink|Ink"}};
+        const QJsonArray rows{
+            row("Notes/Other.md", {{"kind", "listValue"}, {"items", QJsonArray{link, value("textValue", "draft")}}},
+                value("textValue", "Work")),
+            row("Notes/Task A.md", value("numberValue", 2.5), value("textValue", "Work")),
+            row("Notes/Task B.md", value("boolValue", true), value("textValue", "Home")),
+        };
+        vault.views[viewId] = dataview(rows);
+        vault.holdViews = true;
+        const auto screen = open(queries, boardPath);
+        check(waitUntil([&] { return status(screen.get()) == "shown" && baseBlock(screen.get()); }),
+              "the board is shown with its Base embed");
+        QQuickItem *base = baseBlock(screen.get());
+        const auto baseStatus = [&] { return base->property("status").toString(); };
+        check(kinds(screen.get()) == QStringList{"heading", "baseEmbed"}, "the board's blocks");
+        check(baseStatus() == "loading" && shows(screen.get(), "Loading…"), "an unanswered embed is loading");
+        vault.release();
+        check(waitUntil([&] { return baseStatus() == "shown"; }), "the view is shown");
+        check(vault.requests["/v1/views"] == 1 && vault.requests[viewRequest] == 1,
+              "the index and the view are fetched once each");
+        check(shows(screen.get(), "file.name") && shows(screen.get(), "status") && shows(screen.get(), "module type"),
+              "column headers name note properties without note. or note[\"\"]");
+        check(shows(screen.get(), "Ink, draft") && shows(screen.get(), "2.5") && shows(screen.get(), "Yes"),
+              "links show their alias, lists join, numbers and booleans read plainly");
+        pass(before, "a page with a Base embed loads, then fetches the views index and its view once each");
+
+        before = failures;
+        // Positioners lay out on the next frame.
+        const auto below = [&](const QString &upper, const QString &lower) {
+            QQuickItem *top = showing(screen.get(), upper), *bottom = showing(screen.get(), lower);
+            return top && bottom && top->mapToScene({}).y() < bottom->mapToScene({}).y();
+        };
+        check(waitUntil([&] { return below("Work", "Other.md") && below("Task A.md", "Home"); }),
+              "each group header sits above its rows");
+        const QList<QQuickItem *> items = descendants(screen.get());
+        check(std::count_if(
+                  items.begin(), items.end(),
+                  [](QQuickItem *item) { return item->inherits("QQuickText") && item->property("text") == "Work"; })
+                  == 1,
+              "adjacent rows with one group share one header");
+        pass(before, "adjacent rows with one group value render under one group header");
+
+        before = failures;
+        tap(window, showing(screen.get(), "Task A.md"));
+        check(plain(screen->property("opened")).toMap().value("path").toString().isEmpty(),
+              "a row with no workspace page opens nothing");
+        tap(window, showing(screen.get(), "Other.md"));
+        const QVariantMap opened = plain(screen->property("opened")).toMap();
+        check(opened.value("path") == "Notes/Other.md" && opened.value("format") == "MARKDOWN",
+              "tapping a row opens its page");
+        pass(before, "tapping a row opens that row's page");
+
+        before = failures;
+        const int boardRequests = vault.requests[boardRequest];
+        QJsonArray added = rows;
+        added.append(row("Notes/New.md", value("dateValue", "2026-12-01"), value("textValue", "Home")));
+        vault.views[viewId] = dataview(added);
+        vault.change(5, {}, {}, {{viewId, vault.views[viewId]["resultHash"]}});
+        check(waitUntil([&] { return shows(screen.get(), "New.md") && shows(screen.get(), "2026-12-01"); }),
+              "a new view hash redraws the table with the new row");
+        check(vault.requests[viewRequest] == 2 && vault.requests[boardRequest] == boardRequests,
+              "a new view hash refetches the view once and not the page");
+        pass(before, "a change naming the view with a new hash refetches only the view, not the page file");
+
+        before = failures;
+        const int indexRequests = vault.requests["/v1/views"];
+        vault.change(6, {}, {}, {{viewId, vault.views[viewId]["resultHash"]}});
+        check(!waitUntil(
+                  [&] { return vault.requests[viewRequest] > 2 || vault.requests[boardRequest] > boardRequests; }, 600),
+              "the view's current hash refetches the view or the page");
+        check(vault.requests["/v1/views"] == indexRequests + 1, "a change naming views refetches the index");
+        pass(before, "a change with the view's current hash refetches neither the view nor the page");
+
+        before = failures;
+        vault.views[viewId] = dataview({}, "Unsupported view type: cards");
+        vault.change(7, {}, {}, {{viewId, vault.views[viewId]["resultHash"]}});
+        check(waitUntil([&] { return baseStatus() == "error"; }), "a view with an error is in error");
+        check(shows(screen.get(), "Unsupported view type: cards") && shows(screen.get(), "Tasks.base")
+                  && !shows(screen.get(), "Other.md"),
+              "the error shows with the raw embed text in place of the table");
+        pass(before, "a view's error shows with the raw embed text");
+
+        before = failures;
+        vault.views[viewId] = dataview({});
+        vault.change(8, {}, {}, {{viewId, vault.views[viewId]["resultHash"]}});
+        check(waitUntil([&] { return baseStatus() == "empty"; }) && shows(screen.get(), "No results."),
+              "a view with no rows says so");
+        pass(before, "a view with no rows shows the empty state");
+
+        before = failures;
+        vault.views.remove(viewId);
+        vault.change(9, {}, {}, {}, {viewId});
+        check(waitUntil([&] { return baseStatus() == "missing"; })
+                  && shows(screen.get(), "This view is no longer in the vault."),
+              "a removed view is missing");
+        pass(before, "removedViews shows the view as missing");
+
+        before = failures;
+        vault.indexDown = true;
+        vault.change(10, {}, {}, {}, {viewId});
+        check(waitUntil([&] { return baseStatus() == "failed"; }), "a failed index refresh is not a missing view");
+        pass(before, "an unreachable views index shows the embed as failed");
+    }
+    return failures ? 1 : 0;
+}

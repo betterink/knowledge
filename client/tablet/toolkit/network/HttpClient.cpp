@@ -17,6 +17,7 @@ void HttpClient::get(const QString &path, QObject *context, std::function<void(c
         const bool transportFailed =
             reply->error() != QNetworkReply::NoError && reply->error() < QNetworkReply::ContentAccessDenied;
         if (response.status) response.body = reply->readAll();
+        response.etag = reply->rawHeader("ETag");
         if (!response.status || transportFailed) response.error = reply->errorString();
         done(response);
     });

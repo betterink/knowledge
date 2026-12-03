@@ -1,22 +1,31 @@
-add_executable(knowledge main.cpp)
 qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
-qt_add_qml_module(knowledge
+# The app's types and screens are a static QML plugin, so tests can load them; main.cpp imports KnowledgeAppPlugin.
+qt_add_qml_module(knowledge-app
     URI KnowledgeApp
-    # Where qmllint and qmlcachegen find Ink.Design.
-    IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design
-    SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h
+    STATIC
+    PLUGIN_TARGET knowledge-app
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/KnowledgeApp
+    # Where qmllint and qmlcachegen find Ink.Design, Ink.Markdown and Ink.Query.
+    IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design ${PROJECT_BINARY_DIR}/toolkit/markdown
+        ${PROJECT_BINARY_DIR}/toolkit/query
+    SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
+        workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
-        workspace/screens/FolderView.qml)
+        workspace/screens/FolderView.qml
+        page/PageScreen.qml page/BaseBlock.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
-set_property(TARGET knowledge APPEND PROPERTY _qt_generated_qrc_files ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
-target_include_directories(knowledge PRIVATE workspace/stores)
-target_link_libraries(knowledge PRIVATE rm::toolkit rm::api)
+set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
+    ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
+target_include_directories(knowledge-app PUBLIC workspace/stores)
+target_link_libraries(knowledge-app PUBLIC rm::toolkit rm::api)
+add_executable(knowledge main.cpp)
+target_link_libraries(knowledge PRIVATE knowledge-app)
 add_test(NAME app-smoke COMMAND knowledge --smoke-test)
 set_tests_properties(app-smoke PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 install(TARGETS knowledge RUNTIME DESTINATION bin)
-add_test(NAME app-qmllint COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target knowledge_qmllint)
+add_test(NAME app-qmllint COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target knowledge-app_qmllint)
 set_tests_properties(app-qmllint PROPERTIES FAIL_REGULAR_EXPRESSION "Warning: ")

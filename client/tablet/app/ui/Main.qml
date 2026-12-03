@@ -1,13 +1,26 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Window
 import Ink.Design
+import Ink.Query
 import "qrc:/toolkit" as Toolkit
 
 Window {
     id: window
     required property WorkspaceStore workspaceStore
+    required property QueryClient queryClient
+    required property string server
     required property bool fullscreen
+    // Pages stack in the workspace pane; fresh clears it first.
+    function openFile(node: var, fresh: bool) {
+        if (node.format !== "MARKDOWN") {
+            toast.show("This file can't be opened on the tablet yet.", null)
+            return
+        }
+        if (fresh) pages.clear()
+        pages.append({ path: node.path, label: node.label })
+    }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
     visible: true
@@ -23,11 +36,28 @@ Window {
         WorkspaceScreen {
             id: workspace
             anchors.fill: parent
+            pageOpen: pages.count > 0
             store: window.workspaceStore
-            onFileOpened: toast.show("Pages can't be opened on the tablet yet.", null)
+            onFileOpened: node => window.openFile(node, true)
+            onFolderOpened: pages.clear()
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
+            Repeater {
+                model: ListModel {
+                    id: pages
+                }
+                PageScreen {
+                    required property int index
+                    anchors.fill: parent
+                    visible: index === pages.count - 1
+                    store: window.workspaceStore
+                    client: window.queryClient
+                    server: window.server
+                    onBack: pages.remove(index)
+                    onPageOpened: node => window.openFile(node, false)
+                }
+            }
         }
     }
     Dialog {

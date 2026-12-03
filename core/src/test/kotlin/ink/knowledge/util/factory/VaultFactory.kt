@@ -13,7 +13,11 @@ object VaultFactory {
 
     /** Writes a small vault covering every node kind and link case. */
     fun create(root: Path = Files.createTempDirectory("vault")): Path {
-        write(root, "Home.md", "---\ntitle: x\n# not a title\n---\n# Home Page\n[[Notes.base#Table]] [[Missing]] [[#Local]]\n")
+        write(
+            root,
+            "Home.md",
+            "---\ntitle: x\n# not a title\nurgent: 3\n---\n# Home Page\n![[Notes.base#Table]] [[Missing]] [[#Local]]\n",
+        )
         write(
             root,
             "Projects/Projects.md",
@@ -21,7 +25,13 @@ object VaultFactory {
         )
         write(root, "Projects/Diagram.excalidraw.md", "## Text Elements\n[[Home]]\n")
         write(root, "Projects/image.png", "png")
-        write(root, "Notes.base", "views: []\n")
+        write(root, "Notes.base", NOTES_BASE)
+        write(root, "Projects/Write.md", task("[[Home]]", "Doing", 2))
+        write(root, "Projects/Review.md", task("[[Home]]", "Todo", 1))
+        write(root, "Projects/Draft.md", task("[[Home]]", "Todo", 0))
+        write(root, "Projects/Urgent.md", task("[[A/Other]]", "Todo", 4))
+        write(root, "Projects/Old.md", task("[[Home]]", "Archived", 9))
+        write(root, "Projects/Later.md", task("[[A/Other]]", "Todo", 5, "tags: [someday]\n"))
         write(root, "A/Same.md", "a")
         write(root, "A/Other.md", "[[Same]]")
         write(root, "B/Same.md", "b")
@@ -30,6 +40,41 @@ object VaultFactory {
         Files.createDirectories(root.resolve("Empty"))
         return root
     }
+
+    /** A task page; [extra] adds frontmatter lines. */
+    fun task(
+        project: String,
+        status: String,
+        priority: Int,
+        extra: String = "",
+    ): String = "---\nproject: \"$project\"\nstatus: $status\npriority: $priority\n$extra---\nTask body\n"
+
+    /** Embedded on Home.md, which sets `urgent` for `this.urgent`. */
+    const val NOTES_BASE =
+        """filters:
+  and:
+    - file.inFolder("Projects")
+    - not:
+        - status == "Archived"
+views:
+  - type: table
+    name: Table
+    filters:
+      or:
+        - project == this
+        - priority >= this.urgent && !file.hasTag("someday")
+    order:
+      - file.name
+      - status
+      - priority
+    sort:
+      - property: priority
+        direction: DESC
+    groupBy:
+      property: status
+      direction: ASC
+    limit: 3
+"""
 
     private fun write(
         root: Path,

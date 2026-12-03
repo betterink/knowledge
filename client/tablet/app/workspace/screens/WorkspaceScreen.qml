@@ -2,17 +2,20 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Ink.Design
 
-// Vault explorer: the sidebar tree, a layout toolbar and the open folder.
+// Vault explorer: the sidebar tree beside the open folder or pages.
 Item {
     id: screen
     required property WorkspaceStore store
     property string folderPath: ""
     property var expanded: Object.create(null)
     property string layout: "list"
+    // Pages fill the right pane over the toolbar and folder.
+    default property alias content: pane.data
+    property bool pageOpen: false
     readonly property var folder: screen.store.folders[screen.folderPath] ?? screen.store.root
     readonly property string vaultName: screen.store.name || "Vault"
     readonly property real barHeight: Tokens.dp(56)
-    readonly property Item pane: folderView
+    readonly property alias pane: pane
     readonly property var crumbs: {
         const parts = screen.folder.path === "" ? [] : screen.folder.path.split("/")
         return [{ text: screen.vaultName, value: "" }].concat(parts.map((part, i) => ({
@@ -21,6 +24,7 @@ Item {
         })))
     }
     signal fileOpened(var node)
+    signal folderOpened()
     signal rotateRequested()
     signal aboutRequested()
     signal exitRequested()
@@ -31,6 +35,7 @@ Item {
         for (let i = 1; i <= parts.length; ++i) chain[parts.slice(0, i).join("/")] = true
         screen.expanded = Object.assign(Object.create(null), screen.expanded, chain)
         screen.folderPath = path
+        screen.folderOpened()
     }
     VaultSidebar {
         id: sidebar
@@ -66,6 +71,7 @@ Item {
         anchors.left: divider.right
         anchors.right: screen.right
         height: screen.barHeight
+        visible: !screen.pageOpen
         SegmentedControl {
             anchors.right: toolbar.right
             anchors.rightMargin: Tokens.space16
@@ -84,6 +90,7 @@ Item {
         anchors.right: screen.right
         anchors.top: barRule.bottom
         anchors.bottom: screen.bottom
+        visible: !screen.pageOpen
         folder: screen.folder
         layout: screen.layout
         crumbs: screen.crumbs
@@ -92,6 +99,13 @@ Item {
             if (node.kind === "folder") screen.open(node.path)
             else screen.fileOpened(node)
         }
+    }
+    Item {
+        id: pane
+        anchors.left: divider.right
+        anchors.right: screen.right
+        anchors.top: screen.top
+        anchors.bottom: screen.bottom
     }
     RegistrationTick {
         x: divider.x - arm

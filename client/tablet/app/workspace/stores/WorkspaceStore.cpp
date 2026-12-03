@@ -1,11 +1,7 @@
 #include "WorkspaceStore.h"
+#include "ApiModels.h"
 #include <QtCore/QDebug>
 #include <QtCore/QMetaEnum>
-#include <QtCore/QTimeZone>
-
-static const QString path = "v1/workspace";
-static const QString eventsPath = "v1/events";
-static constexpr int maxReconnectMs = 60000;
 
 template <class... Visitors> struct Overloaded : Visitors... {
     using Visitors::operator()...;
@@ -66,103 +62,74 @@ static QVariantMap toNode(const api::Folder &folder) {
     return node;
 }
 
-static void indexFolders(const QVariantMap &folder, QVariantMap &folders) {
+// Folders and files by path.
+static void index(const QVariantMap &folder, QVariantMap &folders, QVariantMap &files) {
     folders.insert(folder.value("path").toString(), folder);
-    for (const QVariant &child : folder.value("children").toList())
-        if (child.toMap().value("kind") == "folder") indexFolders(child.toMap(), folders);
+    for (const QVariant &child : folder.value("children").toList()) {
+        const QVariantMap node = child.toMap();
+        if (node.value("kind") == "folder") index(node, folders, files);
+        else files.insert(node.value("path").toString(), node);
+    }
 }
 
-const QStringList WorkspaceStore::migrations{
-    "CREATE TABLE response(path TEXT PRIMARY KEY, body BLOB NOT NULL,"
-    " fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-};
-
-// SQLite CURRENT_TIMESTAMP text, which is UTC.
-static QDateTime fromSqlite(const QString &timestamp) {
-    return QDateTime::fromString(timestamp + "Z", "yyyy-MM-dd HH:mm:sst");
-}
-
-WorkspaceStore::WorkspaceStore(Database &db, HttpClient *http, QObject *parent)
-    : QObject(parent), m_db(db), m_http(http) {
-    const auto rows = m_db.query("SELECT body, fetched_at FROM response WHERE path = ?", {path});
-    QString error;
-    auto cached =
-        rows && !rows->isEmpty() ? api::parse<api::Workspace>(rows->first()[0].toByteArray(), &error) : std::nullopt;
-    if (!error.isEmpty()) qWarning().noquote() << "Workspace cache unreadable:" << error;
-    if (cached) m_body = rows->first()[0].toByteArray();
-    show(std::move(cached));
-    if (m_workspace) setSync(SyncState::Cached, fromSqlite(rows->first()[1].toString()));
-    m_changeDelay.setSingleShot(true);
-    m_changeDelay.setInterval(300);
-    connect(&m_changeDelay, &QTimer::timeout, this, &WorkspaceStore::refresh);
-    m_reconnect.setSingleShot(true);
-    connect(&m_reconnect, &QTimer::timeout, this, &WorkspaceStore::listen);
-    refresh();
-    listen();
-}
-
-void WorkspaceStore::listen() {
-    if (!m_http) return;
-    m_http->stream(
-        eventsPath, this,
-        [this](const ServerEvent &event) {
-            if (event.type == "ready") {
-                // Changes since the last fetch are unknown, so fetch again.
-                m_reconnectMs = 1000;
-                m_changeDelay.stop();
-                refresh();
-            } else if (event.type == "change" && !m_changeDelay.isActive()) {
-                m_changeDelay.start();
-            }
-        },
-        [this](const QString &error) {
-            qWarning().noquote() << QString("Workspace events closed (%1), retrying in %2 ms")
-                                        .arg(error.isEmpty() ? "by server" : error)
-                                        .arg(m_reconnectMs);
-            m_reconnect.start(m_reconnectMs);
-            m_reconnectMs = std::min(m_reconnectMs * 2, maxReconnectMs);
-        });
-}
-
-void WorkspaceStore::refresh() {
-    if (!m_http) return;
-    const quint64 generation = ++m_refreshGeneration;
-    setSync(SyncState::Syncing, m_syncedAt);
-    m_http->get(path, this, [this, generation](const HttpResponse &response) {
-        if (generation != m_refreshGeneration) return; // Superseded by a newer refresh.
-        QString error = response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error;
-        auto workspace = response.ok() ? api::parse<api::Workspace>(response.body, &error) : std::nullopt;
-        if (!workspace) {
-            qWarning().noquote() << "Workspace refresh failed:" << error;
-            setSync(m_workspace ? SyncState::Offline : SyncState::NotSynced, m_syncedAt);
-            emit refreshFailed(error);
-            return;
+// Host page path to {raw link text: target path, empty when unresolved}.
+static void indexLinks(const api::Folder &folder, QVariantMap &links) {
+    for (const api::Node &child : folder.children) {
+        if (const auto *page = std::get_if<api::Page>(&child)) {
+            QVariantMap targets;
+            for (const api::Link &link : page->links)
+                targets.insert(link.raw, link.target.value_or(QString()));
+            links.insert(page->path, targets);
+        } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
+            indexLinks(*subfolder, links);
         }
-        if (!m_db.exec("INSERT INTO response(path, body) VALUES(?, ?) ON CONFLICT(path)"
-                       " DO UPDATE SET body = excluded.body, fetched_at = CURRENT_TIMESTAMP",
-                       {path, response.body}))
-            qWarning().noquote() << "Workspace cache write failed:" << m_db.lastError();
-        if (response.body != m_body) {
-            m_body = response.body;
-            show(std::move(workspace));
-        }
-        setSync(SyncState::Synced, QDateTime::currentDateTimeUtc());
+    }
+}
+
+static QVariantMap toWorkspace(const api::Workspace &workspace) {
+    const QVariantMap root = toNode(workspace.root);
+    QVariantMap folders, files, links;
+    index(root, folders, files);
+    indexLinks(workspace.root, links);
+    return {{"name", workspace.name}, {"root", root}, {"folders", folders}, {"files", files}, {"links", links}};
+}
+
+WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(parent), m_client(client) {
+    client.define("workspace", {[](const QStringList &) { return QString("v1/workspace"); },
+                                [](const QByteArray &body, QString *error) {
+                                    const auto workspace = api::parse<api::Workspace>(body, error);
+                                    return workspace ? QVariant(toWorkspace(*workspace)) : QVariant();
+                                }});
+    m_query.setClient(&client);
+    connect(&m_query, &Query::dataChanged, this, &WorkspaceStore::changed);
+    connect(&m_query, &Query::stateChanged, this, [this] {
+        qInfo().noquote() << "Workspace:" << QMetaEnum::fromType<SyncState>().valueToKey(int(syncState()))
+                          << syncedAt().toString(Qt::ISODate);
+        emit syncChanged();
     });
+    connect(&m_query, &Query::failed, this, &WorkspaceStore::refreshFailed);
+    m_query.setKey({"workspace"});
 }
 
-void WorkspaceStore::show(std::optional<api::Workspace> workspace) {
-    static const api::Folder empty;
-    if (workspace) m_workspace = std::move(workspace);
-    m_root = toNode(m_workspace ? m_workspace->root : empty);
-    m_folders.clear();
-    indexFolders(m_root, m_folders);
-    emit changed();
+WorkspaceStore::SyncState WorkspaceStore::syncState() const {
+    if (m_query.fetchStatus() == Query::FetchStatus::Fetching) return SyncState::Syncing;
+    if (!m_query.data().isValid()) return SyncState::NotSynced;
+    if (m_query.status() == Query::Status::Error) return SyncState::Offline;
+    return m_query.fetchStatus() == Query::FetchStatus::Paused ? SyncState::Cached : SyncState::Synced;
 }
 
-void WorkspaceStore::setSync(SyncState state, const QDateTime &syncedAt) {
-    m_syncState = state;
-    m_syncedAt = syncedAt;
-    qInfo().noquote() << "Workspace:" << QMetaEnum::fromType<SyncState>().valueToKey(int(state))
-                      << syncedAt.toString(Qt::ISODate);
-    emit syncChanged();
+void WorkspaceStore::refresh() { m_client.invalidate({"workspace"}); }
+
+QVariantMap WorkspaceStore::linkTarget(const QString &host, const QString &raw) const {
+    return file(workspace().value("links").toMap().value(host).toMap().value(raw).toString());
+}
+
+QVariantMap WorkspaceStore::file(const QString &path) const {
+    return workspace().value("files").toMap().value(path).toMap();
+}
+
+QVariantMap WorkspaceStore::workspace() const {
+    static const QVariantMap empty = toWorkspace({});
+    const QVariant data = m_query.data();
+    return data.isValid() ? data.toMap() : empty;
 }

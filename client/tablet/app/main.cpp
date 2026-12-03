@@ -5,11 +5,20 @@
 #include <QtCore/QDebug>
 #include <QtCore/QSysInfo>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QTemporaryDir>
+#include <QtQml/QQmlExtensionPlugin>
 #include "InkDesign.h"
+#include "InkMarkdown.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
+#include "VaultEvents.h"
+#include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <memory>
+#include <optional>
+
+Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
+Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
@@ -23,12 +32,17 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("knowledge");
     InkDesign::install(app);
+    InkMarkdown::install();
     const bool fullscreen = app.arguments().contains("--fullscreen");
     const bool smokeTest = app.arguments().contains("--smoke-test");
-    QStandardPaths::setTestModeEnabled(smokeTest);
-    const QString databasePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/knowledge.db";
+    // The smoke test gets a fresh database that no other build has migrated.
+    std::optional<QTemporaryDir> smokeData;
+    if (smokeTest) smokeData.emplace();
+    const QString dataPath =
+        smokeData ? smokeData->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString databasePath = dataPath + "/knowledge.db";
     QString error;
-    const auto database = Database::open(databasePath, WorkspaceStore::migrations, &error);
+    const auto database = Database::open(databasePath, VaultQueries::migrations, &error);
     if (!database) {
         qCritical().noquote() << "Database" << databasePath << "failed:" << error;
         return 1;
@@ -36,12 +50,19 @@ int main(int argc, char **argv) {
     qInfo().noquote() << "Database:" << databasePath;
     const QString server = qEnvironmentVariable("KNOWLEDGE_SERVER");
     const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
-    WorkspaceStore workspaceStore(*database, http.get());
+    VaultEvents vaultEvents(http.get());
+    QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
+    VaultQueries::defineFiles(queryClient);
+    VaultQueries::defineViews(queryClient);
+    VaultQueries::follow(vaultEvents, queryClient);
+    WorkspaceStore workspaceStore(queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
+        {"queryClient", QVariant::fromValue(&queryClient)},
+        {"server", server},
         {"fullscreen", fullscreen},
     });
     QObject::connect(

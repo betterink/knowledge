@@ -1,3 +1,4 @@
+#include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDeadlineTimer>
@@ -82,7 +83,11 @@ struct LiveServer {
         });
     }
     void change(int revision) {
-        streams.last()->write("event: change\r\nid: " + QByteArray::number(revision) + "\r\ndata: {}\r\n\r\n");
+        const QByteArray id = QByteArray::number(revision);
+        streams.last()->write(
+            "event: change\r\ndata: {\"revision\":" + id
+            + ",\"upserted\":{},\"removed\":[],\"folders\":null,\"views\":{},\"removedViews\":[]}\r\nid: " + id
+            + "\r\n\r\n");
     }
 };
 
@@ -91,7 +96,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir directory;
     QString error;
-    const auto db = Database::open(directory.filePath("knowledge.db"), WorkspaceStore::migrations, &error);
+    const auto db = Database::open(directory.filePath("knowledge.db"), VaultQueries::migrations, &error);
     QFile fixture(FIXTURE);
     if (!db || !fixture.open(QIODevice::ReadOnly)) {
         qWarning() << error << fixture.errorString();
@@ -99,12 +104,13 @@ int main(int argc, char **argv) {
     }
     const QByteArray workspace = fixture.readAll();
     const QDateTime cachedAt(QDate(2026, 11, 30), QTime(11, 2), QTimeZone::UTC);
-    if (!db->exec("INSERT INTO response(path, body, fetched_at) VALUES(?, ?, ?)",
-                  {"v1/workspace", workspace, "2026-11-30 11:02:00"}))
+    if (!db->exec("INSERT INTO query_cache(key, hash, body, fetched_at) VALUES(?, ?, ?, ?)",
+                  {"[\"workspace\"]", QVariant(), workspace, "2026-11-30 11:02:00"}))
         return 2;
 
     {
-        const WorkspaceStore store(*db, nullptr);
+        QueryClient queries(nullptr, *db, 32 << 20);
+        const WorkspaceStore store(queries);
         // Read through the properties QML binds to.
         if (store.property("name") != "vault-20261127-160605-98622") return 3;
         const QVariantMap root = store.property("root").toMap();
@@ -142,12 +148,45 @@ int main(int argc, char **argv) {
                " folder notes, cached sync time";
 
     {
+        QueryClient queries(nullptr, *db, 32 << 20);
+        const WorkspaceStore store(queries);
+        const auto target = [&store](const QString &host, const QString &raw) {
+            const QVariantMap node = store.linkTarget(host, raw);
+            return QStringList{node.value("path").toString(), node.value("format").toString(),
+                               node.value("label").toString()};
+        };
+        const QStringList none{"", "", ""};
+        const QList<std::pair<QStringList, QStringList>> cases{
+            {target("Projects/Projects.md", "Home|Start"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Projects/Projects.md", "Home\\|Escaped"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Projects/Projects.md", "image.png|300"), {"Projects/image.png", "IMAGE_PNG", "image"}},
+            {target("Projects/Projects.md", "Diagram.excalidraw"),
+             {"Projects/Diagram.excalidraw.md", "EXCALIDRAW", "Diagram"}},
+            {target("A/Other.md", "Same"), {"A/Same.md", "MARKDOWN", "Same"}},
+            {target("Home.md", "#Local"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Home.md", "Missing"), none},
+            {target("A/Other.md", "Home|Start"), none},
+            {target("Gone.md", "Same"), none},
+        };
+        for (const auto &[actual, expected] : cases)
+            if (actual != expected) {
+                qWarning() << actual << "expected" << expected;
+                return 29;
+            }
+    }
+    qInfo() << "PASS: a link's raw text resolves from its host page to the target file; unresolved and other hosts'"
+               " links resolve to nothing";
+
+    {
         QTcpServer closed;
         closed.listen(QHostAddress::LocalHost);
         const quint16 port = closed.serverPort();
         closed.close();
         HttpClient offline(QUrl(QString("http://127.0.0.1:%1/").arg(port)));
-        WorkspaceStore store(*db, &offline);
+        VaultEvents events(&offline);
+        QueryClient queries(&offline, *db, 32 << 20, 10);
+        VaultQueries::follow(events, queries);
+        WorkspaceStore store(queries);
         if (syncState(store) != SyncState::Syncing) return 12;
         QStringList reasons;
         QObject::connect(&store, &WorkspaceStore::refreshFailed,
@@ -167,7 +206,10 @@ int main(int argc, char **argv) {
         serve(server, QByteArray(workspace).replace("vault-20261127-160605-98622", "Renamed vault"));
         HttpClient client(QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())));
         const QDateTime before = QDateTime::currentDateTimeUtc();
-        WorkspaceStore store(*db, &client);
+        VaultEvents events(&client);
+        QueryClient queries(&client, *db, 32 << 20);
+        VaultQueries::follow(events, queries);
+        WorkspaceStore store(queries);
         int failures = 0;
         QObject::connect(&store, &WorkspaceStore::refreshFailed, [&failures] { ++failures; });
         if (!waitFor(store, &WorkspaceStore::syncChanged)) return 16;
@@ -177,7 +219,8 @@ int main(int argc, char **argv) {
             qWarning() << failures << syncState(store) << syncedAt(store);
             return 17;
         }
-        const WorkspaceStore reopened(*db, nullptr);
+        QueryClient restarted(nullptr, *db, 32 << 20);
+        const WorkspaceStore reopened(restarted);
         if (reopened.property("name") != "Renamed vault" || syncState(reopened) != SyncState::Cached
             || syncedAt(reopened) < before.addSecs(-1) || syncedAt(reopened) > after) {
             qWarning() << syncedAt(reopened) << before << after;
@@ -188,11 +231,14 @@ int main(int argc, char **argv) {
 
     {
         LiveServer live;
-        live.body = db->query("SELECT body FROM response")->first()[0].toByteArray();
+        live.body = db->query("SELECT body FROM query_cache")->first()[0].toByteArray();
         if (!live.server.listen(QHostAddress::LocalHost)) return 23;
         live.start();
         HttpClient client(QUrl(QString("http://127.0.0.1:%1/").arg(live.server.serverPort())));
-        WorkspaceStore store(*db, &client);
+        VaultEvents events(&client);
+        QueryClient queries(&client, *db, 32 << 20);
+        VaultQueries::follow(events, queries);
+        WorkspaceStore store(queries);
         int redraws = 0;
         QObject::connect(&store, &WorkspaceStore::changed, [&redraws] { ++redraws; });
         // Startup fetch, then a fetch on ready so changes before the subscription are not missed.
@@ -217,17 +263,19 @@ int main(int argc, char **argv) {
     qInfo() << "PASS: ready refetches, a burst of changes refetches once, unchanged data skips the redraw,"
                " a closed stream reconnects and refetches";
 
-    if (!db->exec("DELETE FROM response")) return 19;
-    const WorkspaceStore empty(*db, nullptr);
+    if (!db->exec("DELETE FROM query_cache")) return 19;
+    QueryClient emptyQueries(nullptr, *db, 32 << 20);
+    const WorkspaceStore empty(emptyQueries);
     if (syncState(empty) != SyncState::NotSynced || syncedAt(empty).isValid()
         || !empty.property("root").toMap().value("children").toList().isEmpty())
         return 20;
     qInfo() << "PASS: no saved copy and no server is not synced";
 
-    if (!db->exec("INSERT INTO response(path, body, fetched_at) VALUES(?, ?, ?)",
-                  {"v1/workspace", workspace, "2026-03-08 02:30:00"}))
+    if (!db->exec("INSERT INTO query_cache(key, hash, body, fetched_at) VALUES(?, ?, ?, ?)",
+                  {"[\"workspace\"]", QVariant(), workspace, "2026-03-08 02:30:00"}))
         return 21;
-    const WorkspaceStore gap(*db, nullptr);
+    QueryClient gapQueries(nullptr, *db, 32 << 20);
+    const WorkspaceStore gap(gapQueries);
     if (syncedAt(gap) != QDateTime(QDate(2026, 3, 8), QTime(2, 30), QTimeZone::UTC)) {
         qWarning() << syncedAt(gap);
         return 22;

@@ -23,6 +23,7 @@ dependencies {
     implementation("io.ktor:ktor-server-sse")
     implementation("io.ktor:ktor-serialization-kotlinx-json")
     implementation("ch.qos.logback:logback-classic:1.6.8")
+    implementation("com.charleskorn.kaml:kaml:0.79.0")
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation(kotlin("test"))
 }

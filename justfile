@@ -64,7 +64,7 @@ demo vault="":
 lint: _configure
     cd core && ./gradlew ktlintCheck
     cmake -DMODE=check -P client/tablet/cmake/ClangFormat.cmake
-    cmake --build {{mac_build}} --target knowledge_qmllint
+    cmake --build {{mac_build}} --target knowledge-app_qmllint
 
 # Fix formatting
 fmt:
