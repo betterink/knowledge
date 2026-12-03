@@ -574,6 +574,12 @@ int main(int argc, char **argv) {
         check(press("Close panel") && press("Files") && shows(root, "vault") && column() == 520
                   && pane->x() == 56 + 320,
               "landscape docks the tree alone and moves the 520dp page past it");
+        check(press("Context panel") && shows(root, "Close panel") && shows(root, "vault"),
+              "the context panel opens over the page beside the docked tree");
+        QQuickItem *area = pane->parentItem();
+        tapAt(shell, area->mapToScene(QPointF(56 + 160, area->height() / 2)));
+        check(!shows(root, "Close panel") && shows(root, "vault") && page() && page()->property("path") == pagePath,
+              "the scrim covers the docked tree");
         pass(before, "landscape docks the context panel, lays the tree over it, and docks the tree alone");
 
         before = failures;
