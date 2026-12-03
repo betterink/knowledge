@@ -43,6 +43,10 @@ static QByteArray read(const QString &path) {
 // Builds count blocks by repeating the page with fresh ids, then times setting blocks and laying out.
 static void bench(QQuickItem *view, const QString &markdown, int count) {
     const QVariantList page = MarkdownParser::parse(markdown);
+    if (page.isEmpty()) {
+        qCritical() << "The benchmark page has no blocks";
+        return;
+    }
     const QVariant shown = view->property("blocks");
     QVariantList blocks;
     for (int copy = 0; blocks.size() < count; ++copy)
