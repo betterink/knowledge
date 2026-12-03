@@ -32,6 +32,14 @@ static const QByteArray pageRequest = "/v1/files/Notes/My%20Page.md";
 static const QByteArray page = "# Title\n\nFirst paragraph links [[Other]] and [[Missing]].\n\n![[image.png]]\n";
 static const QByteArray edited = page + "\nAdded paragraph.\n";
 static const QByteArray other = "# Other\n\nOther text.\n";
+// Notes/Long.md links Other above enough paragraphs to scroll.
+static const QString longPath = "Notes/Long.md";
+static const QByteArray longPage = [] {
+    QByteArray body = "Opens [[Other]].\n";
+    for (int i = 1; i <= 60; ++i)
+        body += "\nParagraph " + QByteArray::number(i) + ".\n";
+    return body;
+}();
 static const QString boardPath = "Notes/Board.md";
 static const QByteArray boardRequest = "/v1/files/Notes/Board.md";
 static const QString viewId = "c0ffee";
@@ -85,6 +93,7 @@ static QByteArray workspace() {
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
                       link("image.png", "Notes/image.png", "EMBED")}),
         markdownPage("Notes/Other.md", other, {}),
+        markdownPage(longPath, longPage, {link("Other", "Notes/Other.md")}),
         file("attachment", "Notes/image.png", "IMAGE_PNG", "png"),
     };
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
@@ -278,7 +287,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     FakeVault vault;
-    vault.files = {{pagePath, page}, {"Notes/Other.md", other}};
+    vault.files = {{pagePath, page}, {"Notes/Other.md", other}, {longPath, longPage}};
     HttpClient http(vault.url());
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
@@ -588,6 +597,31 @@ int main(int argc, char **argv) {
                   && showing(root, "Select")->property("checked").toBool() && !pen->property("checked").toBool(),
               "the rail's Pen and Select are one checked tool");
         pass(before, "the rail starts on the pen and switches to select");
+
+        before = failures;
+        const auto at = [&](const QString &path) {
+            return waitUntil([&] { return page() && page()->property("path") == path; });
+        };
+        const auto contentY = [&] { return markdownView(page())->property("contentY").toReal(); };
+        check(press("Long") && at(longPath) && waitUntil([&] { return status(page()) == "shown"; }),
+              "a file in the docked tree opens its page");
+        markdownView(page())->setProperty("contentY", contentY() + 400);
+        const qreal scrolled = contentY();
+        QMetaObject::invokeMethod(markdownView(page()), "linkActivated", Q_ARG(QString, "wikilink"),
+                                  Q_ARG(QString, "Other"), Q_ARG(int, 0));
+        check(at("Notes/Other.md") && shows(root, "Back") && !shows(root, "Forward"),
+              "a wikilink opens its page with Back and no Forward");
+        check(press("Back") && at(longPath) && contentY() == scrolled && shows(root, "Forward"),
+              "Back shows the linking page where it was scrolled, with Forward");
+        check(press("Forward") && at("Notes/Other.md") && !shows(root, "Forward"), "Forward shows the linked page");
+        check(press("Back") && press("My Page") && at(pagePath) && !shows(root, "Forward"),
+              "opening a page after Back drops the pages ahead");
+        check(press("My Page") && press("Back") && at(longPath) && press("Forward") && at(pagePath),
+              "choosing the open page adds no history; Forward leads to the newer page");
+        check(press("Notes") && waitUntil([&] { return !page(); }) && press("Other") && at("Notes/Other.md")
+                  && !shows(root, "Back") && !shows(root, "Forward"),
+              "opening a folder clears the history");
+        pass(before, "Back and Forward walk the opened pages, each keeps its scroll, and a folder clears them");
     }
     return failures ? 1 : 0;
 }
