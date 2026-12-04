@@ -73,37 +73,39 @@ static void index(const QVariantMap &folder, QVariantMap &folders, QVariantMap &
     }
 }
 
-// Host page path to {raw link text: target path, empty when unresolved} and inbound mentions.
-static void indexLinks(const api::Folder &folder, QVariantMap &links, QMap<QString, QVariantMap> &backlinks) {
+static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMap &outgoing,
+                       QMap<QString, QVariantMap> &backlinks) {
     for (const api::Node &child : folder.children) {
         if (const auto *page = std::get_if<api::Page>(&child)) {
             QVariantMap targets;
+            QStringList linked;
             for (const api::Link &link : page->links) {
                 const QString target = link.target.value_or(QString());
                 targets.insert(link.raw, target);
                 if (!target.isEmpty() && target != page->path) {
                     QVariant &mentions = backlinks[target][page->path];
                     mentions = mentions.toList() << QVariantMap{{"start", link.start}, {"end", link.end}};
+                    if (link.kind == api::LinkKind::LINK && !linked.contains(target)) linked.append(target);
                 }
             }
             links.insert(page->path, targets);
+            outgoing.insert(page->path, linked);
         } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
-            indexLinks(*subfolder, links, backlinks);
+            indexLinks(*subfolder, links, outgoing, backlinks);
         }
     }
 }
 
 static QVariantMap toWorkspace(const api::Workspace &workspace) {
     const QVariantMap root = toNode(workspace.root);
-    QVariantMap folders, files, links, backlinks;
-    // Target path to {source page path: [{start, end}]}.
+    QVariantMap folders, files, links, outgoing, backlinks;
     QMap<QString, QVariantMap> inbound;
     index(root, folders, files);
-    indexLinks(workspace.root, links, inbound);
+    indexLinks(workspace.root, links, outgoing, inbound);
     for (auto [target, sources] : inbound.asKeyValueRange())
         backlinks.insert(target, sources);
-    return {{"name", workspace.name}, {"root", root},   {"folders", folders},
-            {"files", files},         {"links", links}, {"backlinks", backlinks}};
+    return {{"name", workspace.name}, {"root", root},         {"folders", folders},    {"files", files},
+            {"links", links},         {"outgoing", outgoing}, {"backlinks", backlinks}};
 }
 
 WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(parent), m_client(client) {
@@ -152,6 +154,13 @@ QVariantList WorkspaceStore::backlinks(const QString &path) const {
 
 QVariantMap WorkspaceStore::file(const QString &path) const {
     return workspace().value("files").toMap().value(path).toMap();
+}
+
+QVariantList WorkspaceStore::outgoing(const QString &path) const {
+    QVariantList nodes;
+    for (const QString &target : workspace().value("outgoing").toMap().value(path).toStringList())
+        nodes.append(file(target));
+    return nodes;
 }
 
 QVariantMap WorkspaceStore::workspace() const {
