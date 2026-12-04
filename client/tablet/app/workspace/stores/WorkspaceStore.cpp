@@ -2,6 +2,7 @@
 #include "ApiModels.h"
 #include <QtCore/QDebug>
 #include <QtCore/QMetaEnum>
+#include <algorithm>
 
 template <class... Visitors> struct Overloaded : Visitors... {
     using Visitors::operator()...;
@@ -72,8 +73,8 @@ static void index(const QVariantMap &folder, QVariantMap &folders, QVariantMap &
     }
 }
 
-// Host page path to {raw link text: target path, empty when unresolved} and outgoing paths.
-static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMap &outgoing) {
+static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMap &outgoing,
+                       QMap<QString, QVariantMap> &backlinks) {
     for (const api::Node &child : folder.children) {
         if (const auto *page = std::get_if<api::Page>(&child)) {
             QVariantMap targets;
@@ -81,25 +82,30 @@ static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMa
             for (const api::Link &link : page->links) {
                 const QString target = link.target.value_or(QString());
                 targets.insert(link.raw, target);
-                if (link.kind == api::LinkKind::LINK && !target.isEmpty() && target != page->path
-                    && !linked.contains(target))
-                    linked.append(target);
+                if (!target.isEmpty() && target != page->path) {
+                    QVariant &mentions = backlinks[target][page->path];
+                    mentions = mentions.toList() << QVariantMap{{"start", link.start}, {"end", link.end}};
+                    if (link.kind == api::LinkKind::LINK && !linked.contains(target)) linked.append(target);
+                }
             }
             links.insert(page->path, targets);
             outgoing.insert(page->path, linked);
         } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
-            indexLinks(*subfolder, links, outgoing);
+            indexLinks(*subfolder, links, outgoing, backlinks);
         }
     }
 }
 
 static QVariantMap toWorkspace(const api::Workspace &workspace) {
     const QVariantMap root = toNode(workspace.root);
-    QVariantMap folders, files, links, outgoing;
+    QVariantMap folders, files, links, outgoing, backlinks;
+    QMap<QString, QVariantMap> inbound;
     index(root, folders, files);
-    indexLinks(workspace.root, links, outgoing);
-    return {{"name", workspace.name}, {"root", root},   {"folders", folders},
-            {"files", files},         {"links", links}, {"outgoing", outgoing}};
+    indexLinks(workspace.root, links, outgoing, inbound);
+    for (auto [target, sources] : inbound.asKeyValueRange())
+        backlinks.insert(target, sources);
+    return {{"name", workspace.name}, {"root", root},         {"folders", folders},    {"files", files},
+            {"links", links},         {"outgoing", outgoing}, {"backlinks", backlinks}};
 }
 
 WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(parent), m_client(client) {
@@ -130,6 +136,20 @@ void WorkspaceStore::refresh() { m_client.invalidate({"workspace"}); }
 
 QVariantMap WorkspaceStore::linkTarget(const QString &host, const QString &raw) const {
     return file(workspace().value("links").toMap().value(host).toMap().value(raw).toString());
+}
+
+QVariantList WorkspaceStore::backlinks(const QString &path) const {
+    QVariantList nodes;
+    const QVariantMap sources = workspace().value("backlinks").toMap().value(path).toMap();
+    for (auto [source, mentions] : sources.asKeyValueRange()) {
+        QVariantMap node = file(source);
+        node.insert("mentions", mentions);
+        nodes.append(node);
+    }
+    std::stable_sort(nodes.begin(), nodes.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value("name").toString().compare(b.toMap().value("name").toString(), Qt::CaseInsensitive) < 0;
+    });
+    return nodes;
 }
 
 QVariantMap WorkspaceStore::file(const QString &path) const {
