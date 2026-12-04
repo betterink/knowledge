@@ -1,26 +1,23 @@
 #include "WorkareaState.h"
 
-WorkareaState::PanelMode WorkareaState::treeMode() const {
-    if (!m_treeOpen) return PanelMode::Hidden;
-    return m_landscape && !(m_contextOpen && !m_contextLast) ? PanelMode::Docked : PanelMode::Overlay;
-}
+WorkareaState::PanelMode WorkareaState::treeMode() const { return mode(Panel::Tree); }
 
-WorkareaState::PanelMode WorkareaState::contextMode() const {
-    if (!m_contextOpen) return PanelMode::Hidden;
-    return m_landscape && !(m_treeOpen && m_contextLast) ? PanelMode::Docked : PanelMode::Overlay;
+WorkareaState::PanelMode WorkareaState::contextMode() const { return mode(Panel::Context); }
+
+WorkareaState::PanelMode WorkareaState::mode(Panel panel) const {
+    if (panel == m_overlay) return PanelMode::Overlay;
+    if (panel == m_docked) return PanelMode::Docked;
+    return PanelMode::Hidden;
 }
 
 WorkareaState::Columns WorkareaState::columns() const {
-    if (!m_landscape) return Columns::Portrait;
     const bool docked = treeMode() == PanelMode::Docked || contextMode() == PanelMode::Docked;
-    return docked ? Columns::Narrow : Columns::Landscape;
+    return docked ? Columns::Narrow : m_landscape ? Columns::Landscape : Columns::Portrait;
 }
 
 void WorkareaState::setLandscape(bool landscape) {
     if (m_landscape == landscape) return;
     m_landscape = landscape;
-    // Portrait keeps the context panel; the tree was a trip.
-    if (!landscape && m_contextOpen) m_treeOpen = false;
     emit changed();
 }
 
@@ -30,26 +27,25 @@ void WorkareaState::setTool(Tool tool) {
     emit changed();
 }
 
-// Portrait shows one panel; opening one closes the other.
-void WorkareaState::toggleTree() {
-    const bool tree = !m_treeOpen;
-    setOpen(tree, m_contextOpen && (m_landscape || !tree));
-}
+void WorkareaState::toggleTree() { toggle(Panel::Tree); }
 
-void WorkareaState::toggleContext() {
-    const bool context = !m_contextOpen;
-    setOpen(m_treeOpen && (m_landscape || !context), context);
-}
+void WorkareaState::toggleContext() { toggle(Panel::Context); }
 
-void WorkareaState::closeOverlays() { setOpen(treeMode() == PanelMode::Docked, contextMode() == PanelMode::Docked); }
-
-void WorkareaState::fileChosen() { setOpen(treeMode() == PanelMode::Docked, m_contextOpen); }
-
-void WorkareaState::setOpen(bool tree, bool context) {
-    if (m_treeOpen == tree && m_contextOpen == context) return;
-    if (tree && !m_treeOpen) m_contextLast = false;
-    if (context && !m_contextOpen) m_contextLast = true;
-    m_treeOpen = tree;
-    m_contextOpen = context;
+void WorkareaState::toggle(Panel panel) {
+    switch (mode(panel)) {
+    case PanelMode::Hidden:
+        if (m_docked == Panel::None) m_docked = panel;
+        else m_overlay = panel;
+        break;
+    case PanelMode::Docked:
+        m_docked = m_overlay;
+        m_overlay = Panel::None;
+        break;
+    case PanelMode::Overlay: m_overlay = Panel::None; break;
+    }
     emit changed();
+}
+
+void WorkareaState::closeOverlays() {
+    if (scrim()) toggle(m_overlay);
 }

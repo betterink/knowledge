@@ -78,6 +78,10 @@ Window {
         property: "scale"
         value: Math.max(0.65, Math.min(surface.width, surface.height) / 900)
     }
+    WorkareaState {
+        id: panels
+        landscape: surface.landscape
+    }
     Toolkit.RotatedSurface {
         id: surface
         WorkspaceScreen {
@@ -86,6 +90,7 @@ Window {
             visible: !window.noteOpen
             folderPath: window.folderPath
             store: window.workspaceStore
+            workarea: panels
             onFileOpened: node => window.openFile(node)
             onFolderOpened: path => window.openFolder(path)
             onRotateRequested: surface.rotate()
@@ -97,6 +102,7 @@ Window {
             anchors.fill: parent
             visible: window.noteOpen
             workspace: workspaceScreen
+            workarea: panels
             onFileOpened: node => window.openFile(node)
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
@@ -117,10 +123,10 @@ Window {
                         label: entry.entryLabel
                         crumbs: workspaceScreen.breadcrumbs(path.slice(0, Math.max(0, path.lastIndexOf("/"))))
                             .concat([{ text: label, value: path }])
-                        historyInset: arrows.width + Tokens.target + Tokens.space8
+                        historyInset: arrows.width
                         store: window.workspaceStore
                         client: window.queryClient
-                        workarea: workareaScreen.workarea
+                        workarea: panels
                         server: window.server
                         onPageOpened: node => window.openFile(node)
                         onFolderOpened: path => window.openFolder(path)
@@ -130,10 +136,11 @@ Window {
         }
         Row {
             id: arrows
-            anchors.right: surface.right
-            anchors.rightMargin: 2 * Tokens.target + Tokens.space24
+            parent: window.noteOpen ? workareaScreen : workspaceScreen
+            enabled: !window.noteOpen || !panels.scrim
+            x: window.noteOpen ? workareaScreen.pane.x
+                : (panels.treeOpen ? workspaceScreen.treeWidth : 0) + Tokens.railWidth
             y: (workspaceScreen.barHeight - height) / 2
-            z: 4
             IconButton {
                 text: "Back"
                 icon.name: "arrow-left"

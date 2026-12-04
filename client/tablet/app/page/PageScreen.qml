@@ -23,6 +23,7 @@ Rectangle {
         if (query.data === undefined) return unreachable ? "failed" : "loading"
         return unreachable ? "saved" : "shown"
     }
+    readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
     readonly property var columns: ({
         [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,
         [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
@@ -79,7 +80,7 @@ Rectangle {
         height: Tokens.headerHeight
         Breadcrumb {
             anchors.left: header.left
-            anchors.leftMargin: Tokens.space8
+            anchors.leftMargin: screen.historyInset + Tokens.space8
             anchors.right: syncLabel.left
             anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
@@ -89,7 +90,7 @@ Rectangle {
         InkText {
             id: syncLabel
             anchors.right: contextButton.left
-            anchors.rightMargin: screen.historyInset + Tokens.space8
+            anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
@@ -117,7 +118,7 @@ Rectangle {
         anchors.bottom: screen.bottom
         width: screen.width
         leftMargin: Tokens.pagePad
-        rightMargin: markdown.width - Tokens.pagePad - screen.columns.text
+        rightMargin: markdown.width - Tokens.pagePad - screen.textWidth
         visible: screen.status === "shown" || screen.status === "saved"
         // Drops a leading H1 that repeats the title above.
         blocks: {
@@ -132,7 +133,7 @@ Rectangle {
             if (kind === "wikilink") screen.openLink(value)
         }
         header: InkText {
-            width: screen.columns.text
+            width: screen.textWidth
             bottomPadding: Tokens.space8
             variant: "h1"
             lineHeightMode: Text.FixedHeight
@@ -144,7 +145,7 @@ Rectangle {
         Rule {
             parent: markdown.contentItem
             vertical: true
-            x: screen.columns.text + screen.columns.gutter / 2
+            x: screen.textWidth + screen.columns.gutter / 2
             y: markdown.originY - markdown.topMargin
             height: Math.max(markdown.contentHeight + markdown.topMargin + markdown.bottomMargin, markdown.height)
         }

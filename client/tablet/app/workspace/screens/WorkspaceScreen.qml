@@ -1,11 +1,13 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Templates as T
 import Ink.Design
 
 // Vault explorer: the sidebar tree beside the open folder or pages.
 Item {
     id: screen
     required property WorkspaceStore store
+    required property WorkareaState workarea
     property string folderPath: ""
     property var expanded: Object.create(null)
     property string layout: "list"
@@ -40,6 +42,7 @@ Item {
     }
     VaultSidebar {
         id: sidebar
+        visible: screen.workarea.treeOpen
         width: screen.treeWidth
         height: screen.height
         store: screen.store
@@ -57,7 +60,8 @@ Item {
     Rule {
         id: divider
         vertical: true
-        x: sidebar.width
+        visible: sidebar.visible
+        x: sidebar.visible ? sidebar.width : 0
         height: screen.height
     }
     Rule {
@@ -67,10 +71,51 @@ Item {
     }
     Item {
         id: toolbar
-        anchors.left: divider.right
+        anchors.left: screen.left
+        anchors.leftMargin: sidebar.visible ? sidebar.width + divider.width : 0
         anchors.right: screen.right
         height: screen.barHeight
+        IconButton {
+            x: (Tokens.railWidth - width) / 2
+            anchors.verticalCenter: toolbar.verticalCenter
+            text: "Files"
+            icon.name: "panel-left"
+            checked: screen.workarea.treeOpen
+            onClicked: screen.workarea.toggleTree()
+        }
+        IconButton {
+            id: more
+            visible: !sidebar.visible
+            anchors.right: layoutControl.left
+            anchors.rightMargin: Tokens.space8
+            anchors.verticalCenter: toolbar.verticalCenter
+            text: "More"
+            icon.name: "more-horizontal"
+            onClicked: folderMenu.open()
+            Menu {
+                id: folderMenu
+                x: more.width - width
+                y: more.height
+                T.Action {
+                    text: "Refresh"
+                    onTriggered: screen.store.refresh()
+                }
+                T.Action {
+                    text: "Rotate"
+                    onTriggered: screen.rotateRequested()
+                }
+                T.Action {
+                    text: "About"
+                    onTriggered: screen.aboutRequested()
+                }
+                T.Action {
+                    text: "Exit"
+                    onTriggered: screen.exitRequested()
+                }
+            }
+        }
         SegmentedControl {
+            id: layoutControl
             anchors.right: toolbar.right
             anchors.rightMargin: Tokens.space16
             anchors.verticalCenter: toolbar.verticalCenter
@@ -84,7 +129,8 @@ Item {
     }
     FolderView {
         id: folderView
-        anchors.left: divider.right
+        anchors.left: screen.left
+        anchors.leftMargin: sidebar.visible ? sidebar.width + divider.width : 0
         anchors.right: screen.right
         anchors.top: barRule.bottom
         anchors.bottom: screen.bottom
@@ -99,16 +145,19 @@ Item {
     }
     Item {
         id: pane
-        anchors.left: divider.right
+        anchors.left: screen.left
+        anchors.leftMargin: sidebar.visible ? sidebar.width + divider.width : 0
         anchors.right: screen.right
         anchors.top: screen.top
         anchors.bottom: screen.bottom
     }
     RegistrationTick {
+        visible: sidebar.visible
         x: divider.x - arm
         y: barRule.y - arm
     }
     RegistrationTick {
+        visible: sidebar.visible
         x: divider.x - arm
         y: sidebar.footerTop - arm
     }

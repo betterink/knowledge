@@ -587,36 +587,58 @@ int main(int argc, char **argv) {
         check(press("Notes") && press("Other")
                   && waitUntil([&] { return page() && page()->property("status") == "shown"; }),
               "a file in the tree opens its page");
+        check(treeOpen() && sidebar(), "opening a note keeps the default explorer open");
         check(kinds(page()) == QStringList{"paragraph"}, "the leading # Other under the Other title is dropped");
         pass(before, "a page drops a leading H1 that repeats its title");
 
         before = failures;
-        check(column() == 540 && !treeOpen(), "a portrait page sets a 540dp column without the tree");
-        check(press("Context panel") && shows(root, "Close panel") && column() == 540,
-              "the portrait context panel lies over the page");
-        check(press("Files") && treeOpen() && !shows(root, "Close panel"),
-              "opening the tree in portrait closes the context panel");
-        check(press("My Page") && waitUntil([&] { return page()->property("path") == pagePath; }) && !treeOpen(),
-              "choosing a file in the tree overlay opens it and closes the tree");
-        pass(before, "portrait lays one panel at a time over a 540dp column; a chosen file closes the tree");
+        check(column() == 504 && treeOpen(), "the portrait note fits beside the docked explorer");
+        check(press("Files") && !treeOpen() && !sidebar() && press("Back") && !page() && !treeOpen() && !sidebar(),
+              "closing Files keeps it closed on Back to the folder");
+        check(press("Other") && page() && !treeOpen() && !sidebar(),
+              "opening a note from the folder keeps Files closed");
+        check(press("Back") && !page() && press("Files") && treeOpen() && sidebar() && press("Forward") && page()
+                  && treeOpen() && sidebar(),
+              "opening Files in a folder also opens it in the note on Forward");
+        check(press("My Page") && page() && page()->property("path") == pagePath && treeOpen() && sidebar(),
+              "choosing a file from the docked explorer keeps it open");
+        pass(before, "the explorer shares one open state across folders and notes");
 
         before = failures;
-        check(press("More") && press("Rotate") && press("Context panel") && waitUntil([&] { return column() == 520; })
-                  && shows(root, "Close panel"),
-              "landscape docks the context panel beside a 520dp column");
-        check(press("Files") && treeOpen(), "the tree opens over the page beside the docked context panel");
-        QQuickItem *pane = page()->parentItem()->parentItem();
-        tapAt(shell, pane->mapToScene(QPointF(pane->width() - 1, pane->height() / 2)));
-        check(!treeOpen() && shows(root, "Close panel"), "a scrim tap closes the tree and keeps the context");
-        check(press("Close panel") && press("Files") && treeOpen() && column() == 520 && pane->x() == 56 + 300,
-              "landscape docks the tree alone and moves the 520dp page past it");
+        check(press("More") && press("Rotate") && treeOpen() && column() == 520, "rotation keeps the explorer docked");
         check(press("Context panel") && shows(root, "Close panel") && treeOpen(),
-              "the context panel opens over the page beside the docked tree");
+              "the landscape context panel opens over the page beside the explorer");
+        QQuickItem *pane = page()->parentItem()->parentItem();
         QQuickItem *area = pane->parentItem();
+        tapAt(shell, area->mapToScene(QPointF(area->width() - 50, area->height() / 2)));
+        check(shows(root, "Close panel"), "a tap inside the overlay keeps it open");
         tapAt(shell, area->mapToScene(QPointF(150, area->height() / 2)));
         check(!shows(root, "Close panel") && treeOpen() && page() && page()->property("path") == pagePath,
-              "the scrim covers the docked tree");
-        pass(before, "landscape docks the context panel, lays the tree over it, and docks the tree alone");
+              "the scrim closes context and keeps the explorer open");
+        check(press("Context panel") && shows(root, "Close panel") && press("Files") && !shows(root, "Close panel")
+                  && treeOpen(),
+              "the scrim catches a tap on Files without toggling the explorer");
+        check(press("Context panel") && shows(root, "Close panel") && press("Back") && !shows(root, "Close panel")
+                  && page() && page()->property("path") == pagePath,
+              "the scrim catches a tap on Back without moving history");
+        check(press("Files") && !treeOpen() && press("Context panel") && shows(root, "Close panel"),
+              "the right panel docks when Files is closed");
+        const qreal rightDockedWidth = pane->width();
+        check(press("Files") && sidebar() && sidebar()->isEnabled() && !enabled("Close panel")
+                  && pane->width() == rightDockedWidth,
+              "Files overlays the page and disables the docked right panel without resizing the page");
+        check(press("Close panel") && !treeOpen() && shows(root, "Close panel") && enabled("Close panel"),
+              "tapping the covered right panel dismisses only the explorer overlay");
+        check(press("Close panel") && !shows(root, "Close panel") && press("Files") && treeOpen(),
+              "the remaining panel can then be closed and Files can dock again");
+        const QQuickItem *back = showing(root, "Back");
+        const QQuickItem *forward = showing(root, "Forward");
+        const QQuickItem *crumb = showing(page(), "vault");
+        check(back && forward && crumb && forward->x() > back->x()
+                  && forward->mapToItem(area, QPointF(forward->width(), 0)).x()
+                         <= crumb->mapToItem(area, QPointF()).x(),
+              "Back and Forward sit immediately before the breadcrumb");
+        pass(before, "landscape preserves the explorer and positions history before the breadcrumb");
 
         before = failures;
         QQuickItem *pen = showing(root, "Pen");
