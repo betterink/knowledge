@@ -12,8 +12,10 @@ qt_add_qml_module(rm-design
         Button.qml IconButton.qml SegmentedControl.qml SectionHeading.qml Breadcrumb.qml
         Menu.qml Dialog.qml Toast.qml OverflowCue.qml
     RESOURCES
-        fonts/Geist-Regular.ttf fonts/Geist-Medium.ttf fonts/Geist-SemiBold.ttf
-        fonts/GeistMono-Regular.ttf fonts/GeistMono-Medium.ttf fonts/GeistMono-SemiBold.ttf)
+        fonts/OpenMono-Regular.ttf fonts/OpenMono-Medium.ttf fonts/OpenMono-SemiBold.ttf
+        fonts/OpenMono-OFL.txt
+        fonts/SourceSerif4-Regular.ttf fonts/SourceSerif4-Semibold.ttf fonts/SourceSerif4-It.ttf
+        fonts/SourceSerif4-Bold.ttf fonts/SourceSerif4-BoldIt.ttf fonts/SourceSerif4-OFL.txt)
 add_library(rm::design ALIAS rm-design)
 target_include_directories(rm-design PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(rm-design PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick)
