@@ -255,7 +255,7 @@ Folder browsing is two panes under a single toolbar rule.
 An open page replaces both panes with the page workarea.
 
 1. **Rail:** 56dp wide at the left edge with a Hairline Grey right rule, 12dp top and bottom padding and 8dp between 40dp icon buttons. Top: Files, a 16dp space, then the Pen and Select tools, the chosen one Wash. Bottom: the sync location mark above More (Refresh, Rotate, About, Exit).
-2. **Header:** 48dp high over the page with a hairline below. The page's folder path and name in Small Pencil sit 40dp from its left edge; the context panel button sits 8dp from its right edge, Wash while the panel is open.
+2. **Header:** 48dp high over the page with a hairline below. Back and Forward sit 8dp from its left edge in fixed slots, each shown only while the history has a page that way. The page's folder path and name in Small Pencil follow 8dp after Forward's slot, or sit 40dp from the left edge when neither arrow shows; the context panel button sits 8dp from its right edge, Wash while the panel is open.
 3. **Page:** the H1 title then the blocks in a text column 40dp from the left and 16dp below the header. A gutter and a writing margin follow the column, with a Hairline Grey rule down the middle of the gutter. The margin is page space: it scrolls with the text and never collapses. Column, gutter and margin are 540, 32 and 232dp in portrait, 540, 32 and 240dp in landscape, and 520, 32 and 220dp in landscape beside a docked panel.
 4. **Tree panel:** 320dp of the sidebar's vault row, tree and footer, opened by Files.
 5. **Context panel:** a 48dp header row with a Close button over an empty panel, opened by the header button; 380dp as an overlay and 300dp docked.
