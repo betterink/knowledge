@@ -13,6 +13,7 @@ class StrokeSurface : public QQuickPaintedItem {
     Q_PROPERTY(int tabletEvents READ tabletEvents NOTIFY inputSummaryChanged)
     Q_PROPERTY(int strokeCount READ strokeCount NOTIFY inputSummaryChanged)
     Q_PROPERTY(bool drawingActive READ drawingActive NOTIFY drawingActiveChanged)
+    Q_PROPERTY(bool captureOnly READ captureOnly WRITE setCaptureOnly NOTIFY captureOnlyChanged)
 public:
     explicit StrokeSurface(QQuickItem *parent = nullptr);
     QString timingSummary() const { return m_timingSummary; }
@@ -21,6 +22,9 @@ public:
     int tabletEvents() const { return m_tabletEvents; }
     int strokeCount() const { return m_strokeCount; }
     bool drawingActive() const { return m_active; }
+    bool captureOnly() const { return m_captureOnly; }
+    void setCaptureOnly(bool captureOnly);
+    Q_INVOKABLE void cancelCapture();
     Q_INVOKABLE void clear();
     void paint(QPainter *) override;
 signals:
@@ -28,11 +32,15 @@ signals:
     void fingerEnabledChanged();
     void inputSummaryChanged();
     void drawingActiveChanged();
+    void captureOnlyChanged();
+    void sampleCaptured(QPointF position, qreal pressure);
+    void strokeCaptured();
 protected:
     bool eventFilter(QObject *, QEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseUngrabEvent() override;
     void geometryChange(const QRectF &, const QRectF &) override;
 private:
     // Atomic because paint() may execute on Qt's render thread. No per-point logging.
@@ -50,6 +58,7 @@ private:
     bool m_active = false;
     bool m_tabletActive = false;
     bool m_fingerEnabled = false;
+    bool m_captureOnly = false;
     int m_tabletEvents = 0;
     void begin(const QPointF &, float);
     void append(const QPointF &, float);

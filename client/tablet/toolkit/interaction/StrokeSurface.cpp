@@ -21,12 +21,32 @@ StrokeSurface::StrokeSurface(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setOpaquePainting(true);
     setAntialiasing(false);
     setAcceptedMouseButtons(Qt::NoButton);
+    connect(this, &QQuickItem::enabledChanged, this, [this] {
+        if (!isEnabled()) cancelCapture();
+    });
+    connect(this, &QQuickItem::visibleChanged, this, [this] {
+        if (!isVisible()) cancelCapture();
+    });
     connect(this, &QQuickItem::windowChanged, this, [this](QQuickWindow *window) {
         if (window) window->installEventFilter(this);
     });
     // A C++ caller may supply a parent already attached to a window, so the
     // initial windowChanged signal can have occurred before this constructor.
     if (window()) window()->installEventFilter(this);
+}
+void StrokeSurface::setCaptureOnly(bool captureOnly) {
+    if (m_captureOnly == captureOnly) return;
+    cancelCapture();
+    m_captureOnly = captureOnly;
+    setFlag(ItemHasContents, !captureOnly);
+    if (!captureOnly) geometryChange(boundingRect(), boundingRect());
+    emit captureOnlyChanged();
+}
+void StrokeSurface::cancelCapture() {
+    if (!m_captureOnly || !m_active) return;
+    m_tabletActive = false;
+    m_active = false;
+    emit drawingActiveChanged();
 }
 void StrokeSurface::setFingerEnabled(bool enabled) {
     if (m_fingerEnabled == enabled) return;
@@ -36,6 +56,7 @@ void StrokeSurface::setFingerEnabled(bool enabled) {
 }
 void StrokeSurface::geometryChange(const QRectF &next, const QRectF &old) {
     QQuickPaintedItem::geometryChange(next, old);
+    if (m_captureOnly) return;
     // Grow only, so a smaller viewport keeps ink outside it.
     const QSize size =
         QSize(qMax(1, int(std::ceil(next.width()))), qMax(1, int(std::ceil(next.height())))).expandedTo(m_image.size());
@@ -84,6 +105,13 @@ void StrokeSurface::clear() {
     emit inputSummaryChanged();
 }
 void StrokeSurface::begin(const QPointF &point, float pressure) {
+    if (m_captureOnly) {
+        if (m_active) cancelCapture();
+        m_active = true;
+        emit drawingActiveChanged();
+        append(point, pressure);
+        return;
+    }
     if (m_image.isNull()) return;
     // Accumulate a writing burst, report only after a pause. Avoid UI churn
     // between closely spaced strokes, and avoid resetting render-thread counters.
@@ -103,6 +131,10 @@ void StrokeSurface::begin(const QPointF &point, float pressure) {
     append(point, pressure);
 }
 void StrokeSurface::append(const QPointF &point, float pressure) {
+    if (m_captureOnly) {
+        if (m_active) emit sampleCaptured(point, pressure);
+        return;
+    }
     if (!m_active || m_image.isNull()) return;
     const qint64 started = clockNs();
     const QPointF bounded(qBound(0.0, point.x(), width()), qBound(0.0, point.y(), height()));
@@ -125,6 +157,11 @@ void StrokeSurface::append(const QPointF &point, float pressure) {
     update(dirty); // Request changed stroke regions, not a full canvas repaint.
 }
 void StrokeSurface::finish() {
+    if (m_captureOnly) {
+        if (m_active) emit strokeCaptured();
+        cancelCapture();
+        return;
+    }
     const bool wasActive = m_active;
     m_active = false;
     if (wasActive) {
@@ -141,6 +178,7 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     const QPointF point = mapFromScene(tablet->position());
     if (type == QEvent::TabletPress) {
         if (!contains(point)) return false;
+        cancelCapture();
         m_tabletActive = true;
         ++m_tabletEvents;
         begin(point, float(tablet->pressure()));
@@ -157,7 +195,7 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     return true;
 }
 void StrokeSurface::mousePressEvent(QMouseEvent *event) {
-    if (!m_fingerEnabled || m_tabletActive) {
+    if (!m_fingerEnabled || m_tabletActive || (m_captureOnly && event->source() != Qt::MouseEventNotSynthesized)) {
         event->ignore();
         return;
     }
@@ -169,6 +207,10 @@ void StrokeSurface::mouseMoveEvent(QMouseEvent *event) {
     event->accept();
 }
 void StrokeSurface::mouseReleaseEvent(QMouseEvent *event) {
-    if (m_fingerEnabled && !m_tabletActive) finish();
+    if (m_fingerEnabled && !m_tabletActive) {
+        if (m_captureOnly) append(event->position(), 0.5f);
+        finish();
+    }
     event->accept();
 }
+void StrokeSurface::mouseUngrabEvent() { cancelCapture(); }

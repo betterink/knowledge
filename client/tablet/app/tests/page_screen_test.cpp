@@ -13,6 +13,7 @@
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QTabletEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <QtQml/QJSValue>
@@ -20,6 +21,7 @@
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickItemGrabResult>
 #include <QtQuick/QQuickWindow>
 #include <cstdio>
 #include <functional>
@@ -275,6 +277,20 @@ static void tapAt(QQuickWindow &window, QPointF point) {
 
 static void tap(QQuickWindow &window, QQuickItem *item) {
     tapAt(window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
+}
+
+static void tabletStroke(QQuickWindow &window, QQuickItem *item, const QList<QPointF> &points) {
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const auto type = i == 0                   ? QEvent::TabletPress
+                          : i == points.size() - 1 ? QEvent::TabletRelease
+                                                   : QEvent::TabletMove;
+        const auto button = type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton;
+        const auto buttons = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
+        const QPointF point = item->mapToScene(points[i]);
+        QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), point, point, 0.5, 0, 0, 0, 0, 0,
+                           Qt::NoModifier, button, buttons);
+        QCoreApplication::sendEvent(&window, &event);
+    }
 }
 
 // Prints what a section proved when it added no failures.
@@ -535,6 +551,8 @@ int main(int argc, char **argv) {
 
     {
         int before = failures;
+        vault.files[pagePath] = page;
+        queries.setVersion({"file", pagePath}, sha256(page));
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
@@ -656,11 +674,60 @@ int main(int argc, char **argv) {
             return true;
         };
         check(onlyChecked("Pointer"), "the rail starts in Pointer mode");
-        check(press("Pen") && onlyChecked("Pen"), "Pen is the only checked tool");
-        check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
-        check(press("Eraser") && onlyChecked("Eraser"), "Eraser is the only checked tool");
+        check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the note is ready for ink");
+        QQuickItem *view = markdownView(page());
+        auto *ink = page()->findChild<QQuickItem *>("pageInk");
+        QQuickItem *first = nullptr;
+        QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 0));
+        if (ink && first) {
+            const auto records = [&] { return list(ink->property("operations")); };
+            const QPointF point = first->mapToItem(ink, QPointF(20, first->height() / 2));
+            const QList<QPointF> line{point, point + QPointF(50, 0)};
+            const auto alpha = [&]() {
+                const auto frame = ink->grabToImage();
+                if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+                const auto sample = (point + QPointF(25, 0)).toPoint();
+                return frame->image().valid(sample) ? frame->image().pixelColor(sample).alpha() : -1;
+            };
+            tabletStroke(shell, ink, line);
+            check(records().isEmpty(), "Pointer captures no tablet stroke");
+            const int clearAlpha = alpha();
+            check(press("Pen") && onlyChecked("Pen"), "Pen is the only checked tool");
+            tabletStroke(shell, ink, line);
+            const QVariantMap stroke = records().value(0).toMap();
+            const QVariantMap block = stroke.value("blocks").toList().value(0).toMap();
+            const QString original = QString::fromUtf8(::page);
+            check(stroke.value("kind") == "stroke" && stroke.value("path") == pagePath
+                      && stroke.value("sourceHash") == sha256(::page) && stroke.value("points").toList().size() >= 2,
+                  "Pen records pressure samples against a file snapshot");
+            check(clearAlpha == 0 && waitUntil([&] { return alpha() > 0; }),
+                  "the stroke is visible on the Markdown overlay");
+            check(block.value("markdown")
+                          == original.mid(block.value("start").toInt(),
+                                          block.value("end").toInt() - block.value("start").toInt())
+                      && !block.value("markdown").toString().isEmpty(),
+                  "captured Markdown matches the block source range");
+            check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
+            const QPointF topLeft = first->mapToItem(ink, QPointF());
+            const QPointF center = topLeft + QPointF(first->width() / 2, first->height() / 2);
+            tabletStroke(shell, ink,
+                         {center + QPointF(-12, -12), center + QPointF(12, -12), center + QPointF(12, 12),
+                          center + QPointF(-12, 12), center + QPointF(-12, -12)});
+            const QVariantMap selection = records().value(1).toMap();
+            check(selection.value("kind") == "selection" && !selection.value("blocks").toList().isEmpty(),
+                  "a lasso records the selected block");
+            check(press("Eraser") && onlyChecked("Eraser"), "Eraser is the only checked tool");
+            tabletStroke(shell, ink, {point + QPointF(25, -20), point + QPointF(25, 20)});
+            const QVariantMap erase = records().value(2).toMap();
+            check(erase.value("kind") == "erase"
+                      && erase.value("erasedStrokeIds").toList() == QVariantList{stroke.value("id")}
+                      && blocks(page()).first().toMap().value("id") == block.value("id"),
+                  "Eraser records the crossed stroke ID and preserves source blocks");
+            check(waitUntil([&] { return alpha() == clearAlpha; }),
+                  "erasure clears the stroke from the Markdown overlay");
+        } else check(false, "the page has a pen overlay and a rendered block");
         check(press("Pointer") && onlyChecked("Pointer"), "Pointer restores navigation");
-        pass(before, "the rail exposes four mutually exclusive tools");
+        pass(before, "the rail captures tablet ink, block selection and whole-stroke erasure");
 
         before = failures;
         const auto at = [&](const QString &path) {

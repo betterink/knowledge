@@ -1,5 +1,6 @@
 #include "VaultQueries.h"
 #include "MarkdownParser.h"
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QLocale>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -12,12 +13,18 @@ const QStringList VaultQueries::migrations{
 };
 
 void VaultQueries::defineFiles(QueryClient &client) {
-    client.define("file", {[](const QStringList &key) {
-                               return "v1/files/" + QString::fromLatin1(QUrl::toPercentEncoding(key.value(1), "/"));
-                           },
-                           [](const QByteArray &body, QString *) {
-                               return QVariant(MarkdownParser::parse(QString::fromUtf8(body)));
-                           }});
+    client.define("file",
+                  {[](const QStringList &key) {
+                       return "v1/files/" + QString::fromLatin1(QUrl::toPercentEncoding(key.value(1), "/"));
+                   },
+                   [](const QByteArray &body, QString *) {
+                       const QString source = QString::fromUtf8(body);
+                       return QVariantMap{
+                           {"source", source},
+                           {"hash", QString(QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex())},
+                           {"blocks", MarkdownParser::parse(source)},
+                       };
+                   }});
 }
 
 static QString text(const api::PropertyValue &value);

@@ -122,7 +122,7 @@ Rectangle {
         visible: screen.status === "shown" || screen.status === "saved"
         // Drops a leading H1 that repeats the title above.
         blocks: {
-            const blocks = query.data ?? []
+            const blocks = query.data?.blocks ?? []
             const first = blocks[0]
             const repeated = first?.kind === "heading" && first.level === 1 && screen.plainText(first) === screen.label
             return repeated ? blocks.slice(1) : blocks
@@ -149,6 +149,15 @@ Rectangle {
             y: markdown.originY - markdown.topMargin
             height: Math.max(markdown.contentHeight + markdown.topMargin + markdown.bottomMargin, markdown.height)
         }
+    }
+    PageInk {
+        anchors.fill: markdown
+        visible: markdown.visible
+        view: markdown
+        workarea: screen.workarea
+        path: screen.path
+        source: query.data?.source ?? ""
+        sourceHash: query.data?.hash ?? ""
     }
     Component {
         id: baseEmbed
