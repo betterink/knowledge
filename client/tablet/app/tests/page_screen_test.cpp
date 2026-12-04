@@ -9,6 +9,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
@@ -37,6 +38,13 @@ static const QString viewId = "c0ffee";
 static const QByteArray viewRequest = "/v1/views/c0ffee";
 
 static int failures = 0;
+static int warnings = 0;
+
+// Counts QML and test warnings, skipping Qt's own categories.
+static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+    if (type >= QtWarningMsg && !QByteArray(context.category).startsWith("qt.")) ++warnings;
+    std::fprintf(stderr, "%s\n", qPrintable(message));
+}
 
 static void check(bool ok, const QString &what) {
     if (ok) return;
@@ -267,6 +275,7 @@ static bool toastOpen(QQuickItem *screen) {
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
+    qInstallMessageHandler(collect);
     InkDesign::install(app);
     InkMarkdown::install();
     QTemporaryDir directory;
@@ -577,6 +586,15 @@ int main(int argc, char **argv) {
                   && showing(root, "Select")->property("checked").toBool() && !pen->property("checked").toBool(),
               "the rail's Pen and Select are one checked tool");
         pass(before, "the rail starts on the pen and switches to select");
+
+        before = failures;
+        const QPointer<QQuickItem> shown = page();
+        check(shown && shown->property("path") == pagePath && kinds(shown).contains("embed"),
+              "My Page with its image embed is shown");
+        const int warned = warnings;
+        check(press("Notes") && waitUntil([&] { return shown.isNull(); }) && warnings == warned,
+              "opening a folder destroys the page and its image embed without warnings");
+        pass(before, "opening a folder closes the page without warnings");
     }
     return failures ? 1 : 0;
 }
