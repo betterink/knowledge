@@ -14,6 +14,8 @@ Window {
     required property bool fullscreen
     // The shown entry of pages; Back and Forward move it.
     property int current: -1
+    // The shown entry's page; null with none.
+    readonly property PageScreen page: pageScreens.itemAt(window.current) as PageScreen
     // Opens a page after the current one, dropping forward pages.
     function openFile(node: var) {
         if (node.format !== "MARKDOWN") {
@@ -56,11 +58,15 @@ Window {
             anchors.fill: parent
             visible: pages.count > 0
             workspace: workspaceScreen
+            path: window.page?.path ?? ""
+            blocks: window.page?.blocks ?? []
             onFileOpened: node => window.openFile(node)
+            onHeadingChosen: heading => window.page.scrollTo(heading)
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
             Repeater {
+                id: pageScreens
                 model: ListModel {
                     id: pages
                 }

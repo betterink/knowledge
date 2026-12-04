@@ -33,12 +33,15 @@ static const QByteArray pageRequest = "/v1/files/Notes/My%20Page.md";
 static const QByteArray page = "# Title\n\nFirst paragraph links [[Other]] and [[Missing]].\n\n![[image.png]]\n";
 static const QByteArray edited = page + "\nAdded paragraph.\n";
 static const QByteArray other = "# Other\n\nOther text.\n";
-// Notes/Long.md links Other above enough paragraphs to scroll.
+// Notes/Long.md links Other above 60 paragraphs and two headings.
 static const QString longPath = "Notes/Long.md";
 static const QByteArray longPage = [] {
-    QByteArray body = "Opens [[Other]].\n";
-    for (int i = 1; i <= 60; ++i)
+    QByteArray body = "Opens [[Other]], [[Other|it again]], [[#Middle]] and [[Missing]].\n\n![[My Page|summary]]\n";
+    for (int i = 1; i <= 60; ++i) {
+        if (i == 10) body += "\n## Middle\n";
+        if (i == 20) body += "\n### Deep\n";
         body += "\nParagraph " + QByteArray::number(i) + ".\n";
+    }
     return body;
 }();
 static const QString boardPath = "Notes/Board.md";
@@ -94,6 +97,11 @@ static QJsonObject markdownPage(const QString &path, const QByteArray &body, con
     return node;
 }
 
+// Long's links as core reports them; tests may add one.
+static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it again", "Notes/Other.md"),
+                            link("#Middle", longPath), link("Missing", QJsonValue()),
+                            link("My Page|summary", pagePath, "EMBED")};
+
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
 static QByteArray workspace() {
     const QJsonArray children{
@@ -101,7 +109,7 @@ static QByteArray workspace() {
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
                       link("image.png", "Notes/image.png", "EMBED")}),
         markdownPage("Notes/Other.md", other, {}),
-        markdownPage(longPath, longPage, {link("Other", "Notes/Other.md")}),
+        markdownPage(longPath, longPage, longLinks),
         file("attachment", "Notes/image.png", "IMAGE_PNG", "png"),
     };
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
@@ -543,11 +551,12 @@ int main(int argc, char **argv) {
         // Taps visible text after a frame lays it out.
         bool drawn = false;
         QObject::connect(&shell, &QQuickWindow::frameSwapped, &shell, [&] { drawn = true; });
-        const auto press = [&](const QString &text) {
+        const auto press = [&](const QString &text, QQuickItem *in = nullptr) {
+            in = in ? in : root;
             drawn = false;
             shell.update();
-            if (!waitUntil([&] { return drawn && shows(root, text); })) return false;
-            tap(shell, showing(root, text));
+            if (!waitUntil([&] { return drawn && shows(in, text); })) return false;
+            tap(shell, showing(in, text));
             return true;
         };
         const auto page = [&]() -> QQuickItem * {
@@ -636,6 +645,83 @@ int main(int argc, char **argv) {
         check(!page() && press("Other") && at("Notes/Other.md") && !shows(root, "Back") && !shows(root, "Forward"),
               "opening a folder clears the history");
         pass(before, "Back and Forward walk the opened pages, each keeps its scroll, and a folder clears them");
+
+        before = failures;
+        // The context panel, found by its headings.
+        const auto panel = [&]() -> QQuickItem * {
+            for (QQuickItem *item : descendants(root))
+                if (item->metaObject()->indexOfProperty("headings") >= 0) return item;
+            return nullptr;
+        };
+        const QByteArray longRequest = "/v1/files/Notes/Long.md";
+        const int longFetches = vault.requests[longRequest];
+        check(press("Long") && at(longPath) && press("Files") && press("Context panel")
+                  && shows(root, "No comments on this page."),
+              "the context panel opens docked on Comments with its empty text");
+        check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
+                  && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
+              "the tabs count no comments, backlinks or changes, one linked page and two headings");
+        check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
+        vault.files[longPath] = longPage + "\n## Added\n";
+        vault.change(11, {{longPath, version(vault.files[longPath])}});
+        check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,
+              "an edit refetches the page once and the outline follows it");
+        longLinks.append(link("My Page", pagePath));
+        store.refresh();
+        check(waitUntil([&] { return shows(root, "Outgoing links, 2"); }), "a new link in the workspace is counted");
+        longLinks.removeLast();
+        store.refresh();
+        check(waitUntil([&] { return shows(root, "Outgoing links, 1"); }), "a removed link is no longer counted");
+        check(press("Backlinks, 0") && shows(root, "No pages link here.") && press("Changes, 0")
+                  && shows(root, "No changes on this page."),
+              "Backlinks and Changes say they have nothing");
+        pass(before, "the context panel counts the page under five tabs; an empty tab says so");
+
+        before = failures;
+        check(press("Outgoing links, 1") && press("Other", panel()) && at("Notes/Other.md")
+                  && shows(root, "This page links to no other pages.") && shows(root, "Outline, 0"),
+              "tapping a linked page opens it with the docked panel still on Outgoing");
+        check(press("Back") && at(longPath) && shows(root, "Outgoing links, 1"), "Back returns to the linking page");
+        pass(before, "an outgoing link opens its page into history, and the chosen tab stays across pages");
+
+        before = failures;
+        // A heading's offset below the page top; -1 if undrawn.
+        const auto headingTop = [&](const QString &text) {
+            QQuickItem *view = markdownView(page());
+            const QVariantList drawn = blocks(page());
+            for (int i = 0; i < drawn.size(); ++i) {
+                const QVariantMap block = drawn[i].toMap();
+                if (block.value("kind") != "heading"
+                    || block.value("inlines").toList().value(0).toMap().value("text") != text)
+                    continue;
+                QQuickItem *item = nullptr;
+                QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+                return item ? item->y() - view->property("contentY").toReal() : -1.0;
+            }
+            return -1.0;
+        };
+        const auto isTop = [&](const QString &text) { return headingTop(text) >= 0 && headingTop(text) <= 16; };
+        const auto atTop = [&](const QString &text) { return waitUntil([&] { return isTop(text); }); };
+        // A panel row's text inset from the panel's left edge.
+        const auto inset = [&](const QString &text) {
+            QQuickItem *row = showing(panel(), text);
+            QQuickItem *label = row ? row->property("contentItem").value<QQuickItem *>() : nullptr;
+            return label ? label->mapToItem(panel(), QPointF()).x() : -1.0;
+        };
+        check(!isTop("Middle") && press("Outline, 3") && press("Middle", panel()) && atTop("Middle")
+                  && shows(root, "Close panel"),
+              "tapping a heading in the docked outline puts it at the top and keeps the panel");
+        check(inset("Middle") == 20 && inset("Added") == 20 && inset("Deep") > 20,
+              "the outermost headings sit at the panel inset and an H3 is indented under them");
+        check(press("More") && press("Rotate") && shows(root, "Outline, 3")
+                  && showing(root, "Outline, 3")->property("checked").toBool(),
+              "the outline stays chosen in portrait");
+        check(!isTop("Deep") && press("Deep", panel()) && atTop("Deep") && !shows(root, "Close panel"),
+              "tapping a heading in the portrait overlay puts it at the top and closes the panel");
+        check(press("Context panel") && press("Outgoing links, 1") && press("Other", panel()) && at("Notes/Other.md")
+                  && !shows(root, "Close panel"),
+              "tapping a linked page in the portrait overlay opens it and closes the panel");
+        pass(before, "a chosen heading or page shows in the page; the overlay closes, the docked panel stays");
     }
     return failures ? 1 : 0;
 }

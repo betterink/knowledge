@@ -7,6 +7,9 @@ import Ink.Design
 Item {
     id: screen
     required property WorkspaceScreen workspace
+    // The shown page's path and drawn blocks; empty with none.
+    required property string path
+    required property var blocks
     readonly property WorkareaState workarea: WorkareaState {
         landscape: screen.width > screen.height
     }
@@ -14,6 +17,7 @@ Item {
     default property alias content: pane.data
     readonly property alias pane: pane
     signal fileOpened(var node)
+    signal headingChosen(string heading)
     signal rotateRequested()
     signal aboutRequested()
     signal exitRequested()
@@ -167,16 +171,22 @@ Item {
         leftEdge: true
         x: screen.width - width
         width: mode === WorkareaState.PanelMode.Overlay ? Tokens.contextOverlayWidth : Tokens.contextDockedWidth
-        IconButton {
-            x: context.width - width - Tokens.space4
-            y: (Tokens.headerHeight - height) / 2
-            text: "Close panel"
-            icon.name: "x"
-            onClicked: screen.workarea.toggleContext()
-        }
-        Rule {
-            y: Tokens.headerHeight
+        ContextPanel {
             width: context.width
+            height: context.height
+            store: screen.workspace.store
+            path: screen.path
+            blocks: screen.blocks
+            onCloseRequested: screen.workarea.toggleContext()
+            // A choice made over the page closes the panel.
+            onHeadingChosen: heading => {
+                screen.workarea.closeOverlays()
+                screen.headingChosen(heading)
+            }
+            onPageOpened: node => {
+                screen.workarea.closeOverlays()
+                screen.fileOpened(node)
+            }
         }
     }
 }

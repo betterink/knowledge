@@ -1,0 +1,164 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Templates as T
+import Ink.Design
+import "../page/blocks.js" as Blocks
+
+// Comments, links, outline and changes of the shown page.
+Item {
+    id: panel
+    required property WorkspaceStore store
+    required property string path
+    // The blocks the shown page draws.
+    required property var blocks
+    enum Tab { Comments, Backlinks, Outgoing, Outline, Changes }
+    property int tab: ContextPanel.Tab.Comments
+    readonly property real inset: Tokens.dp(20)
+    readonly property var headings: panel.blocks.filter(block => block.kind === "heading")
+    readonly property var outgoing: panel.linked(panel.store.name)
+    // Header order; a zero count shows the empty text.
+    readonly property var tabs: [
+        { tab: ContextPanel.Tab.Comments, name: "Comments", icon: "message-square", count: 0, body: null,
+          empty: "No comments on this page." },
+        { tab: ContextPanel.Tab.Backlinks, name: "Backlinks", icon: "link-2", count: 0, body: null,
+          empty: "No pages link here." },
+        { tab: ContextPanel.Tab.Outgoing, name: "Outgoing links", icon: "arrow-up-right", count: panel.outgoing.length,
+          body: outgoingBody, empty: "This page links to no other pages." },
+        { tab: ContextPanel.Tab.Outline, name: "Outline", icon: "list", count: panel.headings.length,
+          body: outlineBody, empty: "This page has no headings." },
+        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare", count: 0, body: null,
+          empty: "No changes on this page." }
+    ]
+    readonly property var current: panel.tabs.find(item => item.tab === panel.tab)
+    signal closeRequested()
+    signal headingChosen(string heading)
+    signal pageOpened(var node)
+
+    // The page's linked files; re-reads when the workspace changes.
+    function linked(workspace: string): var {
+        return panel.store.outgoing(panel.path)
+    }
+
+    // One tappable line under a Wash rule.
+    component Entry: T.AbstractButton {
+        id: entry
+        required property int index
+        property real indent
+        height: Tokens.target
+        leftPadding: panel.inset + entry.indent
+        rightPadding: panel.inset
+        background: Rectangle {
+            color: entry.down ? Tokens.wash : Tokens.paper
+            Rule {
+                visible: entry.index > 0
+                width: entry.width
+                color: Tokens.wash
+            }
+        }
+        contentItem: InkText {
+            variant: "nav"
+            verticalAlignment: Text.AlignVCenter
+            text: entry.text
+        }
+    }
+    component Entries: ListView {
+        clip: true
+        topMargin: Tokens.space8
+        boundsBehavior: Flickable.StopAtBounds
+        boundsMovement: Flickable.StopAtBounds
+        pixelAligned: true
+    }
+
+    Row {
+        Repeater {
+            model: panel.tabs
+            T.AbstractButton {
+                id: tabButton
+                required property var modelData
+                width: close.x / panel.tabs.length
+                height: Tokens.headerHeight
+                text: tabButton.modelData.name + ", " + tabButton.modelData.count
+                checked: tabButton.modelData.tab === panel.tab
+                onClicked: panel.tab = tabButton.modelData.tab
+                background: Rectangle {
+                    color: tabButton.down || tabButton.checked ? Tokens.wash : Tokens.paper
+                }
+                contentItem: Item {
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: Tokens.dp(6)
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: Math.round(Tokens.dp(18))
+                            name: tabButton.modelData.icon
+                        }
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            variant: "meta"
+                            color: Tokens.ink3
+                            text: tabButton.modelData.count
+                        }
+                    }
+                }
+            }
+        }
+    }
+    IconButton {
+        id: close
+        x: panel.width - width - Tokens.space4
+        y: (Tokens.headerHeight - height) / 2
+        text: "Close panel"
+        icon.name: "x"
+        onClicked: panel.closeRequested()
+    }
+    Rule {
+        y: Tokens.headerHeight
+        width: panel.width
+    }
+    InkText {
+        x: panel.inset
+        y: Tokens.headerHeight + Tokens.space16
+        width: panel.width - 2 * panel.inset
+        visible: panel.current.count === 0
+        color: Tokens.ink3
+        wrapMode: Text.Wrap
+        text: panel.current.empty
+    }
+    Loader {
+        y: Tokens.headerHeight + Tokens.hairline
+        width: panel.width
+        height: panel.height - y
+        active: panel.current.count > 0
+        sourceComponent: panel.current.body
+    }
+    Component {
+        id: outlineBody
+        Entries {
+            id: outline
+            readonly property real topLevel: Math.min(...panel.headings.map(block => block.level))
+            model: panel.headings
+            delegate: Entry {
+                id: heading
+                required property var modelData
+                width: outline.width
+                indent: (heading.modelData.level - outline.topLevel) * Tokens.dp(16)
+                text: Blocks.plainText(heading.modelData)
+                onClicked: panel.headingChosen(heading.text)
+            }
+        }
+    }
+    Component {
+        id: outgoingBody
+        Entries {
+            id: links
+            model: panel.outgoing
+            delegate: Entry {
+                id: link
+                required property var modelData
+                width: links.width
+                text: link.modelData.label
+                onClicked: panel.pageOpened(link.modelData)
+            }
+        }
+    }
+}
