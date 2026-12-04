@@ -14,9 +14,8 @@ Rectangle {
     required property string label
     // Server base URL for embedded images; empty shows placeholders.
     required property string server
-    // History has a page behind or ahead of this one.
-    property bool canGoBack
-    property bool canGoForward
+    property var crumbs: [{ text: screen.label, value: screen.path }]
+    property real historyInset: 0
     // loading, failed, deleted, saved (offline copy) or shown.
     readonly property string status: {
         if (query.status === Query.Status.Error && query.httpStatus === 404) return "deleted"
@@ -24,6 +23,7 @@ Rectangle {
         if (query.data === undefined) return unreachable ? "failed" : "loading"
         return unreachable ? "saved" : "shown"
     }
+    readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
     readonly property var columns: ({
         [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,
         [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
@@ -31,8 +31,7 @@ Rectangle {
     })[screen.workarea.columns]
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
-    signal backRequested()
-    signal forwardRequested()
+    signal folderOpened(string path)
 
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
@@ -77,44 +76,21 @@ Rectangle {
     }
     Item {
         id: header
-        readonly property bool history: screen.canGoBack || screen.canGoForward
         width: screen.width
         height: Tokens.headerHeight
-        // Each arrow keeps its slot; it hides with nowhere to go.
-        IconButton {
-            id: backButton
+        Breadcrumb {
             anchors.left: header.left
-            anchors.leftMargin: Tokens.space8
-            anchors.verticalCenter: header.verticalCenter
-            visible: screen.canGoBack
-            text: "Back"
-            icon.name: "arrow-left"
-            onClicked: screen.backRequested()
-        }
-        IconButton {
-            id: forwardButton
-            anchors.left: backButton.right
-            anchors.verticalCenter: header.verticalCenter
-            visible: screen.canGoForward
-            text: "Forward"
-            icon.name: "arrow-right"
-            onClicked: screen.forwardRequested()
-        }
-        InkText {
-            anchors.left: header.history ? forwardButton.right : header.left
-            anchors.leftMargin: header.history ? Tokens.space8 : Tokens.pagePad
+            anchors.leftMargin: screen.historyInset + Tokens.space8
             anchors.right: syncLabel.left
-            anchors.rightMargin: Tokens.space16
+            anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
-            variant: "small"
-            color: Tokens.ink3
-            elide: Text.ElideLeft
-            text: screen.path.split("/").slice(0, -1).concat(screen.label).join(" / ")
+            segments: screen.crumbs
+            onActivated: value => screen.folderOpened(value)
         }
         InkText {
             id: syncLabel
             anchors.right: contextButton.left
-            anchors.rightMargin: Tokens.space16
+            anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
@@ -133,7 +109,7 @@ Rectangle {
     }
     Rule {
         id: headerRule
-        y: Tokens.headerHeight
+        y: header.height
         width: screen.width
     }
     MarkdownView {
@@ -142,7 +118,7 @@ Rectangle {
         anchors.bottom: screen.bottom
         width: screen.width
         leftMargin: Tokens.pagePad
-        rightMargin: markdown.width - Tokens.pagePad - screen.columns.text
+        rightMargin: markdown.width - Tokens.pagePad - screen.textWidth
         visible: screen.status === "shown" || screen.status === "saved"
         // Drops a leading H1 that repeats the title above.
         blocks: {
@@ -157,7 +133,7 @@ Rectangle {
             if (kind === "wikilink") screen.openLink(value)
         }
         header: InkText {
-            width: screen.columns.text
+            width: screen.textWidth
             bottomPadding: Tokens.space8
             variant: "h1"
             lineHeightMode: Text.FixedHeight
@@ -169,7 +145,7 @@ Rectangle {
         Rule {
             parent: markdown.contentItem
             vertical: true
-            x: screen.columns.text + screen.columns.gutter / 2
+            x: screen.textWidth + screen.columns.gutter / 2
             y: markdown.originY - markdown.topMargin
             height: Math.max(markdown.contentHeight + markdown.topMargin + markdown.bottomMargin, markdown.height)
         }

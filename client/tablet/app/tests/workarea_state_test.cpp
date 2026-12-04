@@ -72,77 +72,33 @@ int main() {
     const Action tree = &WorkareaState::toggleTree;
     const Action context = &WorkareaState::toggleContext;
     const Action scrimTap = &WorkareaState::closeOverlays;
-    const Action fileChosen = &WorkareaState::fileChosen;
     const Columns P = Columns::Portrait, L = Columns::Landscape, N = Columns::Narrow;
 
-    run("portrait lays any open panel over the page, one at a time",
+    run("the explorer docks first and context opens above it",
         {
-            {"start", start, {Hidden, Hidden, false, P}},
-            {"open tree", tree, {Overlay, Hidden, true, P}},
-            {"open context", context, {Hidden, Overlay, true, P}},
-            {"open tree", tree, {Overlay, Hidden, true, P}},
+            {"start", start, {Docked, Hidden, false, N}},
+            {"open context", context, {Docked, Overlay, true, N}},
+            {"tap scrim", scrimTap, {Docked, Hidden, false, N}},
             {"close tree", tree, {Hidden, Hidden, false, P}},
-            {"open context", context, {Hidden, Overlay, true, P}},
-            {"close context", context, {Hidden, Hidden, false, P}},
         });
-    run("portrait closes an overlay on a scrim tap, and the tree on a file choice",
+    run("context docks first and the explorer opens above it",
         {
-            {"open context", context, {Hidden, Overlay, true, P}},
-            {"choose file", fileChosen, {Hidden, Overlay, true, P}},
-            {"tap scrim", scrimTap, {Hidden, Hidden, false, P}},
-            {"open tree", tree, {Overlay, Hidden, true, P}},
-            {"choose file", fileChosen, {Hidden, Hidden, false, P}},
-            {"open tree", tree, {Overlay, Hidden, true, P}},
-            {"tap scrim", scrimTap, {Hidden, Hidden, false, P}},
-        });
-    run("landscape docks the tree alone beside narrow columns, and it stays on a file choice",
-        {
-            {"rotate", landscape, {Hidden, Hidden, false, L}},
-            {"open tree", tree, {Docked, Hidden, false, N}},
-            {"choose file", fileChosen, {Docked, Hidden, false, N}},
-            {"tap outside", scrimTap, {Docked, Hidden, false, N}},
-            {"close tree", tree, {Hidden, Hidden, false, L}},
-        });
-    run("landscape docks the context panel and lays the tree over the page",
-        {
-            {"rotate", landscape, {Hidden, Hidden, false, L}},
+            {"close tree", tree, {Hidden, Hidden, false, P}},
             {"open context", context, {Hidden, Docked, false, N}},
             {"open tree", tree, {Overlay, Docked, true, N}},
-            {"choose file", fileChosen, {Hidden, Docked, false, N}},
-            {"open tree", tree, {Overlay, Docked, true, N}},
+            {"rotate", landscape, {Overlay, Docked, true, N}},
+            {"rotate back", portrait, {Overlay, Docked, true, N}},
             {"tap scrim", scrimTap, {Hidden, Docked, false, N}},
-            {"open tree", tree, {Overlay, Docked, true, N}},
-            {"close context", context, {Docked, Hidden, false, N}},
+            {"tap outside", scrimTap, {Hidden, Docked, false, N}},
+            {"rotate", landscape, {Hidden, Docked, false, N}},
+            {"close context", context, {Hidden, Hidden, false, L}},
+        });
+    run("closing the docked panel promotes the remaining panel",
+        {
             {"open context", context, {Docked, Overlay, true, N}},
             {"close tree", tree, {Hidden, Docked, false, N}},
-        });
-    run("landscape lays the context panel over a tree that was open first",
-        {
-            {"rotate", landscape, {Hidden, Hidden, false, L}},
-            {"open tree", tree, {Docked, Hidden, false, N}},
-            {"open context", context, {Docked, Overlay, true, N}},
-            {"choose file", fileChosen, {Docked, Overlay, true, N}},
-            {"tap scrim", scrimTap, {Docked, Hidden, false, N}},
-            {"open context", context, {Docked, Overlay, true, N}},
-            {"rotate", portrait, {Hidden, Overlay, true, P}},
-            {"rotate back", landscape, {Hidden, Docked, false, N}},
-        });
-    run("rotating to portrait with both open closes the tree",
-        {
-            {"rotate", landscape, {Hidden, Hidden, false, L}},
-            {"open context", context, {Hidden, Docked, false, N}},
             {"open tree", tree, {Overlay, Docked, true, N}},
-            {"rotate", portrait, {Hidden, Overlay, true, P}},
-            {"rotate back", landscape, {Hidden, Docked, false, N}},
-        });
-    run("rotating keeps a single open panel and re-derives its mode",
-        {
-            {"open context", context, {Hidden, Overlay, true, P}},
-            {"rotate", landscape, {Hidden, Docked, false, N}},
-            {"rotate back", portrait, {Hidden, Overlay, true, P}},
-            {"open tree", tree, {Overlay, Hidden, true, P}},
-            {"rotate", landscape, {Docked, Hidden, false, N}},
-            {"rotate back", portrait, {Overlay, Hidden, true, P}},
+            {"close context", context, {Docked, Hidden, false, N}},
         });
 
     {
@@ -153,7 +109,7 @@ int main() {
         check(state.property("tool").value<Tool>() == Tool::Pen, "the tool starts as the pen");
         state.setProperty("tool", QVariant::fromValue(Tool::Select));
         check(state.property("tool").value<Tool>() == Tool::Select && notified == 1, "choosing select notifies once");
-        check(shown(state) == Shown{Hidden, Hidden, false, P}, "the tool leaves the panels alone");
+        check(shown(state) == Shown{Docked, Hidden, false, N}, "the tool leaves the panels alone");
         if (failures == before) std::fprintf(stderr, "PASS: the tool starts as the pen and switches to select\n");
     }
     return failures ? 1 : 0;

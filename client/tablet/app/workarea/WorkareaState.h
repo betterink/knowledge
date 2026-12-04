@@ -26,27 +26,25 @@ public:
     explicit WorkareaState(QObject *parent = nullptr) : QObject(parent) {}
     bool landscape() const { return m_landscape; }
     void setLandscape(bool landscape);
-    bool treeOpen() const { return m_treeOpen; }
-    bool contextOpen() const { return m_contextOpen; }
+    bool treeOpen() const { return treeMode() != PanelMode::Hidden; }
+    bool contextOpen() const { return contextMode() != PanelMode::Hidden; }
     Tool tool() const { return m_tool; }
     void setTool(Tool tool);
     PanelMode treeMode() const;
     PanelMode contextMode() const;
-    bool scrim() const { return treeMode() == PanelMode::Overlay || contextMode() == PanelMode::Overlay; }
+    bool scrim() const { return m_overlay != Panel::None; }
     Columns columns() const;
     Q_INVOKABLE void toggleTree();
     Q_INVOKABLE void toggleContext();
     Q_INVOKABLE void closeOverlays();
-    // Closes the tree when it lies over the page.
-    Q_INVOKABLE void fileChosen();
 signals:
     void changed();
 private:
-    void setOpen(bool tree, bool context);
+    enum class Panel { None, Tree, Context };
+    PanelMode mode(Panel panel) const;
+    void toggle(Panel panel);
+    Panel m_docked = Panel::Tree;
+    Panel m_overlay = Panel::None;
     bool m_landscape = false;
-    bool m_treeOpen = false;
-    bool m_contextOpen = false;
-    // The later-opened panel lies over the earlier.
-    bool m_contextLast = false;
     Tool m_tool = Tool::Pen;
 };

@@ -7,9 +7,7 @@ import Ink.Design
 Item {
     id: screen
     required property WorkspaceScreen workspace
-    readonly property WorkareaState workarea: WorkareaState {
-        landscape: screen.width > screen.height
-    }
+    required property WorkareaState workarea
     // Pages fill the pane between the rail and docked panels.
     default property alias content: pane.data
     readonly property alias pane: pane
@@ -25,8 +23,13 @@ Item {
         property bool leftEdge: false
         visible: mode !== WorkareaState.PanelMode.Hidden
         z: mode === WorkareaState.PanelMode.Overlay ? 2 : 0
+        enabled: !screen.workarea.scrim || mode === WorkareaState.PanelMode.Overlay
         height: screen.height
         color: Tokens.paper
+        MouseArea {
+            anchors.fill: parent
+            enabled: panel.mode === WorkareaState.PanelMode.Overlay
+        }
         Rule {
             z: 1
             vertical: true
@@ -36,8 +39,11 @@ Item {
         }
     }
 
-    Item {
+    Rectangle {
         id: rail
+        x: tree.mode === WorkareaState.PanelMode.Docked ? tree.width : 0
+        enabled: !screen.workarea.scrim
+        color: Tokens.paper
         width: Tokens.railWidth
         height: screen.height
         Column {
@@ -113,16 +119,14 @@ Item {
     }
     Item {
         id: pane
-        x: rail.width + (tree.mode === WorkareaState.PanelMode.Docked ? tree.width : 0)
+        enabled: !screen.workarea.scrim
+        x: rail.x + rail.width
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height
     }
-    // Covers the page and any docked panel.
     Rectangle {
-        x: rail.width
+        anchors.fill: parent
         z: 1
-        width: screen.width - x
-        height: screen.height
         visible: screen.workarea.scrim
         color: Tokens.scrim
         MouseArea {
@@ -133,8 +137,7 @@ Item {
     Panel {
         id: tree
         mode: screen.workarea.treeMode
-        x: rail.width
-        width: Tokens.treeWidth
+        width: screen.workspace.treeWidth
         VaultSidebar {
             width: tree.width
             height: tree.height
@@ -143,12 +146,9 @@ Item {
             selectedPath: screen.workspace.folder.path
             expanded: screen.workspace.expanded
             barHeight: screen.workspace.barHeight
-            onFolderOpened: path => {
-                screen.workarea.fileChosen()
-                screen.workspace.open(path)
-            }
+            onFolderOpened: path => screen.workspace.folderOpened(path)
             onFileOpened: node => {
-                screen.workarea.fileChosen()
+                screen.workarea.closeOverlays()
                 screen.fileOpened(node)
             }
             onToggled: path => screen.workspace.toggle(path)
