@@ -131,7 +131,7 @@ Item {
     }
     Item {
         id: pane
-        enabled: !screen.workarea.scrim
+        enabled: !screen.workarea.scrim && !menu.visible
         x: rail.x + rail.width
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height

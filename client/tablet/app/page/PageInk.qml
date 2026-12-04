@@ -18,6 +18,15 @@ Item {
     property var selection: []
     readonly property int tool: workarea.tool
     readonly property string layout: [view.width, view.leftMargin, view.rightMargin, view.topMargin, Tokens.scale].join("/")
+    readonly property var blockBounds: {
+        const bounds = new Map()
+        for (const child of view.contentItem.children) {
+            const item = child as BlockLoader
+            if (item && item.height > 0)
+                bounds.set(item.block.id, { x: item.x, y: item.y, width: item.width, height: item.height })
+        }
+        return bounds
+    }
     readonly property var strokes: {
         const erased = new Set()
         for (const operation of ink.operations) {
@@ -36,6 +45,7 @@ Item {
         canvas.requestPaint()
     }
 
+    onBlockBoundsChanged: ink.viewportMoved()
     onLayoutChanged: ink.resetOverlay()
     onSourceHashChanged: ink.resetOverlay()
     onToolChanged: ink.resetOverlay()
@@ -84,6 +94,38 @@ Item {
             })
         }
         return targets.sort((a, b) => a.start - b.start)
+    }
+
+    function anchorPoint(point, bounds): var {
+        let closest = null
+        let distance = Infinity
+        for (const [id, rect] of bounds) {
+            const gap = Math.max(rect.y - point.y, point.y - rect.y - rect.height, 0)
+            if (gap < distance) {
+                closest = { id: id, x: point.x - rect.x, y: point.y - rect.y }
+                distance = gap
+            }
+        }
+        return closest
+    }
+
+    function strokePaths(stroke): var {
+        const paths = []
+        let path = []
+        const bounds = ink.blockBounds
+        for (let i = 0; i < stroke.points.length; ++i) {
+            const point = stroke.points[i]
+            const anchor = stroke.anchors[i]
+            const rect = anchor ? bounds.get(anchor.id) : null
+            if (anchor && !rect) {
+                path = []
+                continue
+            }
+            if (path.length === 0)
+                paths.push(path)
+            path.push(rect ? { x: rect.x + anchor.x, y: rect.y + anchor.y, pressure: point.pressure } : point)
+        }
+        return paths
     }
 
     function distanceSquared(point, start, end): real {
@@ -140,13 +182,18 @@ Item {
             blocks: erasing ? [] : ink.blockTargets(points, selecting)
         }
         if (erasing) {
-            operation.erasedStrokeIds = ink.strokes.filter(stroke => ink.hits(points, stroke.points)).map(stroke => stroke.id)
+            operation.erasedStrokeIds = ink.strokes
+                .filter(stroke => ink.strokePaths(stroke).some(path => ink.hits(points, path)))
+                .map(stroke => stroke.id)
             if (operation.erasedStrokeIds.length === 0)
                 return
         } else if (selecting) {
             ink.selection = operation.blocks
             if (operation.blocks.length === 0)
                 return
+        } else {
+            const bounds = ink.blockBounds
+            operation.anchors = points.map(point => ink.anchorPoint(point, bounds))
         }
         ink.operations = ink.operations.concat(operation)
         ink.operationCaptured(operation)
@@ -188,13 +235,19 @@ Item {
             ctx.translate(-ink.view.contentX, -ink.view.contentY)
             ctx.fillStyle = Tokens.ink
             ctx.globalAlpha = 0.10
-            for (const target of ink.selection)
-                ctx.fillRect(target.bounds.x, target.bounds.y, target.bounds.width, target.bounds.height)
+            const bounds = ink.blockBounds
+            for (const target of ink.selection) {
+                const rect = bounds.get(target.id)
+                if (rect)
+                    ctx.fillRect(rect.x, rect.y, rect.width, rect.height)
+            }
             ctx.globalAlpha = 1
             ctx.lineCap = "round"
             ctx.lineJoin = "round"
-            for (const stroke of ink.strokes)
-                canvas.paintPath(ctx, stroke.points, false)
+            for (const stroke of ink.strokes) {
+                for (const path of ink.strokePaths(stroke))
+                    canvas.paintPath(ctx, path, false)
+            }
             if (ink.tool !== WorkareaState.Tool.Eraser)
                 canvas.paintPath(ctx, ink.samples, ink.tool === WorkareaState.Tool.Select)
             ctx.restore()
