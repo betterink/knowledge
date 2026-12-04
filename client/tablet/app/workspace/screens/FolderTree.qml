@@ -93,9 +93,9 @@ Flickable {
                             tree.toggled(row.node.path)
                             return
                         }
-                        if (row.folder) tree.folderOpened(row.node.path)
                         const file = row.folder ? row.node.note : row.node
                         if (file) tree.fileOpened(file)
+                        else tree.folderOpened(row.node.path)
                     }
                 }
             }
