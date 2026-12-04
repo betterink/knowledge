@@ -147,7 +147,10 @@ Item {
             expanded: screen.workspace.expanded
             barHeight: screen.workspace.barHeight
             onFolderOpened: path => screen.workspace.folderOpened(path)
-            onFileOpened: node => screen.fileOpened(node)
+            onFileOpened: node => {
+                screen.workarea.closeOverlays()
+                screen.fileOpened(node)
+            }
             onToggled: path => screen.workspace.toggle(path)
             onRotateRequested: screen.rotateRequested()
             onAboutRequested: screen.aboutRequested()

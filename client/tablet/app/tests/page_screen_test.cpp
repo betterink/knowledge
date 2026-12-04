@@ -629,6 +629,13 @@ int main(int argc, char **argv) {
               "Files overlays the page and disables the docked right panel without resizing the page");
         check(press("Close panel") && !treeOpen() && shows(root, "Close panel") && enabled("Close panel"),
               "tapping the covered right panel dismisses only the explorer overlay");
+        check(press("Files") && sidebar() && press("Other") && page() && page()->property("path") == "Notes/Other.md",
+              "choosing a note from the explorer overlay opens the note");
+        check(!treeOpen() && !sidebar() && enabled("Close panel"),
+              "choosing a note closes the explorer overlay and enables the docked right panel");
+        if (treeOpen()) press("Close panel");
+        check(press("Back") && page() && page()->property("path") == pagePath,
+              "Back returns to the previous note after opening a note from the overlay");
         check(press("Close panel") && !shows(root, "Close panel") && press("Files") && treeOpen(),
               "the remaining panel can then be closed and Files can dock again");
         const QQuickItem *back = showing(root, "Back");
