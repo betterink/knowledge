@@ -36,8 +36,11 @@ Item {
         }
     }
 
-    Item {
+    Rectangle {
         id: rail
+        x: tree.visible ? tree.width : 0
+        z: 3
+        color: Tokens.paper
         width: Tokens.railWidth
         height: screen.height
         Column {
@@ -119,7 +122,7 @@ Item {
     }
     // Covers the page and any docked panel.
     Rectangle {
-        x: rail.width
+        x: tree.mode === WorkareaState.PanelMode.Hidden ? rail.width : 0
         z: 1
         width: screen.width - x
         height: screen.height
@@ -133,8 +136,7 @@ Item {
     Panel {
         id: tree
         mode: screen.workarea.treeMode
-        x: rail.width
-        width: Tokens.treeWidth
+        width: screen.workspace.treeWidth
         VaultSidebar {
             width: tree.width
             height: tree.height
@@ -145,7 +147,7 @@ Item {
             barHeight: screen.workspace.barHeight
             onFolderOpened: path => {
                 screen.workarea.fileChosen()
-                screen.workspace.open(path)
+                screen.workspace.folderOpened(path)
             }
             onFileOpened: node => {
                 screen.workarea.fileChosen()

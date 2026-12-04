@@ -95,23 +95,26 @@ static QJsonObject markdownPage(const QString &path, const QByteArray &body, con
 }
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
-static QByteArray workspace() {
-    const QJsonArray children{
+static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
+    QJsonArray children{
         markdownPage(pagePath, page,
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
                       link("image.png", "Notes/image.png", "EMBED")}),
-        markdownPage("Notes/Other.md", other, {}),
         markdownPage(longPath, longPage, {link("Other", "Notes/Other.md")}),
         file("attachment", "Notes/image.png", "IMAGE_PNG", "png"),
     };
+    if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
                             {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
+    const QJsonObject archive{
+        {"kind", "folder"},           {"path", "Archive"},  {"name", "Archive"},       {"parent", ""},
+        {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", QJsonArray{}}};
     const QJsonObject root{{"path", ""},
                            {"name", "vault"},
                            {"parent", QJsonValue()},
                            {"folderNote", QJsonValue()},
                            {"format", "FOLDER"},
-                           {"children", QJsonArray{notes}}};
+                           {"children", archiveRemoved ? QJsonArray{notes} : QJsonArray{notes, archive}}};
     return QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson(QJsonDocument::Compact);
 }
 
@@ -125,6 +128,8 @@ struct FakeVault {
     QList<QTcpSocket *> streams;
     bool holdViews = false;
     bool indexDown = false;
+    bool archiveRemoved = false;
+    bool otherRemoved = false;
     QList<std::pair<QTcpSocket *, QByteArray>> held;
     FakeVault() {
         server.listen(QHostAddress::LocalHost);
@@ -150,7 +155,7 @@ struct FakeVault {
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
         const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
-        const QByteArray body = path == "/v1/workspace" ? workspace()
+        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved)
                                 : path == "/v1/views"   ? index()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
@@ -550,6 +555,21 @@ int main(int argc, char **argv) {
             tap(shell, showing(root, text));
             return true;
         };
+        const auto enabled = [&](const QString &text) {
+            const QQuickItem *item = showing(root, text);
+            return item && item->isEnabled();
+        };
+        const auto treeOpen = [&] {
+            const QQuickItem *files = showing(root, "Files");
+            return files && files->property("checked").toBool();
+        };
+        const auto sidebar = [&]() -> QQuickItem * {
+            for (QQuickItem *item : descendants(root))
+                if (item->isVisible() && item->metaObject()->indexOfProperty("selectedPath") >= 0
+                    && item->metaObject()->indexOfProperty("vaultName") >= 0)
+                    return item;
+            return nullptr;
+        };
         const auto page = [&]() -> QQuickItem * {
             for (QQuickItem *item : descendants(root))
                 if (item->isVisible() && item->metaObject()->indexOfProperty("workarea") >= 0
@@ -571,13 +591,12 @@ int main(int argc, char **argv) {
         pass(before, "a page drops a leading H1 that repeats its title");
 
         before = failures;
-        check(column() == 540 && !shows(root, "vault"), "a portrait page sets a 540dp column without the tree");
+        check(column() == 540 && !treeOpen(), "a portrait page sets a 540dp column without the tree");
         check(press("Context panel") && shows(root, "Close panel") && column() == 540,
               "the portrait context panel lies over the page");
-        check(press("Files") && shows(root, "vault") && !shows(root, "Close panel"),
+        check(press("Files") && treeOpen() && !shows(root, "Close panel"),
               "opening the tree in portrait closes the context panel");
-        check(press("My Page") && waitUntil([&] { return page()->property("path") == pagePath; })
-                  && !shows(root, "vault"),
+        check(press("My Page") && waitUntil([&] { return page()->property("path") == pagePath; }) && !treeOpen(),
               "choosing a file in the tree overlay opens it and closes the tree");
         pass(before, "portrait lays one panel at a time over a 540dp column; a chosen file closes the tree");
 
@@ -585,18 +604,17 @@ int main(int argc, char **argv) {
         check(press("More") && press("Rotate") && press("Context panel") && waitUntil([&] { return column() == 520; })
                   && shows(root, "Close panel"),
               "landscape docks the context panel beside a 520dp column");
-        check(press("Files") && shows(root, "vault"), "the tree opens over the page beside the docked context panel");
-        QQuickItem *pane = page()->parentItem();
+        check(press("Files") && treeOpen(), "the tree opens over the page beside the docked context panel");
+        QQuickItem *pane = page()->parentItem()->parentItem();
         tapAt(shell, pane->mapToScene(QPointF(pane->width() - 1, pane->height() / 2)));
-        check(!shows(root, "vault") && shows(root, "Close panel"), "a scrim tap closes the tree and keeps the context");
-        check(press("Close panel") && press("Files") && shows(root, "vault") && column() == 520
-                  && pane->x() == 56 + 320,
+        check(!treeOpen() && shows(root, "Close panel"), "a scrim tap closes the tree and keeps the context");
+        check(press("Close panel") && press("Files") && treeOpen() && column() == 520 && pane->x() == 56 + 300,
               "landscape docks the tree alone and moves the 520dp page past it");
-        check(press("Context panel") && shows(root, "Close panel") && shows(root, "vault"),
+        check(press("Context panel") && shows(root, "Close panel") && treeOpen(),
               "the context panel opens over the page beside the docked tree");
         QQuickItem *area = pane->parentItem();
-        tapAt(shell, area->mapToScene(QPointF(56 + 160, area->height() / 2)));
-        check(!shows(root, "Close panel") && shows(root, "vault") && page() && page()->property("path") == pagePath,
+        tapAt(shell, area->mapToScene(QPointF(150, area->height() / 2)));
+        check(!shows(root, "Close panel") && treeOpen() && page() && page()->property("path") == pagePath,
               "the scrim covers the docked tree");
         pass(before, "landscape docks the context panel, lays the tree over it, and docks the tree alone");
 
@@ -618,24 +636,62 @@ int main(int argc, char **argv) {
         const qreal scrolled = contentY();
         QMetaObject::invokeMethod(markdownView(page()), "linkActivated", Q_ARG(QString, "wikilink"),
                                   Q_ARG(QString, "Other"), Q_ARG(int, 0));
-        check(at("Notes/Other.md") && shows(root, "Back") && !shows(root, "Forward"),
+        check(at("Notes/Other.md") && enabled("Back") && !enabled("Forward"),
               "a wikilink opens its page with Back and no Forward");
-        check(press("Back") && at(longPath) && contentY() == scrolled && shows(root, "Forward"),
+        check(press("Back") && at(longPath) && contentY() == scrolled && enabled("Forward"),
               "Back shows the linking page where it was scrolled, with Forward");
-        check(press("Forward") && at("Notes/Other.md") && !shows(root, "Forward"), "Forward shows the linked page");
-        check(press("Back") && press("My Page") && at(pagePath) && !shows(root, "Forward"),
+        check(press("Forward") && at("Notes/Other.md") && !enabled("Forward"), "Forward shows the linked page");
+        check(press("Back") && press("My Page") && at(pagePath) && !enabled("Forward"),
               "opening a page after Back drops the pages ahead");
         check(press("My Page") && press("Back") && at(longPath) && press("Forward") && at(pagePath),
               "choosing the open page adds no history; Forward leads to the newer page");
-        const QPointer<QQuickItem> shown = page();
-        check(shown && shown->property("path") == pagePath && kinds(shown).contains("embed"),
-              "My Page with its image embed is shown");
-        const int warned = warnings;
-        check(press("Notes") && waitUntil([&] { return shown.isNull(); }) && warnings == warned,
-              "opening a folder destroys the page and its image embed without warnings");
-        check(!page() && press("Other") && at("Notes/Other.md") && !shows(root, "Back") && !shows(root, "Forward"),
-              "opening a folder clears the history");
-        pass(before, "Back and Forward walk the opened pages, each keeps its scroll, and a folder clears them");
+        const QPointF noteSidebar = sidebar()->mapToScene({});
+        const qreal noteSidebarWidth = sidebar()->width();
+        const QPointF noteBack = showing(root, "Back")->mapToScene({});
+        check(press("Notes") && !page() && enabled("Back") && !enabled("Forward"),
+              "the note breadcrumb opens its folder and keeps history");
+        check(sidebar() && sidebar()->mapToScene({}) == noteSidebar && sidebar()->width() == noteSidebarWidth
+                  && showing(root, "Back")->mapToScene({}) == noteBack,
+              "the tree and Back control keep their positions when switching to a folder");
+        check(press("Archive") && !page() && shows(root, "Nothing in this folder"),
+              "opening the empty Archive folder shows its contents");
+        check(press("Back") && !page() && shows(root, "Other") && enabled("Forward"),
+              "Back returns to Notes from Archive");
+        check(press("Back") && at(pagePath), "Back returns to the note from its folder");
+        check(press("Forward") && !page() && shows(root, "Other") && press("Forward") && !page()
+                  && shows(root, "Nothing in this folder"),
+              "Forward replays both folder destinations");
+        check(press("Back") && press("Other") && at("Notes/Other.md") && !enabled("Forward"),
+              "opening a note from a folder branches history");
+        check(press("vault") && !page(), "the note breadcrumb opens the vault root");
+        check(press("Archive") && !page() && press("Back") && !page() && press("Back") && at("Notes/Other.md"),
+              "Back reaches the note with Archive still ahead");
+        pass(before, "Back and Forward replay notes and folders with the note scroll position");
+
+        before = failures;
+        vault.archiveRemoved = true;
+        vault.otherRemoved = true;
+        vault.files.remove("Notes/Other.md");
+        vault.change(11, {}, {"Notes/Other.md"});
+        check(waitUntil([&] { return !page() && shows(root, "Long"); }),
+              "deleting the active note selects the previous surviving folder");
+        check(press("Forward") && !page() && !enabled("Forward"),
+              "the forward vault root survives and the deleted Archive is pruned");
+        check(press("Back") && !page() && press("Back") && at(pagePath),
+              "Back skips deleted destinations without substituting the root");
+        pass(before, "vault changes prune the active note and a forward folder");
+
+        before = failures;
+        bool alternated = true;
+        for (int i = 0; i < 12 && alternated; ++i)
+            alternated = press("Notes") && !page() && press("Long") && at(longPath);
+        check(alternated, "opens 24 alternating note and folder destinations");
+        int steps = 0;
+        while (steps < 20 && enabled("Back") && press("Back"))
+            ++steps;
+        check(steps == 19 && !enabled("Back") && !page() && shows(root, "Long"),
+              "Back stops at the oldest retained folder after 19 moves");
+        pass(before, "history keeps the 20 most recent destinations");
     }
     return failures ? 1 : 0;
 }

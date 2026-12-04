@@ -14,9 +14,8 @@ Rectangle {
     required property string label
     // Server base URL for embedded images; empty shows placeholders.
     required property string server
-    // History has a page behind or ahead of this one.
-    property bool canGoBack
-    property bool canGoForward
+    property var crumbs: [{ text: screen.label, value: screen.path }]
+    property real historyInset: 0
     // loading, failed, deleted, saved (offline copy) or shown.
     readonly property string status: {
         if (query.status === Query.Status.Error && query.httpStatus === 404) return "deleted"
@@ -31,8 +30,7 @@ Rectangle {
     })[screen.workarea.columns]
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
-    signal backRequested()
-    signal forwardRequested()
+    signal folderOpened(string path)
 
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
@@ -77,44 +75,21 @@ Rectangle {
     }
     Item {
         id: header
-        readonly property bool history: screen.canGoBack || screen.canGoForward
         width: screen.width
         height: Tokens.headerHeight
-        // Each arrow keeps its slot; it hides with nowhere to go.
-        IconButton {
-            id: backButton
+        Breadcrumb {
             anchors.left: header.left
             anchors.leftMargin: Tokens.space8
-            anchors.verticalCenter: header.verticalCenter
-            visible: screen.canGoBack
-            text: "Back"
-            icon.name: "arrow-left"
-            onClicked: screen.backRequested()
-        }
-        IconButton {
-            id: forwardButton
-            anchors.left: backButton.right
-            anchors.verticalCenter: header.verticalCenter
-            visible: screen.canGoForward
-            text: "Forward"
-            icon.name: "arrow-right"
-            onClicked: screen.forwardRequested()
-        }
-        InkText {
-            anchors.left: header.history ? forwardButton.right : header.left
-            anchors.leftMargin: header.history ? Tokens.space8 : Tokens.pagePad
             anchors.right: syncLabel.left
-            anchors.rightMargin: Tokens.space16
+            anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
-            variant: "small"
-            color: Tokens.ink3
-            elide: Text.ElideLeft
-            text: screen.path.split("/").slice(0, -1).concat(screen.label).join(" / ")
+            segments: screen.crumbs
+            onActivated: value => screen.folderOpened(value)
         }
         InkText {
             id: syncLabel
             anchors.right: contextButton.left
-            anchors.rightMargin: Tokens.space16
+            anchors.rightMargin: screen.historyInset + Tokens.space8
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
@@ -133,7 +108,7 @@ Rectangle {
     }
     Rule {
         id: headerRule
-        y: Tokens.headerHeight
+        y: header.height
         width: screen.width
     }
     MarkdownView {
