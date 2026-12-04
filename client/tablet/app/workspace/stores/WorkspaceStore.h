@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE QVariantMap linkTarget(const QString &host, const QString &raw) const;
     // The file node at path; empty when there is none.
     Q_INVOKABLE QVariantMap file(const QString &path) const;
+    // Other files path's wikilinks reach, once each, in order.
+    Q_INVOKABLE QVariantList outgoing(const QString &path) const;
 signals:
     void changed();
     void syncChanged();
