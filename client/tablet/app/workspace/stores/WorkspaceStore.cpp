@@ -72,26 +72,34 @@ static void index(const QVariantMap &folder, QVariantMap &folders, QVariantMap &
     }
 }
 
-// Host page path to {raw link text: target path, empty when unresolved}.
-static void indexLinks(const api::Folder &folder, QVariantMap &links) {
+// Host page path to {raw link text: target path, empty when unresolved} and outgoing paths.
+static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMap &outgoing) {
     for (const api::Node &child : folder.children) {
         if (const auto *page = std::get_if<api::Page>(&child)) {
             QVariantMap targets;
-            for (const api::Link &link : page->links)
-                targets.insert(link.raw, link.target.value_or(QString()));
+            QStringList linked;
+            for (const api::Link &link : page->links) {
+                const QString target = link.target.value_or(QString());
+                targets.insert(link.raw, target);
+                if (link.kind == api::LinkKind::LINK && !target.isEmpty() && target != page->path
+                    && !linked.contains(target))
+                    linked.append(target);
+            }
             links.insert(page->path, targets);
+            outgoing.insert(page->path, linked);
         } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
-            indexLinks(*subfolder, links);
+            indexLinks(*subfolder, links, outgoing);
         }
     }
 }
 
 static QVariantMap toWorkspace(const api::Workspace &workspace) {
     const QVariantMap root = toNode(workspace.root);
-    QVariantMap folders, files, links;
+    QVariantMap folders, files, links, outgoing;
     index(root, folders, files);
-    indexLinks(workspace.root, links);
-    return {{"name", workspace.name}, {"root", root}, {"folders", folders}, {"files", files}, {"links", links}};
+    indexLinks(workspace.root, links, outgoing);
+    return {{"name", workspace.name}, {"root", root},   {"folders", folders},
+            {"files", files},         {"links", links}, {"outgoing", outgoing}};
 }
 
 WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(parent), m_client(client) {
@@ -126,6 +134,13 @@ QVariantMap WorkspaceStore::linkTarget(const QString &host, const QString &raw) 
 
 QVariantMap WorkspaceStore::file(const QString &path) const {
     return workspace().value("files").toMap().value(path).toMap();
+}
+
+QVariantList WorkspaceStore::outgoing(const QString &path) const {
+    QVariantList nodes;
+    for (const QString &target : workspace().value("outgoing").toMap().value(path).toStringList())
+        nodes.append(file(target));
+    return nodes;
 }
 
 QVariantMap WorkspaceStore::workspace() const {
