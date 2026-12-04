@@ -14,6 +14,9 @@ Rectangle {
     required property string label
     // Server base URL for embedded images; empty shows placeholders.
     required property string server
+    // History has a page behind or ahead of this one.
+    property bool canGoBack
+    property bool canGoForward
     // loading, failed, deleted, saved (offline copy) or shown.
     readonly property string status: {
         if (query.status === Query.Status.Error && query.httpStatus === 404) return "deleted"
@@ -28,6 +31,8 @@ Rectangle {
     })[screen.workarea.columns]
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
+    signal backRequested()
+    signal forwardRequested()
 
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
@@ -72,11 +77,32 @@ Rectangle {
     }
     Item {
         id: header
+        readonly property bool history: screen.canGoBack || screen.canGoForward
         width: screen.width
         height: Tokens.headerHeight
-        InkText {
+        // Each arrow keeps its slot; it hides with nowhere to go.
+        IconButton {
+            id: backButton
             anchors.left: header.left
-            anchors.leftMargin: Tokens.pagePad
+            anchors.leftMargin: Tokens.space8
+            anchors.verticalCenter: header.verticalCenter
+            visible: screen.canGoBack
+            text: "Back"
+            icon.name: "arrow-left"
+            onClicked: screen.backRequested()
+        }
+        IconButton {
+            id: forwardButton
+            anchors.left: backButton.right
+            anchors.verticalCenter: header.verticalCenter
+            visible: screen.canGoForward
+            text: "Forward"
+            icon.name: "arrow-right"
+            onClicked: screen.forwardRequested()
+        }
+        InkText {
+            anchors.left: header.history ? forwardButton.right : header.left
+            anchors.leftMargin: header.history ? Tokens.space8 : Tokens.pagePad
             anchors.right: syncLabel.left
             anchors.rightMargin: Tokens.space16
             anchors.verticalCenter: header.verticalCenter
