@@ -648,11 +648,19 @@ int main(int argc, char **argv) {
         pass(before, "landscape preserves the explorer and positions history before the breadcrumb");
 
         before = failures;
-        QQuickItem *pen = showing(root, "Pen");
-        check(pen && pen->property("checked").toBool() && press("Select")
-                  && showing(root, "Select")->property("checked").toBool() && !pen->property("checked").toBool(),
-              "the rail's Pen and Select are one checked tool");
-        pass(before, "the rail starts on the pen and switches to select");
+        const auto onlyChecked = [&](const QString &selected) {
+            for (const QString &mode : QStringList{"Pointer", "Pen", "Select", "Eraser"}) {
+                const auto *button = showing(root, mode);
+                if (!button || button->property("checked").toBool() != (mode == selected)) return false;
+            }
+            return true;
+        };
+        check(onlyChecked("Pointer"), "the rail starts in Pointer mode");
+        check(press("Pen") && onlyChecked("Pen"), "Pen is the only checked tool");
+        check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
+        check(press("Eraser") && onlyChecked("Eraser"), "Eraser is the only checked tool");
+        check(press("Pointer") && onlyChecked("Pointer"), "Pointer restores navigation");
+        pass(before, "the rail exposes four mutually exclusive tools");
 
         before = failures;
         const auto at = [&](const QString &path) {
