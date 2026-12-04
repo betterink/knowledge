@@ -12,14 +12,18 @@ Window {
     required property QueryClient queryClient
     required property string server
     required property bool fullscreen
-    // Pages stack in the workarea pane; fresh clears it first.
-    function openFile(node: var, fresh: bool) {
+    // The shown entry of pages; Back and Forward move it.
+    property int current: -1
+    // Opens a page after the current one, dropping forward pages.
+    function openFile(node: var) {
         if (node.format !== "MARKDOWN") {
             toast.show("This file can't be opened on the tablet yet.", null)
             return
         }
-        if (fresh) pages.clear()
+        if (window.current >= 0 && pages.get(window.current).path === node.path) return
+        if (pages.count > window.current + 1) pages.remove(window.current + 1, pages.count - window.current - 1)
         pages.append({ path: node.path, label: node.label })
+        window.current = pages.count - 1
     }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
@@ -38,8 +42,11 @@ Window {
             anchors.fill: parent
             visible: pages.count === 0
             store: window.workspaceStore
-            onFileOpened: node => window.openFile(node, true)
-            onFolderOpened: pages.clear()
+            onFileOpened: node => window.openFile(node)
+            onFolderOpened: {
+                pages.clear()
+                window.current = -1
+            }
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
@@ -49,7 +56,7 @@ Window {
             anchors.fill: parent
             visible: pages.count > 0
             workspace: workspaceScreen
-            onFileOpened: node => window.openFile(node, true)
+            onFileOpened: node => window.openFile(node)
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
@@ -60,12 +67,16 @@ Window {
                 PageScreen {
                     required property int index
                     anchors.fill: parent
-                    visible: index === pages.count - 1
+                    visible: index === window.current
+                    canGoBack: index > 0
+                    canGoForward: index < pages.count - 1
                     store: window.workspaceStore
                     client: window.queryClient
                     workarea: workareaScreen.workarea
                     server: window.server
-                    onPageOpened: node => window.openFile(node, false)
+                    onPageOpened: node => window.openFile(node)
+                    onBackRequested: window.current--
+                    onForwardRequested: window.current++
                 }
             }
         }

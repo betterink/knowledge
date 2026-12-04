@@ -39,7 +39,7 @@ QtObject {
     readonly property var columns: ({
         portrait: { text: dp(540), gutter: dp(32), margin: dp(232) },
         landscape: { text: dp(540), gutter: dp(32), margin: dp(240) },
-        context: { text: dp(520), gutter: dp(32), margin: dp(220) }
+        narrow: { text: dp(520), gutter: dp(32), margin: dp(220) }
     })
 
     readonly property var type: ({

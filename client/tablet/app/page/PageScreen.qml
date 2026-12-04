@@ -14,6 +14,9 @@ Rectangle {
     required property string label
     // Server base URL for embedded images; empty shows placeholders.
     required property string server
+    // History has a page behind or ahead of this one.
+    property bool canGoBack
+    property bool canGoForward
     // loading, failed, deleted, saved (offline copy) or shown.
     readonly property string status: {
         if (query.status === Query.Status.Error && query.httpStatus === 404) return "deleted"
@@ -24,10 +27,12 @@ Rectangle {
     readonly property var columns: ({
         [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,
         [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
-        [WorkareaState.Columns.Context]: Tokens.columns.context
+        [WorkareaState.Columns.Narrow]: Tokens.columns.narrow
     })[screen.workarea.columns]
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
+    signal backRequested()
+    signal forwardRequested()
 
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
@@ -47,8 +52,12 @@ Rectangle {
     // Puts this page's heading with that text at the top.
     function scrollTo(heading: string) {
         const index = markdown.blocks.findIndex(block => block.kind === "heading"
-                                                && block.inlines.map(inline => inline.text ?? "").join("") === heading)
+                                                && screen.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
+    }
+    // A block's inline text as one plain string.
+    function plainText(block: var): string {
+        return block.inlines.map(inline => inline.text ?? "").join("")
     }
     // Embed to image URL; re-resolves when the workspace changes.
     function imageSources(workspace: string): var {
@@ -68,11 +77,32 @@ Rectangle {
     }
     Item {
         id: header
+        readonly property bool history: screen.canGoBack || screen.canGoForward
         width: screen.width
         height: Tokens.headerHeight
-        InkText {
+        // Each arrow keeps its slot; it hides with nowhere to go.
+        IconButton {
+            id: backButton
             anchors.left: header.left
-            anchors.leftMargin: Tokens.pagePad
+            anchors.leftMargin: Tokens.space8
+            anchors.verticalCenter: header.verticalCenter
+            visible: screen.canGoBack
+            text: "Back"
+            icon.name: "arrow-left"
+            onClicked: screen.backRequested()
+        }
+        IconButton {
+            id: forwardButton
+            anchors.left: backButton.right
+            anchors.verticalCenter: header.verticalCenter
+            visible: screen.canGoForward
+            text: "Forward"
+            icon.name: "arrow-right"
+            onClicked: screen.forwardRequested()
+        }
+        InkText {
+            anchors.left: header.history ? forwardButton.right : header.left
+            anchors.leftMargin: header.history ? Tokens.space8 : Tokens.pagePad
             anchors.right: syncLabel.left
             anchors.rightMargin: Tokens.space16
             anchors.verticalCenter: header.verticalCenter
@@ -114,7 +144,13 @@ Rectangle {
         leftMargin: Tokens.pagePad
         rightMargin: markdown.width - Tokens.pagePad - screen.columns.text
         visible: screen.status === "shown" || screen.status === "saved"
-        blocks: query.data ?? []
+        // Drops a leading H1 that repeats the title above.
+        blocks: {
+            const blocks = query.data ?? []
+            const first = blocks[0]
+            const repeated = first?.kind === "heading" && first.level === 1 && screen.plainText(first) === screen.label
+            return repeated ? blocks.slice(1) : blocks
+        }
         embedSource: screen.imageSources(screen.store.name)
         components: ({ baseEmbed: baseEmbed })
         onLinkActivated: (kind, value) => {

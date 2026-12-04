@@ -20,8 +20,8 @@ public:
     Q_ENUM(PanelMode)
     enum class Tool { Pen, Select };
     Q_ENUM(Tool)
-    // Tokens.columns sets; Context sits beside the docked context.
-    enum class Columns { Portrait, Landscape, Context };
+    // Tokens.columns sets; Narrow sits beside a docked panel.
+    enum class Columns { Portrait, Landscape, Narrow };
     Q_ENUM(Columns)
     explicit WorkareaState(QObject *parent = nullptr) : QObject(parent) {}
     bool landscape() const { return m_landscape; }
@@ -46,5 +46,7 @@ private:
     bool m_landscape = false;
     bool m_treeOpen = false;
     bool m_contextOpen = false;
+    // The later-opened panel lies over the earlier.
+    bool m_contextLast = false;
     Tool m_tool = Tool::Pen;
 };

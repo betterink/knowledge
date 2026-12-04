@@ -24,6 +24,7 @@ Item {
         required property int mode
         property bool leftEdge: false
         visible: mode !== WorkareaState.PanelMode.Hidden
+        z: mode === WorkareaState.PanelMode.Overlay ? 2 : 0
         height: screen.height
         color: Tokens.paper
         Rule {
@@ -116,8 +117,12 @@ Item {
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height
     }
+    // Covers the page and any docked panel.
     Rectangle {
-        anchors.fill: pane
+        x: rail.width
+        z: 1
+        width: screen.width - x
+        height: screen.height
         visible: screen.workarea.scrim
         color: Tokens.scrim
         MouseArea {
