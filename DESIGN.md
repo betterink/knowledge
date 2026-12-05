@@ -12,7 +12,7 @@ colors:
   scrim: "#ffffffb3"
 typography:
   h1:
-    fontFamily: "Source Serif 4"
+    fontFamily: "Geist"
     fontSize: "28px"
     fontWeight: 600
     lineHeight: "36px"
@@ -188,7 +188,7 @@ All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scal
 **Key Characteristics:**
 - Pure white ground, black text, four greys, one accent.
 - Square corners everywhere; borders are hairlines.
-- Source Serif 4 for document prose and headings. OpenMono for interface text, data, and code.
+- Geist for document prose and headings. OpenMono for interface text, data, and code.
 - Lucide line icons drawn as vector Shapes at one stroke weight.
 - No shadows, gradients, blur, transitions or animation.
 - Every control is at least 40dp for fingertip and pen.

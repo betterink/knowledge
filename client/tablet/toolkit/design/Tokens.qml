@@ -43,12 +43,12 @@ QtObject {
     })
 
     readonly property var type: ({
-        h1: { family: "Source Serif 4", size: 28, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 36 },
+        h1: { family: "Geist", size: 28, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 36 },
         title: { family: "OpenMono", size: 24, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0 },
         body: { family: "OpenMono", size: 16, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
         bodyStrong: { family: "OpenMono", size: 16, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
-        documentBody: { family: "Source Serif 4", size: 18, weight: Font.Normal, caps: Font.MixedCase, tracking: 0, leading: 27 },
-        documentStrong: { family: "Source Serif 4", size: 18, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 27 },
+        documentBody: { family: "Geist", size: 18, weight: Font.Normal, caps: Font.MixedCase, tracking: 0, leading: 27 },
+        documentStrong: { family: "Geist", size: 18, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 27 },
         nav: { family: "OpenMono", size: 15, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
         navStrong: { family: "OpenMono", size: 15, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
         small: { family: "OpenMono", size: 14, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
