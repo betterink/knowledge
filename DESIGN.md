@@ -18,42 +18,42 @@ typography:
     lineHeight: "36px"
     letterSpacing: "0em"
   title:
-    fontFamily: "Geist"
+    fontFamily: "OpenMono"
     fontSize: "24px"
     fontWeight: 600
     letterSpacing: "0em"
   body:
-    fontFamily: "Geist"
+    fontFamily: "OpenMono"
     fontSize: "16px"
     fontWeight: 400
     letterSpacing: "0em"
   body-strong:
-    fontFamily: "Geist"
+    fontFamily: "OpenMono"
     fontSize: "16px"
     fontWeight: 500
     letterSpacing: "0em"
   nav:
-    fontFamily: "Geist"
+    fontFamily: "OpenMono"
     fontSize: "15px"
     fontWeight: 400
     letterSpacing: "0em"
   nav-strong:
-    fontFamily: "Geist"
+    fontFamily: "OpenMono"
     fontSize: "15px"
     fontWeight: 500
     letterSpacing: "0em"
   small:
-    fontFamily: "Geist"
+    fontFamily: "OpenMono"
     fontSize: "14px"
     fontWeight: 400
     letterSpacing: "0em"
   meta:
-    fontFamily: "Geist Mono"
+    fontFamily: "OpenMono"
     fontSize: "12px"
     fontWeight: 400
     letterSpacing: "0em"
   label:
-    fontFamily: "Geist Mono"
+    fontFamily: "OpenMono"
     fontSize: "11px"
     fontWeight: 400
     letterSpacing: "0.08em"
@@ -179,7 +179,7 @@ components:
 
 **Creative North Star: "The Well-Set Index"**
 
-The vault reads like the index of a carefully typeset book: black Geist on pure white, quiet density, hierarchy carried by weight, size and grey rather than by boxes or colour. The panel is reMarkable Paper Pro colour e-ink (1620x2160, 229 ppi), so every decision is made for a reflective, slow-refreshing surface: flat ink, hairlines, no motion, no soft edges.
+The vault reads like the index of a carefully typeset book: black OpenMono on pure white, quiet density, hierarchy carried by weight, size and grey rather than by boxes or colour. The panel is reMarkable Paper Pro colour e-ink (1620x2160, 229 ppi), so every decision is made for a reflective, slow-refreshing surface: flat ink, hairlines, no motion, no soft edges.
 
 One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element in the system. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
 
@@ -188,7 +188,7 @@ All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scal
 **Key Characteristics:**
 - Pure white ground, black text, four greys, one accent.
 - Square corners everywhere; borders are hairlines.
-- Geist for words, Geist Mono for data.
+- Geist for document prose and headings. OpenMono for interface text, data, and code.
 - Lucide line icons drawn as vector Shapes at one stroke weight.
 - No shadows, gradients, blur, transitions or animation.
 - Every control is at least 40dp for fingertip and pen.
@@ -218,8 +218,8 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 
 ## Typography
 
-**Body Font:** Geist (Regular 400, Medium 500, SemiBold 600), bundled.
-**Label/Mono Font:** Geist Mono (Regular 400), bundled.
+**Body Font:** OpenMono (Regular 400, Medium 500, SemiBold 600), bundled.
+**Label/Mono Font:** OpenMono (Regular 400), bundled.
 
 **Character:** A neutral grotesk for names and titles, a monospace for anything that is data. The pairing reads like an index: words in the column, numbers in the margin.
 
@@ -239,9 +239,9 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 Font size is rounded to whole device px at render time. Text is plain, single-line and elided at the right unless the role wraps (titles, dialog text, cover titles).
 
 ### Named Rules
-**The Bracket Count Rule.** Counts are Geist Mono, zero-padded to two digits, in square brackets: `[06]`, `[12]`. Context panel tab counts are the exception: bare, beside their icon.
+**The Bracket Count Rule.** Counts are set in OpenMono, zero-padded to two digits, in square brackets: `[06]`, `[12]`. Context panel tab counts appear beside their icons without brackets or zero padding.
 
-**The Mono Is Data Rule.** Geist Mono sets only data: counts, kinds, dates, sync state, section labels. Names and titles are always Geist.
+**Data Roles.** Use the meta and label typography roles for counts, kinds, dates, sync state and section labels.
 
 ## Layout
 
@@ -322,7 +322,7 @@ Meta Graphite text: NOT SYNCED, CACHED hh:mm, SYNCING, SYNCED hh:mm, OFFLINE · 
 ### Do:
 - **Do** keep every interactive target at least 40dp (Tokens.target). The 36dp tree row is the owner-approved exception.
 - **Do** draw every divider and border as a hairline (Tokens.hairline) in Hairline Grey, and every popup border in Ink.
-- **Do** format counts as `[nn]` in Geist Mono.
+- **Do** format counts as `[nn]` using the meta typography role.
 - **Do** use one location mark per location indicator, square, 8dp, Register Blue.
 - **Do** show pressed and selected state with Wash only.
 - **Do** route every colour, size and font through Tokens; no literal values in screens.
@@ -333,4 +333,4 @@ Meta Graphite text: NOT SYNCED, CACHED hh:mm, SYNCING, SYNCED hh:mm, OFFLINE · 
 - **Don't** use the accent for text, icons, fills, borders or buttons.
 - **Don't** put icons in the sidebar tree, or put the breadcrumb in the top bar.
 - **Don't** use solid black badges or slabs to carry counts or kinds.
-- **Don't** set names or titles in Geist Mono.
+- **Don't** set names or titles using the meta or label typography roles.

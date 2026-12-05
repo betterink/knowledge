@@ -11,9 +11,10 @@ InlineLabel {
     topPadding: heading.level <= 2 ? Tokens.space24 : Tokens.space16
     bottomPadding: Tokens.space4
     color: heading.level === 6 ? Tokens.ink2 : Tokens.ink
+    lineHeight: Tokens.dp(heading.sizes[heading.level - 1] * 1.5)
     font: Qt.font({
-        family: Tokens.type.title.family,
+        family: Tokens.type.documentStrong.family,
         pixelSize: Math.round(Tokens.dp(heading.sizes[heading.level - 1])),
-        weight: heading.level <= 4 ? Tokens.type.title.weight : Tokens.type.bodyStrong.weight
+        weight: Tokens.type.documentStrong.weight
     })
 }

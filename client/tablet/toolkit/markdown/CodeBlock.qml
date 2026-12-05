@@ -1,7 +1,7 @@
 import QtQuick
 import Ink.Design
 
-// Verbatim code in Geist Mono inside a hairline box, under its language label.
+// Verbatim code under its language label.
 Item {
     id: code
     required property var block

@@ -45,7 +45,7 @@ Item {
                     InlineLabel {
                         width: header.width
                         visible: callout.block.title.length > 0
-                        variant: "bodyStrong"
+                        variant: "documentStrong"
                         inlines: callout.block.title
                         view: callout.view
                     }
