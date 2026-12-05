@@ -1,3 +1,4 @@
+#include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "VaultEvents.h"
@@ -30,6 +31,7 @@
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_StatePlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 static const QString pagePath = "Notes/My Page.md";
@@ -343,6 +345,7 @@ int main(int argc, char **argv) {
 
     QQmlEngine engine;
     WorkareaState workarea;
+    FileInkStates fileInkStates;
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -355,6 +358,7 @@ int main(int argc, char **argv) {
             component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
                                                    {"client", QVariant::fromValue(&client)},
                                                    {"workarea", QVariant::fromValue(&workarea)},
+                                                   {"fileInkStates", QVariant::fromValue(&fileInkStates)},
                                                    {"path", path},
                                                    {"label", path},
                                                    {"server", vault.url().toString()}})));
@@ -767,9 +771,34 @@ int main(int argc, char **argv) {
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
+        const auto overlay = [&] { return page() ? page()->findChild<QQuickItem *>("pageInk") : nullptr; };
+        const auto inkOperations = [&] { return overlay() ? list(overlay()->property("operations")) : QVariantList{}; };
+        const auto inkPoint = [&]() -> QPointF {
+            QQuickItem *heading = nullptr;
+            if (page())
+                QMetaObject::invokeMethod(markdownView(page()), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, heading),
+                                          Q_ARG(int, 0));
+            return heading ? heading->mapToItem(overlay(), QPointF(45, heading->height() / 2)) : QPointF{};
+        };
+        const auto inkAlpha = [&] {
+            if (!overlay() || inkPoint().isNull()) return -1;
+            const auto frame = overlay()->grabToImage();
+            if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+            const auto point = inkPoint().toPoint();
+            return frame->image().valid(point) ? frame->image().pixelColor(point).alpha() : -1;
+        };
+        check(press("Pen") && waitUntil([&] { return !inkPoint().isNull(); }), "My Page is ready for a shared stroke");
+        if (overlay() && !inkPoint().isNull()) {
+            const auto point = inkPoint();
+            tabletStroke(shell, overlay(), {point - QPointF(20, 0), point + QPointF(20, 0)});
+        }
+        check(waitUntil([&] { return inkAlpha() > 0; }) && press("Pointer"), "ink is visible before navigation");
+        const auto originalInk = inkOperations();
+        check(!originalInk.isEmpty(), "My Page has captured ink before navigation");
         const auto contentY = [&] { return markdownView(page())->property("contentY").toReal(); };
         check(press("Long") && at(longPath) && waitUntil([&] { return status(page()) == "shown"; }),
               "a file in the docked tree opens its page");
+        check(inkOperations().isEmpty(), "Long opens without ink from My Page");
         markdownView(page())->setProperty("contentY", contentY() + 400);
         const qreal scrolled = contentY();
         QMetaObject::invokeMethod(markdownView(page()), "linkActivated", Q_ARG(QString, "wikilink"),
@@ -781,6 +810,8 @@ int main(int argc, char **argv) {
         check(press("Forward") && at("Notes/Other.md") && !enabled("Forward"), "Forward shows the linked page");
         check(press("Back") && press("My Page") && at(pagePath) && !enabled("Forward"),
               "opening a page after Back drops the pages ahead");
+        check(inkOperations() == originalInk && waitUntil([&] { return inkAlpha() > 0; }),
+              "reopening My Page from Files restores its ink");
         check(press("My Page") && press("Back") && at(longPath) && press("Forward") && at(pagePath),
               "choosing the open page adds no history; Forward leads to the newer page");
         const QPointer<QQuickItem> shown = page();
@@ -835,6 +866,34 @@ int main(int argc, char **argv) {
         check(shown.isNull() && warnings == warned,
               "evicting a note destroys its page and image embed without warnings");
         pass(before, "history keeps the 20 most recent destinations");
+
+        before = failures;
+        check(press("My Page") && at(pagePath) && inkOperations() == originalInk
+                  && waitUntil([&] { return inkAlpha() > 0; }),
+              "My Page keeps its ink after its history entries are evicted");
+
+        vault.files[pagePath] = edited;
+        queries.setVersion({"file", pagePath}, sha256(edited));
+        check(waitUntil([&] { return inkAlpha() == 0; }) && inkOperations() == originalInk,
+              "a different source revision hides ink and keeps its records");
+        vault.files[pagePath] = ::page;
+        queries.setVersion({"file", pagePath}, sha256(::page));
+        check(waitUntil([&] { return inkAlpha() > 0; }), "restoring the original revision reveals its ink");
+
+        check(press("Long") && at(longPath) && press("My Page") && at(pagePath) && press("Eraser")
+                  && waitUntil([&] { return inkAlpha() > 0; }),
+              "a second history entry renders the same stroke");
+        if (overlay() && !inkPoint().isNull()) {
+            const auto point = inkPoint();
+            tabletStroke(shell, overlay(), {point - QPointF(0, 20), point + QPointF(0, 20)});
+        }
+        check(waitUntil([&] { return inkAlpha() == 0; }) && press("Pointer"),
+              "erasing in the second entry removes the stroke");
+        check(press("Back") && at(longPath) && press("Back") && at(pagePath)
+                  && waitUntil([&] { return inkAlpha() == 0; }),
+              "the earlier history entry shows the erasure");
+        check(press("Back") && !page(), "Back returns to the oldest retained folder");
+        pass(before, "file ink survives history eviction");
 
         vault.otherRemoved = false;
         vault.files["Notes/Other.md"] = other;

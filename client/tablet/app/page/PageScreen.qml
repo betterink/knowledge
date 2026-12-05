@@ -10,6 +10,7 @@ Rectangle {
     id: screen
     required property WorkspaceStore store
     required property QueryClient client
+    required property FileInkStates fileInkStates
     required property WorkareaState workarea
     required property string path
     required property string label
@@ -154,6 +155,7 @@ Rectangle {
         visible: markdown.visible
         view: markdown
         workarea: screen.workarea
+        fileState: screen.fileInkStates.forFile(screen.path)
         path: screen.path
         source: query.data?.source ?? ""
         sourceHash: query.data?.hash ?? ""

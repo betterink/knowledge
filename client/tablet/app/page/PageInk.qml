@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Ink.Design
 import Ink.Markdown
+import Ink.State
 
 Item {
     id: ink
@@ -12,8 +13,8 @@ Item {
     required property string source
     required property string sourceHash
 
-    // Each record keeps its original source ranges and geometry.
-    property var operations: []
+    required property StateStore fileState
+    readonly property var operations: fileState.snapshot.operations ?? []
     property var samples: []
     property var selection: []
     readonly property int tool: workarea.tool
@@ -37,7 +38,6 @@ Item {
                                    && operation.sourceHash === ink.sourceHash
                                    && operation.layout === ink.layout && !erased.has(operation.id))
     }
-    signal operationCaptured(var operation)
 
     function resetOverlay() {
         input.cancelCapture()
@@ -49,10 +49,9 @@ Item {
     onLayoutChanged: ink.resetOverlay()
     onSourceHashChanged: ink.resetOverlay()
     onToolChanged: ink.resetOverlay()
-    onPathChanged: {
-        ink.resetOverlay()
-        ink.operations = []
-    }
+    onPathChanged: ink.resetOverlay()
+    onStrokesChanged: canvas.requestPaint()
+    onVisibleChanged: if (visible) canvas.requestPaint()
 
     function insidePolygon(point, points): bool {
         let inside = false
@@ -172,8 +171,9 @@ Item {
         const selecting = ink.tool === WorkareaState.Tool.Select
         if (selecting && points.length < 3)
             return
+        const operations = ink.operations
         const operation = {
-            id: ink.operations.length + 1,
+            id: operations.length + 1,
             kind: erasing ? "erase" : selecting ? "selection" : "stroke",
             path: ink.path,
             sourceHash: ink.sourceHash,
@@ -195,8 +195,7 @@ Item {
             const bounds = ink.blockBounds
             operation.anchors = points.map(point => ink.anchorPoint(point, bounds))
         }
-        ink.operations = ink.operations.concat(operation)
-        ink.operationCaptured(operation)
+        ink.fileState.replace({ operations: operations.concat(operation) })
     }
 
     function viewportMoved() {

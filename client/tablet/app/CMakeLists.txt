@@ -7,12 +7,12 @@ qt_add_qml_module(knowledge-app
     PLUGIN_TARGET knowledge-app
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/KnowledgeApp
     DEPENDENCIES QtQuick
-    # Where qmllint and qmlcachegen find Ink.Design, Ink.Markdown and Ink.Query.
+    # Where qmllint and qmlcachegen find toolkit modules.
     IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design ${PROJECT_BINARY_DIR}/toolkit/markdown
-        ${PROJECT_BINARY_DIR}/toolkit/query
+        ${PROJECT_BINARY_DIR}/toolkit/query ${PROJECT_BINARY_DIR}/toolkit/state
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
-        workarea/WorkareaState.cpp workarea/WorkareaState.h page/PageStrokeSurface.h
+        workarea/WorkareaState.cpp workarea/WorkareaState.h page/PageStrokeSurface.h page/FileInkStates.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
@@ -22,7 +22,7 @@ qt_add_qml_module(knowledge-app
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
-target_include_directories(knowledge-app PUBLIC workspace/stores workarea PRIVATE page)
+target_include_directories(knowledge-app PUBLIC workspace/stores workarea page)
 target_link_libraries(knowledge-app PUBLIC rm::toolkit rm::api)
 add_dependencies(knowledge-app_qmltyperegistration rm-interaction)
 add_executable(knowledge main.cpp)
