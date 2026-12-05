@@ -3,6 +3,7 @@ import QtQuick
 import Ink.Design
 import Ink.Markdown
 import Ink.Query
+import "blocks.js" as Blocks
 
 // One vault page, redrawn in place when its file changes.
 Rectangle {
@@ -23,6 +24,8 @@ Rectangle {
         if (query.data === undefined) return unreachable ? "failed" : "loading"
         return unreachable ? "saved" : "shown"
     }
+    // The blocks drawn under the title.
+    readonly property alias blocks: markdown.blocks
     readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
     readonly property var columns: ({
         [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,
@@ -51,12 +54,8 @@ Rectangle {
     // Puts this page's heading with that text at the top.
     function scrollTo(heading: string) {
         const index = markdown.blocks.findIndex(block => block.kind === "heading"
-                                                && screen.plainText(block) === heading)
+                                                && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
-    }
-    // A block's inline text as one plain string.
-    function plainText(block: var): string {
-        return block.inlines.map(inline => inline.text ?? "").join("")
     }
     // Embed to image URL; re-resolves when the workspace changes.
     function imageSources(workspace: string): var {
@@ -124,7 +123,7 @@ Rectangle {
         blocks: {
             const blocks = query.data?.blocks ?? []
             const first = blocks[0]
-            const repeated = first?.kind === "heading" && first.level === 1 && screen.plainText(first) === screen.label
+            const repeated = first?.kind === "heading" && first.level === 1 && Blocks.plainText(first) === screen.label
             return repeated ? blocks.slice(1) : blocks
         }
         embedSource: screen.imageSources(screen.store.name)

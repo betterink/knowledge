@@ -5,6 +5,9 @@
 #include <QtCore/QDebug>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimeZone>
 #include <QtCore/QTimer>
@@ -29,6 +32,46 @@ static QStringList children(const QVariantMap &folder, const QString &key) {
 static SyncState syncState(const WorkspaceStore &store) { return store.property("syncState").value<SyncState>(); }
 
 static QDateTime syncedAt(const WorkspaceStore &store) { return store.property("syncedAt").toDateTime(); }
+
+// Each page linking to path as "source start-end ...", in order.
+static QStringList mentions(const WorkspaceStore &store, const QString &path) {
+    QStringList sources;
+    for (const QVariant &entry : store.backlinks(path)) {
+        QVariantMap node = entry.toMap();
+        QStringList line{node.value("path").toString()};
+        for (const QVariant &mention : node.take("mentions").toList())
+            line << mention.toMap().value("start").toString() + "-" + mention.toMap().value("end").toString();
+        if (node != store.file(line.first())) line << "(not its node)";
+        sources << line.join(' ');
+    }
+    return sources;
+}
+
+// body plus a link from source to target at start.
+static QByteArray withLink(const QByteArray &body, const QString &source, const QString &target, int start) {
+    const std::function<QJsonObject(QJsonObject)> visit = [&](QJsonObject node) {
+        if (node.contains("children")) {
+            QJsonArray children = node.value("children").toArray();
+            for (QJsonValueRef child : children)
+                child = visit(child.toObject());
+            node["children"] = children;
+        }
+        if (node.value("path") == source) {
+            QJsonArray links = node.value("links").toArray();
+            links.append(QJsonObject{{"source", source},
+                                     {"target", target},
+                                     {"raw", target},
+                                     {"kind", "LINK"},
+                                     {"start", start},
+                                     {"end", start + 8}});
+            node["links"] = links;
+        }
+        return node;
+    };
+    QJsonObject workspace = QJsonDocument::fromJson(body).object();
+    workspace["root"] = visit(workspace.value("root").toObject());
+    return QJsonDocument(workspace).toJson();
+}
 
 // Runs the event loop until the store emits signal, or fails after five seconds.
 template <class Signal> static bool waitFor(WorkspaceStore &store, Signal signal) {
@@ -178,6 +221,24 @@ int main(int argc, char **argv) {
                " links resolve to nothing";
 
     {
+        QueryClient queries(nullptr, *db, 32 << 20);
+        const WorkspaceStore store(queries);
+        const QList<std::pair<QStringList, QStringList>> cases{
+            {mentions(store, "Home.md"), {"Projects/Projects.md 0-14 80-97"}},
+            {mentions(store, "A/Same.md"), {"A/Other.md 0-8"}},
+            {mentions(store, "Projects/image.png"), {"Projects/Projects.md 39-57"}},
+            {mentions(store, ""), {}},
+        };
+        for (const auto &[actual, expected] : cases)
+            if (actual != expected) {
+                qWarning() << actual << "expected" << expected;
+                return 30;
+            }
+    }
+    qInfo() << "PASS: linked mentions invert pages' resolved links and embeds across folders, grouped by source in"
+               " document order; self-links, unresolved links and diagrams stay out";
+
+    {
         QTcpServer closed;
         closed.listen(QHostAddress::LocalHost);
         const quint16 port = closed.serverPort();
@@ -262,6 +323,43 @@ int main(int argc, char **argv) {
     }
     qInfo() << "PASS: ready refetches, a burst of changes refetches once, unchanged data skips the redraw,"
                " a closed stream reconnects and refetches";
+
+    {
+        LiveServer live;
+        live.body = workspace;
+        if (!live.server.listen(QHostAddress::LocalHost)) return 31;
+        live.start();
+        HttpClient client(QUrl(QString("http://127.0.0.1:%1/").arg(live.server.serverPort())));
+        VaultEvents events(&client);
+        QueryClient queries(&client, *db, 32 << 20);
+        VaultQueries::follow(events, queries);
+        WorkspaceStore store(queries);
+        const QStringList before{"Projects/Projects.md 0-14 80-97"};
+        if (!waitUntil([&] { return live.workspaceRequests == 2 && syncState(store) == SyncState::Synced; })
+            || mentions(store, "Home.md") != before)
+            return 32;
+        // A lowercase name under a title that sorts last.
+        QByteArray linked = QByteArray(workspace)
+                                .replace("\"name\": \"Other\"", "\"name\": \"other\"")
+                                .replace("\"title\": \"Other\"", "\"title\": \"Zed\"");
+        for (const char *source : {"B/Same.md", "A/Same.md", "A/Other.md"})
+            linked = withLink(linked, source, "Home.md", 2);
+        live.body = linked;
+        live.change(1);
+        const QStringList after{"A/Other.md 2-10", "Projects/Projects.md 0-14 80-97", "A/Same.md 2-10",
+                                "B/Same.md 2-10"};
+        if (!waitUntil([&] { return mentions(store, "Home.md") == after; })) {
+            qWarning() << mentions(store, "Home.md");
+            return 33;
+        }
+        live.body = workspace;
+        live.change(2);
+        if (!waitUntil([&] { return mentions(store, "Home.md") == before; })) {
+            qWarning() << mentions(store, "Home.md");
+            return 34;
+        }
+    }
+    qInfo() << "PASS: a refresh re-inverts; added links list by name ignoring case, then path; removed links leave";
 
     if (!db->exec("DELETE FROM query_cache")) return 19;
     QueryClient emptyQueries(nullptr, *db, 32 << 20);

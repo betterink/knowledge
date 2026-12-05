@@ -20,6 +20,7 @@ Window {
         const path = destination?.path ?? ""
         return noteOpen ? path.slice(0, Math.max(0, path.lastIndexOf("/"))) : path
     }
+    property PageScreen page: null
     function openDestination(kind: string, path: string, label: string) {
         if (window.destination?.kind === kind && window.destination.path === path) return
         const next = window.current + 1
@@ -102,8 +103,11 @@ Window {
             anchors.fill: parent
             visible: window.noteOpen
             workspace: workspaceScreen
+            path: window.page?.path ?? ""
+            blocks: window.page?.blocks ?? []
             workarea: panels
             onFileOpened: node => window.openFile(node)
+            onHeadingChosen: heading => window.page?.scrollTo(heading)
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
@@ -118,6 +122,11 @@ Window {
                     anchors.fill: parent
                     active: kind === "note"
                     visible: index === window.current
+                    Binding {
+                        window.page: entry.item as PageScreen
+                        when: entry.index === window.current
+                        restoreMode: Binding.RestoreNone
+                    }
                     sourceComponent: PageScreen {
                         path: entry.path
                         label: entry.entryLabel
