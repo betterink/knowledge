@@ -1,9 +1,11 @@
+#include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkareaState.h"
 #include "WorkspaceStore.h"
+#include <QtCore/QBuffer>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonArray>
@@ -12,7 +14,9 @@
 #include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QTabletEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <QtQml/QJSValue>
@@ -20,12 +24,14 @@
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickItemGrabResult>
 #include <QtQuick/QQuickWindow>
 #include <cstdio>
 #include <functional>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_StatePlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 static const QString pagePath = "Notes/My Page.md";
@@ -135,6 +141,7 @@ struct FakeVault {
     QHash<QByteArray, int> requests;
     QList<QTcpSocket *> streams;
     bool holdViews = false;
+    bool holdImage = false;
     bool indexDown = false;
     bool archiveRemoved = false;
     bool otherRemoved = false;
@@ -152,7 +159,8 @@ struct FakeVault {
                     return;
                 }
                 ++requests[path];
-                if (holdViews && path.startsWith("/v1/views")) held.append({socket, path});
+                if ((holdViews && path.startsWith("/v1/views")) || (holdImage && path == "/v1/files/Notes/image.png"))
+                    held.append({socket, path});
                 else answer(socket, path);
             });
         });
@@ -176,6 +184,7 @@ struct FakeVault {
     }
     void release() {
         holdViews = false;
+        holdImage = false;
         for (const auto &[socket, path] : std::exchange(held, {}))
             answer(socket, path);
     }
@@ -285,6 +294,20 @@ static void tap(QQuickWindow &window, QQuickItem *item) {
     tapAt(window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
 }
 
+static void tabletStroke(QQuickWindow &window, QQuickItem *item, const QList<QPointF> &points) {
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const auto type = i == 0                   ? QEvent::TabletPress
+                          : i == points.size() - 1 ? QEvent::TabletRelease
+                                                   : QEvent::TabletMove;
+        const auto button = type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton;
+        const auto buttons = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
+        const QPointF point = item->mapToScene(points[i]);
+        QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), point, point, 0.5, 0, 0, 0, 0, 0,
+                           Qt::NoModifier, button, buttons);
+        QCoreApplication::sendEvent(&window, &event);
+    }
+}
+
 // Prints what a section proved when it added no failures.
 static void pass(int failuresBefore, const char *what) {
     if (failures == failuresBefore) std::fprintf(stderr, "PASS: %s\n", what);
@@ -322,6 +345,7 @@ int main(int argc, char **argv) {
 
     QQmlEngine engine;
     WorkareaState workarea;
+    FileInkStates fileInkStates;
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -334,6 +358,7 @@ int main(int argc, char **argv) {
             component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
                                                    {"client", QVariant::fromValue(&client)},
                                                    {"workarea", QVariant::fromValue(&workarea)},
+                                                   {"fileInkStates", QVariant::fromValue(&fileInkStates)},
                                                    {"path", path},
                                                    {"label", path},
                                                    {"server", vault.url().toString()}})));
@@ -543,6 +568,8 @@ int main(int argc, char **argv) {
 
     {
         int before = failures;
+        vault.files[pagePath] = page;
+        queries.setVersion({"file", pagePath}, sha256(page));
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
@@ -657,19 +684,121 @@ int main(int argc, char **argv) {
         pass(before, "landscape preserves the explorer and positions history before the breadcrumb");
 
         before = failures;
-        QQuickItem *pen = showing(root, "Pen");
-        check(pen && pen->property("checked").toBool() && press("Select")
-                  && showing(root, "Select")->property("checked").toBool() && !pen->property("checked").toBool(),
-              "the rail's Pen and Select are one checked tool");
-        pass(before, "the rail starts on the pen and switches to select");
+        const auto onlyChecked = [&](const QString &selected) {
+            for (const QString &mode : QStringList{"Pointer", "Pen", "Select", "Eraser"}) {
+                const auto *button = showing(root, mode);
+                if (!button || button->property("checked").toBool() != (mode == selected)) return false;
+            }
+            return true;
+        };
+        check(onlyChecked("Pointer"), "the rail starts in Pointer mode");
+        check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the note is ready for ink");
+        QQuickItem *view = markdownView(page());
+        auto *ink = page()->findChild<QQuickItem *>("pageInk");
+        QQuickItem *first = nullptr;
+        QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 0));
+        if (ink && first) {
+            const auto records = [&] { return list(ink->property("operations")); };
+            const QPointF point = first->mapToItem(ink, QPointF(20, first->height() / 2));
+            const QList<QPointF> line{point, point + QPointF(50, 0)};
+            const auto alpha = [&]() {
+                const auto frame = ink->grabToImage();
+                if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+                const auto sample = (point + QPointF(25, 0)).toPoint();
+                return frame->image().valid(sample) ? frame->image().pixelColor(sample).alpha() : -1;
+            };
+            tabletStroke(shell, ink, line);
+            check(records().isEmpty(), "Pointer captures no tablet stroke");
+            const int clearAlpha = alpha();
+            check(press("Pen") && onlyChecked("Pen"), "Pen is the only checked tool");
+            tabletStroke(shell, ink, line);
+            const QVariantMap stroke = records().value(0).toMap();
+            const QVariantMap block = stroke.value("blocks").toList().value(0).toMap();
+            const QString original = QString::fromUtf8(::page);
+            check(stroke.value("kind") == "stroke" && stroke.value("path") == pagePath
+                      && stroke.value("sourceHash") == sha256(::page) && stroke.value("points").toList().size() >= 2,
+                  "Pen records pressure samples against a file snapshot");
+            check(clearAlpha == 0 && waitUntil([&] { return alpha() > 0; }),
+                  "the stroke is visible on the Markdown overlay");
+            check(block.value("markdown")
+                          == original.mid(block.value("start").toInt(),
+                                          block.value("end").toInt() - block.value("start").toInt())
+                      && !block.value("markdown").toString().isEmpty(),
+                  "captured Markdown matches the block source range");
+            check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
+            const QPointF topLeft = first->mapToItem(ink, QPointF());
+            const QPointF center = topLeft + QPointF(first->width() / 2, first->height() / 2);
+            tabletStroke(shell, ink,
+                         {center + QPointF(-12, -12), center + QPointF(12, -12), center + QPointF(12, 12),
+                          center + QPointF(-12, 12), center + QPointF(-12, -12)});
+            const QVariantMap selection = records().value(1).toMap();
+            check(selection.value("kind") == "selection" && !selection.value("blocks").toList().isEmpty(),
+                  "a lasso records the selected block");
+            check(press("Eraser") && onlyChecked("Eraser"), "Eraser is the only checked tool");
+            tabletStroke(shell, ink, {point + QPointF(25, -20), point + QPointF(25, 20)});
+            const QVariantMap erase = records().value(2).toMap();
+            check(erase.value("kind") == "erase"
+                      && erase.value("erasedStrokeIds").toList() == QVariantList{stroke.value("id")}
+                      && blocks(page()).first().toMap().value("id") == block.value("id"),
+                  "Eraser records the crossed stroke ID and preserves source blocks");
+            check(waitUntil([&] { return alpha() == clearAlpha; }),
+                  "erasure clears the stroke from the Markdown overlay");
+        } else check(false, "the page has a pen overlay and a rendered block");
+        check(press("Files") && press("Pen") && press("More"), "More opens with the Pen selected");
+        drawn = false;
+        shell.update();
+        check(waitUntil([&] { return drawn && shows(root, "Rotate"); }), "Rotate appears in More");
+        if (auto *rotate = showing(root, "Rotate"); ink && rotate) {
+            const auto beforePopup = list(ink->property("operations")).size();
+            const auto *state = page()->property("workarea").value<WorkareaState *>();
+            const bool wasLandscape = state->landscape();
+            const QPointF point = rotate->mapToItem(ink, QPointF(rotate->width() / 2, rotate->height() / 2));
+            check(ink->contains(point), "Rotate overlaps the pen capture area");
+            tabletStroke(shell, ink, {point, point});
+            check(list(ink->property("operations")).size() == beforePopup, "More intercepts tablet input before ink");
+            if (state->landscape() == wasLandscape) tapAt(shell, ink->mapToScene(point));
+            check(state->landscape() != wasLandscape, "Rotate is usable with the Pen selected");
+            check(press("More") && press("Rotate"), "the previous orientation can be restored");
+            const QPointF strokePoint(ink->width() / 2, ink->height() / 2);
+            tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
+            check(list(ink->property("operations")).size() == beforePopup + 1, "Pen resumes after More closes");
+        }
+        check(press("Files") && treeOpen(), "Files restores the docked explorer");
+        check(press("Pointer") && onlyChecked("Pointer"), "Pointer restores navigation");
+        pass(before, "the rail captures tablet ink, block selection and whole-stroke erasure");
 
         before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
+        const auto overlay = [&] { return page() ? page()->findChild<QQuickItem *>("pageInk") : nullptr; };
+        const auto inkOperations = [&] { return overlay() ? list(overlay()->property("operations")) : QVariantList{}; };
+        const auto inkPoint = [&]() -> QPointF {
+            QQuickItem *heading = nullptr;
+            if (page())
+                QMetaObject::invokeMethod(markdownView(page()), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, heading),
+                                          Q_ARG(int, 0));
+            return heading ? heading->mapToItem(overlay(), QPointF(45, heading->height() / 2)) : QPointF{};
+        };
+        const auto inkAlpha = [&] {
+            if (!overlay() || inkPoint().isNull()) return -1;
+            const auto frame = overlay()->grabToImage();
+            if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+            const auto point = inkPoint().toPoint();
+            return frame->image().valid(point) ? frame->image().pixelColor(point).alpha() : -1;
+        };
+        check(press("Pen") && waitUntil([&] { return !inkPoint().isNull(); }), "My Page is ready for a shared stroke");
+        if (overlay() && !inkPoint().isNull()) {
+            const auto point = inkPoint();
+            tabletStroke(shell, overlay(), {point - QPointF(20, 0), point + QPointF(20, 0)});
+        }
+        check(waitUntil([&] { return inkAlpha() > 0; }) && press("Pointer"), "ink is visible before navigation");
+        const auto originalInk = inkOperations();
+        check(!originalInk.isEmpty(), "My Page has captured ink before navigation");
         const auto contentY = [&] { return markdownView(page())->property("contentY").toReal(); };
         check(press("Long") && at(longPath) && waitUntil([&] { return status(page()) == "shown"; }),
               "a file in the docked tree opens its page");
+        check(inkOperations().isEmpty(), "Long opens without ink from My Page");
         markdownView(page())->setProperty("contentY", contentY() + 400);
         const qreal scrolled = contentY();
         QMetaObject::invokeMethod(markdownView(page()), "linkActivated", Q_ARG(QString, "wikilink"),
@@ -681,6 +810,8 @@ int main(int argc, char **argv) {
         check(press("Forward") && at("Notes/Other.md") && !enabled("Forward"), "Forward shows the linked page");
         check(press("Back") && press("My Page") && at(pagePath) && !enabled("Forward"),
               "opening a page after Back drops the pages ahead");
+        check(inkOperations() == originalInk && waitUntil([&] { return inkAlpha() > 0; }),
+              "reopening My Page from Files restores its ink");
         check(press("My Page") && press("Back") && at(longPath) && press("Forward") && at(pagePath),
               "choosing the open page adds no history; Forward leads to the newer page");
         const QPointer<QQuickItem> shown = page();
@@ -735,6 +866,34 @@ int main(int argc, char **argv) {
         check(shown.isNull() && warnings == warned,
               "evicting a note destroys its page and image embed without warnings");
         pass(before, "history keeps the 20 most recent destinations");
+
+        before = failures;
+        check(press("My Page") && at(pagePath) && inkOperations() == originalInk
+                  && waitUntil([&] { return inkAlpha() > 0; }),
+              "My Page keeps its ink after its history entries are evicted");
+
+        vault.files[pagePath] = edited;
+        queries.setVersion({"file", pagePath}, sha256(edited));
+        check(waitUntil([&] { return inkAlpha() == 0; }) && inkOperations() == originalInk,
+              "a different source revision hides ink and keeps its records");
+        vault.files[pagePath] = ::page;
+        queries.setVersion({"file", pagePath}, sha256(::page));
+        check(waitUntil([&] { return inkAlpha() > 0; }), "restoring the original revision reveals its ink");
+
+        check(press("Long") && at(longPath) && press("My Page") && at(pagePath) && press("Eraser")
+                  && waitUntil([&] { return inkAlpha() > 0; }),
+              "a second history entry renders the same stroke");
+        if (overlay() && !inkPoint().isNull()) {
+            const auto point = inkPoint();
+            tabletStroke(shell, overlay(), {point - QPointF(0, 20), point + QPointF(0, 20)});
+        }
+        check(waitUntil([&] { return inkAlpha() == 0; }) && press("Pointer"),
+              "erasing in the second entry removes the stroke");
+        check(press("Back") && at(longPath) && press("Back") && at(pagePath)
+                  && waitUntil([&] { return inkAlpha() == 0; }),
+              "the earlier history entry shows the erasure");
+        check(press("Back") && !page(), "Back returns to the oldest retained folder");
+        pass(before, "file ink survives history eviction");
 
         vault.otherRemoved = false;
         vault.files["Notes/Other.md"] = other;
@@ -820,6 +979,65 @@ int main(int argc, char **argv) {
                   && !shows(root, "Close panel"),
               "tapping a linked page in the portrait overlay opens it and closes the panel");
         pass(before, "a chosen heading or page shows in the page; the overlay closes, the docked panel stays");
+    }
+    {
+        const int before = failures;
+        QImage image(200, 160, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QBuffer png(&vault.files["Notes/image.png"]);
+        check(png.open(QIODevice::WriteOnly) && image.save(&png, "PNG"), "the delayed image fixture encodes");
+        vault.holdImage = true;
+        const QByteArray withImage = edited + "\nSecond paragraph.\n";
+        vault.files[pagePath] = withImage;
+        queries.setVersion({"file", pagePath}, sha256(withImage));
+        const auto screen = open(queries, pagePath);
+        auto *view = markdownView(screen.get());
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        QQuickItem *first = nullptr;
+        QQuickItem *second = nullptr;
+        const bool ready = waitUntil([&] {
+            if (blocks(screen.get()).size() != 5 || vault.held.isEmpty()) return false;
+            QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 3));
+            QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, second), Q_ARG(int, 4));
+            return first && second && first->height() > 0 && second->height() > 0;
+        });
+        check(ready && ink, "the paragraphs are laid out while their preceding image loads");
+        if (ready && ink) {
+            const auto point = [&](QQuickItem *item) { return item->mapToItem(ink, QPointF(40, item->height() / 2)); };
+            const auto center = [&] { return first->mapToItem(ink, QPointF(first->width() / 2, first->height() / 2)); };
+            const auto alpha = [&](QPointF sample) {
+                const auto frame = ink->grabToImage();
+                if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+                return frame->image().valid(sample.toPoint()) ? frame->image().pixelColor(sample.toPoint()).alpha()
+                                                              : -1;
+            };
+            const QPointF original = point(first);
+            const QPointF selected = center();
+            workarea.setTool(WorkareaState::Tool::Pen);
+            tabletStroke(window, ink, {original, point(second)});
+            check(waitUntil([&] { return alpha(original) > 0; }), "ink appears before the image loads");
+            workarea.setTool(WorkareaState::Tool::Select);
+            tabletStroke(window, ink,
+                         {selected + QPointF(-8, -5), selected + QPointF(8, -5), selected + QPointF(8, 5),
+                          selected + QPointF(-8, 5), selected + QPointF(-8, -5)});
+            check(waitUntil([&] { return alpha(selected) > 0; }), "the first paragraph is highlighted");
+            vault.release();
+            check(waitUntil([&] { return point(first).y() > original.y() + 50; }),
+                  "the loaded image moves the paragraphs");
+            check(
+                waitUntil([&] { return alpha(point(first)) > 0 && alpha(point(second)) > 0 && alpha(original) == 0; }),
+                "ink follows both paragraphs when the image loads");
+            check(waitUntil([&] { return alpha(center()) > 0 && alpha(selected) == 0; }),
+                  "the selection highlight follows its paragraph");
+            workarea.setTool(WorkareaState::Tool::Eraser);
+            const QPointF across = (point(first) + point(second)) / 2;
+            tabletStroke(window, ink, {across - QPointF(15, 0), across + QPointF(15, 0)});
+            const auto operations = list(ink->property("operations"));
+            check(operations.size() == 3 && operations.last().toMap().value("kind") == "erase"
+                      && waitUntil([&] { return alpha(across) == 0; }),
+                  "the eraser hits ink at its moved location");
+        } else vault.release();
+        pass(before, "ink and selection stay with their paragraphs when an image loads");
     }
     return failures ? 1 : 0;
 }

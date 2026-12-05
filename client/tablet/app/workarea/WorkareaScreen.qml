@@ -65,6 +65,12 @@ Item {
                 height: Tokens.space16
             }
             IconButton {
+                text: "Pointer"
+                icon.name: "mouse-pointer-2"
+                checked: screen.workarea.tool === WorkareaState.Tool.Pointer
+                onClicked: screen.workarea.tool = WorkareaState.Tool.Pointer
+            }
+            IconButton {
                 text: "Pen"
                 icon.name: "pen-line"
                 checked: screen.workarea.tool === WorkareaState.Tool.Pen
@@ -75,6 +81,12 @@ Item {
                 icon.name: "square-dashed"
                 checked: screen.workarea.tool === WorkareaState.Tool.Select
                 onClicked: screen.workarea.tool = WorkareaState.Tool.Select
+            }
+            IconButton {
+                text: "Eraser"
+                icon.name: "eraser"
+                checked: screen.workarea.tool === WorkareaState.Tool.Eraser
+                onClicked: screen.workarea.tool = WorkareaState.Tool.Eraser
             }
         }
         LocationMark {
@@ -123,7 +135,7 @@ Item {
     }
     Item {
         id: pane
-        enabled: !screen.workarea.scrim
+        enabled: !screen.workarea.scrim && !menu.visible
         x: rail.x + rail.width
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height

@@ -3,6 +3,7 @@ add_library(rm-interaction STATIC
     TabletNavigation.cpp TabletNavigation.h
     EpaperDisplayControl.cpp EpaperDisplayControl.h)
 add_library(rm::interaction ALIAS rm-interaction)
+qt_extract_metatypes(rm-interaction)
 target_include_directories(rm-interaction PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Compiled into each consumer: a static library would drop the resource.
 target_sources(rm-interaction INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/components.qrc)

@@ -18,7 +18,7 @@ class WorkareaState : public QObject {
 public:
     enum class PanelMode { Hidden, Docked, Overlay };
     Q_ENUM(PanelMode)
-    enum class Tool { Pen, Select };
+    enum class Tool { Pointer, Pen, Select, Eraser };
     Q_ENUM(Tool)
     // Tokens.columns sets; Narrow sits beside a docked panel.
     enum class Columns { Portrait, Landscape, Narrow };
@@ -46,5 +46,5 @@ private:
     Panel m_docked = Panel::Tree;
     Panel m_overlay = Panel::None;
     bool m_landscape = false;
-    Tool m_tool = Tool::Pen;
+    Tool m_tool = Tool::Pointer;
 };

@@ -106,11 +106,17 @@ int main() {
         WorkareaState state;
         int notified = 0;
         QObject::connect(&state, &WorkareaState::changed, [&] { ++notified; });
-        check(state.property("tool").value<Tool>() == Tool::Pen, "the tool starts as the pen");
-        state.setProperty("tool", QVariant::fromValue(Tool::Select));
-        check(state.property("tool").value<Tool>() == Tool::Select && notified == 1, "choosing select notifies once");
+        check(state.property("tool").value<Tool>() == Tool::Pointer, "the tool starts as the pointer");
+        for (const Tool tool : {Tool::Pen, Tool::Select, Tool::Eraser, Tool::Pointer}) {
+            notified = 0;
+            state.setProperty("tool", QVariant::fromValue(tool));
+            check(state.property("tool").value<Tool>() == tool && notified == 1,
+                  QString("choosing %1 notifies once").arg(key(tool)));
+            state.setProperty("tool", QVariant::fromValue(tool));
+            check(notified == 1, QString("choosing %1 again keeps the same tool").arg(key(tool)));
+        }
         check(shown(state) == Shown{Docked, Hidden, false, N}, "the tool leaves the panels alone");
-        if (failures == before) std::fprintf(stderr, "PASS: the tool starts as the pen and switches to select\n");
+        if (failures == before) std::fprintf(stderr, "PASS: the tool starts as the pointer and switches modes\n");
     }
     return failures ? 1 : 0;
 }
