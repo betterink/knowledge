@@ -30,9 +30,10 @@ QtObject {
 
     // Page workarea: rail, header, page inset and side panels.
     readonly property real railWidth: dp(56)
-    readonly property real headerHeight: dp(48)
+    readonly property real headerHeight: dp(56)
     readonly property real pagePad: dp(40)
-    readonly property real treeWidth: dp(320)
+    readonly property real portraitTreeWidth: dp(260)
+    readonly property real landscapeTreeWidth: dp(300)
     readonly property real contextOverlayWidth: dp(380)
     readonly property real contextDockedWidth: dp(300)
     // Page text column, gutter and writing margin per column set.

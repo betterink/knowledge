@@ -23,7 +23,7 @@ Item {
         }))
         const span = list => list.reduce((total, item) => total + item.width, 0) + crumb.separatorWidth * (list.length - 1)
         const shrink = (item, over, floor) => {
-            const cut = Math.max(0, Math.min(over, item.labelWidth - floor))
+            const cut = Math.max(0, Math.min(over, item.labelWidth - floor, item.width - Tokens.target))
             item.labelWidth -= cut
             item.width -= cut
             return over - cut
@@ -40,11 +40,11 @@ Item {
             current: false,
             labelWidth: ellipsis.labelWidth,
             width: ellipsis.implicitWidth,
-            value: undefined
+            hidden: []
         }
         let first = n - 1
         while (first > 2 && span([all[0], collapsed].concat(all.slice(first - 1))) <= crumb.width) --first
-        collapsed.value = all[first - 1].value
+        collapsed.hidden = all.slice(1, first)
         return fit([all[0], collapsed].concat(all.slice(first)))
     }
 
@@ -53,7 +53,7 @@ Item {
         property bool current
         // Natural label width unless the path must shrink.
         property real labelWidth: label.implicitWidth
-        implicitWidth: leftPadding + label.x + labelWidth + rightPadding
+        implicitWidth: Math.max(Tokens.target, leftPadding + label.x + labelWidth + rightPadding)
         implicitHeight: Tokens.target
         leftPadding: Tokens.space8
         rightPadding: Tokens.space8
@@ -98,10 +98,42 @@ Item {
                     text: "/"
                 }
                 Segment {
+                    id: button
+                    enabled: !entry.modelData.current
                     labelWidth: entry.modelData.labelWidth
                     text: entry.modelData.text
                     current: entry.modelData.current
-                    onClicked: crumb.activated(entry.modelData.value)
+                    Accessible.name: entry.modelData.hidden ? "Show ancestor folders" : text
+                    onClicked: {
+                        if (entry.modelData.hidden) ancestors.open()
+                        else crumb.activated(entry.modelData.value)
+                    }
+                    T.Popup {
+                        id: ancestors
+                        y: button.height
+                        width: Tokens.dp(240)
+                        height: Math.min(6, entry.modelData.hidden?.length ?? 0) * Tokens.target + 2 * padding
+                        padding: Tokens.hairline
+                        focus: true
+                        background: Rectangle {
+                            color: Tokens.paper
+                            border.color: Tokens.ink
+                            border.width: Tokens.hairline
+                        }
+                        contentItem: ListView {
+                            clip: true
+                            model: entry.modelData.hidden ?? []
+                            delegate: Segment {
+                                required property var modelData
+                                width: ancestors.availableWidth
+                                text: modelData.text
+                                onClicked: {
+                                    ancestors.close()
+                                    crumb.activated(modelData.value)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

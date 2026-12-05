@@ -239,7 +239,7 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 Font size is rounded to whole device px at render time. Text is plain, single-line and elided at the right unless the role wraps (titles, dialog text, cover titles).
 
 ### Named Rules
-**The Bracket Count Rule.** Counts are set in OpenMono, zero-padded to two digits, in square brackets: `[06]`, `[12]`.
+**The Bracket Count Rule.** Counts are set in OpenMono, zero-padded to two digits, in square brackets: `[06]`, `[12]`. Context panel tab counts appear beside their icons without brackets or zero padding.
 
 **Data Roles.** Use the meta and label typography roles for counts, kinds, dates, sync state and section labels.
 
@@ -258,7 +258,7 @@ An open page replaces both panes with the page workarea.
 2. **Header:** 48dp high over the page with a hairline below. Back and Forward sit 8dp from its left edge in fixed slots, each shown only while the history has a page that way. The page's folder path and name in Small Pencil follow 8dp after Forward's slot, or sit 40dp from the left edge when neither arrow shows; the context panel button sits 8dp from its right edge, Wash while the panel is open.
 3. **Page:** the H1 title then the blocks in a text column 40dp from the left and 16dp below the header. A gutter and a writing margin follow the column, with a Hairline Grey rule down the middle of the gutter. The margin is page space: it scrolls with the text and never collapses. Column, gutter and margin are 540, 32 and 232dp in portrait, 540, 32 and 240dp in landscape, and 520, 32 and 220dp in landscape beside a docked panel.
 4. **Tree panel:** 320dp of the sidebar's vault row, tree and footer, opened by Files.
-5. **Context panel:** a 48dp header row with a Close button over an empty panel, opened by the header button; 380dp as an overlay and 300dp docked.
+5. **Context panel:** 380dp as an overlay and 300dp docked, opened by the header button. Its 48dp header row shares the width left of a Close button, 4dp from the right edge, among five tabs: Comments, Backlinks, Outgoing links, Outline and Changes. Each tab is an 18dp icon and its bare count in Meta Pencil, 6dp apart; the chosen tab is Wash and stays chosen across pages and rotation. Below the header's hairline the chosen tab lists 40dp Nav rows inset 20dp with Wash rules between them, or says it has nothing in Pencil. Outline lists the page's drawn headings, the outermost level at the inset and each deeper level 16dp further in. Outgoing lists each other file the page's wikilinks reach, once. Tapping a row scrolls to that heading or opens that page, and closes the panel when it lies over the page.
 6. **Panel modes:** a docked panel sits beside the page behind a Hairline Grey rule. An overlay panel lies over the page behind a one-hairline Ink rule, with the Scrim over the rest of the page and any docked panel; tapping the Scrim closes it. In portrait every open panel is an overlay and opening one closes the other. In landscape a panel open alone docks; with both open, the one opened later is an overlay beside the docked one. Choosing a file closes the tree overlay. Rotating to portrait with both open closes the tree.
 
 Spacing steps are 4, 8, 12, 16, 24, 32dp. Section gaps: 24dp before FOLDERS, 32dp before PAGES, 12dp from a heading to its content.
