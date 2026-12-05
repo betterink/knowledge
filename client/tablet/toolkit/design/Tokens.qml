@@ -45,14 +45,16 @@ QtObject {
 
     readonly property var type: ({
         h1: { family: "Geist", size: 28, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 36 },
-        title: { family: "Geist", size: 24, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0 },
-        body: { family: "Geist", size: 16, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
-        bodyStrong: { family: "Geist", size: 16, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
-        nav: { family: "Geist", size: 15, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
-        navStrong: { family: "Geist", size: 15, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
-        small: { family: "Geist", size: 14, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
-        meta: { family: "Geist Mono", size: 12, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
-        label: { family: "Geist Mono", size: 11, weight: Font.Normal, caps: Font.AllUppercase, tracking: 0.08 }
+        title: { family: "OpenMono", size: 24, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0 },
+        body: { family: "OpenMono", size: 16, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        bodyStrong: { family: "OpenMono", size: 16, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
+        documentBody: { family: "Geist", size: 18, weight: Font.Normal, caps: Font.MixedCase, tracking: 0, leading: 27 },
+        documentStrong: { family: "Geist", size: 18, weight: Font.DemiBold, caps: Font.MixedCase, tracking: 0, leading: 27 },
+        nav: { family: "OpenMono", size: 15, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        navStrong: { family: "OpenMono", size: 15, weight: Font.Medium, caps: Font.MixedCase, tracking: 0 },
+        small: { family: "OpenMono", size: 14, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        meta: { family: "OpenMono", size: 12, weight: Font.Normal, caps: Font.MixedCase, tracking: 0 },
+        label: { family: "OpenMono", size: 11, weight: Font.Normal, caps: Font.AllUppercase, tracking: 0.08 }
     })
 
     function dp(value: real): real {

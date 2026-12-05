@@ -14,7 +14,7 @@ Item {
     component Cells: Row {
         id: cells
         required property var cells
-        property string variant: "body"
+        property string variant: "documentBody"
         Repeater {
             model: cells.cells
             InlineLabel {
@@ -37,7 +37,7 @@ Item {
         bottomPadding: Tokens.space8
         Cells {
             cells: table.block.header.cells
-            variant: "bodyStrong"
+            variant: "documentStrong"
         }
         Rule {
             width: rows.width
