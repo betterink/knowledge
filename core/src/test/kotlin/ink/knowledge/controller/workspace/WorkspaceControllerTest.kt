@@ -2,6 +2,7 @@ package ink.knowledge.controller.workspace
 
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -68,6 +69,29 @@ class WorkspaceControllerTest {
             assertEquals("a", response.bodyAsText())
             assertEquals("\"$hash\"", response.headers[HttpHeaders.ETag])
             assertTrue(response.headers[HttpHeaders.ContentType]!!.startsWith("text/markdown"))
+            assertEquals("bytes", response.headers[HttpHeaders.AcceptRanges])
+        }
+
+    @Test
+    fun fileRangeReturnsPartialContent() {
+        val root = VaultFactory.create()
+        withVault(root) {
+            val response = client.get("/v1/files/Home.md") { header(HttpHeaders.Range, "bytes=4-8") }
+            assertEquals(HttpStatusCode.PartialContent, response.status)
+            assertEquals("bytes 4-8/${Files.size(root.resolve("Home.md"))}", response.headers[HttpHeaders.ContentRange])
+            assertEquals("title", response.bodyAsText())
+        }
+    }
+
+    @Test
+    fun fileMatchingIfNoneMatchIs304() =
+        withVault {
+            val etag = client.get("/v1/files/A/Same.md").headers[HttpHeaders.ETag]!!
+            val response = client.get("/v1/files/A/Same.md") { header(HttpHeaders.IfNoneMatch, etag) }
+            assertEquals(HttpStatusCode.NotModified, response.status)
+            assertEquals("", response.bodyAsText())
+            val stale = client.get("/v1/files/A/Same.md") { header(HttpHeaders.IfNoneMatch, "\"stale\"") }
+            assertEquals(HttpStatusCode.OK, stale.status)
         }
 
     @Test

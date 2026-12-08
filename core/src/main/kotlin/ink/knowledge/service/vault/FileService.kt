@@ -85,7 +85,8 @@ class FileService(
         return path.toRealPath()
     }
 
-    private fun existingFile(path: String): Path {
+    /** Applies the path policy and returns the existing allowed file. */
+    fun existingFile(path: String): Path {
         val file = resolve(path)
         if (!Files.isRegularFile(file) || !isAllowed(file.fileName.toString())) {
             throw NotFoundException("File not found: $path")
