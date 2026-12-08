@@ -1,6 +1,7 @@
 #include "ApiModels.h"
 #include <QtCore/QDebug>
 #include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QMap>
 
 using namespace api;
@@ -104,6 +105,12 @@ int main() {
             R"({"kind":"base","path":"x","name":"x","parent":null,"format":"BASE","version":{"hash":"h","size":1,"modified":2}})"))
         != "parsed")
         return 8;
+    const QByteArray conversion = fixture("conversion.json");
+    const auto request = parse<ConversionRequest>(conversion, &error);
+    if (!request || QJsonDocument::fromJson(encode(*request)) != QJsonDocument::fromJson(conversion)) {
+        qWarning() << "Conversion request round trip failed" << error;
+        return 9;
+    }
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;
 }

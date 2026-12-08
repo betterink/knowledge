@@ -10,6 +10,7 @@
 namespace api {
 enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, IMAGE_JPG, IMAGE_PNG, VIDEO_MP4, VIDEO_MOV, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
+enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
 struct Workspace;
 struct Folder;
 struct Attachment;
@@ -31,10 +32,27 @@ struct NullValue;
 struct NumberValue;
 struct TextValue;
 struct ViewEntry;
+struct ConversionRequest;
+struct ExplicitCommand;
+struct TargetCandidate;
+struct ContentRect;
+struct FrontmatterTarget;
+struct DeleteRange;
+struct MoveRange;
+struct ToggleTask;
+struct InkGroup;
+struct Stroke;
+struct PenSample;
+struct CaptureFrame;
+struct Image;
 // Selected by the "kind" field.
 using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
 // Selected by the "kind" field.
 using PropertyValue = std::variant<BoolValue, DateValue, LinkValue, ListValue, NullValue, NumberValue, TextValue>;
+// Selected by the "kind" field.
+using Action = std::variant<ExplicitCommand, InkGroup>;
+// Selected by the "kind" field.
+using EditCommand = std::variant<DeleteRange, MoveRange, ToggleTask>;
 
 struct Version {
     QString hash{};
@@ -175,6 +193,89 @@ struct ViewEntry {
     QString hash{};
 };
 
+struct ConversionRequest {
+    QString requestId{};
+    QString notePath{};
+    QString baseSourceHash{};
+    std::vector<Action> actions{};
+};
+
+struct DeleteRange {
+    QString targetId{};
+};
+
+struct MoveRange {
+    QString targetId{};
+    QString destinationGapId{};
+};
+
+struct ToggleTask {
+    QString targetId{};
+};
+
+struct ExplicitCommand {
+    QString groupId{};
+    qint64 revision{};
+    std::vector<TargetCandidate> candidates{};
+    EditCommand command{};
+};
+
+struct FrontmatterTarget {
+    QString notePath{};
+    QString baseSourceHash{};
+    QString propertyKey{};
+};
+
+struct TargetCandidate {
+    QString id{};
+    QString blockId{};
+    TargetKind kind{};
+    int start{};
+    int end{};
+    QString markdown{};
+    std::vector<ContentRect> bounds{};
+    std::optional<FrontmatterTarget> frontmatterTarget{};
+};
+
+struct ContentRect {
+    double x{};
+    double y{};
+    double width{};
+    double height{};
+};
+
+struct Image {
+    QString pngBase64{};
+};
+
+struct CaptureFrame {
+    ContentRect region{};
+    double pixelsPerUnit{};
+    Image inkCrop{};
+    Image pageCrop{};
+};
+
+struct InkGroup {
+    QString groupId{};
+    qint64 revision{};
+    std::vector<TargetCandidate> candidates{};
+    std::vector<Stroke> strokes{};
+    CaptureFrame capture{};
+};
+
+struct Stroke {
+    QString id{};
+    std::vector<PenSample> samples{};
+};
+
+struct PenSample {
+    double x{};
+    double y{};
+    qint64 elapsedMs{};
+    double pressure{};
+};
+
+QByteArray encode(const ConversionRequest &request);
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
@@ -182,4 +283,5 @@ extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, 
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
+extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
 }
