@@ -1,6 +1,7 @@
 package ink.knowledge.controller.workspace
 
 import ink.knowledge.enums.vault.FileFormat
+import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import io.ktor.http.ContentType
@@ -31,10 +32,11 @@ fun Route.workspaceController(
                     .getAll("path")
                     .orEmpty()
                     .joinToString("/")
-            val version = fileService.version(path)
+            val bytes = fileService.read(path)
+            val version = state.snapshot.value.index.files[path] ?: throw NotFoundException("File not found: $path")
             val format = FileFormat.of(path.substringAfterLast('/'))
             call.response.header(HttpHeaders.ETag, "\"${version.hash}\"")
-            call.respondBytes(fileService.read(path), ContentType.parse(format.mimeType))
+            call.respondBytes(bytes, ContentType.parse(format.mimeType))
         }
     }
 }
