@@ -3,6 +3,7 @@ package ink.knowledge.codegen
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.base.ViewEntry
+import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
 import ink.knowledge.models.workspace.Workspace
@@ -19,7 +20,8 @@ import kotlinx.serialization.descriptors.nonNullOriginal
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Response bodies the tablet parses. Add a root when a route returns a new type. */
+val requestRoots: List<KSerializer<*>> = listOf(ConversionRequest.serializer())
+
 val clientRoots: List<KSerializer<*>> =
     listOf(
         Workspace.serializer(),
@@ -35,39 +37,47 @@ const val SOURCE = "ApiModels.cpp"
 /** Writes the generated C++ models into the directory given as the only argument. */
 fun main(args: Array<String>) {
     val directory = Path.of(args.single())
-    CppModelGenerator(clientRoots).files().forEach { (name, text) -> Files.writeString(directory.resolve(name), text) }
+    CppModelGenerator(clientRoots, requestRoots).files().forEach { (name, text) -> Files.writeString(directory.resolve(name), text) }
 }
 
 @OptIn(ExperimentalSerializationApi::class)
 class CppModelGenerator(
-    roots: List<KSerializer<*>>,
+    responseRoots: List<KSerializer<*>>,
+    private val requestRoots: List<KSerializer<*>>,
 ) {
+    private val roots = responseRoots + requestRoots
     private val discriminator = ApiJson.configuration.classDiscriminator
     private val types = LinkedHashMap<String, SerialDescriptor>()
     private val rootNames = roots.map { cppType(it.descriptor) }
 
+    private val requestTypes = LinkedHashMap<String, SerialDescriptor>()
+
     init {
-        roots.forEach { collect(it.descriptor) }
+        roots.forEach { collect(it.descriptor, types) }
+        requestRoots.forEach { collect(it.descriptor, requestTypes) }
     }
 
     fun files(): Map<String, String> = mapOf(HEADER to header(), SOURCE to source())
 
-    private fun collect(descriptor: SerialDescriptor) {
+    private fun collect(
+        descriptor: SerialDescriptor,
+        collected: MutableMap<String, SerialDescriptor>,
+    ) {
         val type = descriptor.nonNullOriginal
         when (type.kind) {
             is PrimitiveKind -> return
-            StructureKind.LIST, StructureKind.MAP -> type.elementDescriptors.forEach(::collect)
+            StructureKind.LIST, StructureKind.MAP -> type.elementDescriptors.forEach { collect(it, collected) }
             StructureKind.CLASS, StructureKind.OBJECT, SerialKind.ENUM, PolymorphicKind.SEALED -> {
                 val name = typeName(type)
-                val known = types[name]
+                val known = collected[name]
                 if (known != null) {
                     check(known.serialName == type.serialName) { "Two types map to C++ name $name" }
                     return
                 }
-                types[name] = type
+                collected[name] = type
                 when (type.kind) {
-                    StructureKind.CLASS -> type.elementDescriptors.forEach(::collect)
-                    PolymorphicKind.SEALED -> subtypes(type).forEach(::collect)
+                    StructureKind.CLASS -> type.elementDescriptors.forEach { collect(it, collected) }
+                    PolymorphicKind.SEALED -> subtypes(type).forEach { collect(it, collected) }
                     else -> Unit
                 }
             }
@@ -78,7 +88,8 @@ class CppModelGenerator(
     private fun typeName(descriptor: SerialDescriptor) =
         descriptor.nonNullOriginal.serialName
             .substringAfterLast('.')
-            .replaceFirstChar { it.uppercase() }
+            .split('_')
+            .joinToString("") { part -> part.replaceFirstChar { it.uppercase() } }
 
     private fun subtypes(sealed: SerialDescriptor) = sealed.getElementDescriptor(1).elementDescriptors.toList()
 
@@ -161,6 +172,7 @@ class CppModelGenerator(
                 appendLine("};")
             }
             appendLine()
+            requestRoots.forEach { appendLine("QByteArray encode(const ${cppType(it.descriptor)} &request);") }
             appendLine("// Returns nullopt on invalid JSON and sets error to \"<path>: <reason>\".")
             appendLine("template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);")
             rootNames.forEach { appendLine("extern template std::optional<$it> parse<$it>(const QByteArray &, QString *);") }
@@ -183,11 +195,56 @@ class CppModelGenerator(
                     else -> structReader(type)
                 }
             }
+            requestWriters()
             appendLine("} // namespace")
+            requestRoots.forEach {
+                appendLine("QByteArray encode(const ${cppType(it.descriptor)} &request) {")
+                appendLine("    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);")
+                appendLine("}")
+            }
             append(ENTRY)
             rootNames.forEach { appendLine("template std::optional<$it> parse<$it>(const QByteArray &, QString *);") }
             appendLine("}")
         }
+
+    private fun StringBuilder.requestWriters() {
+        val variants = requestTypes.values.filter { it.kind == PolymorphicKind.SEALED }.flatMap(::subtypes)
+        requestTypes.keys.forEach { appendLine("QJsonValue write(const $it &);") }
+        appendLine("template <typename T> QJsonValue write(const std::optional<T> &value) {")
+        appendLine("    return value ? write(*value) : QJsonValue(QJsonValue::Null);")
+        appendLine("}")
+        appendLine("template <typename T> QJsonArray write(const std::vector<T> &values) {")
+        appendLine("    QJsonArray array;")
+        appendLine("    for (const auto &value : values) array.append(write(value));")
+        appendLine("    return array;")
+        appendLine("}")
+        requestTypes.forEach { (name, type) ->
+            appendLine("QJsonValue write(const $name &value) {")
+            when (type.kind) {
+                PolymorphicKind.SEALED -> appendLine("    return std::visit([](const auto &item) { return write(item); }, value);")
+                SerialKind.ENUM -> {
+                    appendLine("    switch (value) {")
+                    for (i in 0 until type.elementsCount) {
+                        val entry = type.getElementName(i)
+                        appendLine("    case $name::$entry: return QStringLiteral(\"$entry\");")
+                    }
+                    appendLine("    }")
+                    appendLine("    Q_UNREACHABLE();")
+                }
+                else -> {
+                    appendLine("    return QJsonObject{")
+                    if (type in variants) appendLine("        {\"$discriminator\", \"${type.serialName}\"},")
+                    for (i in 0 until type.elementsCount) {
+                        val field = type.getElementName(i)
+                        val value = if (type.getElementDescriptor(i).kind is PrimitiveKind) "value.$field" else "write(value.$field)"
+                        appendLine("        {\"$field\", $value},")
+                    }
+                    appendLine("    };")
+                }
+            }
+            appendLine("}")
+        }
+    }
 
     private fun StringBuilder.enumReader(enum: SerialDescriptor) {
         val name = typeName(enum)

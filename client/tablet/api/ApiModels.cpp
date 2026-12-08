@@ -79,6 +79,22 @@ bool read(Reader &, const QJsonValue &, NullValue &);
 bool read(Reader &, const QJsonValue &, NumberValue &);
 bool read(Reader &, const QJsonValue &, TextValue &);
 bool read(Reader &, const QJsonValue &, ViewEntry &);
+bool read(Reader &, const QJsonValue &, ConversionRequest &);
+bool read(Reader &, const QJsonValue &, Action &);
+bool read(Reader &, const QJsonValue &, ExplicitCommand &);
+bool read(Reader &, const QJsonValue &, TargetCandidate &);
+bool read(Reader &, const QJsonValue &, TargetKind &);
+bool read(Reader &, const QJsonValue &, ContentRect &);
+bool read(Reader &, const QJsonValue &, FrontmatterTarget &);
+bool read(Reader &, const QJsonValue &, EditCommand &);
+bool read(Reader &, const QJsonValue &, DeleteRange &);
+bool read(Reader &, const QJsonValue &, MoveRange &);
+bool read(Reader &, const QJsonValue &, ToggleTask &);
+bool read(Reader &, const QJsonValue &, InkGroup &);
+bool read(Reader &, const QJsonValue &, Stroke &);
+bool read(Reader &, const QJsonValue &, PenSample &);
+bool read(Reader &, const QJsonValue &, CaptureFrame &);
+bool read(Reader &, const QJsonValue &, Image &);
 template <typename T> struct IsOptional : std::false_type {};
 template <typename T> struct IsOptional<std::optional<T>> : std::true_type {};
 
@@ -362,7 +378,298 @@ bool read(Reader &r, const QJsonValue &json, ViewEntry &out) {
         && field(r, object, "raw", out.raw)
         && field(r, object, "hash", out.hash);
 }
+
+bool read(Reader &r, const QJsonValue &json, ConversionRequest &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "requestId", out.requestId)
+        && field(r, object, "notePath", out.notePath)
+        && field(r, object, "baseSourceHash", out.baseSourceHash)
+        && field(r, object, "actions", out.actions);
+}
+
+bool read(Reader &r, const QJsonValue &json, Action &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, Action &);
+    static const std::map<QString, Read> kinds{
+        {"explicit_command", [](Reader &r, const QJsonValue &json, Action &out) { return readAs<ExplicitCommand>(r, json, out); }},
+        {"ink_group", [](Reader &r, const QJsonValue &json, Action &out) { return readAs<InkGroup>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, ExplicitCommand &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "groupId", out.groupId)
+        && field(r, object, "revision", out.revision)
+        && field(r, object, "candidates", out.candidates)
+        && field(r, object, "command", out.command);
+}
+
+bool read(Reader &r, const QJsonValue &json, TargetCandidate &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "id", out.id)
+        && field(r, object, "blockId", out.blockId)
+        && field(r, object, "kind", out.kind)
+        && field(r, object, "start", out.start)
+        && field(r, object, "end", out.end)
+        && field(r, object, "markdown", out.markdown)
+        && field(r, object, "bounds", out.bounds)
+        && field(r, object, "frontmatterTarget", out.frontmatterTarget);
+}
+
+bool read(Reader &r, const QJsonValue &json, TargetKind &out) {
+    static const std::map<QString, TargetKind> values{
+        {"WORD", TargetKind::WORD},
+        {"RANGE", TargetKind::RANGE},
+        {"GAP", TargetKind::GAP},
+        {"TASK_BOX", TargetKind::TASK_BOX},
+        {"BLOCK", TargetKind::BLOCK},
+    };
+    return lookup(r, json, values, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, ContentRect &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "x", out.x)
+        && field(r, object, "y", out.y)
+        && field(r, object, "width", out.width)
+        && field(r, object, "height", out.height);
+}
+
+bool read(Reader &r, const QJsonValue &json, FrontmatterTarget &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "notePath", out.notePath)
+        && field(r, object, "baseSourceHash", out.baseSourceHash)
+        && field(r, object, "propertyKey", out.propertyKey);
+}
+
+bool read(Reader &r, const QJsonValue &json, EditCommand &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, EditCommand &);
+    static const std::map<QString, Read> kinds{
+        {"delete_range", [](Reader &r, const QJsonValue &json, EditCommand &out) { return readAs<DeleteRange>(r, json, out); }},
+        {"move_range", [](Reader &r, const QJsonValue &json, EditCommand &out) { return readAs<MoveRange>(r, json, out); }},
+        {"toggle_task", [](Reader &r, const QJsonValue &json, EditCommand &out) { return readAs<ToggleTask>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, DeleteRange &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "targetId", out.targetId);
+}
+
+bool read(Reader &r, const QJsonValue &json, MoveRange &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "targetId", out.targetId)
+        && field(r, object, "destinationGapId", out.destinationGapId);
+}
+
+bool read(Reader &r, const QJsonValue &json, ToggleTask &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "targetId", out.targetId);
+}
+
+bool read(Reader &r, const QJsonValue &json, InkGroup &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "groupId", out.groupId)
+        && field(r, object, "revision", out.revision)
+        && field(r, object, "candidates", out.candidates)
+        && field(r, object, "strokes", out.strokes)
+        && field(r, object, "capture", out.capture);
+}
+
+bool read(Reader &r, const QJsonValue &json, Stroke &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "id", out.id)
+        && field(r, object, "samples", out.samples);
+}
+
+bool read(Reader &r, const QJsonValue &json, PenSample &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "x", out.x)
+        && field(r, object, "y", out.y)
+        && field(r, object, "elapsedMs", out.elapsedMs)
+        && field(r, object, "pressure", out.pressure);
+}
+
+bool read(Reader &r, const QJsonValue &json, CaptureFrame &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "region", out.region)
+        && field(r, object, "pixelsPerUnit", out.pixelsPerUnit)
+        && field(r, object, "inkCrop", out.inkCrop)
+        && field(r, object, "pageCrop", out.pageCrop);
+}
+
+bool read(Reader &r, const QJsonValue &json, Image &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "pngBase64", out.pngBase64);
+}
+QJsonValue write(const ConversionRequest &);
+QJsonValue write(const Action &);
+QJsonValue write(const ExplicitCommand &);
+QJsonValue write(const TargetCandidate &);
+QJsonValue write(const TargetKind &);
+QJsonValue write(const ContentRect &);
+QJsonValue write(const FrontmatterTarget &);
+QJsonValue write(const EditCommand &);
+QJsonValue write(const DeleteRange &);
+QJsonValue write(const MoveRange &);
+QJsonValue write(const ToggleTask &);
+QJsonValue write(const InkGroup &);
+QJsonValue write(const Stroke &);
+QJsonValue write(const PenSample &);
+QJsonValue write(const CaptureFrame &);
+QJsonValue write(const Image &);
+template <typename T> QJsonValue write(const std::optional<T> &value) {
+    return value ? write(*value) : QJsonValue(QJsonValue::Null);
+}
+template <typename T> QJsonArray write(const std::vector<T> &values) {
+    QJsonArray array;
+    for (const auto &value : values) array.append(write(value));
+    return array;
+}
+QJsonValue write(const ConversionRequest &value) {
+    return QJsonObject{
+        {"requestId", value.requestId},
+        {"notePath", value.notePath},
+        {"baseSourceHash", value.baseSourceHash},
+        {"actions", write(value.actions)},
+    };
+}
+QJsonValue write(const Action &value) {
+    return std::visit([](const auto &item) { return write(item); }, value);
+}
+QJsonValue write(const ExplicitCommand &value) {
+    return QJsonObject{
+        {"kind", "explicit_command"},
+        {"groupId", value.groupId},
+        {"revision", value.revision},
+        {"candidates", write(value.candidates)},
+        {"command", write(value.command)},
+    };
+}
+QJsonValue write(const TargetCandidate &value) {
+    return QJsonObject{
+        {"id", value.id},
+        {"blockId", value.blockId},
+        {"kind", write(value.kind)},
+        {"start", value.start},
+        {"end", value.end},
+        {"markdown", value.markdown},
+        {"bounds", write(value.bounds)},
+        {"frontmatterTarget", write(value.frontmatterTarget)},
+    };
+}
+QJsonValue write(const TargetKind &value) {
+    switch (value) {
+    case TargetKind::WORD: return QStringLiteral("WORD");
+    case TargetKind::RANGE: return QStringLiteral("RANGE");
+    case TargetKind::GAP: return QStringLiteral("GAP");
+    case TargetKind::TASK_BOX: return QStringLiteral("TASK_BOX");
+    case TargetKind::BLOCK: return QStringLiteral("BLOCK");
+    }
+    Q_UNREACHABLE();
+}
+QJsonValue write(const ContentRect &value) {
+    return QJsonObject{
+        {"x", value.x},
+        {"y", value.y},
+        {"width", value.width},
+        {"height", value.height},
+    };
+}
+QJsonValue write(const FrontmatterTarget &value) {
+    return QJsonObject{
+        {"notePath", value.notePath},
+        {"baseSourceHash", value.baseSourceHash},
+        {"propertyKey", value.propertyKey},
+    };
+}
+QJsonValue write(const EditCommand &value) {
+    return std::visit([](const auto &item) { return write(item); }, value);
+}
+QJsonValue write(const DeleteRange &value) {
+    return QJsonObject{
+        {"kind", "delete_range"},
+        {"targetId", value.targetId},
+    };
+}
+QJsonValue write(const MoveRange &value) {
+    return QJsonObject{
+        {"kind", "move_range"},
+        {"targetId", value.targetId},
+        {"destinationGapId", value.destinationGapId},
+    };
+}
+QJsonValue write(const ToggleTask &value) {
+    return QJsonObject{
+        {"kind", "toggle_task"},
+        {"targetId", value.targetId},
+    };
+}
+QJsonValue write(const InkGroup &value) {
+    return QJsonObject{
+        {"kind", "ink_group"},
+        {"groupId", value.groupId},
+        {"revision", value.revision},
+        {"candidates", write(value.candidates)},
+        {"strokes", write(value.strokes)},
+        {"capture", write(value.capture)},
+    };
+}
+QJsonValue write(const Stroke &value) {
+    return QJsonObject{
+        {"id", value.id},
+        {"samples", write(value.samples)},
+    };
+}
+QJsonValue write(const PenSample &value) {
+    return QJsonObject{
+        {"x", value.x},
+        {"y", value.y},
+        {"elapsedMs", value.elapsedMs},
+        {"pressure", value.pressure},
+    };
+}
+QJsonValue write(const CaptureFrame &value) {
+    return QJsonObject{
+        {"region", write(value.region)},
+        {"pixelsPerUnit", value.pixelsPerUnit},
+        {"inkCrop", write(value.inkCrop)},
+        {"pageCrop", write(value.pageCrop)},
+    };
+}
+QJsonValue write(const Image &value) {
+    return QJsonObject{
+        {"pngBase64", value.pngBase64},
+    };
+}
 } // namespace
+QByteArray encode(const ConversionRequest &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
 
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error) {
     QJsonParseError syntax;
@@ -380,4 +687,5 @@ template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
+template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
 }
