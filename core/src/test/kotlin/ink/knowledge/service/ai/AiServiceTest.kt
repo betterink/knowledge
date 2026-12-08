@@ -13,6 +13,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -23,6 +24,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 class AiServiceTest {
     private val properties =
@@ -72,6 +75,8 @@ class AiServiceTest {
             val image = user["content"]!!.jsonArray.single().jsonObject
             assertEquals("image_url", image["type"]!!.jsonPrimitive.content)
             assertEquals("data:image/png;base64,AQID", image["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content)
+            assertNull(body["response_format"])
+            assertNull(body["provider"])
         }
 
     @Test
@@ -85,7 +90,10 @@ class AiServiceTest {
             val body = sentBody()
             assertEquals("cls-model", body["model"]!!.jsonPrimitive.content)
             assertEquals("true", body["provider"]!!.jsonObject["require_parameters"]!!.jsonPrimitive.content)
-            val schema = body["response_format"]!!.jsonObject["json_schema"]!!.jsonObject["schema"]!!.jsonObject
+            val format = body["response_format"]!!.jsonObject
+            assertEquals("json_schema", format["type"]!!.jsonPrimitive.content)
+            assertEquals("true", format["json_schema"]!!.jsonObject["strict"]!!.jsonPrimitive.content)
+            val schema = format["json_schema"]!!.jsonObject["schema"]!!.jsonObject
             val category = schema["properties"]!!.jsonObject["category"]!!.jsonObject
             assertEquals(listOf("NOTE", "TASK"), category["enum"]!!.jsonArray.map { it.jsonPrimitive.content })
             assertEquals(listOf("category", "confidence"), schema["required"]!!.jsonArray.map { it.jsonPrimitive.content })
@@ -119,4 +127,26 @@ class AiServiceTest {
             val error = assertFailsWith<AiException> { ai.complete(ModelRole.MULTIMODAL, Prompt(listOf(Part.Text("x")))) }
             assertEquals("Provider died", error.message)
         }
+
+    @Test
+    fun finishReasonErrorWithoutErrorObjectThrows() =
+        runTest {
+            val ai = service { json("""{"choices":[{"message":{"content":"partial"},"finish_reason":"error"}]}""") }
+            assertFailsWith<AiException> { ai.complete(ModelRole.MULTIMODAL, Prompt(listOf(Part.Text("x")))) }
+        }
+
+    @Test
+    fun malformedSuccessfulResponseThrows() =
+        runTest {
+            val ai = service { json("<html>bad gateway</html>") }
+            val error = assertFailsWith<AiException> { ai.complete(ModelRole.MULTIMODAL, Prompt(listOf(Part.Text("x")))) }
+            assertEquals(502, error.status)
+        }
+
+    @Test
+    fun closeClosesEngine() {
+        val engine = MockEngine { respond("") }
+        AiService(properties, engine).close()
+        assertFalse(engine.coroutineContext[Job]!!.isActive)
+    }
 }

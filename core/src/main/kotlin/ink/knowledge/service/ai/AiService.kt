@@ -30,13 +30,14 @@ import kotlin.io.encoding.Base64
 private val WireJson =
     Json {
         classDiscriminator = "type"
+        encodeDefaults = true
         explicitNulls = false
         ignoreUnknownKeys = true
     }
 
 class AiService(
     private val properties: AiProperties,
-    engine: HttpClientEngine,
+    private val engine: HttpClientEngine,
 ) : AutoCloseable {
     private val client = HttpClient(engine)
 
@@ -65,7 +66,10 @@ class AiService(
         prompt: Prompt,
     ): T = structured(role, prompt, serializer<T>())
 
-    override fun close() = client.close()
+    override fun close() {
+        client.close()
+        engine.close()
+    }
 
     private suspend fun send(request: ChatRequest): String {
         val response =
@@ -75,9 +79,15 @@ class AiService(
             }
         val raw = response.bodyAsText()
         if (!response.status.isSuccess()) throw AiException(response.status.value, raw)
-        val body = WireJson.decodeFromString<ChatResponse>(raw)
+        val body =
+            try {
+                WireJson.decodeFromString<ChatResponse>(raw)
+            } catch (e: SerializationException) {
+                throw AiException(502, "Unreadable response: $raw", e)
+            }
         val choice = body.choices.firstOrNull()
         (body.error ?: choice?.error)?.let { throw AiException(it.code, it.message) }
+        if (choice?.finishReason == "error") throw AiException(502, "Provider error (finish_reason=error)")
         return choice?.message?.content?.takeIf { it.isNotBlank() }
             ?: throw AiException(502, "Empty completion (finish_reason=${choice?.finishReason})")
     }
