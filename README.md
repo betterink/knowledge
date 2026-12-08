@@ -48,6 +48,7 @@ The app reads the backend URL from `KNOWLEDGE_SERVER` and stores its database at
 ```sh
 cd core
 ./gradlew build   # compile, test, ktlint
+export OPENROUTER_API_KEY=... OPENROUTER_MODEL_OCR=... OPENROUTER_MODEL_CLASSIFICATION=... OPENROUTER_MODEL_MULTIMODAL=...
 ./gradlew run     # http://localhost:8080/health
 ./gradlew ktlintFormat
 ```
