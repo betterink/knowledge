@@ -68,13 +68,14 @@ cmd_doctor() {
   echo "ok pid=$(pid) port=$p vault=$name"
 }
 
-# req <label> <path>: saves request, headers, body, status under evidence/.
+# req <label> <path> [curl args]: saves request, headers, body, status under evidence/.
 cmd_req() {
   need_run
   local label="$1" path="$2" dir="$VERIFY_RUN/evidence"
+  shift 2
   local url="http://127.0.0.1:$(port)$path"
-  echo "GET $url" > "$dir/$label.request"
-  curl -s --path-as-is -D "$dir/$label.headers" -o "$dir/$label.body" -w '%{http_code}' "$url" > "$dir/$label.status"
+  echo "GET $url${*:+ $*}" > "$dir/$label.request"
+  curl -s --path-as-is "$@" -D "$dir/$label.headers" -o "$dir/$label.body" -w '%{http_code}' "$url" > "$dir/$label.status"
   echo "$(cat "$dir/$label.status") $dir/$label.body"
 }
 
@@ -94,5 +95,5 @@ case "${1:-}" in
   doctor) cmd_doctor ;;
   req) shift; cmd_req "$@" ;;
   stop) cmd_stop ;;
-  *) die "usage: verify.sh launch [vault] | doctor | req <label> <path> | stop" ;;
+  *) die "usage: verify.sh launch [vault] | doctor | req <label> <path> [curl args] | stop" ;;
 esac

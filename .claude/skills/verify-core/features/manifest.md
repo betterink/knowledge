@@ -23,11 +23,11 @@ Preconditions: baseline.
 3. **Folders.** `jq -r '.folders | join(",")' $VERIFY_RUN/evidence/manifest.body` prints exactly `A,B,Empty,Projects`.
 4. **Hash.** `jq -r '.files["A/Same.md"].hash' $VERIFY_RUN/evidence/manifest.body` equals `shasum -a 256 "$VERIFY_RUN/instance/$(cat "$VERIFY_RUN/vault")/A/Same.md" | cut -d' ' -f1`. Both print `ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb`, and `size` is `1`.
 5. **Tree agreement.** Run `verify.sh req workspace /v1/workspace`, then `jq -n --slurpfile m $VERIFY_RUN/evidence/manifest.body --slurpfile w $VERIFY_RUN/evidence/workspace.body '[$w[0] | .. | objects | select(.kind|IN("page","diagram","base","attachment")) | {(.path): .version}] | add == $m[0].files'`. Prints `true`.
-6. **Snapshot.** Run this step last, since it changes the vault. `printf x > "$VERIFY_RUN/instance/$(cat "$VERIFY_RUN/vault")/Late.md"`, then `verify.sh req manifest-snapshot /v1/manifest` and `verify.sh req file-late /v1/files/Late.md`. The manifest has no `Late.md` key, while the file request returns `200` with body `x`.
+6. **Snapshot.** Run this step last, since it changes the vault. `printf x > "$VERIFY_RUN/instance/$(cat "$VERIFY_RUN/vault")/Late.md"`, then `verify.sh req manifest-snapshot /v1/manifest` and `verify.sh req file-late /v1/files/Late.md`. The manifest has no `Late.md` key, and the file request returns `404` with message `File not found: Late.md`, since `/v1/files` serves only indexed files.
 
 ## Gotchas
 
 1. Use `keys_unsorted` to read the server's order. `keys` re-sorts in jq and hides an ordering bug.
 2. `modified` is the file mtime in epoch milliseconds and changes with every launch's seed. Assert `hash` and `size`.
-3. The index is built once at startup. `stop` deletes `instance/` and `launch` seeds a fresh vault, so a restart discards changes made under `instance/`. To index an extra file, add it to `seed()` in `verify.sh`. `/v1/files` reads from disk on every request.
+3. The index is built once at startup. `stop` deletes `instance/` and `launch` seeds a fresh vault, so a restart discards changes made under `instance/`. To index an extra file, add it to `seed()` in `verify.sh`. `/v1/files` streams from disk but serves only indexed paths.
 4. The server logs `Indexed vault: <files> files, <folders> folders in <ms> ms` once at startup. `stop` copies it to `evidence/server.log`.
