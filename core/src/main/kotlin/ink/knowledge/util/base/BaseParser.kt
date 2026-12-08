@@ -1,4 +1,4 @@
-package ink.knowledge.service.base
+package ink.knowledge.util.base
 
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration

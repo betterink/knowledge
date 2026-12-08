@@ -1,10 +1,10 @@
-package ink.knowledge.service.workspace
+package ink.knowledge.util.workspace
 
 /**
  * Resolves a linkpath to a vault path.
  * Ties: exact path, then the source's folder, then the shortest path.
  */
-class LinkResolverService(
+class LinkResolver(
     paths: Collection<String>,
 ) {
     private val candidates = paths.map { it to keys(it) }

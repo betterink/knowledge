@@ -1,6 +1,6 @@
-package ink.knowledge.service.base
+package ink.knowledge.util.base
 
-import ink.knowledge.configuration.core.ApiJson
+import ink.knowledge.models.ApiJson
 import ink.knowledge.models.base.BaseDefinition
 import ink.knowledge.models.base.BaseView
 import ink.knowledge.models.base.Dataview
@@ -20,8 +20,8 @@ import ink.knowledge.models.page.NullValue
 import ink.knowledge.models.page.NumberValue
 import ink.knowledge.models.page.PropertyValue
 import ink.knowledge.models.page.TextValue
-import ink.knowledge.service.workspace.LinkResolverService
 import ink.knowledge.util.LinkUtils
+import ink.knowledge.util.workspace.LinkResolver
 import java.security.MessageDigest
 
 /** Evaluates Base embeds; every vault file is a candidate row. */
@@ -31,7 +31,7 @@ class BaseEvaluator(
     private val bases: Map<String, BaseDefinition>,
 ) {
     private val files = files.sorted()
-    private val resolver = LinkResolverService(files)
+    private val resolver = LinkResolver(files)
 
     /** The rows that the embed `![[raw]]` shows on [host]. */
     fun evaluate(

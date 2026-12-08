@@ -1,6 +1,6 @@
 package ink.knowledge.codegen
 
-import ink.knowledge.configuration.core.ApiJson
+import ink.knowledge.models.ApiJson
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.base.ViewEntry
 import ink.knowledge.models.conversion.ConversionRequest

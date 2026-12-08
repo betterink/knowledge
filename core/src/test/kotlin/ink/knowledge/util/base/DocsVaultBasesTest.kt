@@ -1,8 +1,8 @@
-package ink.knowledge.service.base
+package ink.knowledge.util.base
 
 import ink.knowledge.models.base.BaseDefinition
 import ink.knowledge.models.base.TableView
-import ink.knowledge.service.page.FrontmatterParser
+import ink.knowledge.util.page.FrontmatterParser
 import org.junit.Assume.assumeTrue
 import java.nio.file.Files
 import java.nio.file.Path

@@ -15,6 +15,7 @@ import ink.knowledge.models.workspace.node.Page
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.FenceUtils
 import ink.knowledge.util.LinkUtils
+import ink.knowledge.util.workspace.LinkResolver
 
 /** Builds the workspace tree and resolved links from the vault files. */
 class WorkspaceService(
@@ -24,7 +25,7 @@ class WorkspaceService(
 
     /** Builds the full tree from the vault index. */
     fun load(index: VaultIndex): Workspace {
-        val resolver = LinkResolverService(index.files.keys)
+        val resolver = LinkResolver(index.files.keys)
         val files = index.files.map { (path, version) -> buildFileNode(path, version, resolver) }
         val name = fileService.rootName()
         return Workspace(name = name, root = buildFolder(path = "", name = name, parent = null, index.folders, files))
@@ -35,7 +36,7 @@ class WorkspaceService(
     private fun buildFileNode(
         path: String,
         version: Version,
-        resolver: LinkResolverService,
+        resolver: LinkResolver,
     ): Node {
         val fileName = path.substringAfterLast('/')
         val name = FileFormat.stripSuffix(fileName)
@@ -83,7 +84,7 @@ class WorkspaceService(
     private fun links(
         path: String,
         text: String,
-        resolver: LinkResolverService,
+        resolver: LinkResolver,
     ): List<Link> =
         LinkUtils.parse(path, text).map { parsed ->
             parsed.link.copy(target = resolver.resolve(path, parsed.linkpath))
