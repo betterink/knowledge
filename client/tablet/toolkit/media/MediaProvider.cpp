@@ -10,11 +10,22 @@
 
 class MediaResponse : public QQuickImageResponse {
 public:
-    MediaResponse(const QString &id, const QSize &requested) : id(id), requested(requested) {}
+    MediaResponse(MediaProvider *provider, const QString &id, const QSize &requested)
+        : provider(provider), id(id), requested(requested) {}
     QQuickTextureFactory *textureFactory() const override {
         return QQuickTextureFactory::textureFactoryForImage(m_image);
     }
     QString errorString() const override { return m_error; }
+    // Engine thread: drop queued work, then finish.
+    void cancel() override {
+        QMetaObject::invokeMethod(
+            this,
+            [this] {
+                provider->cancel(this);
+                finish({}, "Cancelled");
+            },
+            Qt::QueuedConnection);
+    }
     void finish(const QImage &image, const QString &error) {
         if (m_finished) return;
         m_finished = true;
@@ -22,6 +33,7 @@ public:
         m_error = error;
         emit finished();
     }
+    MediaProvider *const provider;
     const QString id;
     const QSize requested;
 private:
@@ -70,7 +82,7 @@ MediaProvider::~MediaProvider() = default;
 
 QQuickImageResponse *MediaProvider::requestImageResponse(const QString &id, const QSize &requestedSize) {
     // Reader thread: hand the response to the cache's thread.
-    auto *response = new MediaResponse(id, requestedSize);
+    auto *response = new MediaResponse(this, id, requestedSize);
     response->moveToThread(thread());
     QMetaObject::invokeMethod(response, [this, response] { load(response); }, Qt::QueuedConnection);
     return response;
@@ -87,13 +99,31 @@ void MediaProvider::load(MediaResponse *response) {
     const auto [it, added] = m_fetches.try_emplace(response->id);
     it->second.waiters.append(response);
     if (!added) return;
-    it->second.request = std::make_unique<QObject>();
-    m_http->get(m_source(response->id), it->second.request.get(),
-                [this, id = response->id](const HttpResponse &reply) { fetched(id, reply); });
+    m_queue.append(response->id);
+    pump();
+}
+
+void MediaProvider::cancel(MediaResponse *response) {
+    const auto it = m_fetches.find(response->id);
+    if (it == m_fetches.end()) return;
+    it->second.waiters.removeOne(response);
+    if (it->second.waiters.isEmpty() && m_queue.removeOne(response->id)) m_fetches.erase(it);
+}
+
+void MediaProvider::pump() {
+    while (m_running < maxFetches && !m_queue.isEmpty()) {
+        const QString id = m_queue.takeFirst();
+        Fetch &fetch = m_fetches.at(id);
+        fetch.request = std::make_unique<QObject>();
+        ++m_running;
+        m_http->get(m_source(id), fetch.request.get(), [this, id](const HttpResponse &reply) { fetched(id, reply); });
+    }
 }
 
 void MediaProvider::fetched(const QString &id, const HttpResponse &response) {
     m_fetches.at(id).request.release()->deleteLater(); // The reply's handler is still running.
+    --m_running;
+    pump();
     if (!response.ok())
         return settle(id, 0, response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error);
     m_pool.start([this, id, path = pathOf(id), body = response.body] {

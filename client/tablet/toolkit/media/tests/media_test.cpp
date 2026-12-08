@@ -75,17 +75,26 @@ static Loaded resultOf(QQuickImageResponse *response) {
     return {texture ? texture->image() : QImage(), response->errorString()};
 }
 
-// Requests every id as an Image would, then waits for all of them.
-static QList<Loaded> load(MediaProvider &provider, const QStringList &ids, const QSize &size = {}) {
+// Requests every id as an Image would; counts finished responses.
+struct Requests {
     std::vector<std::unique_ptr<QQuickImageResponse>> responses;
     qsizetype finished = 0;
-    for (const QString &id : ids) {
-        responses.emplace_back(provider.requestImageResponse(id, size));
-        QObject::connect(responses.back().get(), &QQuickImageResponse::finished, [&finished] { ++finished; });
+    Requests(MediaProvider &provider, const QStringList &ids, const QSize &size = {}) {
+        for (const QString &id : ids) {
+            responses.emplace_back(provider.requestImageResponse(id, size));
+            QObject::connect(responses.back().get(), &QQuickImageResponse::finished, [this] { ++finished; });
+        }
     }
-    if (!waitUntil([&] { return finished == ids.size(); })) qFatal("Media responses never finished");
+    bool wait() {
+        return waitUntil([this] { return finished == qsizetype(responses.size()); });
+    }
+};
+
+static QList<Loaded> load(MediaProvider &provider, const QStringList &ids, const QSize &size = {}) {
+    Requests requests(provider, ids, size);
+    if (!requests.wait()) qFatal("Media responses never finished");
     QList<Loaded> loaded;
-    for (const auto &response : responses)
+    for (const auto &response : requests.responses)
         loaded.append(resultOf(response.get()));
     return loaded;
 }
@@ -171,6 +180,40 @@ int main(int argc, char **argv) {
         if (!miss.image.isNull() || miss.error.isEmpty()) return 9;
     }
     qInfo() << "PASS: offline, an uncached id fails with an error";
+
+    {
+        FakeServer server;
+        server.delayMs = 200;
+        const QStringList ids{"0", "1", "2", "3", "4", "5"};
+        for (const QString &id : ids)
+            server.bodies["/media/" + id.toUtf8()] = wide;
+        HttpClient http(server.url());
+        MediaProvider provider(&http, source, directory.filePath("capped"), plenty, plenty);
+        for (const Loaded &loaded : load(provider, ids))
+            if (loaded.image.isNull()) return 11;
+        if (server.peak != MediaProvider::maxFetches || server.requests.size() != ids.size()) {
+            qWarning() << server.peak << server.requests;
+            return 12;
+        }
+    }
+    qInfo() << "PASS: concurrent fetches stop at the cap; queued ids follow";
+
+    {
+        FakeServer server;
+        server.delayMs = 300;
+        const QStringList ids{"0", "1", "2", "3"};
+        for (const QString &id : ids)
+            server.bodies["/media/" + id.toUtf8()] = wide;
+        HttpClient http(server.url());
+        MediaProvider provider(&http, source, directory.filePath("cancel"), plenty, plenty);
+        Requests requests(provider, ids);
+        requests.responses.back()->cancel();
+        if (!requests.wait() || resultOf(requests.responses.back().get()).error.isEmpty()
+            || resultOf(requests.responses.front().get()).image.isNull())
+            return 13;
+        if (waitUntil([&] { return server.requests.contains("/media/3"); }, 500)) return 14;
+    }
+    qInfo() << "PASS: cancelling a queued response finishes it and its fetch never starts";
 
     {
         FakeServer server;
