@@ -1,10 +1,13 @@
 package ink.knowledge.configuration.core
 
+import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.configuration.properties.VaultProperties
+import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
 import ink.knowledge.service.workspace.WorkspaceService
+import io.ktor.client.engine.cio.CIO
 import io.ktor.server.application.Application
 import io.ktor.server.application.log
 import io.ktor.server.config.property
@@ -17,10 +20,12 @@ import kotlin.time.TimeSource
 fun Application.configureDependencies() {
     val log = log
     val vault = property<VaultProperties>("vault")
+    val ai = property<AiProperties>("ai")
     dependencies {
         provide<VaultProperties> { vault }
         provide(::FileService)
         provide(::WorkspaceService)
+        provide<AiService> { AiService(ai, CIO.create { requestTimeout = 120_000 }) }
 
         provide<VaultStateService> {
             val started = TimeSource.Monotonic.markNow()

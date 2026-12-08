@@ -48,6 +48,7 @@ The app reads the backend URL from `KNOWLEDGE_SERVER` and stores its database at
 ```sh
 cd core
 ./gradlew build   # compile, test, ktlint
+export OPENROUTER_API_KEY=... OPENROUTER_MODEL_OCR=... OPENROUTER_MODEL_CLASSIFICATION=... OPENROUTER_MODEL_MULTIMODAL=...
 ./gradlew run     # http://localhost:8080/health
 ./gradlew ktlintFormat
 ```
@@ -57,7 +58,7 @@ cd core
 The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only.
 
 1. `cp .env.example .env`
-2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`.
+2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `OPENROUTER_API_KEY` and the three `OPENROUTER_MODEL_*` slugs; the backend refuses to start without them.
 3. `docker compose up -d --build`
 4. `curl localhost:8080/health` prints `ok` (use your `PORT` if changed).
 5. For tablet access, set `BIND_ADDRESS=0.0.0.0` (or a Tailscale IP) and run `docker compose up -d`. There is no auth yet, so anyone who can reach the port can read the vault.

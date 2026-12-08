@@ -21,10 +21,12 @@ dependencies {
     implementation("io.ktor:ktor-server-status-pages")
     implementation("io.ktor:ktor-server-di")
     implementation("io.ktor:ktor-server-sse")
+    implementation("io.ktor:ktor-client-cio")
     implementation("io.ktor:ktor-serialization-kotlinx-json")
     implementation("ch.qos.logback:logback-classic:1.6.8")
     implementation("com.charleskorn.kaml:kaml:0.79.0")
     testImplementation("io.ktor:ktor-server-test-host")
+    testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))
 }
 
@@ -38,4 +40,7 @@ tasks.register<JavaExec>("generateClientModels") {
     args(clientModels.asFile.path)
 }
 
-tasks.test { systemProperty("clientModels", clientModels.asFile.path) }
+tasks.test {
+    systemProperty("clientModels", clientModels.asFile.path)
+    listOf("API_KEY", "MODEL_OCR", "MODEL_CLASSIFICATION", "MODEL_MULTIMODAL").forEach { environment("OPENROUTER_$it", "test") }
+}
