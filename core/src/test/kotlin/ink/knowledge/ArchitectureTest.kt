@@ -116,27 +116,9 @@ class ArchitectureTest {
             },
         )
 
-    /** Violations that predate the rules; ENG-94 removes them. */
-    private val exceptions =
-        setOf(
-            "service-shape service/base/BaseEvaluator.kt",
-            "service-shape service/base/BaseParser.kt",
-            "service-shape service/base/FilterExpression.kt",
-            "service-shape service/page/FrontmatterParser.kt",
-            "service-registered service/workspace/LinkResolverService.kt",
-            "service-tested service/workspace/LinkResolverService.kt",
-            "service-tested service/vault/VaultWatcherService.kt",
-            "service-serializable service/base/BaseParser.kt",
-            "serializable-location exceptions/ExceptionHandler.kt",
-        )
-
     @Test
     fun sourceLayoutFollowsConventions() {
-        val found = rules.flatMap { rule -> main.filter(rule.check).map { "${rule.id} ${it.path}" } }.toSet()
-        val fixes = rules.associate { it.id to it.fix }
-        val broken = (found - exceptions).sorted().map { "$it\n    fix: ${fixes.getValue(it.substringBefore(' '))}" }
-        val stale = (exceptions - found).sorted()
+        val broken = rules.flatMap { rule -> main.filter(rule.check).map { "${rule.id} ${it.path}\n    fix: ${rule.fix}" } }.sorted()
         assertTrue(broken.isEmpty(), "Layout violations:\n${broken.joinToString("\n")}")
-        assertTrue(stale.isEmpty(), "Fixed, so remove from ArchitectureTest.exceptions:\n${stale.joinToString("\n")}")
     }
 }

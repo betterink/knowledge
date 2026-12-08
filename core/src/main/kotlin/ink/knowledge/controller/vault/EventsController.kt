@@ -1,6 +1,6 @@
 package ink.knowledge.controller.vault
 
-import ink.knowledge.configuration.core.ApiJson
+import ink.knowledge.models.ApiJson
 import ink.knowledge.service.vault.VaultStateService
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.route

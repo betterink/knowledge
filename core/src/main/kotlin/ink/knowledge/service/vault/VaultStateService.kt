@@ -8,11 +8,11 @@ import ink.knowledge.models.vault.VaultSnapshot
 import ink.knowledge.models.workspace.link.Link
 import ink.knowledge.models.workspace.node.Folder
 import ink.knowledge.models.workspace.node.Page
-import ink.knowledge.service.base.BaseEvaluator
-import ink.knowledge.service.base.BaseParser
-import ink.knowledge.service.page.FrontmatterParser
 import ink.knowledge.service.workspace.WorkspaceService
 import ink.knowledge.util.LinkUtils
+import ink.knowledge.util.base.BaseEvaluator
+import ink.knowledge.util.base.BaseParser
+import ink.knowledge.util.page.FrontmatterParser
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow

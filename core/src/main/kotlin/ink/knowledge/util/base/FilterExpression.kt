@@ -1,4 +1,4 @@
-package ink.knowledge.service.base
+package ink.knowledge.util.base
 
 import ink.knowledge.models.base.Expr
 import ink.knowledge.models.base.FileField

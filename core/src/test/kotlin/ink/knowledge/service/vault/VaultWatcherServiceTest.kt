@@ -17,7 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-class VaultWatcherTest {
+class VaultWatcherServiceTest {
     @Test
     fun rescanCatchesChangeTheWatcherNeverSaw() =
         runBlocking {

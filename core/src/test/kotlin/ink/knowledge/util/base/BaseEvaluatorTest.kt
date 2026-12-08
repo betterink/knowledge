@@ -1,4 +1,4 @@
-package ink.knowledge.service.base
+package ink.knowledge.util.base
 
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.page.DateValue
@@ -6,7 +6,7 @@ import ink.knowledge.models.page.LinkValue
 import ink.knowledge.models.page.ListValue
 import ink.knowledge.models.page.NullValue
 import ink.knowledge.models.page.TextValue
-import ink.knowledge.service.page.FrontmatterParser
+import ink.knowledge.util.page.FrontmatterParser
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import kotlin.test.Test
