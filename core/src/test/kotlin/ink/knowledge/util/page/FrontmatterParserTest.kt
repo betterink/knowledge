@@ -1,4 +1,4 @@
-package ink.knowledge.service.page
+package ink.knowledge.util.page
 
 import ink.knowledge.models.page.BoolValue
 import ink.knowledge.models.page.DateValue

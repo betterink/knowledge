@@ -1,4 +1,4 @@
-package ink.knowledge.service.workspace
+package ink.knowledge.util.workspace
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -6,7 +6,7 @@ import kotlin.test.assertNull
 
 class LinkResolverTest {
     private val resolver =
-        LinkResolverService(
+        LinkResolver(
             listOf(
                 "Home.md",
                 "Notes.base",

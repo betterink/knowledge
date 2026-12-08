@@ -1,4 +1,4 @@
-package ink.knowledge.service.page
+package ink.knowledge.util.page
 
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlList
