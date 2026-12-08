@@ -53,6 +53,27 @@ export OPENROUTER_API_KEY=... OPENROUTER_MODEL_OCR=... OPENROUTER_MODEL_CLASSIFI
 ./gradlew ktlintFormat
 ```
 
+### Backend layout
+
+`core/src/main/kotlin/ink/knowledge/` is split by role, then by domain. `ArchitectureTest` enforces these rules, and a failure names the broken rule and its fix.
+
+| Folder | Holds |
+| --- | --- |
+| `controller/<domain>/` | Ktor routes. They call services and return models. |
+| `service/<domain>/` | Services only. |
+| `util/<domain>/` | Pure helpers: parsers, evaluators, lookups built per call. |
+| `models/<domain>/` | `@Serializable` types visible outside their file, and other domain types. |
+| `configuration/properties/` | `@Serializable` config read from `application.conf`. |
+
+A service is a long-lived class that the app builds once through DI. Every service:
+
+1. Lives in `service/<domain>/<Name>Service.kt` as the file's only non-private top-level declaration.
+2. Is provided in `DependencyConfig.kt`.
+3. Has a `<Name>ServiceTest`.
+4. Declares no `@Serializable` types.
+
+A class built per call is a util, not a service. `models/`, `util/` and `enums/` never import `service/`, `controller/` or `configuration/`.
+
 ## Self-hosting
 
 The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only.
