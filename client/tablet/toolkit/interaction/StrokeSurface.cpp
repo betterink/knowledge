@@ -7,6 +7,7 @@
 #include <cmath>
 #include <chrono>
 #include <QtCore/QDebug>
+#include <QtCore/QUuid>
 
 static qint64 clockNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -104,12 +105,13 @@ void StrokeSurface::clear() {
     update();
     emit inputSummaryChanged();
 }
-void StrokeSurface::begin(const QPointF &point, float pressure) {
+void StrokeSurface::begin(const QPointF &point, float pressure, qint64 timestampMs) {
     if (m_captureOnly) {
         if (m_active) cancelCapture();
         m_active = true;
         emit drawingActiveChanged();
-        append(point, pressure);
+        emit captureStarted(QUuid::createUuid().toString(QUuid::WithoutBraces), timestampMs);
+        append(point, pressure, timestampMs);
         return;
     }
     if (m_image.isNull()) return;
@@ -128,11 +130,11 @@ void StrokeSurface::begin(const QPointF &point, float pressure) {
     emit drawingActiveChanged();
     m_lastPoint = point;
     m_lastWidth = 2.0f + qBound(0.0f, pressure, 1.0f) * 5.0f;
-    append(point, pressure);
+    append(point, pressure, timestampMs);
 }
-void StrokeSurface::append(const QPointF &point, float pressure) {
+void StrokeSurface::append(const QPointF &point, float pressure, qint64 timestampMs) {
     if (m_captureOnly) {
-        if (m_active) emit sampleCaptured(point, pressure);
+        if (m_active) emit sampleCaptured(point, pressure, timestampMs);
         return;
     }
     if (!m_active || m_image.isNull()) return;
@@ -181,11 +183,11 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
         cancelCapture();
         m_tabletActive = true;
         ++m_tabletEvents;
-        begin(point, float(tablet->pressure()));
+        begin(point, float(tablet->pressure()), tablet->timestamp());
     } else {
         if (!m_tabletActive) return false;
         ++m_tabletEvents;
-        append(point, float(tablet->pressure()));
+        append(point, float(tablet->pressure()), tablet->timestamp());
         if (type == QEvent::TabletRelease) {
             m_tabletActive = false;
             finish();
@@ -199,16 +201,16 @@ void StrokeSurface::mousePressEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
-    begin(event->position(), 0.5f);
+    begin(event->position(), 0.5f, event->timestamp());
     event->accept();
 }
 void StrokeSurface::mouseMoveEvent(QMouseEvent *event) {
-    if (m_fingerEnabled && !m_tabletActive && m_active) append(event->position(), 0.5f);
+    if (m_fingerEnabled && !m_tabletActive && m_active) append(event->position(), 0.5f, event->timestamp());
     event->accept();
 }
 void StrokeSurface::mouseReleaseEvent(QMouseEvent *event) {
     if (m_fingerEnabled && !m_tabletActive) {
-        if (m_captureOnly) append(event->position(), 0.5f);
+        if (m_captureOnly) append(event->position(), 0.5f, event->timestamp());
         finish();
     }
     event->accept();

@@ -33,7 +33,8 @@ signals:
     void inputSummaryChanged();
     void drawingActiveChanged();
     void captureOnlyChanged();
-    void sampleCaptured(QPointF position, qreal pressure);
+    void captureStarted(QString strokeId, qint64 timestampMs);
+    void sampleCaptured(QPointF position, qreal pressure, qint64 timestampMs);
     void strokeCaptured();
 protected:
     bool eventFilter(QObject *, QEvent *) override;
@@ -60,7 +61,7 @@ private:
     bool m_fingerEnabled = false;
     bool m_captureOnly = false;
     int m_tabletEvents = 0;
-    void begin(const QPointF &, float);
-    void append(const QPointF &, float);
+    void begin(const QPointF &, float, qint64 timestampMs);
+    void append(const QPointF &, float, qint64 timestampMs);
     void finish();
 };

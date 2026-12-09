@@ -63,6 +63,18 @@ int main(int argc, char **argv) {
         surface.paint(&painter);
     }
     if (surface.strokeCount() != 0 || result.pixelColor(50, 50) != QColor(Qt::white)) return 2;
+    surface.setCaptureOnly(true);
+    QList<qint64> timestamps;
+    QObject::connect(&surface, &StrokeSurface::sampleCaptured,
+                     [&](QPointF, qreal, qint64 timestamp) { timestamps.append(timestamp); });
+    press.setTimestamp(6000);
+    move.setTimestamp(6000);
+    release.setTimestamp(6011);
+    surface.mousePressEvent(&press);
+    surface.mouseMoveEvent(&move);
+    surface.mouseReleaseEvent(&release);
+    if (timestamps != QList<qint64>{6000, 6000, 6011}) return 6;
+    qInfo() << "PASS: mouse capture preserves press, move and release timestamps";
     qInfo() << "PASS: native stroke rasterization, untouched background and clear";
     return 0;
 }
