@@ -13,6 +13,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QUuid>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
@@ -294,17 +295,23 @@ static void tap(QQuickWindow &window, QQuickItem *item) {
     tapAt(window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
 }
 
-static void tabletStroke(QQuickWindow &window, QQuickItem *item, const QList<QPointF> &points) {
+static void tabletSample(QQuickWindow &window, QQuickItem *item, QPointF position, QEvent::Type type, quint64 timestamp,
+                         qreal pressure) {
+    const auto button = type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton;
+    const auto buttons = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
+    const QPointF point = item->mapToScene(position);
+    QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), point, point, pressure, 0, 0, 0, 0, 0,
+                       Qt::NoModifier, button, buttons);
+    event.setTimestamp(timestamp);
+    QCoreApplication::sendEvent(&window, &event);
+}
+
+static void tabletStroke(QQuickWindow &window, QQuickItem *item, const QList<QPointF> &points, quint64 start = 1000) {
     for (qsizetype i = 0; i < points.size(); ++i) {
         const auto type = i == 0                   ? QEvent::TabletPress
                           : i == points.size() - 1 ? QEvent::TabletRelease
                                                    : QEvent::TabletMove;
-        const auto button = type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton;
-        const auto buttons = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
-        const QPointF point = item->mapToScene(points[i]);
-        QTabletEvent event(type, QPointingDevice::primaryPointingDevice(), point, point, 0.5, 0, 0, 0, 0, 0,
-                           Qt::NoModifier, button, buttons);
-        QCoreApplication::sendEvent(&window, &event);
+        tabletSample(window, item, points[i], type, start + i / 2, type == QEvent::TabletRelease ? 0.0 : 0.5);
     }
 }
 
@@ -700,7 +707,7 @@ int main(int argc, char **argv) {
         if (ink && first) {
             const auto records = [&] { return list(ink->property("operations")); };
             const QPointF point = first->mapToItem(ink, QPointF(20, first->height() / 2));
-            const QList<QPointF> line{point, point + QPointF(50, 0)};
+            const QList<QPointF> line{point, point + QPointF(25, 0), point + QPointF(50, 0)};
             const auto alpha = [&]() {
                 const auto frame = ink->grabToImage();
                 if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
@@ -725,20 +732,51 @@ int main(int argc, char **argv) {
                                           block.value("end").toInt() - block.value("start").toInt())
                       && !block.value("markdown").toString().isEmpty(),
                   "captured Markdown matches the block source range");
+            tabletStroke(shell, ink, {line[2], line[1], line[0]}, 1276);
+            const auto reverse = records().value(1).toMap();
+            const auto forwardPoints = stroke.value("points").toList();
+            const auto reversePoints = reverse.value("points").toList();
+            check(!QUuid(stroke.value("id").toString()).isNull() && !QUuid(reverse.value("id").toString()).isNull()
+                      && stroke.value("id") != reverse.value("id"),
+                  "each pen stroke gets a distinct UUID");
+            check(forwardPoints.size() == 3 && reversePoints.size() == 3,
+                  "press, move and release each add one sample");
+            if (forwardPoints.size() == 3 && reversePoints.size() == 3) {
+                for (int i = 0; i < 3; ++i) {
+                    const auto sample = forwardPoints[i].toMap();
+                    const auto reversed = reversePoints[2 - i].toMap();
+                    check(sample.value("x") == reversed.value("x") && sample.value("y") == reversed.value("y")
+                              && sample.value("x").toReal() == forwardPoints[0].toMap().value("x").toReal() + 25 * i,
+                          "reversing the gesture reverses its samples, including tied timestamps");
+                    check(sample.value("pressure") == (i == 2 ? 0.0 : 0.5), "samples retain the event pressure");
+                }
+                const auto elapsed = [](const QVariant &sample) {
+                    return sample.toMap().value("elapsedMs").toLongLong();
+                };
+                check(forwardPoints[0].toMap().contains("elapsedMs") && elapsed(forwardPoints[0]) == 0
+                          && elapsed(forwardPoints[0]) == elapsed(forwardPoints[1])
+                          && elapsed(forwardPoints[2]) - elapsed(forwardPoints[1]) == 1
+                          && elapsed(reversePoints[0]) - elapsed(forwardPoints[2]) == 275,
+                      "the capture clock preserves ties, stroke duration and the pause between strokes");
+            }
+            tabletSample(shell, ink, point, QEvent::TabletPress, 1280, 0.5);
             check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
+            tabletSample(shell, ink, point, QEvent::TabletRelease, 1281, 0.0);
+            check(records().size() == 2, "a tool change cancels the pressed stroke");
             const QPointF topLeft = first->mapToItem(ink, QPointF());
             const QPointF center = topLeft + QPointF(first->width() / 2, first->height() / 2);
             tabletStroke(shell, ink,
                          {center + QPointF(-12, -12), center + QPointF(12, -12), center + QPointF(12, 12),
                           center + QPointF(-12, 12), center + QPointF(-12, -12)});
-            const QVariantMap selection = records().value(1).toMap();
+            const QVariantMap selection = records().value(2).toMap();
             check(selection.value("kind") == "selection" && !selection.value("blocks").toList().isEmpty(),
                   "a lasso records the selected block");
             check(press("Eraser") && onlyChecked("Eraser"), "Eraser is the only checked tool");
             tabletStroke(shell, ink, {point + QPointF(25, -20), point + QPointF(25, 20)});
-            const QVariantMap erase = records().value(2).toMap();
+            const QVariantMap erase = records().value(3).toMap();
             check(erase.value("kind") == "erase"
-                      && erase.value("erasedStrokeIds").toList() == QVariantList{stroke.value("id")}
+                      && erase.value("erasedStrokeIds").toList()
+                             == QVariantList{stroke.value("id"), reverse.value("id")}
                       && blocks(page()).first().toMap().value("id") == block.value("id"),
                   "Eraser records the crossed stroke ID and preserves source blocks");
             check(waitUntil([&] { return alpha() == clearAlpha; }),
