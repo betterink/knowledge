@@ -3,6 +3,7 @@ package ink.knowledge.service.vault
 import ink.knowledge.exceptions.NotFoundException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -45,20 +46,20 @@ class VaultWatcherService(
                         signals.trySend(Unit)
                     }
                 }
-                for (signal in signals) {
+                signals.consumeEach {
                     delay(SETTLE)
                     signals.tryReceive()
                     try {
                         state.reconcile()
                     } catch (_: NoSuchFileException) {
                         signals.trySend(Unit)
-                        continue
+                        return@consumeEach
                     } catch (_: NotFoundException) {
                         signals.trySend(Unit)
-                        continue
+                        return@consumeEach
                     } catch (e: IOException) {
                         log.warn("Vault reconcile failed, retrying on the next change or rescan", e)
-                        continue
+                        return@consumeEach
                     }
                     register(service, keys)
                 }

@@ -30,19 +30,20 @@ class FileServicePathPolicyTest {
     @Test
     fun servesOnlyAllowedVaultFiles() {
         val allowed = allowedFiles()
-        val violations = mutableListOf<String>()
-        for (path in paths()) {
-            val bytes =
-                try {
-                    service.read(path)
-                } catch (_: NotFoundException) {
-                    continue
-                } catch (_: IllegalArgumentException) {
-                    continue
-                }
-            val served = root.resolve(path).normalize()
-            if (allowed.none { Files.isSameFile(it, served) }) violations += "$path -> ${served.toRealPath()} (${bytes.size} bytes)"
-        }
+        val violations =
+            paths()
+                .mapNotNull { path ->
+                    val bytes =
+                        try {
+                            service.read(path)
+                        } catch (_: NotFoundException) {
+                            return@mapNotNull null
+                        } catch (_: IllegalArgumentException) {
+                            return@mapNotNull null
+                        }
+                    val served = root.resolve(path).normalize()
+                    if (allowed.none { Files.isSameFile(it, served) }) "$path -> ${served.toRealPath()} (${bytes.size} bytes)" else null
+                }.toList()
         assertTrue(violations.isEmpty(), "Served outside policy:\n" + violations.take(20).joinToString("\n"))
     }
 
