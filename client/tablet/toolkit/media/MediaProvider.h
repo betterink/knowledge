@@ -15,7 +15,7 @@
 // Maps a request id to the path HttpClient fetches.
 using MediaSource = std::function<QString(const QString &id)>;
 
-// Why an id's last load failed; QML reads MediaFailure.Offline.
+// Why an id's last load failed.
 namespace MediaFailure {
 Q_NAMESPACE
 QML_ELEMENT
