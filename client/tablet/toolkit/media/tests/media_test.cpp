@@ -9,10 +9,13 @@
 #include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextureFactory>
 #include <functional>
 #include <vector>
+
+Q_IMPORT_QML_PLUGIN(Ink_MediaPlugin)
 
 // Runs the event loop until done() holds, or gives up after ms.
 static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
@@ -241,5 +244,45 @@ int main(int argc, char **argv) {
         }
     }
     qInfo() << "PASS: QML Image loads a scaled id; a 404 and an offline miss show Image.Error";
+
+    {
+        FakeServer server;
+        HttpClient http(server.url());
+        MediaProvider provider(&http, source, directory.filePath("failures"), plenty, plenty);
+        load(provider, "a");
+        if (provider.failureOf("a") != MediaFailure::Error) return 15;
+        server.bodies["/media/a"] = wide;
+        if (load(provider, "a").image.isNull() || provider.failureOf("a") != MediaFailure::None) return 16;
+        QTcpServer closed;
+        closed.listen(QHostAddress::LocalHost);
+        HttpClient refused(QUrl(QString("http://127.0.0.1:%1/").arg(closed.serverPort())));
+        closed.close();
+        MediaProvider unreachable(&refused, source, directory.filePath("refused"), plenty, plenty);
+        MediaProvider offline(nullptr, source, directory.filePath("failures-offline"), plenty, plenty);
+        load(unreachable, "a");
+        load(offline, "a");
+        if (unreachable.failureOf("a") != MediaFailure::Offline || offline.failureOf("a") != MediaFailure::Offline)
+            return 17;
+    }
+    qInfo() << "PASS: failureOf tells a 404 from a refused or absent server, and a later load clears it";
+
+    {
+        QQmlEngine engine;
+        auto *provider = new MediaProvider(nullptr, source, directory.filePath("status"), plenty, plenty);
+        engine.addImageProvider("offline", provider);
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\nimport Ink.Media\nImage {\n    source: \"image://offline/dir/a b#c\"\n"
+            "    readonly property int failure: status === Image.Error ? MediaStatus.failure(source) : -1\n}",
+            QUrl());
+        const std::unique_ptr<QObject> image(component.create());
+        if (!image || !waitUntil([&] { return image->property("failure").toInt() != -1; })
+            || provider->failureOf("dir/a b#c") != MediaFailure::Offline
+            || image->property("failure").toInt() != MediaFailure::Offline) {
+            qWarning() << component.errors();
+            return 18;
+        }
+    }
+    qInfo() << "PASS: MediaStatus finds what the provider recorded for an id with a slash, a space and a #";
     return 0;
 }
