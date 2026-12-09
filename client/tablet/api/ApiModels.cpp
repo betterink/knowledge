@@ -66,6 +66,9 @@ bool read(Reader &, const QJsonValue &, Link &);
 bool read(Reader &, const QJsonValue &, LinkKind &);
 bool read(Reader &, const QJsonValue &, Page &);
 bool read(Reader &, const QJsonValue &, PageReference &);
+bool read(Reader &, const QJsonValue &, ConversionJob &);
+bool read(Reader &, const QJsonValue &, ConversionStatus &);
+bool read(Reader &, const QJsonValue &, ConversionGroupStatus &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
 bool read(Reader &, const QJsonValue &, Dataview &);
@@ -268,6 +271,31 @@ bool read(Reader &r, const QJsonValue &json, PageReference &out) {
     return field(r, object, "path", out.path)
         && field(r, object, "name", out.name)
         && field(r, object, "version", out.version);
+}
+
+bool read(Reader &r, const QJsonValue &json, ConversionJob &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "jobId", out.jobId)
+        && field(r, object, "requestId", out.requestId)
+        && field(r, object, "status", out.status)
+        && field(r, object, "groups", out.groups);
+}
+
+bool read(Reader &r, const QJsonValue &json, ConversionStatus &out) {
+    static const std::map<QString, ConversionStatus> values{
+        {"queued", ConversionStatus::queued},
+        {"superseded", ConversionStatus::superseded},
+    };
+    return lookup(r, json, values, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, ConversionGroupStatus &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "groupId", out.groupId)
+        && field(r, object, "revision", out.revision)
+        && field(r, object, "status", out.status);
 }
 
 bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
@@ -683,6 +711,7 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
     return std::nullopt;
 }
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
+template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);

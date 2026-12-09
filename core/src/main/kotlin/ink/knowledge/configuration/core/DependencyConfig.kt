@@ -3,6 +3,7 @@ package ink.knowledge.configuration.core
 import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.service.ai.AiService
+import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
@@ -24,6 +25,7 @@ fun Application.configureDependencies() {
     dependencies {
         provide<VaultProperties> { vault }
         provide(::FileService)
+        provide(::ConversionService)
         provide(::WorkspaceService)
         provide<AiService> { AiService(ai, CIO.create { requestTimeout = 120_000 }) }
 

@@ -10,6 +10,7 @@
 namespace api {
 enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, IMAGE_JPG, IMAGE_PNG, VIDEO_MP4, VIDEO_MOV, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
+enum class ConversionStatus { queued, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
 struct Workspace;
 struct Folder;
@@ -20,6 +21,8 @@ struct Diagram;
 struct Link;
 struct Page;
 struct PageReference;
+struct ConversionJob;
+struct ConversionGroupStatus;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -124,6 +127,19 @@ struct Page {
     QString title{};
     std::vector<Link> links{};
     FileFormat format{};
+};
+
+struct ConversionJob {
+    QString jobId{};
+    QString requestId{};
+    ConversionStatus status{};
+    std::vector<ConversionGroupStatus> groups{};
+};
+
+struct ConversionGroupStatus {
+    QString groupId{};
+    qint64 revision{};
+    ConversionStatus status{};
 };
 
 struct VaultIndex {
@@ -279,6 +295,7 @@ QByteArray encode(const ConversionRequest &request);
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
+extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);

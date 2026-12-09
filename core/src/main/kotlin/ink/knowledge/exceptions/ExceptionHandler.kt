@@ -12,6 +12,9 @@ fun Application.configureExceptionHandling() {
         exception<NotFoundException> { call, cause ->
             call.respond(HttpStatusCode.NotFound, ErrorResponse(404, cause.message.orEmpty()))
         }
+        exception<ConflictException> { call, cause ->
+            call.respond(HttpStatusCode.Conflict, ErrorResponse(409, cause.message.orEmpty()))
+        }
         exception<IllegalArgumentException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, cause.message.orEmpty()))
         }

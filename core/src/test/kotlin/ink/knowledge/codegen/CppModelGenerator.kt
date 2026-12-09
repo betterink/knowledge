@@ -3,6 +3,7 @@ package ink.knowledge.codegen
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.base.ViewEntry
+import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
@@ -25,6 +26,7 @@ val requestRoots: List<KSerializer<*>> = listOf(ConversionRequest.serializer())
 val clientRoots: List<KSerializer<*>> =
     listOf(
         Workspace.serializer(),
+        ConversionJob.serializer(),
         VaultIndex.serializer(),
         VaultChange.serializer(),
         Dataview.serializer(),
