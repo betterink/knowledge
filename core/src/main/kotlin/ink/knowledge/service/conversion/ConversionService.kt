@@ -31,19 +31,16 @@ class ConversionService(
         return synchronized(lock) {
             existingJob(request)?.let { return@synchronized snapshot(it) }
             val revisions = request.actions.associate { (request.notePath to it.groupId) to it.revision }
-            for ((group, revision) in revisions) {
-                if (latestRevisions[group] == revision) {
-                    throw ConflictException("Group revision is already queued: ${group.second}")
-                }
+            revisions.entries.firstOrNull { (group, revision) -> latestRevisions[group] == revision }?.let { (group, _) ->
+                throw ConflictException("Group revision is already queued: ${group.second}")
             }
 
-            val job = QueuedConversion(UUID.randomUUID().toString(), request, sources)
-            jobs[job.id] = job
-            requestJobs[request.requestId] = job.id
-            for ((group, revision) in revisions) {
-                latestRevisions.merge(group, revision, ::maxOf)
-            }
-            snapshot(job)
+            QueuedConversion(UUID.randomUUID().toString(), request, sources)
+                .also { job ->
+                    jobs[job.id] = job
+                    requestJobs[request.requestId] = job.id
+                    revisions.forEach { (group, revision) -> latestRevisions.merge(group, revision, ::maxOf) }
+                }.let(::snapshot)
         }
     }
 

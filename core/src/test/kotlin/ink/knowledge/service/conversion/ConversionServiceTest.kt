@@ -49,6 +49,12 @@ class ConversionServiceTest {
     }
 
     @Test
+    fun rejectsRequeueOfSameGroupRevision() {
+        service.submit(request)
+        assertFailsWith<ConflictException> { service.submit(request.copy(requestId = "retry")) }
+    }
+
+    @Test
     fun newerRevisionsSupersedeOnlyTheirOwnGroup() {
         val independent = group.copy(groupId = "independent")
         val original = service.submit(request.copy(actions = listOf(group, independent)))

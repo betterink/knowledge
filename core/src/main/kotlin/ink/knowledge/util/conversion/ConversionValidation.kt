@@ -42,10 +42,10 @@ internal fun validateConversion(
     }
 
     val note = source(request.notePath, request.baseSourceHash)
-    for (action in request.actions) {
+    request.actions.forEach { action ->
         val candidates = action.candidates.associateBy(TargetCandidate::id)
         require(candidates.size == action.candidates.size) { "Candidate IDs must be unique within group ${action.groupId}" }
-        for (candidate in action.candidates) {
+        action.candidates.forEach { candidate ->
             val target = candidate.frontmatterTarget
             val markdown =
                 if (target == null) {
