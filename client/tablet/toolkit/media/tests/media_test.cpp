@@ -1,3 +1,4 @@
+#include "InkDesign.h"
 #include "MediaProvider.h"
 #include <QtCore/QBuffer>
 #include <QtCore/QDeadlineTimer>
@@ -108,6 +109,7 @@ static Loaded load(MediaProvider &provider, const QString &id, const QSize &size
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
+    InkDesign::install(app);
     QTemporaryDir directory;
     const QByteArray wide = png(400, 200);
     const MediaSource source = [](const QString &id) { return "media/" + id; };
@@ -284,5 +286,42 @@ int main(int argc, char **argv) {
         }
     }
     qInfo() << "PASS: MediaStatus finds what the provider recorded for an id with a slash, a space and a #";
+
+    {
+        FakeServer server, slow;
+        server.bodies["/media/a"] = wide;
+        slow.bodies["/media/a"] = wide;
+        slow.delayMs = 1000;
+        HttpClient http(server.url()), slowHttp(slow.url());
+        QQmlEngine engine;
+        engine.addImageProvider("media", new MediaProvider(&http, source, directory.filePath("frame"), plenty, plenty));
+        engine.addImageProvider("slow",
+                                new MediaProvider(&slowHttp, source, directory.filePath("frame-slow"), plenty, plenty));
+        engine.addImageProvider(
+            "offline", new MediaProvider(nullptr, source, directory.filePath("frame-offline"), plenty, plenty));
+        const auto frame = [&engine](const QString &url) {
+            QQmlComponent component(&engine);
+            component.setData("import Ink.Media\nMediaFrame { width: 200; mediaWidth: 400; mediaHeight: 200; source: \""
+                                  + url.toUtf8() + "\" }",
+                              QUrl());
+            return std::unique_ptr<QQuickItem>(qobject_cast<QQuickItem *>(component.create()));
+        };
+        const auto ready = frame("image://media/a"), missing = frame("image://media/missing"),
+                   offline = frame("image://offline/a"), loading = frame("image://slow/a"), unsupported = frame("");
+        const auto status = [](const std::unique_ptr<QQuickItem> &item) { return item->property("status").toString(); };
+        if (!waitUntil(
+                [&] { return status(ready) == "ready" && status(missing) == "error" && status(offline) == "offline"; })
+            || status(loading) != "loading" || status(unsupported) != "unsupported") {
+            qWarning() << status(ready) << status(missing) << status(offline) << status(loading) << status(unsupported);
+            return 19;
+        }
+        for (const auto *item : {ready.get(), missing.get(), offline.get(), loading.get(), unsupported.get()})
+            if (item->height() != 100 || item->implicitWidth() != 400) return 20;
+        if (!waitUntil([&] { return status(loading) == "ready"; }) || loading->height() != 100) return 21;
+        server.bodies["/media/missing"] = wide;
+        QMetaObject::invokeMethod(missing.get(), "retry");
+        if (!waitUntil([&] { return status(missing) == "ready"; }) || server.requests["/media/missing"] != 2) return 22;
+    }
+    qInfo() << "PASS: MediaFrame keeps its height through every status, and retry reloads a failed source";
     return 0;
 }
