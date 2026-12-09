@@ -15,6 +15,8 @@ Item {
 
     required property StateStore fileState
     readonly property var operations: fileState.snapshot.operations ?? []
+    property string captureId
+    property double captureOriginMs
     property var samples: []
     property var selection: []
     readonly property int tool: workarea.tool
@@ -173,7 +175,7 @@ Item {
             return
         const operations = ink.operations
         const operation = {
-            id: operations.length + 1,
+            id: ink.captureId,
             kind: erasing ? "erase" : selecting ? "selection" : "stroke",
             path: ink.path,
             sourceHash: ink.sourceHash,
@@ -195,7 +197,7 @@ Item {
             const bounds = ink.blockBounds
             operation.anchors = points.map(point => ink.anchorPoint(point, bounds))
         }
-        ink.fileState.replace({ operations: operations.concat(operation) })
+        ink.fileState.replace({ originMs: ink.captureOriginMs, operations: operations.concat(operation) })
     }
 
     function viewportMoved() {
@@ -259,13 +261,18 @@ Item {
         enabled: ink.tool !== WorkareaState.Tool.Pointer && !ink.view.moving
         captureOnly: true
         fingerEnabled: Qt.platform.os === "osx"
-        onSampleCaptured: (position, pressure) => {
+        onCaptureStarted: (strokeId, timestampMs) => {
+            ink.captureId = strokeId
+            ink.captureOriginMs = ink.fileState.snapshot.originMs ?? timestampMs
+        }
+        onSampleCaptured: (position, pressure, timestampMs) => {
             const point = ink.mapToItem(ink.view.contentItem, position.x, position.y)
-            ink.samples.push({ x: point.x, y: point.y, pressure: pressure })
+            ink.samples.push({ x: point.x, y: point.y, pressure: pressure, elapsedMs: timestampMs - ink.captureOriginMs })
             canvas.requestPaint()
         }
         onStrokeCaptured: ink.finish()
         onDrawingActiveChanged: {
+            ink.captureId = ""
             ink.samples = []
             canvas.requestPaint()
         }
