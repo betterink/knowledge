@@ -166,7 +166,7 @@ class CppModelGenerator(
             structOrder().forEach { struct ->
                 appendLine()
                 appendLine("struct ${typeName(struct)} {")
-                for (i in 0 until struct.elementsCount) {
+                (0 until struct.elementsCount).forEach { i ->
                     appendLine("    ${cppType(struct.getElementDescriptor(i))} ${struct.getElementName(i)}{};")
                 }
                 appendLine("};")
@@ -224,7 +224,7 @@ class CppModelGenerator(
                 PolymorphicKind.SEALED -> appendLine("    return std::visit([](const auto &item) { return write(item); }, value);")
                 SerialKind.ENUM -> {
                     appendLine("    switch (value) {")
-                    for (i in 0 until type.elementsCount) {
+                    (0 until type.elementsCount).forEach { i ->
                         val entry = type.getElementName(i)
                         appendLine("    case $name::$entry: return QStringLiteral(\"$entry\");")
                     }
@@ -234,7 +234,7 @@ class CppModelGenerator(
                 else -> {
                     appendLine("    return QJsonObject{")
                     if (type in variants) appendLine("        {\"$discriminator\", \"${type.serialName}\"},")
-                    for (i in 0 until type.elementsCount) {
+                    (0 until type.elementsCount).forEach { i ->
                         val field = type.getElementName(i)
                         val value = if (type.getElementDescriptor(i).kind is PrimitiveKind) "value.$field" else "write(value.$field)"
                         appendLine("        {\"$field\", $value},")
@@ -250,7 +250,7 @@ class CppModelGenerator(
         val name = typeName(enum)
         appendLine("bool read(Reader &r, const QJsonValue &json, $name &out) {")
         appendLine("    static const std::map<QString, $name> values{")
-        for (i in 0 until enum.elementsCount) {
+        (0 until enum.elementsCount).forEach { i ->
             val value = enum.getElementName(i)
             appendLine("        {\"$value\", $name::$value},")
         }

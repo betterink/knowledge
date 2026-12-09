@@ -14,7 +14,7 @@ A PR stays inside one domain. A change that crosses domains ships as stacked PRs
 
 ## Kotlin style (`core/`)
 
-ktlint enforces `knowledge:no-for-loop` and `knowledge:no-local-var` (`core/lint-rules/`). Fix new violations; never add them to `core/ktlint-baseline.xml`.
+ktlint enforces `knowledge:no-for-loop` and `knowledge:no-local-var` (`core/lint-rules/`). Fix violations; never suppress them.
 
 1. Iterate with collection operations: `forEach`, `map`, `filter`, `any`, `fold`, `associate`.
 2. Prefer expressions over statements: `?.let`, `also`, `apply`, `run`, `takeIf`, `when`.

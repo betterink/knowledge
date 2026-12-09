@@ -97,13 +97,10 @@ class WorkspaceService(
         val lines = text.split('\n')
         val bodyStart = if (lines.firstOrNull() == "---") lines.drop(1).indexOf("---") + 2 else 0
         val fenced = FenceUtils.ranges(text)
-        var offset = 0
-        for ((index, line) in lines.withIndex()) {
-            val inFence = fenced.any { offset in it }
-            if (index >= bodyStart && !inFence && line.startsWith("# ")) return line.removePrefix("# ").trim()
-            offset += line.length + 1
-        }
-        return null
+        val offsets = lines.runningFold(0) { offset, line -> offset + line.length + 1 }
+        return lines.indices
+            .firstOrNull { index -> index >= bodyStart && fenced.none { offsets[index] in it } && lines[index].startsWith("# ") }
+            ?.let { lines[it].removePrefix("# ").trim() }
     }
 
     private fun parentOf(path: String): String = path.substringBeforeLast('/', missingDelimiterValue = "")

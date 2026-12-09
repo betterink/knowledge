@@ -29,17 +29,15 @@ object FilterExpression {
             return expr
         }
 
-        private fun or(): Expr {
-            var left = and()
-            while (accept(Operator.OR.symbol)) left = Expr.Binary(Operator.OR, left, and())
-            return left
-        }
+        private fun or(): Expr = chain(Operator.OR, ::and)
 
-        private fun and(): Expr {
-            var left = comparison()
-            while (accept(Operator.AND.symbol)) left = Expr.Binary(Operator.AND, left, comparison())
-            return left
-        }
+        private fun and(): Expr = chain(Operator.AND, ::comparison)
+
+        private fun chain(
+            operator: Operator,
+            operand: () -> Expr,
+        ): Expr =
+            generateSequence(operand()) { left -> if (accept(operator.symbol)) Expr.Binary(operator, left, operand()) else null }.last()
 
         private fun comparison(): Expr {
             val left = unary()
@@ -49,11 +47,7 @@ object FilterExpression {
 
         private fun unary(): Expr = if (accept("!")) Expr.Not(unary()) else postfix()
 
-        private fun postfix(): Expr {
-            var expr = primary()
-            while (accept(".")) expr = member(expr, identifier())
-            return expr
-        }
+        private fun postfix(): Expr = generateSequence(primary()) { expr -> if (accept(".")) member(expr, identifier()) else null }.last()
 
         private fun primary(): Expr {
             skipSpace()

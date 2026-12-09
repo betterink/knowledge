@@ -38,14 +38,12 @@ object FrontmatterParser {
     /** The YAML between a leading `---` line and the next `---` line. */
     private fun block(text: String): String? {
         if (!text.startsWith("---")) return null
-        val lines = text.lineSequence().map { it.trimEnd('\r') }.iterator()
-        if (lines.next() != "---") return null
-        val yaml = StringBuilder()
-        for (line in lines) {
-            if (line == "---") return yaml.toString()
-            yaml.append(line).append('\n')
-        }
-        return null
+        val lines = text.lineSequence().map { it.trimEnd('\r') }.toList()
+        if (lines.first() != "---") return null
+        return lines
+            .drop(1)
+            .let { body -> body.indexOf("---").takeIf { it >= 0 }?.let(body::take) }
+            ?.joinToString("") { "$it\n" }
     }
 
     private fun value(node: YamlNode): PropertyValue =
