@@ -10,4 +10,4 @@ Each embed is a MediaFrame expecting 720 × 200: ready, loading, error, offline,
 
 ![[offline.png]]
 
-![[clip.mp4]]
+![[clip.mp4|A clip]]

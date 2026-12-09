@@ -29,7 +29,8 @@ Window {
             id: slot
             required property var block
             required property MarkdownView view
-            readonly property string extension: slot.block.raw.split(".").pop()
+            readonly property string destination: slot.block.raw.split("|")[0]
+            readonly property string extension: slot.destination.split(".").pop()
             implicitHeight: frame.height + 2 * Tokens.space8
             MediaFrame {
                 id: frame
@@ -40,7 +41,7 @@ Window {
                 label: slot.block.alias || slot.block.raw
                 type: slot.extension.toUpperCase()
                 source: slot.extension === "mp4" ? ""
-                    : "image://" + (slot.block.raw === "offline.png" ? "offline" : "media") + "/" + slot.block.raw
+                    : "image://" + (slot.destination === "offline.png" ? "offline" : "media") + "/" + slot.destination
             }
         }
     }
