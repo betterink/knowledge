@@ -1,39 +1,67 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "MarkdownParser.h"
+#include "MediaProvider.h"
+#include <QtCore/QBuffer>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlApplicationEngine>
-#include <QtQuick/QQuickImageProvider>
+#include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <algorithm>
 
+Q_IMPORT_QML_PLUGIN(Ink_MediaPlugin)
+
 // Renders tests/reference.md through MarkdownParser, or another page with --file <path>, or tests/blocks.json
 // with --json. --bench <n> times MarkdownView building n blocks; --grab <png> saves the whole page and quits.
+// Embeds load from a local server; --file :/gallery/media.md shows each MediaFrame status.
 
-// Draws image embeds: three boxes joined by arrows.
-class DiagramProvider : public QQuickImageProvider {
-public:
-    DiagramProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
-    QImage requestImage(const QString &, QSize *size, const QSize &) override {
-        QImage image(720, 200, QImage::Format_RGB32);
-        image.fill(Qt::white);
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(Qt::black, 3));
-        for (int box = 0; box < 3; ++box) {
-            painter.drawRect(20 + box * 250, 50, 180, 100);
-            if (box < 2) painter.drawLine(200 + box * 250, 100, 270 + box * 250, 100);
-        }
-        *size = image.size();
-        return image;
+// Three boxes joined by arrows, as PNG.
+static QByteArray diagram() {
+    QImage image(720, 200, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(Qt::black, 3));
+    for (int box = 0; box < 3; ++box) {
+        painter.drawRect(20 + box * 250, 50, 180, 100);
+        if (box < 2) painter.drawLine(200 + box * 250, 100, 270 + box * 250, 100);
     }
-};
+    painter.end();
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return png;
+}
+
+// Answers /diagram.png, and /slow.png after 3 s, with png; else 404.
+static void serve(QTcpServer &server, const QByteArray &png) {
+    server.listen(QHostAddress::LocalHost);
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&server, png] {
+        QTcpSocket *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, png] {
+            const QByteArray path = socket->readAll().split(' ').value(1);
+            const QByteArray response =
+                path == "/diagram.png" || path == "/slow.png"
+                    ? "HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(png.size())
+                          + "\r\nConnection: close\r\n\r\n" + png
+                    : "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            QTimer::singleShot(path == "/slow.png" ? 3000 : 0, socket, [socket, response] {
+                socket->write(response);
+                socket->disconnectFromHost();
+            });
+        });
+    });
+}
 
 static QByteArray read(const QString &path) {
     QFile file(path);
@@ -103,8 +131,15 @@ int main(int argc, char **argv) {
         const qsizetype index = arguments.indexOf(name);
         return index >= 0 && index + 1 < arguments.size() ? arguments[index + 1] : QString();
     };
+    QTcpServer server;
+    serve(server, diagram());
+    HttpClient http(QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())));
+    QTemporaryDir cache;
+    const MediaSource identity = [](const QString &id) { return id; };
     QQmlApplicationEngine engine;
-    engine.addImageProvider("gallery", new DiagramProvider);
+    engine.addImageProvider("media", new MediaProvider(&http, identity, cache.filePath("media"), 64 << 20, 64 << 20));
+    engine.addImageProvider("offline",
+                            new MediaProvider(nullptr, identity, cache.filePath("offline"), 64 << 20, 64 << 20));
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);

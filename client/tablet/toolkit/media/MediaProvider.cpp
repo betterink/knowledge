@@ -89,13 +89,13 @@ QQuickImageResponse *MediaProvider::requestImageResponse(const QString &id, cons
 }
 
 void MediaProvider::load(MediaResponse *response) {
-    if (!m_db) return response->finish({}, "Media cache unavailable: " + m_dbError);
+    if (!m_db) return finish(response, {}, {MediaFailure::Error, "Media cache unavailable: " + m_dbError});
     m_db->exec("UPDATE media_cache SET last_used = ? WHERE id = ?", {++m_clock, response->id});
     if (const QImage *image = m_images.object(memoryKey(response->id, response->requested)))
-        return response->finish(*image, {});
+        return finish(response, *image, {});
     const auto rows = m_db->query("SELECT 1 FROM media_cache WHERE id = ?", {response->id});
     if (rows && !rows->isEmpty()) return decode(response);
-    if (!m_http) return response->finish({}, "Offline and not cached");
+    if (!m_http) return finish(response, {}, {MediaFailure::Offline, "Offline and not cached"});
     const auto [it, added] = m_fetches.try_emplace(response->id);
     it->second.waiters.append(response);
     if (!added) return;
@@ -108,6 +108,21 @@ void MediaProvider::cancel(MediaResponse *response) {
     if (it == m_fetches.end()) return;
     it->second.waiters.removeOne(response);
     if (it->second.waiters.isEmpty() && m_queue.removeOne(response->id)) m_fetches.erase(it);
+}
+
+// Every load ends here, so failureOf holds before Image sees the result.
+void MediaProvider::finish(MediaResponse *response, const QImage &image, const Failure &failure) {
+    {
+        const QMutexLocker lock(&m_failuresLock);
+        if (failure.kind == MediaFailure::None) m_failures.remove(response->id);
+        else m_failures.insert(response->id, failure.kind);
+    }
+    response->finish(image, failure.error);
+}
+
+MediaFailure::Kind MediaProvider::failureOf(const QString &id) const {
+    const QMutexLocker lock(&m_failuresLock);
+    return m_failures.value(id, MediaFailure::None);
 }
 
 void MediaProvider::pump() {
@@ -124,27 +139,28 @@ void MediaProvider::fetched(const QString &id, const HttpResponse &response) {
     m_fetches.at(id).request.release()->deleteLater(); // The reply's handler is still running.
     --m_running;
     pump();
-    if (!response.ok())
-        return settle(id, 0, response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error);
+    if (!response.error.isEmpty()) return settle(id, 0, {MediaFailure::Offline, response.error});
+    if (!response.ok()) return settle(id, 0, {MediaFailure::Error, QString("HTTP %1").arg(response.status)});
     m_pool.start([this, id, path = pathOf(id), body = response.body] {
         QSaveFile file(path);
         const bool written = file.open(QIODevice::WriteOnly) && file.write(body) == body.size() && file.commit();
-        const QString error = written ? QString() : file.errorString();
+        const Failure failure = written ? Failure() : Failure{MediaFailure::Error, file.errorString()};
         QMetaObject::invokeMethod(
-            this, [this, id, size = body.size(), error] { settle(id, size, error); }, Qt::QueuedConnection);
+            this, [this, id, size = body.size(), failure] { settle(id, size, failure); }, Qt::QueuedConnection);
     });
 }
 
-void MediaProvider::settle(const QString &id, qint64 size, const QString &error) {
-    if (error.isEmpty()
+void MediaProvider::settle(const QString &id, qint64 size, const Failure &failure) {
+    const bool saved = failure.kind == MediaFailure::None;
+    if (saved
         && !m_db->exec("INSERT OR REPLACE INTO media_cache(id, file, size, last_used) VALUES(?, ?, ?, ?)",
                        {id, fileOf(id), size, ++m_clock}))
         qWarning().noquote() << "Media cache write failed for" << id << m_db->lastError();
-    if (error.isEmpty()) evict();
+    if (saved) evict();
     const QList<MediaResponse *> waiters = m_fetches.extract(id).mapped().waiters;
     for (MediaResponse *response : waiters)
-        if (error.isEmpty()) decode(response);
-        else response->finish({}, error);
+        if (saved) decode(response);
+        else finish(response, {}, failure);
 }
 
 void MediaProvider::decode(MediaResponse *response) {
@@ -153,13 +169,13 @@ void MediaProvider::decode(MediaResponse *response) {
         QImageReader reader(path);
         if (reader.size().isValid()) reader.setScaledSize(fitted(reader.size(), requested));
         const QImage image = reader.read();
-        const QString error = image.isNull() ? reader.errorString() : QString();
+        const Failure failure = image.isNull() ? Failure{MediaFailure::Error, reader.errorString()} : Failure();
         QMetaObject::invokeMethod(
             this,
-            [this, response, id, requested, image, error] {
+            [this, response, id, requested, image, failure] {
                 if (image.isNull()) drop(id); // Unreadable bytes refetch next time.
                 else m_images.insert(memoryKey(id, requested), new QImage(image), image.sizeInBytes());
-                if (response) response->finish(image, error);
+                if (response) finish(response, image, failure);
             },
             Qt::QueuedConnection);
     });

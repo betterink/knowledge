@@ -1,3 +1,4 @@
+#include "InkDesign.h"
 #include "MediaProvider.h"
 #include <QtCore/QBuffer>
 #include <QtCore/QDeadlineTimer>
@@ -9,10 +10,13 @@
 #include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextureFactory>
 #include <functional>
 #include <vector>
+
+Q_IMPORT_QML_PLUGIN(Ink_MediaPlugin)
 
 // Runs the event loop until done() holds, or gives up after ms.
 static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
@@ -105,6 +109,7 @@ static Loaded load(MediaProvider &provider, const QString &id, const QSize &size
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
+    InkDesign::install(app);
     QTemporaryDir directory;
     const QByteArray wide = png(400, 200);
     const MediaSource source = [](const QString &id) { return "media/" + id; };
@@ -241,5 +246,82 @@ int main(int argc, char **argv) {
         }
     }
     qInfo() << "PASS: QML Image loads a scaled id; a 404 and an offline miss show Image.Error";
+
+    {
+        FakeServer server;
+        HttpClient http(server.url());
+        MediaProvider provider(&http, source, directory.filePath("failures"), plenty, plenty);
+        load(provider, "a");
+        if (provider.failureOf("a") != MediaFailure::Error) return 15;
+        server.bodies["/media/a"] = wide;
+        if (load(provider, "a").image.isNull() || provider.failureOf("a") != MediaFailure::None) return 16;
+        QTcpServer closed;
+        closed.listen(QHostAddress::LocalHost);
+        HttpClient refused(QUrl(QString("http://127.0.0.1:%1/").arg(closed.serverPort())));
+        closed.close();
+        MediaProvider unreachable(&refused, source, directory.filePath("refused"), plenty, plenty);
+        MediaProvider offline(nullptr, source, directory.filePath("failures-offline"), plenty, plenty);
+        load(unreachable, "a");
+        load(offline, "a");
+        if (unreachable.failureOf("a") != MediaFailure::Offline || offline.failureOf("a") != MediaFailure::Offline)
+            return 17;
+    }
+    qInfo() << "PASS: failureOf tells a 404 from a refused or absent server, and a later load clears it";
+
+    {
+        QQmlEngine engine;
+        auto *provider = new MediaProvider(nullptr, source, directory.filePath("status"), plenty, plenty);
+        engine.addImageProvider("offline", provider);
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\nimport Ink.Media\nImage {\n    source: \"image://offline/dir/a b#c\"\n"
+            "    readonly property int failure: status === Image.Error ? MediaStatus.failure(source) : -1\n}",
+            QUrl());
+        const std::unique_ptr<QObject> image(component.create());
+        if (!image || !waitUntil([&] { return image->property("failure").toInt() != -1; })
+            || provider->failureOf("dir/a b#c") != MediaFailure::Offline
+            || image->property("failure").toInt() != MediaFailure::Offline) {
+            qWarning() << component.errors();
+            return 18;
+        }
+    }
+    qInfo() << "PASS: MediaStatus finds what the provider recorded for an id with a slash, a space and a #";
+
+    {
+        FakeServer server, slow;
+        server.bodies["/media/a"] = wide;
+        slow.bodies["/media/a"] = wide;
+        slow.delayMs = 1000;
+        HttpClient http(server.url()), slowHttp(slow.url());
+        QQmlEngine engine;
+        engine.addImageProvider("media", new MediaProvider(&http, source, directory.filePath("frame"), plenty, plenty));
+        engine.addImageProvider("slow",
+                                new MediaProvider(&slowHttp, source, directory.filePath("frame-slow"), plenty, plenty));
+        engine.addImageProvider(
+            "offline", new MediaProvider(nullptr, source, directory.filePath("frame-offline"), plenty, plenty));
+        const auto frame = [&engine](const QString &url) {
+            QQmlComponent component(&engine);
+            component.setData("import Ink.Media\nMediaFrame { width: 200; mediaWidth: 400; mediaHeight: 200; source: \""
+                                  + url.toUtf8() + "\" }",
+                              QUrl());
+            return std::unique_ptr<QQuickItem>(qobject_cast<QQuickItem *>(component.create()));
+        };
+        const auto ready = frame("image://media/a"), missing = frame("image://media/missing"),
+                   offline = frame("image://offline/a"), loading = frame("image://slow/a"), unsupported = frame("");
+        const auto status = [](const std::unique_ptr<QQuickItem> &item) { return item->property("status").toString(); };
+        if (!waitUntil(
+                [&] { return status(ready) == "ready" && status(missing) == "error" && status(offline) == "offline"; })
+            || status(loading) != "loading" || status(unsupported) != "unsupported") {
+            qWarning() << status(ready) << status(missing) << status(offline) << status(loading) << status(unsupported);
+            return 19;
+        }
+        for (const auto *item : {ready.get(), missing.get(), offline.get(), loading.get(), unsupported.get()})
+            if (item->height() != 100 || item->implicitWidth() != 400) return 20;
+        if (!waitUntil([&] { return status(loading) == "ready"; }) || loading->height() != 100) return 21;
+        server.bodies["/media/missing"] = wide;
+        QMetaObject::invokeMethod(missing.get(), "retry");
+        if (!waitUntil([&] { return status(missing) == "ready"; }) || server.requests["/media/missing"] != 2) return 22;
+    }
+    qInfo() << "PASS: MediaFrame keeps its height through every status, and retry reloads a failed source";
     return 0;
 }
