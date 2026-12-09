@@ -21,6 +21,8 @@ dependencies {
     implementation("io.ktor:ktor-server-status-pages")
     implementation("io.ktor:ktor-server-di")
     implementation("io.ktor:ktor-server-sse")
+    implementation("io.ktor:ktor-server-partial-content")
+    implementation("io.ktor:ktor-server-conditional-headers")
     implementation("io.ktor:ktor-client-cio")
     implementation("io.ktor:ktor-serialization-kotlinx-json")
     implementation("ch.qos.logback:logback-classic:1.6.8")

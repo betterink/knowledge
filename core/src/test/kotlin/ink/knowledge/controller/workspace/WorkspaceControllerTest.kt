@@ -2,6 +2,7 @@ package ink.knowledge.controller.workspace
 
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -14,19 +15,23 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WorkspaceControllerTest {
-    private fun withVault(block: suspend ApplicationTestBuilder.() -> Unit) =
-        testApplication {
-            environment {
-                val vault = MapApplicationConfig("vault.root" to VaultFactory.create().toString())
-                config = ApplicationConfig("application.conf").mergeWith(vault)
-            }
-            block()
+    private fun withVault(
+        root: Path = VaultFactory.create(),
+        block: suspend ApplicationTestBuilder.() -> Unit,
+    ) = testApplication {
+        environment {
+            val vault = MapApplicationConfig("vault.root" to root.toString())
+            config = ApplicationConfig("application.conf").mergeWith(vault)
         }
+        block()
+    }
 
     @Test
     fun workspaceReturnsTree() =
@@ -51,14 +56,52 @@ class WorkspaceControllerTest {
         }
 
     @Test
-    fun fileReturnsContentWithHashEtag() =
+    fun fileReturnsContentWithIndexHashEtag() =
         withVault {
+            val manifest = Json.parseToJsonElement(client.get("/v1/manifest").bodyAsText()).jsonObject
+            val hash =
+                manifest["files"]!!
+                    .jsonObject["A/Same.md"]!!
+                    .jsonObject["hash"]!!
+                    .jsonPrimitive.content
             val response = client.get("/v1/files/A/Same.md")
             assertEquals(HttpStatusCode.OK, response.status)
             assertEquals("a", response.bodyAsText())
-            assertEquals("\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\"", response.headers[HttpHeaders.ETag])
+            assertEquals("\"$hash\"", response.headers[HttpHeaders.ETag])
             assertTrue(response.headers[HttpHeaders.ContentType]!!.startsWith("text/markdown"))
+            assertEquals("bytes", response.headers[HttpHeaders.AcceptRanges])
         }
+
+    @Test
+    fun fileRangeReturnsPartialContent() {
+        val root = VaultFactory.create()
+        withVault(root) {
+            val response = client.get("/v1/files/Home.md") { header(HttpHeaders.Range, "bytes=4-8") }
+            assertEquals(HttpStatusCode.PartialContent, response.status)
+            assertEquals("bytes 4-8/${Files.size(root.resolve("Home.md"))}", response.headers[HttpHeaders.ContentRange])
+            assertEquals("title", response.bodyAsText())
+        }
+    }
+
+    @Test
+    fun fileMatchingIfNoneMatchIs304() =
+        withVault {
+            val etag = client.get("/v1/files/A/Same.md").headers[HttpHeaders.ETag]!!
+            val response = client.get("/v1/files/A/Same.md") { header(HttpHeaders.IfNoneMatch, etag) }
+            assertEquals(HttpStatusCode.NotModified, response.status)
+            assertEquals("", response.bodyAsText())
+            val stale = client.get("/v1/files/A/Same.md") { header(HttpHeaders.IfNoneMatch, "\"stale\"") }
+            assertEquals(HttpStatusCode.OK, stale.status)
+        }
+
+    @Test
+    fun unindexedFileIs404() {
+        val root = VaultFactory.create()
+        Files.createSymbolicLink(root.resolve("Alias.md"), Path.of("A/Same.md"))
+        withVault(root) {
+            assertEquals(HttpStatusCode.NotFound, client.get("/v1/files/Alias.md").status)
+        }
+    }
 
     @Test
     fun missingFileIs404() =

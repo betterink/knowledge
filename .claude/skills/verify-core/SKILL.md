@@ -1,6 +1,6 @@
 ---
 name: verify-core
-description: Launch and drive the knowledge core Ktor HTTP service (core/) against a disposable seeded Obsidian vault, and capture HTTP evidence. Use to prove behavior of /health, /v1/workspace (tree, titles, folder notes, links), /v1/manifest (live index, file hashes), /v1/events (change stream) or /v1/files (bytes, ETag, path policy) after a change in core/.
+description: Launch and drive the knowledge core Ktor HTTP service (core/) against a disposable seeded Obsidian vault, and capture HTTP evidence. Use to prove behavior of /health, /v1/workspace (tree, titles, folder notes, links), /v1/manifest (live index, file hashes), /v1/events (change stream) or /v1/files (bytes, ETag, Range, path policy) after a change in core/.
 ---
 
 # Verify core
@@ -36,16 +36,16 @@ Read-only. Passes only if the stored pid is alive, it owns the stored port, `/he
 ## Drive
 
 ```sh
-.claude/skills/verify-core/verify.sh req <label> <path>
+.claude/skills/verify-core/verify.sh req <label> <path> [curl args]
 ```
 
-Sends `GET http://127.0.0.1:<port><path>` with `curl --path-as-is` and prints `<status> <body-file>`. Routes are in `core/src/main/kotlin/ink/knowledge/Application.kt` and `controller/workspace/WorkspaceController.kt`:
+Sends `GET http://127.0.0.1:<port><path>` with `curl --path-as-is` and prints `<status> <body-file>`. Extra arguments go to curl, for example `-H 'Range: bytes=0-9'`. Routes are in `core/src/main/kotlin/ink/knowledge/Application.kt` and `controller/workspace/WorkspaceController.kt`:
 
 1. `GET /health` returns `ok`.
 2. `GET /v1/workspace` returns the vault tree as JSON. Nodes carry a `kind` discriminator: `folder`, `page`, `diagram`, `base`, `attachment`.
 3. `GET /v1/manifest` returns the live vault index as JSON: `revision`, `folders` (sorted paths) and `files` (path to `{hash, size, modified}`).
 4. `GET /v1/events` is a server-sent event stream: one `ready` event carrying the current revision, then `change` events with consecutive revisions carrying `upserted`, `removed` and `folders`. A slow subscriber can miss changes past a 64-event buffer; on a revision gap, reload `/v1/manifest` or `/v1/workspace`. Drive it with `curl -sN` in the background, edit `$(cat "$VERIFY_RUN/root")`, then read the saved stream.
-5. `GET /v1/files/{path...}` returns raw bytes with `ETag: "<sha256>"` and a `Content-Type` from `FileFormat`.
+5. `GET /v1/files/{path...}` streams an indexed file's raw bytes with `ETag: "<sha256>"` from the index and a `Content-Type` from `FileFormat`. It honours `Range` and `If-None-Match`.
 
 Assert with `jq` on the saved body, for example:
 
