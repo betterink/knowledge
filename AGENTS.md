@@ -10,7 +10,16 @@ A PR stays inside one domain. A change that crosses domains ships as stacked PRs
 2. **Core vault service**: indexing, file serving, path policy, events in `core/`.
 3. **Tablet feature**: one `client/tablet/app/<feature>/` (screens and stores together).
 4. **Tablet toolkit**: one module under `client/tablet/toolkit/`.
-5. **Tooling**: `tools/`, `justfile`, `compose.yaml`, `.claude/skills/`.
+5. **Tooling**: `tools/`, `justfile`, `compose.yaml`, `.claude/skills/`, `core/lint-rules/`.
+
+## Kotlin style (`core/`)
+
+ktlint enforces `knowledge:no-for-loop` and `knowledge:no-local-var` (`core/lint-rules/`). Fix new violations; never add them to `core/ktlint-baseline.xml`.
+
+1. Iterate with collection operations: `forEach`, `map`, `filter`, `any`, `fold`, `associate`.
+2. Prefer expressions over statements: `?.let`, `also`, `apply`, `run`, `takeIf`, `when`.
+3. Build objects with `apply`; add side effects with `also`; transform nullables with `?.let`.
+4. Prefer `val` and read-only collections. Keep mutable state private to the class that owns it.
 
 ## Verification evidence
 

@@ -30,7 +30,10 @@ dependencies {
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))
+    ktlintRuleset(project(":lint-rules"))
 }
+
+ktlint { baseline.set(file("ktlint-baseline.xml")) }
 
 val clientModels = layout.projectDirectory.dir("../client/tablet/api")
 
