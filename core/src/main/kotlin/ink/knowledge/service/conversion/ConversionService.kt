@@ -25,6 +25,7 @@ class ConversionService(
     private val latestRevisions = mutableMapOf<Pair<String, String>, Long>()
 
     fun submit(request: ConversionRequest): ConversionJob {
+        // Find job if exists and return snapshot
         synchronized(lock) { existingJob(request)?.let { return snapshot(it) } }
         val sources = validateConversion(request, files::read)
 
