@@ -49,7 +49,9 @@ internal class SourceBlocks(
             val content =
                 if (node is Code) {
                     val ticks = markdown.substring(outer.start, outer.end).takeWhile { it == '`' }.length
-                    Span(outer.start + ticks, outer.end - ticks)
+                    val inner = markdown.substring(outer.start + ticks, outer.end - ticks)
+                    val pad = if (inner.length > 1 && inner.first() == ' ' && inner.last() == ' ' && inner.isNotBlank()) 1 else 0
+                    Span(outer.start + ticks + pad, outer.end - ticks - pad)
                 } else {
                     node.children().mapNotNull { it.span() }.toList().takeIf { it.isNotEmpty() }?.let {
                         Span(

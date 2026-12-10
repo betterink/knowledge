@@ -38,6 +38,7 @@ class ProposalCompilerTest {
             "**big «Friday»**" to "**big**",
             "see [«docs»](u) now" to "see now",
             "run `«x»` now" to "run now",
+            "run ` «x» ` now" to "run now",
             "a\n\n«middle text»\n\nc\n" to "a\n\nc\n",
             "- one\n- [ ] «two»\n- three\n" to "- one\n- three\n",
             "1. «first»\n2. second\n" to "2. second\n",
