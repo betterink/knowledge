@@ -5,7 +5,7 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include <memory>
 
-Q_IMPORT_QML_PLUGIN(Ink_InkPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
@@ -13,7 +13,7 @@ int main(int argc, char **argv) {
     QQmlComponent component(&engine);
     component.setData(R"qml(
         import QtQml
-        import Ink.Ink
+        import Ink.Strokes
 
         QtObject {
             id: test
