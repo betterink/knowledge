@@ -61,6 +61,8 @@ class ProposalCompilerTest {
             "one «two» three‸" to "one three two",
             "«two» one‸, three" to "one two, three",
             "‸- a\n«- b\n»" to "- b\n- a\n",
+            "Fr«id»ay later‸" to "later Friday",
+            "‸a **«b»** c" to "**b** a c",
         )
 
     @Test

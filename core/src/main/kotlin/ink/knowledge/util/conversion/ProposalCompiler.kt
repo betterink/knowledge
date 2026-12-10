@@ -34,8 +34,9 @@ private fun TargetCandidate.moveTo(
 ): List<Splice> {
     val delete = blocks.cleanDelete(start, end)
     require(gap < delete.start || gap > delete.end) { "Move destination must lie outside candidate $id and its cleanup" }
-    val lead = " ".takeIf { blocks.markdown.isWordBefore(gap) && !markdown.first().isWhitespace() }.orEmpty()
-    val trail = " ".takeIf { blocks.markdown.isWordAt(gap) && !markdown.last().isWhitespace() }.orEmpty()
-    val insert = Splice(gap, gap, lead + markdown + trail)
+    val payload = blocks.snap(start, end).let { (from, to) -> blocks.markdown.substring(from, to) }
+    val lead = " ".takeIf { blocks.markdown.isWordBefore(gap) && !payload.first().isWhitespace() }.orEmpty()
+    val trail = " ".takeIf { blocks.markdown.isWordAt(gap) && !payload.last().isWhitespace() }.orEmpty()
+    val insert = Splice(gap, gap, lead + payload + trail)
     return if (gap < delete.start) listOf(insert, delete) else listOf(delete, insert)
 }

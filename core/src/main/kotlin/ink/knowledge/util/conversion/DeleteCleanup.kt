@@ -9,14 +9,19 @@ internal fun SourceBlocks.cleanDelete(
     start: Int,
     end: Int,
 ): Splice {
-    val words = markdown.wordStart(start) to markdown.wordEnd(end)
-    val (from, to) =
-        markup.sortedBy { it.end - it.start }.fold(words) { (s, e), frame ->
-            if (s <= frame.contentStart && frame.contentEnd <= e) minOf(s, frame.start) to maxOf(e, frame.end) else s to e
-        }
+    val (from, to) = snap(start, end)
     val through = if (leadsContent(from)) to + markdown.substring(to).takeWhile { it in CLOSING_PUNCTUATION }.length else to
     return wholeLines(from, through) ?: spacing(from, through)
 }
+
+/** Widens [start, end) to whole words and the markup it empties. */
+internal fun SourceBlocks.snap(
+    start: Int,
+    end: Int,
+): Pair<Int, Int> =
+    markup.sortedBy { it.end - it.start }.fold(markdown.wordStart(start) to markdown.wordEnd(end)) { (s, e), frame ->
+        if (s <= frame.contentStart && frame.contentEnd <= e) minOf(s, frame.start) to maxOf(e, frame.end) else s to e
+    }
 
 /** Whole lines of the units whose content the range covers, plus one surplus blank line. */
 private fun SourceBlocks.wholeLines(
