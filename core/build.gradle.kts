@@ -29,6 +29,7 @@ dependencies {
     implementation("com.charleskorn.kaml:kaml:0.79.0")
     implementation("org.commonmark:commonmark:0.33.0")
     implementation("org.commonmark:commonmark-ext-task-list-items:0.33.0")
+    implementation("com.anthropic:anthropic-java:3.16.0")
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))
@@ -47,5 +48,6 @@ tasks.register<JavaExec>("generateClientModels") {
 
 tasks.test {
     systemProperty("clientModels", clientModels.asFile.path)
-    listOf("API_KEY", "MODEL_OCR", "MODEL_CLASSIFICATION", "MODEL_MULTIMODAL").forEach { environment("OPENROUTER_$it", "test") }
+    environment("OPENROUTER_API_KEY", "test")
+    listOf("OCR", "CLASSIFICATION", "MULTIMODAL").forEach { environment("AI_${it}_MODEL", "test") }
 }
