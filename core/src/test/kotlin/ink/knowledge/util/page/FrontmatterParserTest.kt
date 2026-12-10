@@ -67,6 +67,15 @@ class FrontmatterParserTest {
     }
 
     @Test
+    fun bodyStartsAfterClosingFence() {
+        val text = "---\r\nstatus: Done\r\n---\r\n# Body"
+        assertEquals(text.indexOf("# Body"), FrontmatterParser.bodyStart(text))
+        assertEquals(7, FrontmatterParser.bodyStart("---\n---"))
+        assertEquals(0, FrontmatterParser.bodyStart("---\nstatus: never closed\n"))
+        assertEquals(0, FrontmatterParser.bodyStart("# Title\n---\nstatus: x\n---\n"))
+    }
+
+    @Test
     fun outOfRangeNumberIsText() {
         assertEquals(
             mapOf("amount" to TextValue("1e309"), "ratio" to NumberValue(1.5)),

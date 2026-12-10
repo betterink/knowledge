@@ -10,6 +10,8 @@ import ink.knowledge.models.workspace.node.Unreadable
 import ink.knowledge.models.workspace.node.Video
 import org.apache.pdfbox.Loader
 import org.slf4j.LoggerFactory
+import org.w3c.dom.Element
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
@@ -17,6 +19,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import javax.imageio.ImageReader
+import javax.xml.stream.XMLInputFactory
+import javax.xml.stream.XMLStreamConstants
 import kotlin.math.roundToInt
 
 private val log = LoggerFactory.getLogger(MediaReader::class.java)
@@ -33,7 +37,11 @@ private typealias Header = FileChannel.(offset: Long, end: Long) -> Span
 
 /** Attachment metadata read from file headers. */
 object MediaReader {
-    private val svgRoot = Regex("""<svg\b[^>]*>""")
+    private val xml =
+        XMLInputFactory.newDefaultFactory().apply {
+            setProperty(XMLInputFactory.SUPPORT_DTD, false)
+            setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
+        }
     private val pixels = Regex("""\s*(\d*\.?\d+)\s*(px)?\s*""")
     private val separators = Regex("""[\s,]+""")
 
@@ -45,9 +53,9 @@ object MediaReader {
         try {
             when (format) {
                 FileFormat.IMAGE_PNG, FileFormat.IMAGE_JPG -> raster(file) { Image(it.getWidth(0), it.getHeight(0)) }
-                FileFormat.IMAGE_GIF -> raster(file) { Animation(it.getWidth(0), it.getHeight(0), it.getNumImages(true)) }
+                FileFormat.IMAGE_GIF -> raster(file, ::animation)
                 FileFormat.IMAGE_WEBP -> webp(ByteBuffer.wrap(Files.newInputStream(file).use { it.readNBytes(30) }))
-                FileFormat.IMAGE_SVG -> svg(Files.readAllBytes(file).decodeToString())
+                FileFormat.IMAGE_SVG -> Files.newInputStream(file).use(::svg)
                 FileFormat.PDF -> Loader.loadPDF(file.toFile()).use { Document(it.numberOfPages) }
                 FileFormat.VIDEO_MP4, FileFormat.VIDEO_MOV -> FileChannel.open(file).use(::isoMedia)
                 FileFormat.VIDEO_WEBM -> FileChannel.open(file).use(::matroska)
@@ -73,6 +81,20 @@ object MediaReader {
             }
         }
 
+    /** Logical screen size, which frames may not fill. */
+    private fun animation(reader: ImageReader): AttachmentMetadata =
+        (reader.streamMetadata.getAsTree("javax_imageio_gif_stream_1.0") as Element)
+            .getElementsByTagName("LogicalScreenDescriptor")
+            .item(0)
+            .let { it as Element }
+            .let {
+                Animation(
+                    it.getAttribute("logicalScreenWidth").toInt(),
+                    it.getAttribute("logicalScreenHeight").toInt(),
+                    reader.getNumImages(true),
+                )
+            }
+
     /** First RIFF chunk: VP8 frame header, VP8L packed size, or VP8X canvas size. */
     private fun webp(header: ByteBuffer): AttachmentMetadata =
         header.order(ByteOrder.LITTLE_ENDIAN).let {
@@ -85,18 +107,25 @@ object MediaReader {
         }
 
     /** Root width and height when unitless or px, else the viewBox size. */
-    private fun svg(text: String): AttachmentMetadata {
-        val root = svgRoot.find(text)?.value ?: return Unreadable
-        val size = listOf("width", "height").mapNotNull { attribute(root, it)?.let(pixels::matchEntire)?.groupValues?.get(1) }
+    private fun svg(input: InputStream): AttachmentMetadata {
+        val root = xml.createXMLStreamReader(input).apply { generateSequence { next() }.first { it == XMLStreamConstants.START_ELEMENT } }
+        if (root.localName != "svg") return Unreadable
+        val size =
+            listOf("width", "height").mapNotNull {
+                root
+                    .getAttributeValue(null, it)
+                    ?.let(pixels::matchEntire)
+                    ?.groupValues
+                    ?.get(1)
+            }
         val (width, height) =
-            size.takeIf { it.size == 2 } ?: attribute(root, "viewBox")?.trim()?.split(separators)?.drop(2) ?: return Unreadable
+            size.takeIf { it.size == 2 } ?: root
+                .getAttributeValue(null, "viewBox")
+                ?.trim()
+                ?.split(separators)
+                ?.drop(2) ?: return Unreadable
         return Image(width.toDouble().roundToInt(), height.toDouble().roundToInt())
     }
-
-    private fun attribute(
-        tag: String,
-        name: String,
-    ): String? = Regex("""\s$name\s*=\s*["']([^"']*)["']""").find(tag)?.groupValues?.get(1)
 
     /** MP4 and MOV: the video track's tkhd size and stsz sample count. */
     private fun isoMedia(channel: FileChannel): Video {

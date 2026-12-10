@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Ink.Design
 import Ink.Markdown
-import Ink.State
+import Ink.Strokes
 
 Item {
     id: ink
@@ -13,10 +13,8 @@ Item {
     required property string source
     required property string sourceHash
 
-    required property StateStore fileState
-    readonly property var operations: fileState.snapshot.operations ?? []
+    required property InkStore inkStore
     property string captureId
-    property double captureOriginMs
     property var samples: []
     property var selection: []
     readonly property int tool: workarea.tool
@@ -30,16 +28,8 @@ Item {
         }
         return bounds
     }
-    readonly property var strokes: {
-        const erased = new Set()
-        for (const operation of ink.operations) {
-            if (operation.kind === "erase")
-                operation.erasedStrokeIds.forEach(id => erased.add(id))
-        }
-        return ink.operations.filter(operation => operation.kind === "stroke"
-                                   && operation.sourceHash === ink.sourceHash
-                                   && operation.layout === ink.layout && !erased.has(operation.id))
-    }
+    readonly property var strokes: inkStore.strokes.filter(stroke => stroke.sourceHash === ink.sourceHash
+                                                          && stroke.layout === ink.layout)
 
     function resetOverlay() {
         input.cancelCapture()
@@ -169,35 +159,26 @@ Item {
         const points = ink.samples
         if (points.length === 0)
             return
-        const erasing = ink.tool === WorkareaState.Tool.Eraser
-        const selecting = ink.tool === WorkareaState.Tool.Select
-        if (selecting && points.length < 3)
-            return
-        const operations = ink.operations
-        const operation = {
-            id: ink.captureId,
-            kind: erasing ? "erase" : selecting ? "selection" : "stroke",
-            path: ink.path,
-            sourceHash: ink.sourceHash,
-            layout: ink.layout,
-            points: points,
-            blocks: erasing ? [] : ink.blockTargets(points, selecting)
-        }
-        if (erasing) {
-            operation.erasedStrokeIds = ink.strokes
+        if (ink.tool === WorkareaState.Tool.Eraser) {
+            ink.inkStore.erase(ink.strokes
                 .filter(stroke => ink.strokePaths(stroke).some(path => ink.hits(points, path)))
-                .map(stroke => stroke.id)
-            if (operation.erasedStrokeIds.length === 0)
-                return
-        } else if (selecting) {
-            ink.selection = operation.blocks
-            if (operation.blocks.length === 0)
-                return
+                .map(stroke => stroke.id))
+        } else if (ink.tool === WorkareaState.Tool.Select) {
+            if (points.length >= 3)
+                ink.selection = ink.blockTargets(points, true)
         } else {
             const bounds = ink.blockBounds
-            operation.anchors = points.map(point => ink.anchorPoint(point, bounds))
+            // One group per stroke until strokes are clustered.
+            ink.inkStore.draw({
+                id: ink.captureId,
+                path: ink.path,
+                sourceHash: ink.sourceHash,
+                layout: ink.layout,
+                points: points,
+                blocks: ink.blockTargets(points, false),
+                anchors: points.map(point => ink.anchorPoint(point, bounds))
+            }, Uuid.create())
         }
-        ink.fileState.replace({ originMs: ink.captureOriginMs, operations: operations.concat(operation) })
     }
 
     function viewportMoved() {
@@ -263,11 +244,11 @@ Item {
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
             ink.captureId = strokeId
-            ink.captureOriginMs = ink.fileState.snapshot.originMs ?? timestampMs
+            ink.inkStore.startClock(timestampMs)
         }
         onSampleCaptured: (position, pressure, timestampMs) => {
             const point = ink.mapToItem(ink.view.contentItem, position.x, position.y)
-            ink.samples.push({ x: point.x, y: point.y, pressure: pressure, elapsedMs: timestampMs - ink.captureOriginMs })
+            ink.samples.push({ x: point.x, y: point.y, pressure: pressure, elapsedMs: timestampMs - ink.inkStore.originMs })
             canvas.requestPaint()
         }
         onStrokeCaptured: ink.finish()
