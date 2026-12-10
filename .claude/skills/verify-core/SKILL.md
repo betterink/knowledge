@@ -19,9 +19,25 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 2. Creates `$TMPDIR/verify-core/<run-id>/` with `instance/` (vault, server log) and `evidence/`.
 3. Seeds `instance/vault-<run-id>/` with the fixture described in [features/README.md](features/README.md).
 4. Starts the server on a free port with `PORT` and `VAULT_ROOT` set, and stores `pid`, `port` and `vault` in the run dir.
-5. Ready means `/health` returns `ok`. It prints the run dir only when ready, or exits non-zero with the server log.
+5. Ready means `/health` returns `ok`. It prints the run dir only when ready. On failure it prints the server log, removes the run dir and exits non-zero, so a failed launch needs no `stop`.
 
-`launch <vault>` serves that folder instead of seeding one; `stop` never deletes it.
+`launch <vault>` serves that folder instead of seeding one. The folder must contain `.obsidian/`. `stop` deletes it only when `verify.sh vault` created it.
+
+AI settings (`AI_<ROLE>_MODEL`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`) are optional and passed through from the caller's environment. Without them the server starts and AI calls fail with 503. Never read `.env` for keys.
+
+## Mock vaults
+
+Build a vault holding exactly the files a check needs, such as a corrupt PNG or an SVG with a comment before its root:
+
+```sh
+vault="$(.claude/skills/verify-core/verify.sh vault)"   # empty vault with .obsidian/
+mkdir -p "$vault/Media" && printf '<svg width="100" height="80"></svg>' > "$vault/Media/sized.svg"
+export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch "$vault")"
+```
+
+1. Write every file before `launch`, so the startup index includes it. Files written later arrive through the watcher; assert on `/v1/events` before trusting them.
+2. Generate binary fixtures with a script, and keep that script in your scratch folder, not in the vault.
+3. `just demo "$vault"` previews the same vault in the tablet window.
 
 Each launch gets its own port and vault, so parallel runs are safe. Never drive port 8080 or a server this run did not start.
 
