@@ -9,6 +9,7 @@ import ink.knowledge.models.workspace.node.Plain
 import ink.knowledge.models.workspace.node.Unreadable
 import org.apache.pdfbox.Loader
 import org.slf4j.LoggerFactory
+import org.w3c.dom.Element
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -33,7 +34,7 @@ object MediaReader {
         try {
             when (format) {
                 FileFormat.IMAGE_PNG, FileFormat.IMAGE_JPG -> raster(file) { Image(it.getWidth(0), it.getHeight(0)) }
-                FileFormat.IMAGE_GIF -> raster(file) { Animation(it.getWidth(0), it.getHeight(0), it.getNumImages(true)) }
+                FileFormat.IMAGE_GIF -> raster(file, ::animation)
                 FileFormat.IMAGE_WEBP -> webp(ByteBuffer.wrap(Files.newInputStream(file).use { it.readNBytes(30) }))
                 FileFormat.IMAGE_SVG -> svg(Files.readAllBytes(file).decodeToString())
                 FileFormat.PDF -> Loader.loadPDF(file.toFile()).use { Document(it.numberOfPages) }
@@ -59,6 +60,20 @@ object MediaReader {
                 reader.dispose()
             }
         }
+
+    /** Logical screen size, which frames may not fill. */
+    private fun animation(reader: ImageReader): AttachmentMetadata =
+        (reader.streamMetadata.getAsTree("javax_imageio_gif_stream_1.0") as Element)
+            .getElementsByTagName("LogicalScreenDescriptor")
+            .item(0)
+            .let { it as Element }
+            .let {
+                Animation(
+                    it.getAttribute("logicalScreenWidth").toInt(),
+                    it.getAttribute("logicalScreenHeight").toInt(),
+                    reader.getNumImages(true),
+                )
+            }
 
     /** First RIFF chunk: VP8 frame header, VP8L packed size, or VP8X canvas size. */
     private fun webp(header: ByteBuffer): AttachmentMetadata =

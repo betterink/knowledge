@@ -28,6 +28,11 @@ class MediaReaderTest {
     }
 
     @Test
+    fun gifReportsCanvasNotFirstFrame() {
+        assertEquals(Animation(100, 80, 1), read(FileFormat.IMAGE_GIF, MediaFactory.offsetGif()))
+    }
+
+    @Test
     fun webpReportsSizeFromEachChunkKind() {
         val extended = byteArrayOf(0x10, 0, 0, 0) + le(70000 - 1, 3) + le(3 - 1, 3)
         assertEquals(Image(70000, 3), read(FileFormat.IMAGE_WEBP, webp("VP8X", extended)))
