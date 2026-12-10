@@ -3,6 +3,8 @@ package ink.knowledge.configuration.core
 import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.service.ai.AiService
+import ink.knowledge.service.ai.AnthropicService
+import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
@@ -27,7 +29,19 @@ fun Application.configureDependencies() {
         provide(::FileService)
         provide(::ConversionService)
         provide(::WorkspaceService)
-        provide<AiService> { AiService(ai, CIO.create { requestTimeout = 120_000 }) }
+        provide<OpenRouterService> { OpenRouterService(ai.openrouter, CIO.create { requestTimeout = 120_000 }) }
+        provide<AnthropicService> { AnthropicService(ai.anthropic) }
+        provide<AiService> {
+            AiService(
+                ai,
+                ai.providers.associateWith {
+                    when (it) {
+                        AiProperties.Provider.OPENROUTER -> resolve<OpenRouterService>()
+                        AiProperties.Provider.ANTHROPIC -> resolve<AnthropicService>()
+                    }
+                },
+            )
+        }
 
         provide<VaultStateService> {
             val started = TimeSource.Monotonic.markNow()
