@@ -52,6 +52,7 @@ class ProposalCompilerTest {
             "- a\r\n  «b»\r\n- c\r\n" to "- a\r\n- c\r\n",
             "- «word», b" to "- b",
             "- «word».\n- next\n" to "- next\n",
+            "- «parent»\n  - child\n" to "- \n  - child\n",
         )
 
     /** «» marks the moved range and ‸ its gap; the second column is the note after the move. */
