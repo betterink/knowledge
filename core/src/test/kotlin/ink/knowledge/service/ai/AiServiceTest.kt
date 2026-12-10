@@ -39,11 +39,12 @@ class AiServiceTest {
         classification: AiProperties.Provider = AiProperties.Provider.OPENROUTER,
         multimodal: AiProperties.Provider = AiProperties.Provider.ANTHROPIC,
         anthropicKey: String = "key",
+        ocrModel: String = "ocr-model",
     ) = AiProperties(
         AiProperties.OpenRouter("https://openrouter.test", "key"),
         AiProperties.Anthropic("https://anthropic.test", anthropicKey),
         AiProperties.Roles(
-            AiProperties.Route(AiProperties.Provider.OPENROUTER, "ocr-model"),
+            AiProperties.Route(AiProperties.Provider.OPENROUTER, ocrModel),
             AiProperties.Route(classification, "cls-model"),
             AiProperties.Route(multimodal, "mm-model"),
         ),
@@ -113,9 +114,13 @@ class AiServiceTest {
         }
 
     @Test
-    fun propertiesRequireKeyForEveryRoutedProvider() {
-        val error = assertFailsWith<IllegalArgumentException> { properties(anthropicKey = "") }
-        assertEquals("A model role uses provider ANTHROPIC; set ANTHROPIC_API_KEY", error.message)
-        properties(multimodal = AiProperties.Provider.OPENROUTER, anthropicKey = "")
-    }
+    fun unconfiguredRoleFailsWith503NamingItsEnvVar() =
+        runTest {
+            val backend = FakeBackend("x")
+            val ai = AiService(properties(anthropicKey = ""), mapOf(AiProperties.Provider.OPENROUTER to backend))
+            val error = assertFailsWith<AiException> { ai.complete(ModelRole.MULTIMODAL, prompt) }
+            assertEquals(503 to "AI role MULTIMODAL is not configured; set ANTHROPIC_API_KEY", error.status to error.message)
+            assertEquals("x", ai.complete(ModelRole.CLASSIFICATION, prompt))
+            assertEquals("AI_OCR_MODEL", properties(ocrModel = "").unset(ModelRole.OCR))
+        }
 }

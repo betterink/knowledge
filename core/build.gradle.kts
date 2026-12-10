@@ -48,6 +48,4 @@ tasks.register<JavaExec>("generateClientModels") {
 
 tasks.test {
     systemProperty("clientModels", clientModels.asFile.path)
-    environment("OPENROUTER_API_KEY", "test")
-    listOf("OCR", "CLASSIFICATION", "MULTIMODAL").forEach { environment("AI_${it}_MODEL", "test") }
 }
