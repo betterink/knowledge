@@ -61,7 +61,7 @@ internal class SourceBlocks(
             content?.let { Framed(outer.start, outer.end, it.start, it.end) }
         }
 
-    /** Headings, paragraphs and single-paragraph list items: blocks a deletion removes as whole lines. */
+    /** Headings, paragraphs, single-paragraph list items and paragraph lines without a bullet: removed as whole lines. */
     val units: List<Framed> =
         nodes.mapNotNull { node ->
             val content =
@@ -72,7 +72,11 @@ internal class SourceBlocks(
                 }
             val lines = content?.let(contentLines::get)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             node.span()?.let { Framed(it.start, it.end, lines.first().start, lines.last().end) }
-        }
+        } +
+            contentLines
+                .filterKeys { it is Paragraph }
+                .flatMap { (node, lines) -> lines.drop(if (node.parent is ListItem && node.previous !is Block) 1 else 0) }
+                .map { Framed(it.start, it.end, it.start, it.end) }
 
     /** Offsets where the inline content of a line or a markup starts. */
     val contentStarts: Set<Int> = (contentLines.values.flatten().map { it.start } + markup.map { it.contentStart }).toSet()

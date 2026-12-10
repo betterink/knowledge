@@ -47,6 +47,9 @@ class ProposalCompilerTest {
             "- [x] Review «😀» notes  \r\n- next\r\n" to "- [x] Review notes  \r\n- next\r\n",
             "Review 😀 «notes»  \r\nnext\r\n" to "Review 😀  \r\nnext\r\n",
             "---\r\nt: x\r\n---\r\n«first»\r\n\r\nsecond\r\n" to "---\r\nt: x\r\n---\r\nsecond\r\n",
+            "a b\n«c d»\ne f" to "a b\ne f",
+            "«a b»\nc d\n" to "c d\n",
+            "- a\r\n  «b»\r\n- c\r\n" to "- a\r\n- c\r\n",
         )
 
     /** «» marks the moved range and ‸ its gap; the second column is the note after the move. */
