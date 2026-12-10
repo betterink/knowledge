@@ -20,6 +20,7 @@ ktlint enforces `knowledge:no-for-loop` and `knowledge:no-local-var` (`core/lint
 2. Prefer expressions over statements: `?.let`, `also`, `apply`, `run`, `takeIf`, `when`.
 3. Build objects with `apply`; add side effects with `also`; transform nullables with `?.let`.
 4. Prefer `val` and read-only collections. Keep mutable state private to the class that owns it.
+5. Avoid regex in business logic. Read Markdown structure from commonmark nodes and source spans; otherwise use `String`/`Char` operations.
 
 ## Verification evidence
 
