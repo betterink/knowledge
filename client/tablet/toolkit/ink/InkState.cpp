@@ -1,20 +1,20 @@
-#include "NoteInk.h"
+#include "InkState.h"
 #include <algorithm>
 
 namespace {
 
-bool hasStrokes(const NoteInk &ink, const GroupId &group) {
+bool hasStrokes(const InkState &ink, const GroupId &group) {
     return std::any_of(ink.strokes.begin(), ink.strokes.end(),
                        [&](const auto &entry) { return entry.second.groupId == group; });
 }
 
-void dropSubmission(NoteInk &ink, const GroupId &group) {
+void dropSubmission(InkState &ink, const GroupId &group) {
     const auto queued = [&](const Submission &submission) { return submission.groupId == group; };
     ink.outbox.erase(std::remove_if(ink.outbox.begin(), ink.outbox.end(), queued), ink.outbox.end());
 }
 
 // The outbox holds exactly the Queued groups.
-void setPhase(NoteInk &ink, Change &change, Phase phase) {
+void setPhase(InkState &ink, Change &change, Phase phase) {
     dropSubmission(ink, change.id);
     if (const auto *queued = std::get_if<Queued>(&phase))
         ink.outbox.push_back({queued->submissionId, change.id, change.revision});
@@ -22,13 +22,13 @@ void setPhase(NoteInk &ink, Change &change, Phase phase) {
 }
 
 // LocalOnly and Stale ink keep their phase when edited.
-void edit(NoteInk &ink, Change &change) {
+void edit(InkState &ink, Change &change) {
     ++change.revision;
     if (!std::holds_alternative<LocalOnly>(change.phase) && !std::holds_alternative<Stale>(change.phase))
         setPhase(ink, change, Drafting{});
 }
 
-void removeStrokes(NoteInk &ink, const StrokeIds &ids) {
+void removeStrokes(InkState &ink, const StrokeIds &ids) {
     std::set<GroupId> touched;
     for (const StrokeId &id : ids) {
         const auto stroke = ink.strokes.find(id);
@@ -46,12 +46,12 @@ void removeStrokes(NoteInk &ink, const StrokeIds &ids) {
     }
 }
 
-Change *current(NoteInk &ink, const GroupId &group, int revision) {
+Change *current(InkState &ink, const GroupId &group, int revision) {
     const auto change = ink.groups.find(group);
     return change != ink.groups.end() && change->second.revision == revision ? &change->second : nullptr;
 }
 
-void apply(NoteInk &ink, const Draw &draw) {
+void apply(InkState &ink, const Draw &draw) {
     const InkStroke &stroke = draw.stroke;
     if (!ink.strokes.emplace(stroke.id, stroke).second) return;
     if (const auto group = ink.groups.find(stroke.groupId); group != ink.groups.end()) return edit(ink, group->second);
@@ -59,18 +59,18 @@ void apply(NoteInk &ink, const Draw &draw) {
     ink.groups.emplace(stroke.groupId, Change{stroke.groupId, 1, phase});
 }
 
-void apply(NoteInk &ink, const Erase &erase) { removeStrokes(ink, erase.strokeIds); }
+void apply(InkState &ink, const Erase &erase) { removeStrokes(ink, erase.strokeIds); }
 
-void apply(NoteInk &ink, const StartClock &start) {
+void apply(InkState &ink, const StartClock &start) {
     if (!ink.originMs) ink.originMs = start.ms;
 }
 
-void apply(NoteInk &ink, const Queue &queue) {
+void apply(InkState &ink, const Queue &queue) {
     Change *change = current(ink, queue.groupId, queue.revision);
     if (change && std::holds_alternative<Drafting>(change->phase)) setPhase(ink, *change, Queued{queue.submissionId});
 }
 
-void apply(NoteInk &ink, const MarkSent &sent) {
+void apply(InkState &ink, const MarkSent &sent) {
     const auto submission = std::find_if(ink.outbox.begin(), ink.outbox.end(),
                                          [&](const Submission &queued) { return queued.id == sent.submissionId; });
     if (submission == ink.outbox.end()) return;
@@ -79,7 +79,7 @@ void apply(NoteInk &ink, const MarkSent &sent) {
 }
 
 // Unresolved strokes move to a child derived from the result.
-void apply(NoteInk &ink, const DeliverResult &result) {
+void apply(InkState &ink, const DeliverResult &result) {
     Change *change = current(ink, result.groupId, result.revision);
     if (!change || !std::holds_alternative<Sent>(change->phase)) return;
     if (!result.proposal && result.choices.isEmpty()) return setPhase(ink, *change, Unresolved{});
@@ -94,7 +94,7 @@ void apply(NoteInk &ink, const DeliverResult &result) {
              result.proposal ? Phase(*result.proposal) : Phase(Choosing{result.resultId, result.choices}));
 }
 
-void apply(NoteInk &ink, const Choose &choose) {
+void apply(InkState &ink, const Choose &choose) {
     const auto group = ink.groups.find(choose.groupId);
     if (group == ink.groups.end()) return;
     const auto *choosing = std::get_if<Choosing>(&group->second.phase);
@@ -102,7 +102,7 @@ void apply(NoteInk &ink, const Choose &choose) {
         setPhase(ink, group->second, Compiling{choose.resultId, choose.choice});
 }
 
-void apply(NoteInk &ink, const Confirm &confirm) {
+void apply(InkState &ink, const Confirm &confirm) {
     Change *change = current(ink, confirm.groupId, confirm.revision);
     const auto *proposed = change ? std::get_if<Proposed>(&change->phase) : nullptr;
     if (!proposed || proposed->proposalId != confirm.proposalId) return;
@@ -111,7 +111,7 @@ void apply(NoteInk &ink, const Confirm &confirm) {
 }
 
 // Retires acknowledged strokes the proposal covered, once.
-void apply(NoteInk &ink, const Receipt &receipt) {
+void apply(InkState &ink, const Receipt &receipt) {
     const auto confirmation = ink.confirmations.find(receipt.proposalId);
     if (confirmation == ink.confirmations.end() || confirmation->second.retired) return;
     confirmation->second.retired = true;
@@ -134,7 +134,7 @@ void apply(NoteInk &ink, const Receipt &receipt) {
 
 } // namespace
 
-NoteInk reduce(NoteInk ink, const InkAction &action) {
+InkState reduce(InkState ink, const InkAction &action) {
     std::visit([&](const auto &each) { apply(ink, each); }, action);
     return ink;
 }
