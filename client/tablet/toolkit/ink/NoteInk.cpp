@@ -21,10 +21,11 @@ void setPhase(NoteInk &ink, Change &change, Phase phase) {
     change.phase = std::move(phase);
 }
 
-// LocalOnly ink keeps its phase when edited.
+// LocalOnly and Stale ink keep their phase when edited.
 void edit(NoteInk &ink, Change &change) {
     ++change.revision;
-    if (!std::holds_alternative<LocalOnly>(change.phase)) setPhase(ink, change, Drafting{});
+    if (!std::holds_alternative<LocalOnly>(change.phase) && !std::holds_alternative<Stale>(change.phase))
+        setPhase(ink, change, Drafting{});
 }
 
 void removeStrokes(NoteInk &ink, const StrokeIds &ids) {
@@ -75,6 +76,60 @@ void apply(NoteInk &ink, const MarkSent &sent) {
     if (submission == ink.outbox.end()) return;
     const int revision = submission->revision;
     setPhase(ink, ink.groups.at(submission->groupId), Sent{sent.submissionId, revision});
+}
+
+// Unresolved strokes move to a child derived from the result.
+void apply(NoteInk &ink, const DeliverResult &result) {
+    Change *change = current(ink, result.groupId, result.revision);
+    if (!change || !std::holds_alternative<Sent>(change->phase)) return;
+    if (!result.proposal && result.choices.isEmpty()) return setPhase(ink, *change, Unresolved{});
+    const GroupId child{QUuid::createUuidV5(result.resultId.uuid, QByteArrayLiteral("unresolved"))};
+    for (const StrokeId &id : result.unresolvedStrokeIds) {
+        const auto stroke = ink.strokes.find(id);
+        if (stroke == ink.strokes.end() || stroke->second.groupId != change->id) continue;
+        stroke->second.groupId = child;
+        ink.groups.emplace(child, Change{child, 1, Drafting{}});
+    }
+    setPhase(ink, *change,
+             result.proposal ? Phase(*result.proposal) : Phase(Choosing{result.resultId, result.choices}));
+}
+
+void apply(NoteInk &ink, const Choose &choose) {
+    const auto group = ink.groups.find(choose.groupId);
+    if (group == ink.groups.end()) return;
+    const auto *choosing = std::get_if<Choosing>(&group->second.phase);
+    if (choosing && choosing->resultId == choose.resultId)
+        setPhase(ink, group->second, Compiling{choose.resultId, choose.choice});
+}
+
+void apply(NoteInk &ink, const Confirm &confirm) {
+    Change *change = current(ink, confirm.groupId, confirm.revision);
+    const auto *proposed = change ? std::get_if<Proposed>(&change->phase) : nullptr;
+    if (!proposed || proposed->proposalId != confirm.proposalId) return;
+    ink.confirmations[confirm.proposalId] = {change->id, change->revision, proposed->coveredStrokeIds};
+    setPhase(ink, *change, Committing{confirm.proposalId});
+}
+
+// Retires acknowledged strokes the proposal covered, once.
+void apply(NoteInk &ink, const Receipt &receipt) {
+    const auto confirmation = ink.confirmations.find(receipt.proposalId);
+    if (confirmation == ink.confirmations.end() || confirmation->second.retired) return;
+    confirmation->second.retired = true;
+    StrokeIds retired;
+    std::set<QString> sources;
+    for (const StrokeId &id : receipt.acknowledgedStrokeIds) {
+        const auto stroke = ink.strokes.find(id);
+        if (stroke == ink.strokes.end() || !confirmation->second.coveredStrokeIds.count(id)) continue;
+        retired.insert(id);
+        sources.insert(stroke->second.drawnOn);
+    }
+    removeStrokes(ink, retired);
+    if (receipt.sourceLoaded) return;
+    for (const auto &entry : ink.strokes) {
+        Change &change = ink.groups.at(entry.second.groupId);
+        if (sources.count(entry.second.drawnOn) && !std::holds_alternative<LocalOnly>(change.phase))
+            setPhase(ink, change, Stale{QStringLiteral("source replaced")});
+    }
 }
 
 } // namespace

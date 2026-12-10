@@ -1,5 +1,6 @@
 #pragma once
 #include <QtCore/QJsonObject>
+#include <QtCore/QStringList>
 #include <QtCore/QUuid>
 #include <map>
 #include <optional>
@@ -11,10 +12,13 @@
 template <class Tag> struct Id {
     QUuid uuid;
     friend bool operator==(const Id &a, const Id &b) { return a.uuid == b.uuid; }
+    friend bool operator!=(const Id &a, const Id &b) { return a.uuid != b.uuid; }
     friend bool operator<(const Id &a, const Id &b) { return a.uuid < b.uuid; }
 };
 using StrokeId = Id<struct StrokeTag>;
 using GroupId = Id<struct GroupTag>;
+using ProposalId = Id<struct ProposalTag>;
+using ResultId = Id<struct ResultTag>;
 using SubmissionId = Id<struct SubmissionTag>;
 using StrokeIds = std::set<StrokeId>;
 
@@ -42,10 +46,43 @@ struct Sent {
         return a.submissionId == b.submissionId && a.revision == b.revision;
     }
 };
+struct Choosing {
+    ResultId resultId;
+    QStringList choices;
+    friend bool operator==(const Choosing &a, const Choosing &b) {
+        return a.resultId == b.resultId && a.choices == b.choices;
+    }
+};
+struct Compiling {
+    ResultId resultId;
+    QString choice;
+    friend bool operator==(const Compiling &a, const Compiling &b) {
+        return a.resultId == b.resultId && a.choice == b.choice;
+    }
+};
+struct Proposed {
+    ProposalId proposalId;
+    StrokeIds coveredStrokeIds;
+    friend bool operator==(const Proposed &a, const Proposed &b) {
+        return a.proposalId == b.proposalId && a.coveredStrokeIds == b.coveredStrokeIds;
+    }
+};
+struct Committing {
+    ProposalId proposalId;
+    friend bool operator==(const Committing &a, const Committing &b) { return a.proposalId == b.proposalId; }
+};
+struct Unresolved {
+    friend bool operator==(Unresolved, Unresolved) { return true; }
+};
+struct Stale {
+    QString reason;
+    friend bool operator==(const Stale &a, const Stale &b) { return a.reason == b.reason; }
+};
 struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
-using Phase = std::variant<Drafting, Queued, Sent, LocalOnly>;
+using Phase =
+    std::variant<Drafting, Queued, Sent, Choosing, Compiling, Proposed, Committing, Unresolved, Stale, LocalOnly>;
 
 // A stroke group; its strokes are those naming its id.
 struct Change {
@@ -66,13 +103,26 @@ struct Submission {
     }
 };
 
+struct Confirmation {
+    GroupId groupId;
+    int revision;
+    StrokeIds coveredStrokeIds;
+    bool retired = false;
+    friend bool operator==(const Confirmation &a, const Confirmation &b) {
+        return a.groupId == b.groupId && a.revision == b.revision && a.coveredStrokeIds == b.coveredStrokeIds
+               && a.retired == b.retired;
+    }
+};
+
 struct NoteInk {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
+    std::map<ProposalId, Confirmation> confirmations;
     friend bool operator==(const NoteInk &a, const NoteInk &b) {
-        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox;
+        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox
+               && a.confirmations == b.confirmations;
     }
 };
 
@@ -95,6 +145,29 @@ struct Queue {
 struct MarkSent {
     SubmissionId submissionId;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, MarkSent>;
+struct DeliverResult {
+    GroupId groupId;
+    int revision;
+    ResultId resultId;
+    std::optional<Proposed> proposal;
+    QStringList choices;
+    StrokeIds unresolvedStrokeIds;
+};
+struct Choose {
+    GroupId groupId;
+    ResultId resultId;
+    QString choice;
+};
+struct Confirm {
+    GroupId groupId;
+    int revision;
+    ProposalId proposalId;
+};
+struct Receipt {
+    ProposalId proposalId;
+    StrokeIds acknowledgedStrokeIds;
+    bool sourceLoaded = true;
+};
+using InkAction = std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt>;
 
 NoteInk reduce(NoteInk ink, const InkAction &action);
