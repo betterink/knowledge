@@ -155,7 +155,7 @@ Rectangle {
         visible: markdown.visible
         view: markdown
         workarea: screen.workarea
-        noteInk: screen.fileInkStates.forFile(screen.path)
+        inkStore: screen.fileInkStates.forFile(screen.path)
         path: screen.path
         source: query.data?.source ?? ""
         sourceHash: query.data?.hash ?? ""

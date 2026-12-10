@@ -13,7 +13,7 @@ Item {
     required property string source
     required property string sourceHash
 
-    required property NoteInkState noteInk
+    required property InkStore inkStore
     property string captureId
     property var samples: []
     property var selection: []
@@ -28,7 +28,7 @@ Item {
         }
         return bounds
     }
-    readonly property var strokes: noteInk.strokes.filter(stroke => stroke.sourceHash === ink.sourceHash
+    readonly property var strokes: inkStore.strokes.filter(stroke => stroke.sourceHash === ink.sourceHash
                                                           && stroke.layout === ink.layout)
 
     function resetOverlay() {
@@ -160,7 +160,7 @@ Item {
         if (points.length === 0)
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
-            ink.noteInk.erase(ink.strokes
+            ink.inkStore.erase(ink.strokes
                 .filter(stroke => ink.strokePaths(stroke).some(path => ink.hits(points, path)))
                 .map(stroke => stroke.id))
         } else if (ink.tool === WorkareaState.Tool.Select) {
@@ -169,7 +169,7 @@ Item {
         } else {
             const bounds = ink.blockBounds
             // One group per stroke until strokes are clustered.
-            ink.noteInk.draw({
+            ink.inkStore.draw({
                 id: ink.captureId,
                 path: ink.path,
                 sourceHash: ink.sourceHash,
@@ -244,11 +244,11 @@ Item {
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
             ink.captureId = strokeId
-            ink.noteInk.startClock(timestampMs)
+            ink.inkStore.startClock(timestampMs)
         }
         onSampleCaptured: (position, pressure, timestampMs) => {
             const point = ink.mapToItem(ink.view.contentItem, position.x, position.y)
-            ink.samples.push({ x: point.x, y: point.y, pressure: pressure, elapsedMs: timestampMs - ink.noteInk.originMs })
+            ink.samples.push({ x: point.x, y: point.y, pressure: pressure, elapsedMs: timestampMs - ink.inkStore.originMs })
             canvas.requestPaint()
         }
         onStrokeCaptured: ink.finish()

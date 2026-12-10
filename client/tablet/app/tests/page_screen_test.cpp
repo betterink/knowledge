@@ -245,7 +245,7 @@ static QVariantList list(const QVariant &value) { return plain(value).toList(); 
 
 // Every live stroke in the note behind a page ink overlay.
 static QVariantList recorded(QQuickItem *ink) {
-    return ink ? list(ink->property("noteInk").value<QObject *>()->property("strokes")) : QVariantList{};
+    return ink ? list(ink->property("inkStore").value<QObject *>()->property("strokes")) : QVariantList{};
 }
 
 // Every item drawn inside item.
