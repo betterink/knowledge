@@ -1,5 +1,5 @@
 #pragma once
-#include "StateStore.h"
+#include "NoteInkState.h"
 #include <QtCore/QHash>
 
 class FileInkStates : public QObject {
@@ -8,12 +8,12 @@ class FileInkStates : public QObject {
 public:
     explicit FileInkStates(QObject *parent = nullptr) : QObject(parent) {}
 
-    Q_INVOKABLE StateStore *forFile(const QString &path) {
+    Q_INVOKABLE NoteInkState *forFile(const QString &path) {
         auto *&state = m_files[path];
-        if (!state) state = new StateStore(this);
+        if (!state) state = new NoteInkState(this);
         return state;
     }
 
 private:
-    QHash<QString, StateStore *> m_files;
+    QHash<QString, NoteInkState *> m_files;
 };
