@@ -66,12 +66,12 @@ struct Submission {
     }
 };
 
-struct NoteInk {
+struct InkState {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
-    friend bool operator==(const NoteInk &a, const NoteInk &b) {
+    friend bool operator==(const InkState &a, const InkState &b) {
         return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox;
     }
 };
@@ -83,7 +83,7 @@ struct Draw {
 struct Erase {
     StrokeIds strokeIds;
 };
-// The first capture fixes the note's clock origin.
+// The first capture fixes the clock origin.
 struct StartClock {
     qint64 ms;
 };
@@ -97,4 +97,4 @@ struct MarkSent {
 };
 using InkAction = std::variant<Draw, Erase, StartClock, Queue, MarkSent>;
 
-NoteInk reduce(NoteInk ink, const InkAction &action);
+InkState reduce(InkState ink, const InkAction &action);

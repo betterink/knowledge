@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
             readonly property string strokeId: "0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69"
             readonly property string groupId: "7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6"
             readonly property var capture: ({ id: strokeId, sourceHash: "s1", points: [{ x: 1, y: 2, pressure: 0.5 }] })
-            property NoteInkState ink: NoteInkState {
+            property InkStore ink: InkStore {
                 onChanged: test.notifications++
             }
 
@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
             }
         }
     )qml",
-                      QUrl(QStringLiteral("qrc:/NoteInkStateTest.qml")));
+                      QUrl(QStringLiteral("qrc:/InkStoreTest.qml")));
     const std::unique_ptr<QObject> root(component.create());
     if (!root) {
         qCritical().noquote() << component.errorString();
