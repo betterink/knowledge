@@ -7,8 +7,11 @@ import ink.knowledge.models.workspace.node.Document
 import ink.knowledge.models.workspace.node.Image
 import ink.knowledge.models.workspace.node.Plain
 import ink.knowledge.models.workspace.node.Unreadable
+import ink.knowledge.models.workspace.node.Video
 import ink.knowledge.util.factory.MediaFactory
+import ink.knowledge.util.factory.MediaFactory.box
 import ink.knowledge.util.factory.MediaFactory.le
+import ink.knowledge.util.factory.MediaFactory.track
 import ink.knowledge.util.factory.MediaFactory.webp
 import java.nio.file.Files
 import kotlin.test.Test
@@ -79,6 +82,21 @@ class MediaReaderTest {
     }
 
     @Test
+    fun isoMediaReportsVideoTrackAfterLargeMediaData() {
+        val moov = box("moov", track("soun", 0, 0, 0, 90), track("vide", 1, 1280, 720, 48))
+        val mp4 = box("ftyp", "isom".toByteArray()) + MediaFactory.largeBox("mdat", ByteArray(64)) + moov
+        assertEquals(Video(1280, 720, 48), read(FileFormat.VIDEO_MP4, mp4))
+        assertEquals(Video(640, 480, 25), read(FileFormat.VIDEO_MOV, MediaFactory.mp4(640, 480, 25)))
+        val fragmentedMoovToEnd = box("moov", track("vide", 0, 320, 240, 0)).also { it.fill(0, 0, 4) }
+        assertEquals(Video(320, 240, null), read(FileFormat.VIDEO_MP4, box("ftyp", "iso5".toByteArray()) + fragmentedMoovToEnd))
+    }
+
+    @Test
+    fun webmReportsFirstVideoTrackSize() {
+        assertEquals(Video(1920, 1080, null), read(FileFormat.VIDEO_WEBM, MediaFactory.webm(1920, 1080)))
+    }
+
+    @Test
     fun corruptAndTruncatedFilesAreUnreadable() {
         val truncated =
             mapOf(
@@ -87,6 +105,8 @@ class MediaReaderTest {
                 FileFormat.IMAGE_WEBP to webp("VP8X", byteArrayOf(0)),
                 FileFormat.IMAGE_SVG to "<svg width=\"100%\">".toByteArray(),
                 FileFormat.PDF to MediaFactory.pdf(3).copyOf(16),
+                FileFormat.VIDEO_MP4 to MediaFactory.mp4(640, 480, 25).let { it.copyOf(it.size / 2) },
+                FileFormat.VIDEO_WEBM to MediaFactory.webm(1920, 1080).copyOf(40),
             )
         assertEquals(truncated.mapValues { Unreadable }, truncated.mapValues { (format, bytes) -> read(format, bytes) })
     }
