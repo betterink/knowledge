@@ -5,7 +5,7 @@ qt_add_qml_module(rm-ink
     STATIC
     PLUGIN_TARGET rm-ink
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Ink/Strokes
-    SOURCES NoteInk.cpp NoteInk.h NoteInkState.cpp NoteInkState.h)
+    SOURCES InkState.cpp InkState.h InkStore.cpp InkStore.h)
 add_library(rm::ink ALIAS rm-ink)
 target_include_directories(rm-ink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(rm-ink PUBLIC Qt6::Qml)
