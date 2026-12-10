@@ -11,6 +11,7 @@ import ink.knowledge.models.workspace.node.Node
 import ink.knowledge.models.workspace.node.Page
 import ink.knowledge.models.workspace.node.Plain
 import ink.knowledge.models.workspace.node.Unreadable
+import ink.knowledge.models.workspace.node.Video
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
@@ -54,11 +55,13 @@ class WorkspaceServiceTest {
         val root = VaultFactory.create()
         Files.write(root.resolve("Photo.png"), MediaFactory.image("png", 40, 30))
         Files.write(root.resolve("Slides.pdf"), MediaFactory.pdf(3))
+        Files.write(root.resolve("Clip.mp4"), MediaFactory.mp4(640, 480, 25))
         Files.write(root.resolve("Book.epub"), MediaFactory.pdf(1))
         val attachments = flatten(load(root).root).filterIsInstance<Attachment>()
         assertEquals(
             mapOf(
                 "Book.epub" to Plain,
+                "Clip.mp4" to Video(640, 480, 25),
                 "Photo.png" to Image(40, 30),
                 "Projects/image.png" to Unreadable,
                 "Slides.pdf" to Document(3),
