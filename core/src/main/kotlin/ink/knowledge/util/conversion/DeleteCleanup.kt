@@ -14,7 +14,8 @@ internal fun SourceBlocks.cleanDelete(
         markup.sortedBy { it.end - it.start }.fold(words) { (s, e), frame ->
             if (s <= frame.contentStart && frame.contentEnd <= e) minOf(s, frame.start) to maxOf(e, frame.end) else s to e
         }
-    return wholeLines(from, to) ?: spacing(from, to)
+    val through = if (leadsContent(from)) to + markdown.substring(to).takeWhile { it in CLOSING_PUNCTUATION }.length else to
+    return wholeLines(from, through) ?: spacing(from, through)
 }
 
 /** Whole lines of the units whose content the range covers, plus one surplus blank line. */
@@ -45,13 +46,17 @@ private fun SourceBlocks.spacing(
     val right = generateSequence(end) { at -> (at + 1).takeIf { at < markdown.length && markdown[at].isHorizontalSpace() } }.last()
     val atLineEnd = right == markdown.length || markdown[right] == '\n' || markdown.startsWith("\r\n", right)
     return when {
-        start in contentStarts || left == 0 || markdown[left - 1] == '\n' -> Splice(start, right, "")
+        leadsContent(start) -> Splice(start, right, "")
         end in contentEnds || atLineEnd -> Splice(left, end, "")
         left < start && markdown.getOrNull(end)?.let { it in CLOSING_PUNCTUATION } == true -> Splice(left, end, "")
         left < start && right > end -> Splice(start, right, "")
         else -> Splice(start, end, "")
     }
 }
+
+/** Whether [at] opens a line's or a markup's content, or follows only indentation. */
+private fun SourceBlocks.leadsContent(at: Int) =
+    at in contentStarts || (markdown.lastIndexOf('\n', at - 1) + 1 until at).all { markdown[it].isHorizontalSpace() }
 
 private fun String.isBlankLine(line: Pair<Int, Int>) = substring(line.first, line.second).isBlank()
 

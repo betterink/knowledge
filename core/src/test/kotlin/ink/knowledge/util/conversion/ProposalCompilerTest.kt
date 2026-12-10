@@ -50,6 +50,8 @@ class ProposalCompilerTest {
             "a b\n«c d»\ne f" to "a b\ne f",
             "«a b»\nc d\n" to "c d\n",
             "- a\r\n  «b»\r\n- c\r\n" to "- a\r\n- c\r\n",
+            "- «word», b" to "- b",
+            "- «word».\n- next\n" to "- next\n",
         )
 
     /** «» marks the moved range and ‸ its gap; the second column is the note after the move. */
