@@ -7,11 +7,11 @@ import kotlinx.serialization.Serializable
 data class CaptureFrame(
     val region: ContentRect,
     val pixelsPerUnit: Double,
-    val inkCrop: Image,
-    val pageCrop: Image,
+    val inkCrop: PngImage,
+    val pageCrop: PngImage,
 )
 
 @Serializable
-data class Image(
+data class PngImage(
     val pngBase64: String,
 )

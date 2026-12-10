@@ -13,4 +13,5 @@ data class Attachment(
     override val parent: String?,
     override val format: FileFormat,
     val version: Version,
+    val metadata: AttachmentMetadata,
 ) : Node

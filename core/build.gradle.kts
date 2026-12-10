@@ -27,6 +27,7 @@ dependencies {
     implementation("io.ktor:ktor-serialization-kotlinx-json")
     implementation("ch.qos.logback:logback-classic:1.6.8")
     implementation("com.charleskorn.kaml:kaml:0.79.0")
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("org.commonmark:commonmark:0.33.0")
     implementation("com.anthropic:anthropic-java:3.16.0")
     testImplementation("io.ktor:ktor-server-test-host")
