@@ -111,6 +111,11 @@ int main() {
         qWarning() << "Conversion request round trip failed" << error;
         return 9;
     }
+    const auto media = parse<Workspace>(with(
+        R"({"kind":"attachment","path":"a.gif","name":"a","parent":"","format":"IMAGE_GIF","version":{"hash":"h","size":1,"modified":2},"metadata":{"kind":"animation","width":20,"height":10,"frames":3}})"));
+    const auto *gif = media ? std::get_if<Attachment>(&media->root.children[0]) : nullptr;
+    const auto *animation = gif ? std::get_if<Animation>(&gif->metadata) : nullptr;
+    if (!animation || animation->width != 20 || animation->height != 10 || animation->frames != 3) return 10;
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;
 }

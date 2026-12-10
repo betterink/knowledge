@@ -10,10 +10,15 @@ enum class FileFormat(
     CANVAS(listOf(".canvas"), "application/json"),
     BASE(listOf(".base"), "application/yaml"),
     PDF(listOf(".pdf"), "application/pdf"),
+    EPUB(listOf(".epub"), "application/epub+zip"),
     IMAGE_JPG(listOf(".jpg", ".jpeg"), "image/jpeg"),
     IMAGE_PNG(listOf(".png"), "image/png"),
+    IMAGE_GIF(listOf(".gif"), "image/gif"),
+    IMAGE_WEBP(listOf(".webp"), "image/webp"),
+    IMAGE_SVG(listOf(".svg"), "image/svg+xml"),
     VIDEO_MP4(listOf(".mp4"), "video/mp4"),
     VIDEO_MOV(listOf(".mov"), "video/quicktime"),
+    VIDEO_WEBM(listOf(".webm"), "video/webm"),
     UNKNOWN(emptyList(), "application/octet-stream"),
     ;
 

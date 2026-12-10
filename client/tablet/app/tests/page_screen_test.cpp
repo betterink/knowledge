@@ -111,12 +111,14 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
 static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
+    QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
+    image["metadata"] = QJsonObject{{"kind", "unreadable"}};
     QJsonArray children{
         markdownPage(pagePath, page,
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
                       link("image.png", "Notes/image.png", "EMBED")}),
         markdownPage(longPath, longPage, longLinks),
-        file("attachment", "Notes/image.png", "IMAGE_PNG", "png"),
+        image,
     };
     if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},

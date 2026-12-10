@@ -7,8 +7,8 @@ import ink.knowledge.models.conversion.ConversionStatus
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
-import ink.knowledge.models.ink.Image
 import ink.knowledge.models.ink.PenSample
+import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.factory.VaultFactory
@@ -29,7 +29,7 @@ class ConversionServiceTest {
             revision = 1,
             candidates = emptyList(),
             strokes = listOf(Stroke("stroke", listOf(PenSample(0.0, 0.0, 0, 0.5)))),
-            capture = CaptureFrame(ContentRect(0.0, 0.0, 1.0, 1.0), 1.0, Image("ink"), Image("page")),
+            capture = CaptureFrame(ContentRect(0.0, 0.0, 1.0, 1.0), 1.0, PngImage("ink"), PngImage("page")),
         )
     private val request = ConversionRequest("request", "Home.md", files.version("Home.md").hash, listOf(group))
 

@@ -21,10 +21,15 @@ Item {
         CANVAS: { text: "CANVAS", icon: "layout-dashboard" },
         BASE: { text: "BASE", icon: "table" },
         PDF: { text: "PDF", icon: "file" },
+        EPUB: { text: "EPUB", icon: "file" },
         IMAGE_JPG: { text: "IMAGE", icon: "image" },
         IMAGE_PNG: { text: "IMAGE", icon: "image" },
+        IMAGE_GIF: { text: "IMAGE", icon: "image" },
+        IMAGE_WEBP: { text: "IMAGE", icon: "image" },
+        IMAGE_SVG: { text: "IMAGE", icon: "image" },
         VIDEO_MP4: { text: "VIDEO", icon: "film" },
         VIDEO_MOV: { text: "VIDEO", icon: "film" },
+        VIDEO_WEBM: { text: "VIDEO", icon: "film" },
         UNKNOWN: { text: "FILE", icon: "file" }
     })
     signal opened(var node)
