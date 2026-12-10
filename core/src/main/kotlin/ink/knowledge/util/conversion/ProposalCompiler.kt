@@ -23,13 +23,16 @@ internal fun ExplicitCommand.compile(
         when (val edit = command) {
             is DeleteRange -> targets.getValue(edit.targetId).let { listOf(blocks.cleanDelete(it.start, it.end)) }
             is MoveRange -> targets.getValue(edit.targetId).moveTo(targets.getValue(edit.destinationGapId).start, blocks)
-            is ToggleTask -> targets.getValue(edit.targetId).let { listOf(Splice(it.start, it.end, toggled(it.markdown))) }
+            is ToggleTask -> targets.getValue(edit.targetId).let { listOf(blocks.toggle(it)) }
         }
     val result = applySplices(source, splices)
     return Proposal(groupId, revision, baseSourceHash, splices, sha256(result.encodeToByteArray()), previewHunks(blocks, splices))
 }
 
-private fun toggled(box: String) = if (box == "[ ]") "[x]" else "[ ]"
+private fun SourceBlocks.toggle(box: TargetCandidate): Splice {
+    require(box.start in taskBoxes) { "Candidate ${box.id} is not a task list checkbox" }
+    return Splice(box.start, box.end, if (box.markdown == "[ ]") "[x]" else "[ ]")
+}
 
 private fun TargetCandidate.moveTo(
     gap: Int,

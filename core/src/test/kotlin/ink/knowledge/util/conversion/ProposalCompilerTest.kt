@@ -163,6 +163,13 @@ class ProposalCompilerTest {
         }
     }
 
+    @Test
+    fun toggleRejectsCheckboxTextOutsideATaskItem() {
+        assertFailsWith<IllegalArgumentException> {
+            command(ToggleTask("t"), target("t", TargetKind.TASK_BOX, 3, "[ ]")).compile("a `[ ]` b", "base")
+        }
+    }
+
     /** Rebuilds the result from untouched original lines and hunks, proving nothing else changed. */
     private fun assertOnlyHunksChange(
         source: String,

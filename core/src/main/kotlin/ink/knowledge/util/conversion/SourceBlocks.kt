@@ -81,6 +81,9 @@ internal class SourceBlocks(
                 .flatMap { (node, lines) -> lines.drop(if (node.parent is ListItem && node.previous !is Block) 1 else 0) }
                 .map { Framed(it.start, it.end, it.start, it.end) }
 
+    /** Offsets of task list checkboxes. */
+    val taskBoxes: Set<Int> = nodes.filterIsInstance<TaskListItemMarker>().mapNotNull { it.next?.span()?.start }.toSet()
+
     /** Offsets where the inline content of a line or a markup starts. */
     val contentStarts: Set<Int> = (contentLines.values.flatten().map { it.start } + markup.map { it.contentStart }).toSet()
 
