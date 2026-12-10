@@ -15,6 +15,9 @@ internal fun ExplicitCommand.compile(
 ): Proposal {
     require(candidates.none { it.frontmatterTarget != null }) { "Frontmatter edits are not supported yet: group $groupId" }
     val blocks = SourceBlocks(source)
+    require(candidates.all { it.frontmatterTarget != null || it.start >= blocks.bodyStart }) {
+        "Source range lies in frontmatter: group $groupId"
+    }
     val targets = candidates.associateBy(TargetCandidate::id)
     val splices =
         when (val edit = command) {

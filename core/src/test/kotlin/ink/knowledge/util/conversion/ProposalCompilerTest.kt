@@ -155,6 +155,12 @@ class ProposalCompilerTest {
                 "Plan",
             ).copy(frontmatterTarget = FrontmatterTarget("Home.md", "base", "title"))
         assertFailsWith<IllegalArgumentException> { command(DeleteRange("t"), property).compile(note, "base") }
+        val title = target("t", TargetKind.WORD, note.indexOf("Plan"), "Plan")
+        assertFailsWith<IllegalArgumentException> { command(DeleteRange("t"), title).compile(note, "base") }
+        val closing = target("t", TargetKind.RANGE, note.indexOf("Closing"), "Closing")
+        assertFailsWith<IllegalArgumentException> {
+            command(MoveRange("t", "g"), closing, gap("g", note.indexOf("Plan"))).compile(note, "base")
+        }
     }
 
     /** Rebuilds the result from untouched original lines and hunks, proving nothing else changed. */
