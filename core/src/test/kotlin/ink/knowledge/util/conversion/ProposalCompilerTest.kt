@@ -12,7 +12,6 @@ import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
-import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -75,7 +74,7 @@ class ProposalCompilerTest {
                 1,
                 "base",
                 listOf(Splice(4, 15, "")),
-                sha256Hex(result),
+                sha256(result.encodeToByteArray()),
                 listOf(PreviewHunk(0, listOf(source), listOf(result), listOf(SourceBlock("Paragraph", 0, 31)))),
             ),
             ExplicitCommand("group", 1, candidates, DeleteRange("first")).compile(source, "base"),
@@ -168,7 +167,7 @@ class ProposalCompilerTest {
                     text + lines.subList(line, hunk.startLine).joinToString("") + hunk.after.joinToString("")
             }
         assertEquals(result, rebuilt + lines.drop(next).joinToString(""))
-        assertEquals(sha256Hex(result), proposal.resultHash)
+        assertEquals(sha256(result.encodeToByteArray()), proposal.resultHash)
         return result
     }
 
@@ -191,6 +190,4 @@ class ProposalCompilerTest {
         id: String,
         at: Int,
     ) = target(id, TargetKind.GAP, at, "")
-
-    private fun sha256Hex(text: String) = MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).toHexString()
 }
