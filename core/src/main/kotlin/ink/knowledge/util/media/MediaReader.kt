@@ -10,19 +10,26 @@ import ink.knowledge.models.workspace.node.Unreadable
 import org.apache.pdfbox.Loader
 import org.slf4j.LoggerFactory
 import org.w3c.dom.Element
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import javax.imageio.ImageReader
+import javax.xml.stream.XMLInputFactory
+import javax.xml.stream.XMLStreamConstants
 import kotlin.math.roundToInt
 
 private val log = LoggerFactory.getLogger(MediaReader::class.java)
 
 /** Attachment metadata read from file headers. */
 object MediaReader {
-    private val svgRoot = Regex("""<svg\b[^>]*>""")
+    private val xml =
+        XMLInputFactory.newDefaultFactory().apply {
+            setProperty(XMLInputFactory.SUPPORT_DTD, false)
+            setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
+        }
     private val pixels = Regex("""\s*(\d*\.?\d+)\s*(px)?\s*""")
     private val separators = Regex("""[\s,]+""")
 
@@ -36,7 +43,7 @@ object MediaReader {
                 FileFormat.IMAGE_PNG, FileFormat.IMAGE_JPG -> raster(file) { Image(it.getWidth(0), it.getHeight(0)) }
                 FileFormat.IMAGE_GIF -> raster(file, ::animation)
                 FileFormat.IMAGE_WEBP -> webp(ByteBuffer.wrap(Files.newInputStream(file).use { it.readNBytes(30) }))
-                FileFormat.IMAGE_SVG -> svg(Files.readAllBytes(file).decodeToString())
+                FileFormat.IMAGE_SVG -> Files.newInputStream(file).use(::svg)
                 FileFormat.PDF -> Loader.loadPDF(file.toFile()).use { Document(it.numberOfPages) }
                 FileFormat.VIDEO_MP4, FileFormat.VIDEO_MOV, FileFormat.VIDEO_WEBM,
                 FileFormat.EPUB, FileFormat.CANVAS, FileFormat.FOLDER, FileFormat.MARKDOWN,
@@ -87,16 +94,23 @@ object MediaReader {
         }
 
     /** Root width and height when unitless or px, else the viewBox size. */
-    private fun svg(text: String): AttachmentMetadata {
-        val root = svgRoot.find(text)?.value ?: return Unreadable
-        val size = listOf("width", "height").mapNotNull { attribute(root, it)?.let(pixels::matchEntire)?.groupValues?.get(1) }
+    private fun svg(input: InputStream): AttachmentMetadata {
+        val root = xml.createXMLStreamReader(input).apply { generateSequence { next() }.first { it == XMLStreamConstants.START_ELEMENT } }
+        if (root.localName != "svg") return Unreadable
+        val size =
+            listOf("width", "height").mapNotNull {
+                root
+                    .getAttributeValue(null, it)
+                    ?.let(pixels::matchEntire)
+                    ?.groupValues
+                    ?.get(1)
+            }
         val (width, height) =
-            size.takeIf { it.size == 2 } ?: attribute(root, "viewBox")?.trim()?.split(separators)?.drop(2) ?: return Unreadable
+            size.takeIf { it.size == 2 } ?: root
+                .getAttributeValue(null, "viewBox")
+                ?.trim()
+                ?.split(separators)
+                ?.drop(2) ?: return Unreadable
         return Image(width.toDouble().roundToInt(), height.toDouble().roundToInt())
     }
-
-    private fun attribute(
-        tag: String,
-        name: String,
-    ): String? = Regex("""\s$name\s*=\s*["']([^"']*)["']""").find(tag)?.groupValues?.get(1)
 }

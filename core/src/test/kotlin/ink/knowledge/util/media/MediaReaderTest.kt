@@ -13,6 +13,9 @@ import ink.knowledge.util.factory.MediaFactory.webp
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 
 class MediaReaderTest {
     private fun read(
@@ -49,6 +52,25 @@ class MediaReaderTest {
         assertEquals(Image(120, 80), read(FileFormat.IMAGE_SVG, sized.toByteArray()))
         val relative = "<svg\n  width=\"100%\" height='5em'\n  viewBox=\"0 0 300.6, 150\"></svg>"
         assertEquals(Image(301, 150), read(FileFormat.IMAGE_SVG, relative.toByteArray()))
+    }
+
+    @Test
+    fun svgSkipsRootsInComments() {
+        val commented = """<!-- <svg width="1" height="1"> --><svg width="100" height="80"></svg>"""
+        assertEquals(Image(100, 80), read(FileFormat.IMAGE_SVG, commented.toByteArray()))
+    }
+
+    @Test
+    fun svgReadsPastDoctypeWithoutResolvingEntities() {
+        val doctype = """<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg width="64" height="32">&x;</svg>"""
+        assertEquals(Image(64, 32), read(FileFormat.IMAGE_SVG, doctype.toByteArray()))
+    }
+
+    @Test
+    fun svgOfUnclosedTagsIsUnreadableInLinearTime() {
+        val (metadata, elapsed) = measureTimedValue { read(FileFormat.IMAGE_SVG, "<svg ".repeat(100_000).toByteArray()) }
+        assertEquals(Unreadable, metadata)
+        assertTrue(elapsed < 2.seconds, "took $elapsed")
     }
 
     @Test
