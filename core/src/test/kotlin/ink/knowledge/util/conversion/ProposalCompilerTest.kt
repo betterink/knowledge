@@ -49,6 +49,15 @@ class ProposalCompilerTest {
             "---\r\nt: x\r\n---\r\n«first»\r\n\r\nsecond\r\n" to "---\r\nt: x\r\n---\r\nsecond\r\n",
         )
 
+    /** «» marks the moved range and ‸ its gap; the second column is the note after the move. */
+    private val moves =
+        listOf(
+            "‸one «two» three" to "two one three",
+            "one «two» three‸" to "one three two",
+            "«two» one‸, three" to "one two, three",
+            "‸- a\n«- b\n»" to "- b\n- a\n",
+        )
+
     @Test
     fun deletingTheFirstFridayRemovesItsEmptyBoldAndOneSpace() {
         val source = "Ship **Friday**, review Friday."
@@ -74,6 +83,16 @@ class ProposalCompilerTest {
             val start = marked.indexOf('«')
             val delete = command(DeleteRange("t"), target("t", TargetKind.RANGE, start, source.substring(start, marked.indexOf('»') - 1)))
             assertEquals(expected, assertOnlyHunksChange(source, delete.compile(source, "base")), marked)
+        }
+    }
+
+    @Test
+    fun inlineMovesKeepOneSpaceBetweenWords() {
+        moves.forEach { (marked, expected) ->
+            val source = marked.filter { it !in "«»‸" }
+            val (start, end, at) = "«»‸".map { marked.markAt(it) }
+            val move = command(MoveRange("t", "g"), target("t", TargetKind.RANGE, start, source.substring(start, end)), gap("g", at))
+            assertEquals(expected, assertOnlyHunksChange(source, move.compile(source, "base")), marked)
         }
     }
 
@@ -106,7 +125,7 @@ class ProposalCompilerTest {
     @Test
     fun moveCleansUpItsSourceSide() {
         val move = command(MoveRange("t", "g"), target("t", TargetKind.WORD, 4, "two"), gap("g", 0))
-        assertEquals(listOf(Splice(0, 0, "two"), Splice(4, 8, "")), move.compile("one two three", "base").splices)
+        assertEquals(listOf(Splice(0, 0, "two "), Splice(4, 8, "")), move.compile("one two three", "base").splices)
     }
 
     @Test
@@ -146,6 +165,9 @@ class ProposalCompilerTest {
         assertEquals(sha256Hex(result), proposal.resultHash)
         return result
     }
+
+    /** Offset of [mark] once every mark is removed from this marked text. */
+    private fun String.markAt(mark: Char) = indexOf(mark).let { at -> at - take(at).count { it in "«»‸" } }
 
     private fun command(
         edit: EditCommand,
