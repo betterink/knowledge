@@ -6,7 +6,10 @@ import ink.knowledge.models.conversion.ConversionGroupStatus
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.ConversionStatus
+import ink.knowledge.models.conversion.ExplicitCommand
+import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.util.conversion.compile
 import ink.knowledge.util.conversion.validateConversion
 import java.util.UUID
 
@@ -17,6 +20,7 @@ class ConversionService(
         val id: String,
         val request: ConversionRequest,
         val sources: Map<String, String>,
+        val proposals: List<Proposal>,
     )
 
     private val lock = Any()
@@ -28,6 +32,8 @@ class ConversionService(
         // Find job if exists and return snapshot
         synchronized(lock) { existingJob(request)?.let { return snapshot(it) } }
         val sources = validateConversion(request, files::read)
+        val note = sources.getValue(request.notePath)
+        val proposals = request.actions.filterIsInstance<ExplicitCommand>().map { it.compile(note, request.baseSourceHash) }
 
         return synchronized(lock) {
             existingJob(request)?.let { return@synchronized snapshot(it) }
@@ -36,7 +42,7 @@ class ConversionService(
                 throw ConflictException("Group revision is already queued: ${group.second}")
             }
 
-            QueuedConversion(UUID.randomUUID().toString(), request, sources)
+            QueuedConversion(UUID.randomUUID().toString(), request, sources, proposals)
                 .also { job ->
                     jobs[job.id] = job
                     requestJobs[request.requestId] = job.id

@@ -4,12 +4,17 @@ import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.ConversionStatus
+import ink.knowledge.models.conversion.DeleteRange
+import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.Image
 import ink.knowledge.models.ink.PenSample
 import ink.knowledge.models.ink.Stroke
+import ink.knowledge.models.page.TargetCandidate
+import ink.knowledge.models.page.TargetKind
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.factory.VaultFactory
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +71,17 @@ class ConversionServiceTest {
         assertEquals(listOf(ConversionStatus.SUPERSEDED, ConversionStatus.QUEUED), current.groups.map { it.status })
         assertEquals(ConversionStatus.QUEUED, service.status(newer.jobId).status)
         assertEquals(ConversionStatus.SUPERSEDED, late.status)
+    }
+
+    @Test
+    fun rejectsIncompatibleCommandAtSubmitWithoutQueueingIt() {
+        val start = files.read("Home.md").decodeToString().indexOf("Home Page")
+        val heading = TargetCandidate("heading", "heading", TargetKind.RANGE, start, start + 9, "Home Page", emptyList())
+        val inside = TargetCandidate("inside", "heading", TargetKind.GAP, start + 4, start + 4, "", emptyList())
+        val move = ExplicitCommand("move", 1, listOf(heading, inside), MoveRange("heading", "inside"))
+        assertFailsWith<IllegalArgumentException> { service.submit(request.copy(actions = listOf(move))) }
+        val delete = move.copy(command = DeleteRange("heading"))
+        assertEquals(ConversionStatus.QUEUED, service.submit(request.copy(actions = listOf(delete))).status)
     }
 
     @Test
