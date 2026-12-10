@@ -33,7 +33,7 @@ internal fun validateConversion(
         val captured =
             sources.getOrPut(path) {
                 val bytes = read(path)
-                CapturedSource(MessageDigest.getInstance("SHA-256").digest(bytes).toHexString(), bytes.decodeToString())
+                CapturedSource(sha256(bytes), bytes.decodeToString())
             }
         if (!captured.hash.equals(expectedHash, ignoreCase = true)) {
             throw ConflictException("Source changed since capture: $path")
@@ -63,6 +63,8 @@ internal fun validateConversion(
     }
     return sources.mapValues { (_, source) -> source.markdown }
 }
+
+internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 
 private data class CapturedSource(
     val hash: String,

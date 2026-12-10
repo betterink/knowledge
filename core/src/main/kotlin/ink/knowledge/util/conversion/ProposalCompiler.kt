@@ -1,0 +1,39 @@
+package ink.knowledge.util.conversion
+
+import ink.knowledge.models.conversion.DeleteRange
+import ink.knowledge.models.conversion.ExplicitCommand
+import ink.knowledge.models.conversion.MoveRange
+import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.ToggleTask
+import ink.knowledge.models.page.TargetCandidate
+
+/** Compiles a validated command into splices over the captured note [source]. */
+internal fun ExplicitCommand.compile(
+    source: String,
+    baseSourceHash: String,
+): Proposal {
+    require(candidates.none { it.frontmatterTarget != null }) { "Frontmatter edits are not supported yet: group $groupId" }
+    val blocks = SourceBlocks(source)
+    val targets = candidates.associateBy(TargetCandidate::id)
+    val splices =
+        when (val edit = command) {
+            is DeleteRange -> targets.getValue(edit.targetId).let { listOf(blocks.cleanDelete(it.start, it.end)) }
+            is MoveRange -> targets.getValue(edit.targetId).moveTo(targets.getValue(edit.destinationGapId).start, blocks)
+            is ToggleTask -> targets.getValue(edit.targetId).let { listOf(Splice(it.start, it.end, toggled(it.markdown))) }
+        }
+    val result = applySplices(source, splices)
+    return Proposal(groupId, revision, baseSourceHash, splices, sha256(result.encodeToByteArray()), previewHunks(blocks, splices))
+}
+
+private fun toggled(box: String) = if (box == "[ ]") "[x]" else "[ ]"
+
+private fun TargetCandidate.moveTo(
+    gap: Int,
+    blocks: SourceBlocks,
+): List<Splice> {
+    val delete = blocks.cleanDelete(start, end)
+    require(gap < delete.start || gap > delete.end) { "Move destination must lie outside candidate $id and its cleanup" }
+    val insert = Splice(gap, gap, markdown)
+    return if (gap < delete.start) listOf(insert, delete) else listOf(delete, insert)
+}
