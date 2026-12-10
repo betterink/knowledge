@@ -35,6 +35,14 @@ object FrontmatterParser {
         return root.entries.entries.associate { (key, node) -> key.content to value(node) }
     }
 
+    /** Offset just past the closing `---` line, or 0 without frontmatter. */
+    fun bodyStart(text: String): Int {
+        val starts = generateSequence(0) { text.indexOf('\n', it).takeIf { end -> end >= 0 }?.plus(1) } + text.length
+        val lines = starts.zipWithNext { start, end -> text.substring(start, end).trimEnd('\n').trimEnd('\r') to end }
+        if (lines.firstOrNull()?.first != "---") return 0
+        return lines.drop(1).firstOrNull { it.first == "---" }?.second ?: 0
+    }
+
     /** The YAML between a leading `---` line and the next `---` line. */
     private fun block(text: String): String? {
         if (!text.startsWith("---")) return null
