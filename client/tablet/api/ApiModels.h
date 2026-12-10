@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace api {
-enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, IMAGE_JPG, IMAGE_PNG, VIDEO_MP4, VIDEO_MOV, UNKNOWN };
+enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
 enum class ConversionStatus { queued, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
@@ -16,6 +16,12 @@ struct Workspace;
 struct Folder;
 struct Attachment;
 struct Version;
+struct Animation;
+struct Document;
+struct Image;
+struct Plain;
+struct Unreadable;
+struct Video;
 struct Base;
 struct Diagram;
 struct Link;
@@ -47,9 +53,11 @@ struct InkGroup;
 struct Stroke;
 struct PenSample;
 struct CaptureFrame;
-struct Image;
+struct PngImage;
 // Selected by the "kind" field.
 using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
+// Selected by the "kind" field.
+using AttachmentMetadata = std::variant<Animation, Document, Image, Plain, Unreadable, Video>;
 // Selected by the "kind" field.
 using PropertyValue = std::variant<BoolValue, DateValue, LinkValue, ListValue, NullValue, NumberValue, TextValue>;
 // Selected by the "kind" field.
@@ -83,12 +91,40 @@ struct Workspace {
     Folder root{};
 };
 
+struct Animation {
+    int width{};
+    int height{};
+    int frames{};
+};
+
+struct Document {
+    int pages{};
+};
+
+struct Image {
+    int width{};
+    int height{};
+};
+
+struct Plain {
+};
+
+struct Unreadable {
+};
+
+struct Video {
+    int width{};
+    int height{};
+    std::optional<int> frames{};
+};
+
 struct Attachment {
     QString path{};
     QString name{};
     std::optional<QString> parent{};
     FileFormat format{};
     Version version{};
+    AttachmentMetadata metadata{};
 };
 
 struct Base {
@@ -260,15 +296,15 @@ struct ContentRect {
     double height{};
 };
 
-struct Image {
+struct PngImage {
     QString pngBase64{};
 };
 
 struct CaptureFrame {
     ContentRect region{};
     double pixelsPerUnit{};
-    Image inkCrop{};
-    Image pageCrop{};
+    PngImage inkCrop{};
+    PngImage pageCrop{};
 };
 
 struct InkGroup {

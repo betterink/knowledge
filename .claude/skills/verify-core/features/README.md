@@ -6,7 +6,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 1. `export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"` succeeded.
 2. `.claude/skills/verify-core/verify.sh doctor` prints `ok`.
-3. The vault is the seeded fixture:
+3. The vault is the seeded fixture below. For other files, build a mock vault (`SKILL.md`, Mock vaults):
 
 | Path | Content / purpose |
 | --- | --- |

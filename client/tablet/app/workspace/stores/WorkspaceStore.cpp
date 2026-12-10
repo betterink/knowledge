@@ -17,10 +17,15 @@ static QString formatName(api::FileFormat format) {
     case api::FileFormat::CANVAS: return "CANVAS";
     case api::FileFormat::BASE: return "BASE";
     case api::FileFormat::PDF: return "PDF";
+    case api::FileFormat::EPUB: return "EPUB";
     case api::FileFormat::IMAGE_JPG: return "IMAGE_JPG";
     case api::FileFormat::IMAGE_PNG: return "IMAGE_PNG";
+    case api::FileFormat::IMAGE_GIF: return "IMAGE_GIF";
+    case api::FileFormat::IMAGE_WEBP: return "IMAGE_WEBP";
+    case api::FileFormat::IMAGE_SVG: return "IMAGE_SVG";
     case api::FileFormat::VIDEO_MP4: return "VIDEO_MP4";
     case api::FileFormat::VIDEO_MOV: return "VIDEO_MOV";
+    case api::FileFormat::VIDEO_WEBM: return "VIDEO_WEBM";
     case api::FileFormat::UNKNOWN: return "UNKNOWN";
     }
     Q_UNREACHABLE_RETURN(QString());

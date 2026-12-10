@@ -80,7 +80,7 @@ A class built per call is a util, not a service. `models/`, `util/` and `enums/`
 The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only.
 
 1. `cp .env.example .env`
-2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_<ROLE>_MODEL` for `OCR`, `CLASSIFICATION` and `MULTIMODAL`, and optionally `AI_<ROLE>_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses; the backend refuses to start without them.
+2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_<ROLE>_MODEL` for `OCR`, `CLASSIFICATION` and `MULTIMODAL`, and optionally `AI_<ROLE>_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses. The backend starts without them, logs which are missing, and AI calls for an unconfigured role fail with 503.
 3. `docker compose up -d --build`
 4. `curl localhost:8080/health` prints `ok` (use your `PORT` if changed).
 5. For tablet access, set `BIND_ADDRESS=0.0.0.0` (or a Tailscale IP) and run `docker compose up -d`. There is no auth yet, so anyone who can reach the port can read the vault.

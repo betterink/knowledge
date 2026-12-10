@@ -15,6 +15,7 @@ import ink.knowledge.models.workspace.node.Page
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.FenceUtils
 import ink.knowledge.util.LinkUtils
+import ink.knowledge.util.media.MediaReader
 import ink.knowledge.util.workspace.LinkResolver
 
 /** Builds the workspace tree and resolved links from the vault files. */
@@ -56,7 +57,7 @@ class WorkspaceService(
             }
 
             else -> {
-                Attachment(path, name, parent, format, version)
+                Attachment(path, name, parent, format, version, MediaReader.read(format, fileService.existingFile(path)))
             }
         }
     }

@@ -60,6 +60,13 @@ bool read(Reader &, const QJsonValue &, Node &);
 bool read(Reader &, const QJsonValue &, Attachment &);
 bool read(Reader &, const QJsonValue &, FileFormat &);
 bool read(Reader &, const QJsonValue &, Version &);
+bool read(Reader &, const QJsonValue &, AttachmentMetadata &);
+bool read(Reader &, const QJsonValue &, Animation &);
+bool read(Reader &, const QJsonValue &, Document &);
+bool read(Reader &, const QJsonValue &, Image &);
+bool read(Reader &, const QJsonValue &, Plain &);
+bool read(Reader &, const QJsonValue &, Unreadable &);
+bool read(Reader &, const QJsonValue &, Video &);
 bool read(Reader &, const QJsonValue &, Base &);
 bool read(Reader &, const QJsonValue &, Diagram &);
 bool read(Reader &, const QJsonValue &, Link &);
@@ -97,7 +104,7 @@ bool read(Reader &, const QJsonValue &, InkGroup &);
 bool read(Reader &, const QJsonValue &, Stroke &);
 bool read(Reader &, const QJsonValue &, PenSample &);
 bool read(Reader &, const QJsonValue &, CaptureFrame &);
-bool read(Reader &, const QJsonValue &, Image &);
+bool read(Reader &, const QJsonValue &, PngImage &);
 template <typename T> struct IsOptional : std::false_type {};
 template <typename T> struct IsOptional<std::optional<T>> : std::true_type {};
 
@@ -183,7 +190,8 @@ bool read(Reader &r, const QJsonValue &json, Attachment &out) {
         && field(r, object, "name", out.name)
         && field(r, object, "parent", out.parent)
         && field(r, object, "format", out.format)
-        && field(r, object, "version", out.version);
+        && field(r, object, "version", out.version)
+        && field(r, object, "metadata", out.metadata);
 }
 
 bool read(Reader &r, const QJsonValue &json, FileFormat &out) {
@@ -194,10 +202,15 @@ bool read(Reader &r, const QJsonValue &json, FileFormat &out) {
         {"CANVAS", FileFormat::CANVAS},
         {"BASE", FileFormat::BASE},
         {"PDF", FileFormat::PDF},
+        {"EPUB", FileFormat::EPUB},
         {"IMAGE_JPG", FileFormat::IMAGE_JPG},
         {"IMAGE_PNG", FileFormat::IMAGE_PNG},
+        {"IMAGE_GIF", FileFormat::IMAGE_GIF},
+        {"IMAGE_WEBP", FileFormat::IMAGE_WEBP},
+        {"IMAGE_SVG", FileFormat::IMAGE_SVG},
         {"VIDEO_MP4", FileFormat::VIDEO_MP4},
         {"VIDEO_MOV", FileFormat::VIDEO_MOV},
+        {"VIDEO_WEBM", FileFormat::VIDEO_WEBM},
         {"UNKNOWN", FileFormat::UNKNOWN},
     };
     return lookup(r, json, values, out);
@@ -209,6 +222,61 @@ bool read(Reader &r, const QJsonValue &json, Version &out) {
     return field(r, object, "hash", out.hash)
         && field(r, object, "size", out.size)
         && field(r, object, "modified", out.modified);
+}
+
+bool read(Reader &r, const QJsonValue &json, AttachmentMetadata &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, AttachmentMetadata &);
+    static const std::map<QString, Read> kinds{
+        {"animation", [](Reader &r, const QJsonValue &json, AttachmentMetadata &out) { return readAs<Animation>(r, json, out); }},
+        {"document", [](Reader &r, const QJsonValue &json, AttachmentMetadata &out) { return readAs<Document>(r, json, out); }},
+        {"image", [](Reader &r, const QJsonValue &json, AttachmentMetadata &out) { return readAs<Image>(r, json, out); }},
+        {"plain", [](Reader &r, const QJsonValue &json, AttachmentMetadata &out) { return readAs<Plain>(r, json, out); }},
+        {"unreadable", [](Reader &r, const QJsonValue &json, AttachmentMetadata &out) { return readAs<Unreadable>(r, json, out); }},
+        {"video", [](Reader &r, const QJsonValue &json, AttachmentMetadata &out) { return readAs<Video>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, Animation &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "width", out.width)
+        && field(r, object, "height", out.height)
+        && field(r, object, "frames", out.frames);
+}
+
+bool read(Reader &r, const QJsonValue &json, Document &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "pages", out.pages);
+}
+
+bool read(Reader &r, const QJsonValue &json, Image &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "width", out.width)
+        && field(r, object, "height", out.height);
+}
+
+bool read(Reader &r, const QJsonValue &json, Plain &) {
+    return json.isObject() || r.fail("expected object");
+}
+
+bool read(Reader &r, const QJsonValue &json, Unreadable &) {
+    return json.isObject() || r.fail("expected object");
+}
+
+bool read(Reader &r, const QJsonValue &json, Video &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "width", out.width)
+        && field(r, object, "height", out.height)
+        && field(r, object, "frames", out.frames);
 }
 
 bool read(Reader &r, const QJsonValue &json, Base &out) {
@@ -549,7 +617,7 @@ bool read(Reader &r, const QJsonValue &json, CaptureFrame &out) {
         && field(r, object, "pageCrop", out.pageCrop);
 }
 
-bool read(Reader &r, const QJsonValue &json, Image &out) {
+bool read(Reader &r, const QJsonValue &json, PngImage &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
     return field(r, object, "pngBase64", out.pngBase64);
@@ -569,7 +637,7 @@ QJsonValue write(const InkGroup &);
 QJsonValue write(const Stroke &);
 QJsonValue write(const PenSample &);
 QJsonValue write(const CaptureFrame &);
-QJsonValue write(const Image &);
+QJsonValue write(const PngImage &);
 template <typename T> QJsonValue write(const std::optional<T> &value) {
     return value ? write(*value) : QJsonValue(QJsonValue::Null);
 }
@@ -689,7 +757,7 @@ QJsonValue write(const CaptureFrame &value) {
         {"pageCrop", write(value.pageCrop)},
     };
 }
-QJsonValue write(const Image &value) {
+QJsonValue write(const PngImage &value) {
     return QJsonObject{
         {"pngBase64", value.pngBase64},
     };

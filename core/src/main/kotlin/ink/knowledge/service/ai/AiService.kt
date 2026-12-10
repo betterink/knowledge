@@ -47,5 +47,8 @@ class AiService(
         role: ModelRole,
         prompt: Prompt,
         schema: OutputSchema?,
-    ): String = properties.route(role).let { backends.getValue(it.provider).complete(it.model, prompt, schema) }
+    ): String {
+        properties.unset(role)?.let { throw AiException(503, "AI role $role is not configured; set $it") }
+        return properties.route(role).let { backends.getValue(it.provider).complete(it.model, prompt, schema) }
+    }
 }

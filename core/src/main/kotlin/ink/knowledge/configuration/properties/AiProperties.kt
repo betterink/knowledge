@@ -53,14 +53,14 @@ data class AiProperties(
 
     val providers: Set<Provider> get() = ModelRole.entries.map { route(it).provider }.toSet()
 
-    init {
-        providers.forEach {
-            val (key, env) =
-                when (it) {
-                    Provider.OPENROUTER -> openrouter.apiKey to "OPENROUTER_API_KEY"
-                    Provider.ANTHROPIC -> anthropic.apiKey to "ANTHROPIC_API_KEY"
-                }
-            require(key.isNotBlank()) { "A model role uses provider $it; set $env" }
+    /** The env var a role still needs, or null when it is callable. */
+    fun unset(role: ModelRole): String? =
+        route(role).let { route ->
+            when {
+                route.model.isBlank() -> "AI_${role}_MODEL"
+                route.provider == Provider.OPENROUTER && openrouter.apiKey.isBlank() -> "OPENROUTER_API_KEY"
+                route.provider == Provider.ANTHROPIC && anthropic.apiKey.isBlank() -> "ANTHROPIC_API_KEY"
+                else -> null
+            }
         }
-    }
 }

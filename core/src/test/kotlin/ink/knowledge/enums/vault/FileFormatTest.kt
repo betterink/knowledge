@@ -17,6 +17,20 @@ class FileFormatTest {
     }
 
     @Test
+    fun matchesMediaFormatsWithTheirMimeTypes() {
+        assertEquals(
+            listOf(
+                FileFormat.IMAGE_GIF to "image/gif",
+                FileFormat.IMAGE_WEBP to "image/webp",
+                FileFormat.IMAGE_SVG to "image/svg+xml",
+                FileFormat.EPUB to "application/epub+zip",
+                FileFormat.VIDEO_WEBM to "video/webm",
+            ),
+            listOf("loop.gif", "photo.webp", "logo.svg", "book.epub", "clip.WEBM").map(FileFormat::of).map { it to it.mimeType },
+        )
+    }
+
+    @Test
     fun unknownForUnlistedExtensions() {
         assertEquals(FileFormat.UNKNOWN, FileFormat.of("notes.txt"))
         assertEquals(FileFormat.UNKNOWN, FileFormat.of(".DS_Store"))

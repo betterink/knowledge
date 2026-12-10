@@ -16,3 +16,5 @@ dependencies {
     testImplementation(kotlin("test"))
     testRuntimeOnly("ch.qos.logback:logback-classic:1.6.8")
 }
+
+tasks.test { filter.isFailOnNoMatchingTests = false }

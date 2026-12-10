@@ -4,10 +4,16 @@ import ink.knowledge.models.workspace.Workspace
 import ink.knowledge.models.workspace.node.Attachment
 import ink.knowledge.models.workspace.node.Base
 import ink.knowledge.models.workspace.node.Diagram
+import ink.knowledge.models.workspace.node.Document
 import ink.knowledge.models.workspace.node.Folder
+import ink.knowledge.models.workspace.node.Image
 import ink.knowledge.models.workspace.node.Node
 import ink.knowledge.models.workspace.node.Page
+import ink.knowledge.models.workspace.node.Plain
+import ink.knowledge.models.workspace.node.Unreadable
+import ink.knowledge.models.workspace.node.Video
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -42,6 +48,26 @@ class WorkspaceServiceTest {
         assertIs<Base>(node("Notes.base"))
         assertIs<Attachment>(node("Projects/image.png"))
         assertEquals("Diagram", node("Projects/Diagram.excalidraw.md").name)
+    }
+
+    @Test
+    fun attachmentsCarryMetadata() {
+        val root = VaultFactory.create()
+        Files.write(root.resolve("Photo.png"), MediaFactory.image("png", 40, 30))
+        Files.write(root.resolve("Slides.pdf"), MediaFactory.pdf(3))
+        Files.write(root.resolve("Clip.mp4"), MediaFactory.mp4(640, 480, 25))
+        Files.write(root.resolve("Book.epub"), MediaFactory.pdf(1))
+        val attachments = flatten(load(root).root).filterIsInstance<Attachment>()
+        assertEquals(
+            mapOf(
+                "Book.epub" to Plain,
+                "Clip.mp4" to Video(640, 480, 25),
+                "Photo.png" to Image(40, 30),
+                "Projects/image.png" to Unreadable,
+                "Slides.pdf" to Document(3),
+            ),
+            attachments.associate { it.path to it.metadata },
+        )
     }
 
     @Test

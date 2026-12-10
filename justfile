@@ -44,13 +44,19 @@ preview server=server_url:
 
 # Backend on a vault plus preview window; stops the backend on exit.
 # vault defaults to VAULT_PATH in .env, else a seeded fixture.
+# Mock vault: v="$(.claude/skills/verify-core/verify.sh vault)", add files, just demo "$v".
+# AI settings come from the shell, else from .env.
 demo vault="":
     #!/usr/bin/env bash
     set -euo pipefail
+    env_value() { local v; v="$(sed -n "s/^$1=//p" .env | tr -d '\r')"; v="${v#[\"\']}"; echo "${v%[\"\']}"; }
     vault={{quote(vault)}}
-    if [ -z "$vault" ] && [ -f .env ]; then
-        vault="$(sed -n 's/^VAULT_PATH=//p' .env | tr -d '\r')"
-        vault="${vault#[\"\']}"; vault="${vault%[\"\']}"
+    if [ -f .env ]; then
+        [ -n "$vault" ] || vault="$(env_value VAULT_PATH)"
+        for key in AI_{OCR,CLASSIFICATION,MULTIMODAL}_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY; do
+            value="$(env_value "$key")"
+            [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
+        done
     fi
     VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch ${vault:+"$vault"})"
     export VERIFY_RUN

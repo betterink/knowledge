@@ -4,7 +4,8 @@ set -euo pipefail
 
 CORE="$(cd "$(dirname "$0")/../../../core" && pwd)"
 BIN="$CORE/build/install/knowledge-backend/bin/knowledge-backend"
-BASE="${TMPDIR:-/tmp}/verify-core"
+TMP="${TMPDIR:-/tmp}"
+BASE="${TMP%/}/verify-core"
 
 die() { echo "error: $*" >&2; exit 1; }
 need_run() { [[ -n "${VERIFY_RUN:-}" && -d "$VERIFY_RUN" ]] || die "set VERIFY_RUN to the dir printed by launch"; }
@@ -30,10 +31,20 @@ seed() {
   ln -s "$out/secret.md" "$v/Escape.md"
 }
 
+# vault: prints a new empty Obsidian vault to fill and launch; stop deletes it.
+cmd_vault() {
+  local v="$BASE/vaults/vault-$(date +%Y%m%d-%H%M%S)-$$"
+  write "$v/.obsidian/app.json" '{}'
+  echo "$v"
+}
+
 # launch [vault]: serves vault, or a freshly seeded fixture when none is given.
 cmd_launch() {
   local vault=""
-  [[ -n "${1:-}" ]] && { vault="$(cd "$1" && pwd)" || die "no vault folder at $1"; }
+  if [[ -n "${1:-}" ]]; then
+    vault="$(cd "$1" && pwd)" || die "no vault folder at $1"
+    [[ -d "$vault/.obsidian" ]] || die "$vault has no .obsidian folder; create vaults with: verify.sh vault"
+  fi
   (cd "$CORE" && ./gradlew installDist -q)
   local id run p
   id="$(date +%Y%m%d-%H%M%S)-$$"
@@ -51,10 +62,18 @@ cmd_launch() {
   echo $! > "$run/pid"
   for _ in $(seq 1 60); do
     if curl -sf "http://127.0.0.1:$p/health" > /dev/null; then echo "$run"; return; fi
-    kill -0 "$(cat "$run/pid")" 2>/dev/null || { cat "$run/instance/server.log" >&2; die "server exited"; }
+    kill -0 "$(cat "$run/pid")" 2>/dev/null || abort "$run" "server exited"
     sleep 0.5
   done
-  die "not ready after 30s; see $run/instance/server.log"
+  abort "$run" "not ready after 30s"
+}
+
+# abort <run> <message>: prints the server log, removes the run, and exits.
+abort() {
+  kill "$(cat "$1/pid")" 2>/dev/null || true
+  cat "$1/instance/server.log" >&2
+  rm -rf "$1"
+  die "$2"
 }
 
 cmd_doctor() {
@@ -87,13 +106,15 @@ cmd_stop() {
   fi
   [[ -d "$VERIFY_RUN/instance" ]] && cp "$VERIFY_RUN/instance/server.log" "$VERIFY_RUN/evidence/server.log"
   rm -rf "$VERIFY_RUN/instance" "$VERIFY_RUN/pid"
+  [[ "$(cat "$VERIFY_RUN/root")" == "$BASE/vaults/"* ]] && rm -rf "$(cat "$VERIFY_RUN/root")"
   echo "stopped; evidence kept at $VERIFY_RUN/evidence"
 }
 
 case "${1:-}" in
+  vault) cmd_vault ;;
   launch) shift; cmd_launch "$@" ;;
   doctor) cmd_doctor ;;
   req) shift; cmd_req "$@" ;;
   stop) cmd_stop ;;
-  *) die "usage: verify.sh launch [vault] | doctor | req <label> <path> [curl args] | stop" ;;
+  *) die "usage: verify.sh vault | launch [vault] | doctor | req <label> <path> [curl args] | stop" ;;
 esac
