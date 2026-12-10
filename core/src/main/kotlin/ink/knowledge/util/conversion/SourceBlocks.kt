@@ -6,6 +6,7 @@ import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
 import org.commonmark.node.Code
+import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
@@ -106,6 +107,7 @@ internal class SourceBlocks(
     private fun Node.contentLines(): List<Span> {
         val lines =
             descendants()
+                .filter { it !is HardLineBreak }
                 .flatMap { it.sourceSpans }
                 .groupBy { it.lineIndex }
                 .values
