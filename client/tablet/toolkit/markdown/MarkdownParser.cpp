@@ -25,7 +25,7 @@ const QStringList pluginFences = {u"dataview"_s, u"dataviewjs"_s, u"query"_s, u"
 
 // Core's LinkUtils pattern, so start, end and raw match Page.links in /v1/workspace.
 const QRegularExpression wikilinkPattern(uR"((!?)\[\[([^\[\]\n]+?)\]\])"_s);
-const QRegularExpression tagPattern(uR"((?<!\S)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*))"_s);
+const QRegularExpression tagPattern(uR"((?<!\S)#([\p{L}\p{M}\p{N}_/-]*[\p{L}_/-][\p{L}\p{M}\p{N}_/-]*))"_s);
 const QRegularExpression calloutPattern(uR"(\[!([^\]\s]+)\]([+-]?)[ \t]*)"_s);
 const QRegularExpression breakTag(uR"(^<br\s*/?>$)"_s, QRegularExpression::CaseInsensitiveOption);
 

@@ -269,6 +269,8 @@ static void inlineKinds() {
               == QVariantList{QVariantMap{{"kind", "tag"}, {"name", "project"}}, text(" and a#not and #123 "),
                               QVariantMap{{"kind", "tag"}, {"name", "a/b-c"}}},
           "tags", inlines("#project and a#not and #123 #a/b-c"));
+    check(inlines("#nai\u0308ve") == QVariantList{QVariantMap{{"kind", "tag"}, {"name", "nai\u0308ve"}}},
+          "a tag keeps its combining marks", inlines("#nai\u0308ve"));
     const QVariantList breaks = plain(MarkdownParser::parse("a  \nb<br>c").value(0).toMap().value("inlines")).toList();
     check(breaks
               == QVariantList{text("a"), QVariantMap{{"kind", "lineBreak"}}, text("b"),
