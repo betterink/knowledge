@@ -30,6 +30,30 @@ struct Wikilink {
     bool embed;
 };
 
+// Source behind rendered text, verbatim or one unsplittable run.
+struct Segment {
+    qsizetype start, end, render;
+    bool atomic;
+};
+
+void append(std::vector<Segment> &segments, const Segment &segment) {
+    Segment *last = segments.empty() ? nullptr : &segments.back();
+    if (last && !last->atomic && !segment.atomic && last->end == segment.start) {
+        last->end = segment.end;
+        last->render += segment.render;
+    } else {
+        segments.push_back(segment);
+    }
+}
+
+// An md4c span; its content excludes delimiters.
+struct Frame {
+    MD_SPANTYPE type;
+    qsizetype start = -1, end = -1, contentStart = -1, contentEnd = -1;
+    bool autolink = false;
+    int piece = -1; // The piece collecting the span's text.
+};
+
 // One inline in source order. Text holds verbatim source at [start, end) when start >= 0.
 struct Piece {
     enum Kind { Text, Code, Link, Url, Image, Break } kind;
@@ -39,6 +63,7 @@ struct Piece {
     QString href;
     int link = -1;
     bool softBreak = false;
+    std::vector<Segment> segments;
 };
 
 // An md4c block. first and last bound the source of the text it saw, children excluded.
@@ -46,6 +71,7 @@ struct Node {
     MD_BLOCKTYPE type;
     std::vector<Node> children;
     std::vector<Piece> pieces;
+    std::vector<Frame> frames;
     qsizetype first = -1, last = -1;
     qsizetype opener = -1; // Fenced code: the info string's position on the opening fence line.
     int level = 0;
@@ -76,16 +102,194 @@ QString entity(const QString &raw) {
     return named.value(raw, raw);
 }
 
+// A span event or made-up text awaiting its source.
+struct Event {
+    int frame;
+    bool enter = false;
+    MD_TEXTTYPE type = MD_TEXT_NORMAL;
+    int piece = -1;
+};
+
 // Pass 1: md4c events to a Node tree.
 struct Builder {
     const QString &source;
     const char *bytes;
     const std::vector<qsizetype> &utf16;
     const std::vector<Wikilink> &links;
+    qsizetype cursor; // End of the source consumed so far.
     std::vector<Node> stack;
     std::array<int, MarkCount> open{};
     int collecting = 0; // Depth of code, link and image spans; their text goes to one piece.
     int lastLink = -1;
+    bool fresh = true;      // The current block has consumed no source yet.
+    std::vector<int> spans; // Open frames of the current block.
+    std::vector<Event> gap; // Events since the last consumed source.
+
+    bool blank(qsizetype at) const { return source[at] == ' ' || source[at] == '\t'; }
+    qsizetype run(qsizetype at, QChar mark) const {
+        while (at < source.size() && source[at] == mark)
+            ++at;
+        return at;
+    }
+    // A hard break also takes trailing blanks or a backslash.
+    qsizetype breakStart(qsizetype ending, qsizetype floor) const {
+        qsizetype start = ending;
+        while (start > floor && blank(start - 1))
+            --start;
+        return start == ending && start > floor && source[start - 1] == '\\' ? start - 1 : start;
+    }
+    // Source a made-up text event replaces, searched forward.
+    std::pair<qsizetype, qsizetype> synthetic(MD_TEXTTYPE type, qsizetype at) const {
+        if (type == MD_TEXT_NULLCHAR) {
+            const qsizetype nul = source.indexOf(QChar(0), at);
+            return {nul, nul + 1};
+        }
+        qsizetype ending = at;
+        while (ending < source.size() && source[ending] != '\n' && source[ending] != '\r')
+            ++ending;
+        const qsizetype end = ending + (QStringView(source).mid(ending, 2) == u"\r\n" ? 2 : 1);
+        return {type == MD_TEXT_BR ? breakStart(ending, at) : ending, end};
+    }
+    // End of a link's closing bracket and destination or label.
+    qsizetype tail(qsizetype at) const {
+        const auto spaces = [this](qsizetype from) {
+            while (from < source.size() && source[from].isSpace())
+                ++from;
+            return from;
+        };
+        const qsizetype after = at + 1;
+        if (after < source.size() && source[after] == '[') return source.indexOf(']', after) + 1;
+        if (after >= source.size() || source[after] != '(') return after;
+        qsizetype end = spaces(after + 1);
+        if (end < source.size() && source[end] == '<') {
+            while (++end < source.size() && source[end] != '>' && source[end] != '\n')
+                end += source[end] == '\\';
+            ++end;
+        } else {
+            for (int depth = 0; end < source.size() && !source[end].isSpace(); ++end) {
+                if (source[end] == '\\') ++end;
+                else if (source[end] == '(') ++depth;
+                else if (source[end] == ')' && depth-- == 0) break;
+            }
+        }
+        const qsizetype title = spaces(end);
+        if (title > end && title < source.size() && QStringView(u"\"'(").contains(source[title])) {
+            const QChar close = source[title] == '(' ? QChar(')') : source[title];
+            for (end = title + 1; end < source.size() && source[end] != close; ++end)
+                end += source[end] == '\\';
+            ++end;
+        }
+        end = spaces(end);
+        return end < source.size() && source[end] == ')' ? end + 1 : after;
+    }
+    // End of a frame's opener or closer starting at at.
+    qsizetype delimiter(const Frame &frame, bool enter, qsizetype at) const {
+        switch (frame.type) {
+        case MD_SPAN_EM: return at + 1;
+        case MD_SPAN_DEL: return run(at, '~');
+        case MD_SPAN_CODE: return run(source.indexOf('`', at), '`');
+        case MD_SPAN_A:
+            if (frame.autolink) return at + (at < source.size() && source[at] == (enter ? '<' : '>'));
+            return enter ? at + 1 : tail(at);
+        case MD_SPAN_IMG: return enter ? at + 2 : tail(at);
+        default: return at + 2;
+        }
+    }
+    // Start of an opener or made-up text ending at at.
+    qsizetype before(const Event &event, qsizetype at) const {
+        if (event.frame < 0) {
+            if (event.type == MD_TEXT_NULLCHAR) return source.lastIndexOf(QChar(0), at - 1);
+            const qsizetype ending = std::max(source.lastIndexOf('\n', at - 1), source.lastIndexOf('\r', at - 1));
+            return breakStart(ending > 0 && source[ending] == '\n' && source[ending - 1] == '\r' ? ending - 1 : ending,
+                              0);
+        }
+        const Frame &frame = stack.back().frames[event.frame];
+        switch (frame.type) {
+        case MD_SPAN_EM: return at - 1;
+        case MD_SPAN_DEL:
+        case MD_SPAN_CODE: {
+            const QChar mark = frame.type == MD_SPAN_DEL ? '~' : '`';
+            at = source.lastIndexOf(mark, at - 1) + 1;
+            while (at > 0 && source[at - 1] == mark)
+                --at;
+            return at;
+        }
+        case MD_SPAN_A:
+        case MD_SPAN_IMG:
+            if (!event.enter && !frame.autolink) {
+                // The nearest ] whose destination or label ends at at.
+                qsizetype close = source.lastIndexOf(']', at - 1);
+                while (close >= 0 && tail(close) != at)
+                    close = source.lastIndexOf(']', close - 1);
+                return close;
+            }
+            if (frame.type == MD_SPAN_IMG) return at - 2;
+            return at - (!frame.autolink || (at > 0 && source[at - 1] == (event.enter ? '<' : '>')));
+        default: return at - 2;
+        }
+    }
+    // Start of a block's first gap, walking back from next.
+    qsizetype gapStart(qsizetype next) const {
+        auto event = gap.end();
+        if (next < 0) {
+            // Without later text, an empty link's [] anchors the walk.
+            event = std::find_if(gap.begin(), gap.end(), [this](const Event &candidate) {
+                return candidate.frame >= 0 && !candidate.enter
+                       && QList{MD_SPAN_A, MD_SPAN_IMG}.contains(stack.back().frames[candidate.frame].type);
+            });
+            if (event == gap.end()) return cursor;
+            next = source.indexOf("[]"_L1, cursor) + 1;
+        }
+        while (event != gap.begin())
+            next = before(*--event, next);
+        return next;
+    }
+    // Places gap delimiters and made-up text before source at next.
+    void place(qsizetype next) {
+        if (gap.empty()) return;
+        Node &node = stack.back();
+        qsizetype at = fresh ? gapStart(next) : cursor;
+        for (size_t index = 0; index < gap.size(); ++index) {
+            const Event &event = gap[index];
+            if (event.frame < 0) {
+                // md4c repeats a code closer's line ending as a break.
+                const Event *last = index > 0 ? &gap[index - 1] : nullptr;
+                const bool code =
+                    last && last->frame >= 0 && !last->enter && node.frames[last->frame].type == MD_SPAN_CODE;
+                const auto [start, end] = synthetic(event.type, code ? node.frames[last->frame].contentEnd : at);
+                if (event.piece >= 0) append(node.pieces[event.piece].segments, {start, end, 1, true});
+                see(node, start, end);
+                if (end <= at) continue;
+                for (at = end;
+                     event.type != MD_TEXT_NULLCHAR && at < source.size() && (blank(at) || source[at] == '>');)
+                    ++at;
+                continue;
+            }
+            Frame &frame = node.frames[event.frame];
+            if (event.enter) {
+                frame.start = at;
+                const bool code = frame.type == MD_SPAN_CODE;
+                at = !code                    ? delimiter(frame, true, at)
+                     : index + 1 < gap.size() ? synthetic(gap[index + 1].type, at).first
+                                              : next;
+                frame.contentStart = at;
+            } else {
+                frame.contentEnd = at;
+                frame.end = at = delimiter(frame, false, at);
+                see(node, frame.start, frame.end);
+                if (frame.piece < 0) continue;
+                Piece &piece = node.pieces[frame.piece];
+                if (piece.text.isEmpty()) append(piece.segments, {frame.start, frame.end, piece.href.size(), true});
+            }
+        }
+        gap.clear();
+        cursor = at;
+    }
+    bool linked(qsizetype at) const {
+        const auto link = std::lower_bound(links.begin(), links.end(), at,
+                                           [](const Wikilink &candidate, qsizetype at) { return candidate.end <= at; });
+        return link != links.end() && link->start <= at;
+    }
 
     qsizetype position(const char *pointer) const {
         // md4c may pass pointers outside the buffer; compare before subtracting.
@@ -105,9 +309,12 @@ struct Builder {
     }
     void addText(Node &node, qsizetype start, qsizetype end) {
         node.pieces.push_back({Piece::Text, source.mid(start, end - start), marks(), start, end});
+        node.pieces.back().segments = {{start, end, end - start, false}};
     }
 
     void enterBlock(MD_BLOCKTYPE type, void *detail) {
+        place(-1);
+        fresh = true;
         Node node{type};
         if (type == MD_BLOCK_H) node.level = int(static_cast<MD_BLOCK_H_DETAIL *>(detail)->level);
         else if (type == MD_BLOCK_OL) node.start = static_cast<MD_BLOCK_OL_DETAIL *>(detail)->start;
@@ -126,6 +333,8 @@ struct Builder {
         stack.push_back(std::move(node));
     }
     void leaveBlock(MD_BLOCKTYPE type) {
+        place(-1);
+        fresh = true;
         if (type == MD_BLOCK_DOC) return;
         Node node = std::move(stack.back());
         stack.pop_back();
@@ -153,6 +362,12 @@ struct Builder {
             break;
         default: break;
         }
+        Frame frame{type};
+        if (type == MD_SPAN_A) frame.autolink = static_cast<MD_SPAN_A_DETAIL *>(detail)->is_autolink;
+        if ((type == MD_SPAN_A || type == MD_SPAN_IMG) && collecting == 1) frame.piece = int(node.pieces.size()) - 1;
+        spans.push_back(int(node.frames.size()));
+        gap.push_back({spans.back(), true});
+        node.frames.push_back(frame);
     }
     void leaveSpan(MD_SPANTYPE type) {
         switch (type) {
@@ -165,22 +380,50 @@ struct Builder {
         case MD_SPAN_IMG: --collecting; break;
         default: break;
         }
+        gap.push_back({spans.back()});
+        spans.pop_back();
     }
     void text(MD_TEXTTYPE type, const char *pointer, MD_SIZE size) {
         Node &node = stack.back();
         const qsizetype start = position(pointer), end = position(pointer + size);
         see(node, start, end);
         const QString value = start >= 0 ? source.mid(start, end - start) : QString::fromUtf8(pointer, size);
-        if (node.type == MD_BLOCK_CODE || node.type == MD_BLOCK_HTML) node.text += value;
-        else if (collecting > 0) node.pieces.back().text += type == MD_TEXT_ENTITY ? entity(value) : value;
-        else if (type == MD_TEXT_BR) node.pieces.push_back({Piece::Break});
-        else if (type == MD_TEXT_SOFTBR) node.pieces.push_back({Piece::Text, u" "_s, marks(), -1, -1, {}, -1, true});
-        else if (type == MD_TEXT_HTML) {
-            if (breakTag.match(value).hasMatch()) node.pieces.push_back({Piece::Break});
-        } else if (type == MD_TEXT_ENTITY) node.pieces.push_back({Piece::Text, entity(value), marks()});
-        else if (type == MD_TEXT_NULLCHAR) node.pieces.push_back({Piece::Text, QString(QChar::ReplacementCharacter)});
-        else if (start < 0) node.pieces.push_back({Piece::Text, value, marks()});
-        else splitLinks(node, start, end);
+        if (node.type == MD_BLOCK_CODE || node.type == MD_BLOCK_HTML) {
+            node.text += value;
+            cursor = std::max(cursor, end);
+            return;
+        }
+        if (start < 0) {
+            if (collecting > 0) node.pieces.back().text += value;
+            else if (type == MD_TEXT_BR) node.pieces.push_back({Piece::Break});
+            else if (type == MD_TEXT_SOFTBR)
+                node.pieces.push_back({Piece::Text, u" "_s, marks(), -1, -1, {}, -1, true});
+            else if (type == MD_TEXT_NULLCHAR)
+                node.pieces.push_back({Piece::Text, QString(QChar::ReplacementCharacter)});
+            else if (type != MD_TEXT_HTML) node.pieces.push_back({Piece::Text, value, marks()});
+            gap.push_back({-1, false, type, collecting > 0 || type != MD_TEXT_HTML ? int(node.pieces.size()) - 1 : -1});
+            return;
+        }
+        // md4c emits an escape from the character after its backslash.
+        const bool escape =
+            type == MD_TEXT_NORMAL && size == 1 && start > 0 && source[start - 1] == '\\' && (fresh || cursor < start);
+        const QString render = type == MD_TEXT_ENTITY ? entity(value) : value;
+        const Segment segment{start - escape, end, render.size(), escape || type == MD_TEXT_ENTITY};
+        place(segment.start);
+        fresh = false;
+        cursor = end;
+        if (collecting > 0) {
+            node.pieces.back().text += render;
+            append(node.pieces.back().segments, segment);
+        } else if (type == MD_TEXT_HTML) {
+            if (breakTag.match(value).hasMatch())
+                node.pieces.push_back({Piece::Break, {}, 0, -1, -1, {}, -1, false, {{start, end, 1, true}}});
+        } else if (!segment.atomic) {
+            splitLinks(node, start, end);
+        } else if (type == MD_TEXT_ENTITY || !linked(start)) {
+            node.pieces.push_back(
+                {Piece::Text, render, marks(), escape ? start : -1, escape ? end : -1, {}, -1, false, {segment}});
+        }
     }
     // Text pieces around the wikilinks in [start, end); each link becomes one piece where it first appears.
     void splitLinks(Node &node, qsizetype start, qsizetype end) {
@@ -190,7 +433,14 @@ struct Builder {
         for (; link != links.end() && link->start < end; ++link) {
             if (at < link->start) addText(node, at, link->start);
             const int index = int(link - links.begin());
-            if (index != lastLink) node.pieces.push_back({Piece::Link, {}, 0, link->start, link->end, {}, index});
+            if (index != lastLink) {
+                // It shows its alias, else its raw target.
+                const QString alias = link->raw.section('|', 1);
+                const qsizetype close = link->end - 2,
+                                open = alias.isEmpty() ? close - link->raw.size() : close - alias.size();
+                node.pieces.push_back({Piece::Link, {}, 0, link->start, link->end, {}, index});
+                node.pieces.back().segments = {{open, close, close - open, false}};
+            }
             lastLink = index;
             at = std::min(end, link->end);
         }
@@ -268,25 +518,57 @@ struct Converter {
             extent(child, first, last);
     }
 
+    static QVariantList variant(const std::vector<Segment> &segments) {
+        QVariantList out;
+        for (const Segment &segment : segments)
+            out << QVariantMap{{u"start"_s, segment.start},
+                               {u"end"_s, segment.end},
+                               {u"renderLength"_s, segment.render},
+                               {u"mode"_s, segment.atomic ? u"ATOMIC"_s : u"VERBATIM"_s}};
+        return out;
+    }
+    // Segments behind the next count rendered units, cutting verbatim ones.
+    static std::vector<Segment> take(std::vector<Segment> &segments, size_t &next, qsizetype count) {
+        std::vector<Segment> out;
+        for (; count > 0 && segments[next].render <= count; count -= segments[next++].render)
+            out.push_back(segments[next]);
+        if (count > 0) {
+            Segment &cut = segments[next];
+            out.push_back({cut.start, cut.start + count, count, false});
+            cut.start += count;
+            cut.render -= count;
+        }
+        return out;
+    }
+
     QVariantList inlines(const std::vector<Piece> &pieces, size_t from = 0) const {
         QVariantList out;
         QString run;
+        std::vector<Segment> runSegments;
+        size_t next = 0;
         int runMarks = 0;
         const auto text = [&](const QString &value) {
             QStringList marks;
             for (int mark = 0; mark < MarkCount; ++mark)
                 if (runMarks & (1 << mark)) marks << markNames[mark];
-            out << QVariantMap{{u"kind"_s, u"text"_s}, {u"text"_s, value}, {u"marks"_s, marks}};
+            out << QVariantMap{{u"kind"_s, u"text"_s},
+                               {u"text"_s, value},
+                               {u"marks"_s, marks},
+                               {u"segments"_s, variant(take(runSegments, next, value.size()))}};
         };
         const auto flush = [&] {
             qsizetype at = 0;
             for (const QRegularExpressionMatch &tag : tagPattern.globalMatch(run)) {
                 if (tag.capturedStart() > at) text(run.mid(at, tag.capturedStart() - at));
-                out << QVariantMap{{u"kind"_s, u"tag"_s}, {u"name"_s, tag.captured(1)}};
+                out << QVariantMap{{u"kind"_s, u"tag"_s},
+                                   {u"name"_s, tag.captured(1)},
+                                   {u"segments"_s, variant(take(runSegments, next, tag.capturedLength()))}};
                 at = tag.capturedEnd();
             }
             if (at < run.size()) text(run.mid(at));
             run.clear();
+            runSegments.clear();
+            next = 0;
         };
         for (size_t index = from; index < pieces.size(); ++index) {
             const Piece &piece = pieces[index];
@@ -296,21 +578,25 @@ struct Converter {
                     runMarks = piece.marks;
                 }
                 run += piece.text;
+                for (const Segment &segment : piece.segments)
+                    append(runSegments, segment);
                 continue;
             }
             flush();
-            if (piece.kind == Piece::Code) out << QVariantMap{{u"kind"_s, u"codeSpan"_s}, {u"text"_s, piece.text}};
-            else if (piece.kind == Piece::Break) out << QVariantMap{{u"kind"_s, u"lineBreak"_s}};
+            QVariantMap item{{u"segments"_s, variant(piece.segments)}};
+            if (piece.kind == Piece::Code) item.insert({{u"kind"_s, u"codeSpan"_s}, {u"text"_s, piece.text}});
+            else if (piece.kind == Piece::Break) item.insert(u"kind"_s, u"lineBreak"_s);
             else if (piece.kind == Piece::Url || piece.kind == Piece::Image)
-                out << QVariantMap{{u"kind"_s, u"url"_s}, {u"href"_s, piece.href}, {u"text"_s, piece.text}};
+                item.insert({{u"kind"_s, u"url"_s}, {u"href"_s, piece.href}, {u"text"_s, piece.text}});
             else {
                 const Wikilink &link = links[piece.link];
-                out << QVariantMap{{u"kind"_s, u"wikilink"_s},
-                                   {u"raw"_s, link.raw},
-                                   {u"alias"_s, alias(link.raw)},
-                                   {u"start"_s, link.start},
-                                   {u"end"_s, link.end}};
+                item.insert({{u"kind"_s, u"wikilink"_s},
+                             {u"raw"_s, link.raw},
+                             {u"alias"_s, alias(link.raw)},
+                             {u"start"_s, link.start},
+                             {u"end"_s, link.end}});
             }
+            out << item;
         }
         flush();
         return out;
@@ -478,7 +764,11 @@ struct Converter {
             Piece piece = head->pieces[index];
             if (piece.start >= 0 && piece.start < callout.capturedEnd()) {
                 if (piece.end <= callout.capturedEnd()) continue;
-                piece.text = piece.text.mid(callout.capturedEnd() - piece.start);
+                const QString text = piece.text.mid(callout.capturedEnd() - piece.start);
+                size_t cut = 0;
+                take(piece.segments, cut, piece.text.size() - text.size());
+                piece.segments.erase(piece.segments.begin(), piece.segments.begin() + cut);
+                piece.text = text;
             }
             title.push_back(piece);
         }
@@ -552,7 +842,7 @@ QVariantList MarkdownParser::parse(const QString &source) {
 
     const qsizetype body = bodyStart(source);
     const qsizetype bodyByte = QStringView(source).left(body).toUtf8().size();
-    Builder builder{source, bytes.constData(), utf16, links};
+    Builder builder{source, bytes.constData(), utf16, links, body};
     MD_PARSER parser{};
     parser.flags =
         MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS | MD_FLAG_PERMISSIVEAUTOLINKS | MD_FLAG_HIGHLIGHT;
