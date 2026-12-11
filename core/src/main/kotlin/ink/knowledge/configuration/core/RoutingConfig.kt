@@ -10,20 +10,27 @@ import ink.knowledge.service.vault.VaultStateService
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.di.dependencies
-import io.ktor.server.response.respondText
+import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.sse.SSE
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
-suspend fun Application.configureRouting() {
+suspend fun Application.configureRouting(instanceId: String) {
     val state = dependencies.resolve<VaultStateService>()
     val fileService = dependencies.resolve<FileService>()
 
     val conversions = dependencies.resolve<ConversionService>()
+    val health =
+        buildJsonObject {
+            put("status", "ok")
+            put("instance_id", instanceId)
+        }
 
     install(SSE)
     routing {
-        get("/health") { call.respondText("ok") }
+        get("/health") { call.respond(health) }
         conversionController(conversions)
         workspaceController(state, fileService)
         viewsController(state)

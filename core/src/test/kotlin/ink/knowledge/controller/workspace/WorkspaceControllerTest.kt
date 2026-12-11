@@ -1,5 +1,6 @@
 package ink.knowledge.controller.workspace
 
+import ink.knowledge.module
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -30,6 +31,7 @@ class WorkspaceControllerTest {
             val vault = MapApplicationConfig("vault.root" to root.toString())
             config = ApplicationConfig("application.conf").mergeWith(vault)
         }
+        application { module("test-instance") }
         block()
     }
 

@@ -31,6 +31,7 @@ dependencies {
     implementation("org.commonmark:commonmark:0.33.0")
     implementation("org.commonmark:commonmark-ext-task-list-items:0.33.0")
     implementation("com.anthropic:anthropic-java:3.16.0")
+    implementation("org.postgresql:postgresql:42.7.11")
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))

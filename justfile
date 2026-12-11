@@ -2,7 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 tablet := "python3 tools/tablet.py"
 mac_build := "build/tablet-mac"
-server_url := env("KNOWLEDGE_SERVER", "http://127.0.0.1:8080")
+server_url := env("KNOWLEDGE_SERVER", "https://127.0.0.1:8080")
 
 # List recipes
 default:
@@ -62,7 +62,7 @@ demo vault="":
     export VERIFY_RUN
     trap '.claude/skills/verify-core/verify.sh stop' EXIT
     echo "Vault: $(cat "$VERIFY_RUN/root")"
-    KNOWLEDGE_SERVER="http://127.0.0.1:$(cat "$VERIFY_RUN/port")" {{tablet}} preview
+    KNOWLEDGE_SERVER="https://127.0.0.1:$(cat "$VERIFY_RUN/port")" {{tablet}} preview
 
 # Lint and format
 
