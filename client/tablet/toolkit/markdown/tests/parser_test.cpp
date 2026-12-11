@@ -297,6 +297,9 @@ static void provenance() {
     spans("\\*", "0-2:1");
     spans("**\\*x**", "2-4:1 4-5");
     spans("&amp; &#233; &#x1F600; &unknown;", "0-5:1 5-6 6-12:1 12-13 13-22:2 22-23 23-32:9");
+    spans("[[Page|caf&eacute;]] x", "7-18 | 20-22");
+    spans("[[a `b` x@y.co]] z", "2-14 | 16-18");
+    spans(QString("[[a") + QChar(0) + "b]] z", "2-5 | 7-9");
     spans("**foo**\nbar", "2-5 | 7-8:1 8-11");
     spans(QString("a") + QChar(0) + QChar(0) + "b", "0-1 1-2:1 2-3:1 3-4");
     spans("a  \nb", "0-1 | 1-4:1 | 4-5");

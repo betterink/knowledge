@@ -257,7 +257,10 @@ struct Builder {
                 const bool code =
                     last && last->frame >= 0 && !last->enter && node.frames[last->frame].type == MD_SPAN_CODE;
                 const auto [start, end] = synthetic(event.type, code ? node.frames[last->frame].contentEnd : at);
-                if (event.piece >= 0) append(node.pieces[event.piece].segments, {start, end, 1, true});
+                // A wikilink already shows a NUL inside it.
+                if (event.type == MD_TEXT_NULLCHAR && linked(start) && node.pieces[event.piece].kind == Piece::Text)
+                    node.pieces[event.piece] = {Piece::Text};
+                else if (event.piece >= 0) append(node.pieces[event.piece].segments, {start, end, 1, true});
                 see(node, start, end);
                 if (end <= at) continue;
                 for (at = end;
@@ -278,8 +281,11 @@ struct Builder {
                 frame.end = at = delimiter(frame, false, at);
                 see(node, frame.start, frame.end);
                 if (frame.piece < 0) continue;
+                // A wikilink already shows the source of spans inside it.
                 Piece &piece = node.pieces[frame.piece];
-                if (piece.text.isEmpty()) append(piece.segments, {frame.start, frame.end, piece.href.size(), true});
+                if (linked(frame.start)) piece = {Piece::Text};
+                else if (piece.text.isEmpty())
+                    append(piece.segments, {frame.start, frame.end, piece.href.size(), true});
             }
         }
         gap.clear();
@@ -364,7 +370,8 @@ struct Builder {
         }
         Frame frame{type};
         if (type == MD_SPAN_A) frame.autolink = static_cast<MD_SPAN_A_DETAIL *>(detail)->is_autolink;
-        if ((type == MD_SPAN_A || type == MD_SPAN_IMG) && collecting == 1) frame.piece = int(node.pieces.size()) - 1;
+        if ((type == MD_SPAN_A || type == MD_SPAN_IMG || type == MD_SPAN_CODE) && collecting == 1)
+            frame.piece = int(node.pieces.size()) - 1;
         spans.push_back(int(node.frames.size()));
         gap.push_back({spans.back(), true});
         node.frames.push_back(frame);
@@ -420,7 +427,7 @@ struct Builder {
                 node.pieces.push_back({Piece::Break, {}, 0, -1, -1, {}, -1, false, {{start, end, 1, true}}});
         } else if (!segment.atomic) {
             splitLinks(node, start, end);
-        } else if (type == MD_TEXT_ENTITY || !linked(start)) {
+        } else if (!linked(start)) {
             node.pieces.push_back(
                 {Piece::Text, render, marks(), escape ? start : -1, escape ? end : -1, {}, -1, false, {segment}});
         }
