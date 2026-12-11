@@ -89,7 +89,7 @@ wait_for_db() {
 
 stop_db() {
   if [[ -f "$1/instance/postgres" ]]; then
-    docker stop "$(cat "$1/instance/postgres")" > /dev/null
+    docker rm -f "$(cat "$1/instance/postgres")" > /dev/null
   fi
 }
 
