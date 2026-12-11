@@ -1,0 +1,66 @@
+package ink.knowledge.service.device
+
+import ink.knowledge.configuration.core.openDatabase
+import kotlinx.coroutines.test.runTest
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DeviceServiceTest {
+    private val directory = Files.createTempDirectory("devices")
+    private val database = openDatabase(directory)
+    private val service = DeviceService(database)
+
+    private fun lastSeen(): Long =
+        database.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeQuery("SELECT last_seen FROM devices").use { rows ->
+                    rows.next()
+                    rows.getLong(1)
+                }
+            }
+        }
+
+    private fun setLastSeen(millis: Long) =
+        database.connection.use { connection ->
+            connection.createStatement().use { it.executeUpdate("UPDATE devices SET last_seen = $millis") }
+        }
+
+    @Test
+    fun registeredTokensAuthenticateTheirOwnDeviceAfterRestart() =
+        runTest {
+            val first = service.register("Paper Pro", "reMarkable Paper Pro")
+            val second = service.register("Spare", "reMarkable Paper Pro")
+            val restarted = DeviceService(openDatabase(directory))
+            val firstDevice = assertNotNull(restarted.authenticate(first))
+            val secondDevice = assertNotNull(restarted.authenticate(second))
+            assertNotEquals(firstDevice, secondDevice)
+            assertEquals(firstDevice, service.authenticate(first))
+        }
+
+    @Test
+    fun unknownTokenIsRejected() =
+        runTest {
+            service.register("Paper Pro", "reMarkable Paper Pro")
+            assertNull(service.authenticate("unknown"))
+        }
+
+    @Test
+    fun lastSeenAdvancesAtMostOncePerMinute() =
+        runTest {
+            val token = service.register("Paper Pro", "reMarkable Paper Pro")
+            val recent = System.currentTimeMillis() - 30_000
+            setLastSeen(recent)
+            service.authenticate(token)
+            assertEquals(recent, lastSeen())
+
+            setLastSeen(System.currentTimeMillis() - 90_000)
+            val before = System.currentTimeMillis()
+            service.authenticate(token)
+            assertTrue(lastSeen() >= before)
+        }
+}

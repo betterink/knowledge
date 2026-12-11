@@ -1,17 +1,13 @@
 package ink.knowledge.controller.workspace
 
-import ink.knowledge.module
+import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.config.ApplicationConfig
-import io.ktor.server.config.MapApplicationConfig
-import io.ktor.server.config.mergeWith
 import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -26,14 +22,7 @@ class WorkspaceControllerTest {
     private fun withVault(
         root: Path = VaultFactory.create(),
         block: suspend ApplicationTestBuilder.() -> Unit,
-    ) = testApplication {
-        environment {
-            val vault = MapApplicationConfig("vault.root" to root.toString())
-            config = ApplicationConfig("application.conf").mergeWith(vault)
-        }
-        application { module("test-instance") }
-        block()
-    }
+    ) = AppFactory.testApp(root, block = block)
 
     @Test
     fun workspaceReturnsTree() =
