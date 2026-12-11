@@ -11,6 +11,8 @@ die() { echo "error: $*" >&2; exit 1; }
 need_run() { [[ -n "${VERIFY_RUN:-}" && -d "$VERIFY_RUN" ]] || die "set VERIFY_RUN to the dir printed by launch"; }
 port() { cat "$VERIFY_RUN/port"; }
 pid() { cat "$VERIFY_RUN/pid"; }
+https() { curl --insecure "$@"; }
+health_ok() { https -sf "$1/health" | jq -e '.status == "ok" and (.instance_id | test("^[0-9a-f]{64}$"))' > /dev/null; }
 
 write() { mkdir -p "$(dirname "$1")"; printf '%b' "$2" > "$1"; }
 
@@ -46,7 +48,7 @@ cmd_launch() {
     [[ -d "$vault/.obsidian" ]] || die "$vault has no .obsidian folder; create vaults with: verify.sh vault"
   fi
   (cd "$CORE" && ./gradlew installDist -q)
-  local id run p
+  local id run p db db_port password
   id="$(date +%Y%m%d-%H%M%S)-$$"
   run="$BASE/$id"
   mkdir -p "$run/instance" "$run/evidence"
@@ -58,20 +60,44 @@ cmd_launch() {
   echo "$p" > "$run/port"
   basename "$vault" > "$run/vault"
   echo "$vault" > "$run/root"
-  PORT="$p" VAULT_ROOT="$vault" nohup "$BIN" > "$run/instance/server.log" 2>&1 &
+  password="$(openssl rand -hex 24)"
+  db="$(POSTGRES_PASSWORD="$password" docker run --detach --rm --publish 127.0.0.1::5432 \
+    --tmpfs /var/lib/postgresql/data --env POSTGRES_PASSWORD --env POSTGRES_DB=knowledge \
+    --env POSTGRES_USER=knowledge postgres:17-alpine)" || abort "$run" "could not start PostgreSQL"
+  echo "$db" > "$run/instance/postgres"
+  wait_for_db "$db" || abort "$run" "PostgreSQL not ready"
+  db_port="$(docker port "$db" 5432)" || abort "$run" "could not find PostgreSQL port"
+  PORT="$p" VAULT_ROOT="$vault" IDENTITY_DIR="$run/instance/identity" \
+    DATABASE_JDBC_URL="jdbc:postgresql://${db_port}/knowledge" DATABASE_USER=knowledge \
+    DATABASE_PASSWORD="$password" nohup "$BIN" > "$run/instance/server.log" 2>&1 &
   echo $! > "$run/pid"
   for _ in $(seq 1 60); do
-    if curl -sf "http://127.0.0.1:$p/health" > /dev/null; then echo "$run"; return; fi
+    if health_ok "https://127.0.0.1:$p"; then echo "$run"; return; fi
     kill -0 "$(cat "$run/pid")" 2>/dev/null || abort "$run" "server exited"
     sleep 0.5
   done
   abort "$run" "not ready after 30s"
 }
 
+wait_for_db() {
+  for _ in $(seq 1 60); do
+    if docker exec "$1" pg_isready -q -h 127.0.0.1 -U knowledge -d knowledge; then return; fi
+    sleep 0.5
+  done
+  return 1
+}
+
+stop_db() {
+  if [[ -f "$1/instance/postgres" ]]; then
+    docker stop "$(cat "$1/instance/postgres")" > /dev/null
+  fi
+}
+
 # abort <run> <message>: prints the server log, removes the run, and exits.
 abort() {
-  kill "$(cat "$1/pid")" 2>/dev/null || true
-  cat "$1/instance/server.log" >&2
+  [[ ! -f "$1/pid" ]] || kill "$(cat "$1/pid")" 2>/dev/null || true
+  [[ ! -f "$1/instance/server.log" ]] || cat "$1/instance/server.log" >&2
+  stop_db "$1" || true
   rm -rf "$1"
   die "$2"
 }
@@ -81,8 +107,8 @@ cmd_doctor() {
   local p; p="$(port)"
   kill -0 "$(pid)" 2>/dev/null || die "pid $(pid) not running"
   lsof -nP -a -p "$(pid)" -iTCP:"$p" -sTCP:LISTEN > /dev/null || die "port $p not owned by pid $(pid)"
-  [[ "$(curl -sf "http://127.0.0.1:$p/health")" == ok ]] || die "/health not ok"
-  local name; name="$(curl -sf "http://127.0.0.1:$p/v1/workspace" | jq -r .name)"
+  health_ok "https://127.0.0.1:$p" || die "/health not ok"
+  local name; name="$(https -sf "https://127.0.0.1:$p/v1/workspace" | jq -r .name)"
   [[ "$name" == "$(cat "$VERIFY_RUN/vault")" ]] || die "serving vault '$name', expected '$(cat "$VERIFY_RUN/vault")'"
   echo "ok pid=$(pid) port=$p vault=$name"
 }
@@ -92,9 +118,9 @@ cmd_req() {
   need_run
   local label="$1" path="$2" dir="$VERIFY_RUN/evidence"
   shift 2
-  local url="http://127.0.0.1:$(port)$path"
+  local url="https://127.0.0.1:$(port)$path"
   echo "GET $url${*:+ $*}" > "$dir/$label.request"
-  curl -s --path-as-is "$@" -D "$dir/$label.headers" -o "$dir/$label.body" -w '%{http_code}' "$url" > "$dir/$label.status"
+  https -s --path-as-is "$@" -D "$dir/$label.headers" -o "$dir/$label.body" -w '%{http_code}' "$url" > "$dir/$label.status"
   echo "$(cat "$dir/$label.status") $dir/$label.body"
 }
 
@@ -104,6 +130,7 @@ cmd_stop() {
     kill "$(pid)"
     for _ in $(seq 1 20); do kill -0 "$(pid)" 2>/dev/null || break; sleep 0.25; done
   fi
+  stop_db "$VERIFY_RUN"
   [[ -d "$VERIFY_RUN/instance" ]] && cp "$VERIFY_RUN/instance/server.log" "$VERIFY_RUN/evidence/server.log"
   rm -rf "$VERIFY_RUN/instance" "$VERIFY_RUN/pid"
   [[ "$(cat "$VERIFY_RUN/root")" == "$BASE/vaults/"* ]] && rm -rf "$(cat "$VERIFY_RUN/root")"
