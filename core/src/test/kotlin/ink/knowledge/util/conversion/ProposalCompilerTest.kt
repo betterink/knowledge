@@ -1,11 +1,14 @@
 package ink.knowledge.util.conversion
 
+import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.EditCommand
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Rejected
+import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.SourceBlock
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.ToggleTask
@@ -14,12 +17,14 @@ import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class ProposalCompilerTest {
     private val item = "- [ ] Ship Friday\r\n"
     private val done = "- [x] Review 😀 notes  \r\n"
     private val note = "---\r\ntitle: Plan\r\n---\r\n# 😀 Week\r\n\r\n$item$done\r\nClosing line.\r\n"
+    private val request = ConversionRequest("request", "Note.md", "base", emptyList())
+    private val incompatible = Rejected(RejectionReason.INCOMPATIBLE_OPERATION)
     private val itemAt = note.indexOf(item)
     private val doneAt = note.indexOf(done)
 
@@ -74,14 +79,14 @@ class ProposalCompilerTest {
         val candidates = listOf(target("first", TargetKind.WORD, 7, "Friday"), target("second", TargetKind.WORD, 24, "Friday"))
         assertEquals(
             Proposal(
-                "group",
-                1,
+                proposalId("request", "group", 1, 0),
                 "base",
+                emptyList(),
                 listOf(Splice(4, 15, "")),
                 sha256(result.encodeToByteArray()),
                 listOf(PreviewHunk(0, listOf(source), listOf(result), listOf(SourceBlock("Paragraph", 0, 31)))),
             ),
-            ExplicitCommand("group", 1, candidates, DeleteRange("first")).compile(source, "base"),
+            ExplicitCommand("group", 1, candidates, DeleteRange("first")).propose(source),
         )
     }
 
@@ -91,7 +96,7 @@ class ProposalCompilerTest {
             val source = marked.replace("«", "").replace("»", "")
             val start = marked.indexOf('«')
             val delete = command(DeleteRange("t"), target("t", TargetKind.RANGE, start, source.substring(start, marked.indexOf('»') - 1)))
-            assertEquals(expected, assertOnlyHunksChange(source, delete.compile(source, "base")), marked)
+            assertEquals(expected, assertOnlyHunksChange(source, delete.propose(source)), marked)
         }
     }
 
@@ -101,7 +106,7 @@ class ProposalCompilerTest {
             val source = marked.filter { it !in "«»‸" }
             val (start, end, at) = "«»‸".map { marked.markAt(it) }
             val move = command(MoveRange("t", "g"), target("t", TargetKind.RANGE, start, source.substring(start, end)), gap("g", at))
-            assertEquals(expected, assertOnlyHunksChange(source, move.compile(source, "base")), marked)
+            assertEquals(expected, assertOnlyHunksChange(source, move.propose(source)), marked)
         }
     }
 
@@ -116,7 +121,7 @@ class ProposalCompilerTest {
             command(MoveRange("t", "g"), emoji, gap("g", note.indexOf("Review"))) to note.replace("Review 😀 notes", "😀 Review notes"),
             command(MoveRange("t", "g"), target("t", TargetKind.RANGE, doneAt, done), gap("g", itemAt)) to reordered,
             command(MoveRange("t", "g"), target("t", TargetKind.RANGE, itemAt, item), gap("g", doneAt + done.length)) to reordered,
-        ).forEach { (action, expected) -> assertEquals(expected, assertOnlyHunksChange(note, action.compile(note, "base"))) }
+        ).forEach { (action, expected) -> assertEquals(expected, assertOnlyHunksChange(note, action.propose(note))) }
     }
 
     @Test
@@ -127,21 +132,21 @@ class ProposalCompilerTest {
                 PreviewHunk(5, listOf(item), emptyList(), listOf(SourceBlock("Paragraph", itemAt + 2, itemAt + item.length - 2))),
                 PreviewHunk(7, emptyList(), listOf(item), emptyList()),
             ),
-            move.compile(note, "base").hunks,
+            move.propose(note).hunks,
         )
     }
 
     @Test
     fun moveCleansUpItsSourceSide() {
         val move = command(MoveRange("t", "g"), target("t", TargetKind.WORD, 4, "two"), gap("g", 0))
-        assertEquals(listOf(Splice(0, 0, "two "), Splice(4, 8, "")), move.compile("one two three", "base").splices)
+        assertEquals(listOf(Splice(0, 0, "two "), Splice(4, 8, "")), move.propose("one two three").splices)
     }
 
     @Test
     fun moveRejectsGapsInsideOrAtTheEdgesOfItsCleanedRange() {
         val range = target("t", TargetKind.WORD, 4, "two")
         listOf(5, 4, 7, 8).forEach { at ->
-            assertFailsWith<IllegalArgumentException> { command(MoveRange("t", "g"), range, gap("g", at)).compile("one two three", "base") }
+            assertEquals(incompatible, command(MoveRange("t", "g"), range, gap("g", at)).compile("one two three", request))
         }
     }
 
@@ -154,20 +159,17 @@ class ProposalCompilerTest {
                 note.indexOf("Plan"),
                 "Plan",
             ).copy(frontmatterTarget = FrontmatterTarget("Home.md", "base", "title"))
-        assertFailsWith<IllegalArgumentException> { command(DeleteRange("t"), property).compile(note, "base") }
+        val unsupported = Rejected(RejectionReason.UNSUPPORTED_TARGET)
+        assertEquals(unsupported, command(DeleteRange("t"), property).compile(note, request))
         val title = target("t", TargetKind.WORD, note.indexOf("Plan"), "Plan")
-        assertFailsWith<IllegalArgumentException> { command(DeleteRange("t"), title).compile(note, "base") }
+        assertEquals(unsupported, command(DeleteRange("t"), title).compile(note, request))
         val closing = target("t", TargetKind.RANGE, note.indexOf("Closing"), "Closing")
-        assertFailsWith<IllegalArgumentException> {
-            command(MoveRange("t", "g"), closing, gap("g", note.indexOf("Plan"))).compile(note, "base")
-        }
+        assertEquals(unsupported, command(MoveRange("t", "g"), closing, gap("g", note.indexOf("Plan"))).compile(note, request))
     }
 
     @Test
     fun toggleRejectsCheckboxTextOutsideATaskItem() {
-        assertFailsWith<IllegalArgumentException> {
-            command(ToggleTask("t"), target("t", TargetKind.TASK_BOX, 3, "[ ]")).compile("a `[ ]` b", "base")
-        }
+        assertEquals(incompatible, command(ToggleTask("t"), target("t", TargetKind.TASK_BOX, 3, "[ ]")).compile("a `[ ]` b", request))
     }
 
     /** Rebuilds the result from untouched original lines and hunks, proving nothing else changed. */
@@ -187,6 +189,8 @@ class ProposalCompilerTest {
         assertEquals(sha256(result.encodeToByteArray()), proposal.resultHash)
         return result
     }
+
+    private fun ExplicitCommand.propose(source: String) = assertIs<Proposal>(compile(source, request))
 
     /** Offset of [mark] once every mark is removed from this marked text. */
     private fun String.markAt(mark: Char) = indexOf(mark).let { at -> at - take(at).count { it in "«»‸" } }

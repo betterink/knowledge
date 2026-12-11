@@ -5,9 +5,10 @@ import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ConversionGroupStatus
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
-import ink.knowledge.models.conversion.ConversionStatus
 import ink.knowledge.models.conversion.ExplicitCommand
-import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.GroupOutcome
+import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.compile
 import ink.knowledge.util.conversion.validateConversion
@@ -20,7 +21,7 @@ class ConversionService(
         val id: String,
         val request: ConversionRequest,
         val sources: Map<String, String>,
-        val proposals: List<Proposal>,
+        val outcomes: Map<String, GroupOutcome>,
     )
 
     private val lock = Any()
@@ -33,7 +34,7 @@ class ConversionService(
         synchronized(lock) { existingJob(request)?.let { return snapshot(it) } }
         val sources = validateConversion(request, files::read)
         val note = sources.getValue(request.notePath)
-        val proposals = request.actions.filterIsInstance<ExplicitCommand>().map { it.compile(note, request.baseSourceHash) }
+        val outcomes = request.actions.associate { it.groupId to ((it as? ExplicitCommand)?.compile(note, request) ?: Queued) }
 
         return synchronized(lock) {
             existingJob(request)?.let { return@synchronized snapshot(it) }
@@ -42,7 +43,7 @@ class ConversionService(
                 throw ConflictException("Group revision is already queued: ${group.second}")
             }
 
-            QueuedConversion(UUID.randomUUID().toString(), request, sources, proposals)
+            QueuedConversion(UUID.randomUUID().toString(), request, sources, outcomes)
                 .also { job ->
                     jobs[job.id] = job
                     requestJobs[request.requestId] = job.id
@@ -68,11 +69,9 @@ class ConversionService(
         val groups =
             request.actions.map { action ->
                 val latest = latestRevisions.getValue(request.notePath to action.groupId)
-                val status = if (action.revision < latest) ConversionStatus.SUPERSEDED else ConversionStatus.QUEUED
-                ConversionGroupStatus(action.groupId, action.revision, status)
+                val outcome = if (action.revision < latest) Superseded else job.outcomes.getValue(action.groupId)
+                ConversionGroupStatus(action.groupId, action.revision, outcome)
             }
-        val status =
-            if (groups.all { it.status == ConversionStatus.SUPERSEDED }) ConversionStatus.SUPERSEDED else ConversionStatus.QUEUED
-        return ConversionJob(job.id, request.requestId, status, groups)
+        return ConversionJob(job.id, request.requestId, groups)
     }
 }

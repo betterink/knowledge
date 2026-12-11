@@ -74,8 +74,19 @@ bool read(Reader &, const QJsonValue &, LinkKind &);
 bool read(Reader &, const QJsonValue &, Page &);
 bool read(Reader &, const QJsonValue &, PageReference &);
 bool read(Reader &, const QJsonValue &, ConversionJob &);
-bool read(Reader &, const QJsonValue &, ConversionStatus &);
 bool read(Reader &, const QJsonValue &, ConversionGroupStatus &);
+bool read(Reader &, const QJsonValue &, GroupOutcome &);
+bool read(Reader &, const QJsonValue &, Ambiguous &);
+bool read(Reader &, const QJsonValue &, Choice &);
+bool read(Reader &, const QJsonValue &, Proposed &);
+bool read(Reader &, const QJsonValue &, Splice &);
+bool read(Reader &, const QJsonValue &, PreviewHunk &);
+bool read(Reader &, const QJsonValue &, SourceBlock &);
+bool read(Reader &, const QJsonValue &, Queued &);
+bool read(Reader &, const QJsonValue &, Rejected &);
+bool read(Reader &, const QJsonValue &, RejectionReason &);
+bool read(Reader &, const QJsonValue &, Superseded &);
+bool read(Reader &, const QJsonValue &, Unresolved &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
 bool read(Reader &, const QJsonValue &, Dataview &);
@@ -346,16 +357,7 @@ bool read(Reader &r, const QJsonValue &json, ConversionJob &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "jobId", out.jobId)
         && field(r, object, "requestId", out.requestId)
-        && field(r, object, "status", out.status)
         && field(r, object, "groups", out.groups);
-}
-
-bool read(Reader &r, const QJsonValue &json, ConversionStatus &out) {
-    static const std::map<QString, ConversionStatus> values{
-        {"queued", ConversionStatus::queued},
-        {"superseded", ConversionStatus::superseded},
-    };
-    return lookup(r, json, values, out);
 }
 
 bool read(Reader &r, const QJsonValue &json, ConversionGroupStatus &out) {
@@ -363,7 +365,103 @@ bool read(Reader &r, const QJsonValue &json, ConversionGroupStatus &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "groupId", out.groupId)
         && field(r, object, "revision", out.revision)
-        && field(r, object, "status", out.status);
+        && field(r, object, "outcome", out.outcome);
+}
+
+bool read(Reader &r, const QJsonValue &json, GroupOutcome &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, GroupOutcome &);
+    static const std::map<QString, Read> kinds{
+        {"ambiguous", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Ambiguous>(r, json, out); }},
+        {"proposed", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Proposed>(r, json, out); }},
+        {"queued", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Queued>(r, json, out); }},
+        {"rejected", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Rejected>(r, json, out); }},
+        {"superseded", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Superseded>(r, json, out); }},
+        {"unresolved", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Unresolved>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, Ambiguous &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "choices", out.choices);
+}
+
+bool read(Reader &r, const QJsonValue &json, Choice &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "label", out.label)
+        && field(r, object, "proposal", out.proposal);
+}
+
+bool read(Reader &r, const QJsonValue &json, Proposed &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "proposalId", out.proposalId)
+        && field(r, object, "baseSourceHash", out.baseSourceHash)
+        && field(r, object, "strokeIds", out.strokeIds)
+        && field(r, object, "splices", out.splices)
+        && field(r, object, "resultHash", out.resultHash)
+        && field(r, object, "hunks", out.hunks);
+}
+
+bool read(Reader &r, const QJsonValue &json, Splice &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "start", out.start)
+        && field(r, object, "end", out.end)
+        && field(r, object, "text", out.text);
+}
+
+bool read(Reader &r, const QJsonValue &json, PreviewHunk &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "startLine", out.startLine)
+        && field(r, object, "before", out.before)
+        && field(r, object, "after", out.after)
+        && field(r, object, "blocks", out.blocks);
+}
+
+bool read(Reader &r, const QJsonValue &json, SourceBlock &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "type", out.type)
+        && field(r, object, "start", out.start)
+        && field(r, object, "end", out.end);
+}
+
+bool read(Reader &r, const QJsonValue &json, Queued &) {
+    return json.isObject() || r.fail("expected object");
+}
+
+bool read(Reader &r, const QJsonValue &json, Rejected &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "reason", out.reason);
+}
+
+bool read(Reader &r, const QJsonValue &json, RejectionReason &out) {
+    static const std::map<QString, RejectionReason> values{
+        {"unsupported_target", RejectionReason::unsupported_target},
+        {"incompatible_operation", RejectionReason::incompatible_operation},
+        {"unknown_candidate", RejectionReason::unknown_candidate},
+    };
+    return lookup(r, json, values, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, Superseded &) {
+    return json.isObject() || r.fail("expected object");
+}
+
+bool read(Reader &r, const QJsonValue &json, Unresolved &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "strokeIds", out.strokeIds);
 }
 
 bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {

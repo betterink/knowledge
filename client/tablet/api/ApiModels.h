@@ -10,7 +10,7 @@
 namespace api {
 enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
-enum class ConversionStatus { queued, superseded };
+enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
 struct Workspace;
 struct Folder;
@@ -29,6 +29,16 @@ struct Page;
 struct PageReference;
 struct ConversionJob;
 struct ConversionGroupStatus;
+struct Ambiguous;
+struct Choice;
+struct Proposed;
+struct Splice;
+struct PreviewHunk;
+struct SourceBlock;
+struct Queued;
+struct Rejected;
+struct Superseded;
+struct Unresolved;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -58,6 +68,8 @@ struct PngImage;
 using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
 // Selected by the "kind" field.
 using AttachmentMetadata = std::variant<Animation, Document, Image, Plain, Unreadable, Video>;
+// Selected by the "kind" field.
+using GroupOutcome = std::variant<Ambiguous, Proposed, Queued, Rejected, Superseded, Unresolved>;
 // Selected by the "kind" field.
 using PropertyValue = std::variant<BoolValue, DateValue, LinkValue, ListValue, NullValue, NumberValue, TextValue>;
 // Selected by the "kind" field.
@@ -168,14 +180,64 @@ struct Page {
 struct ConversionJob {
     QString jobId{};
     QString requestId{};
-    ConversionStatus status{};
     std::vector<ConversionGroupStatus> groups{};
+};
+
+struct Ambiguous {
+    std::vector<Choice> choices{};
+};
+
+struct Proposed {
+    QString proposalId{};
+    QString baseSourceHash{};
+    std::vector<QString> strokeIds{};
+    std::vector<Splice> splices{};
+    QString resultHash{};
+    std::vector<PreviewHunk> hunks{};
+};
+
+struct Queued {
+};
+
+struct Rejected {
+    RejectionReason reason{};
+};
+
+struct Superseded {
+};
+
+struct Unresolved {
+    std::vector<QString> strokeIds{};
 };
 
 struct ConversionGroupStatus {
     QString groupId{};
     qint64 revision{};
-    ConversionStatus status{};
+    GroupOutcome outcome{};
+};
+
+struct Choice {
+    QString label{};
+    Proposed proposal{};
+};
+
+struct Splice {
+    int start{};
+    int end{};
+    QString text{};
+};
+
+struct PreviewHunk {
+    int startLine{};
+    std::vector<QString> before{};
+    std::vector<QString> after{};
+    std::vector<SourceBlock> blocks{};
+};
+
+struct SourceBlock {
+    QString type{};
+    int start{};
+    int end{};
 };
 
 struct VaultIndex {
