@@ -118,8 +118,7 @@ int main(int argc, char **argv) {
                       [](QQuickItem *item) { return item->property("text").toString() == "mystery raw"; }),
           "an unknown kind shows its raw text");
 
-    // Tapping a wikilink emits linkActivated with its kind, raw target and source offset, in styled and rich text,
-    // and in a foldable callout's title.
+    // Wikilink taps emit linkActivated; plain callout title taps fold.
     const auto linked = create("MarkdownView {\n"
                                "    property var activated: []\n"
                                "    width: 600; height: 400\n"
@@ -129,26 +128,25 @@ int main(int argc, char **argv) {
     const QVariantMap wikilink{
         {"kind", "wikilink"}, {"raw", "Other page"}, {"alias", QVariant()}, {"start", 42}, {"end", 56}};
     const QVariantMap code{{"kind", "codeSpan"}, {"text", "code"}};
-    const QVariantMap callout{{"kind", "callout"},
-                              {"id", "c"},
-                              {"type", "note"},
-                              {"folded", false},
-                              {"title", QVariantList{wikilink}},
-                              {"children", QVariantList()}};
-    for (const auto &[block, format] :
-         {std::pair{paragraph("w4", {wikilink}), Qt::TextFormat(4)}, // Text.StyledText
-          std::pair{paragraph("w1", {wikilink, code}), Qt::RichText}, std::pair{callout, Qt::TextFormat(4)}}) {
+    const auto callout = [](const QVariantMap &title) {
+        return QVariantMap{{"kind", "callout"},
+                           {"id", "c"},
+                           {"type", "note"},
+                           {"folded", false},
+                           {"title", QVariantList{title}},
+                           {"children", QVariantList()}};
+    };
+    // Taps the first label; true while a callout stays open.
+    const auto tap = [&](const QVariantMap &block) {
         linked->setProperty("activated", QVariantList());
         linked->setProperty("blocks", QVariantList{block});
         QMetaObject::invokeMethod(linked.get(), "forceLayout");
         app.processEvents();
-        const QList<QQuickItem *> texts = descendants(linked.get());
-        const auto label = std::find_if(texts.begin(), texts.end(), [](QQuickItem *item) {
-            return item->property("text").toString().contains("wikilink:");
-        });
-        check(label != texts.end() && (*label)->property("textFormat").toInt() == format,
-              QString("the %1 wikilink is drawn in text format %2").arg(block.value("kind").toString()).arg(format));
-        if (label == texts.end()) continue;
+        const QList<QQuickItem *> items = descendants(linked.get());
+        const auto label =
+            std::find_if(items.begin(), items.end(), [](QQuickItem *item) { return item->inherits("InlineLayout"); });
+        check(label != items.end(), "a " + block.value("kind").toString() + " draws an InlineLabel");
+        if (label == items.end()) return false;
         const QPointF point = (*label)->mapToScene({4, (*label)->property("topPadding").toReal() + 8});
         for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
             QMouseEvent event(type, point, point, Qt::LeftButton,
@@ -156,12 +154,19 @@ int main(int argc, char **argv) {
             QCoreApplication::sendEvent(&window, &event);
         }
         app.processEvents();
+        return std::any_of(items.begin(), items.end(),
+                           [](QQuickItem *item) { return item->property("expanded").toBool(); });
+    };
+    for (const QVariantMap &block :
+         {paragraph("w", {wikilink}), paragraph("wc", {wikilink, code}), callout(wikilink)}) {
+        const bool open = tap(block);
         const QVariantList activated = linked->property("activated").value<QJSValue>().toVariant().toList();
         check(activated == QVariantList{"wikilink", "Other page", 42},
-              QString("tapping a %1 wikilink in text format %2 emits linkActivated(wikilink, Other page, 42)")
-                  .arg(block.value("kind").toString())
-                  .arg(format));
+              "tapping a " + block.value("kind").toString()
+                  + " wikilink emits linkActivated(wikilink, Other page, 42)");
+        check(open == (block.value("kind") == "callout"), "a link tap folds no callout");
     }
+    check(!tap(callout(text("Plain title"))), "a plain-text tap on a callout title folds it");
 
     // A new blocks list keeps the first visible block, and its offset, at the top.
     QVariantList page;
