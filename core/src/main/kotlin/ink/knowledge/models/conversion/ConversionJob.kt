@@ -1,13 +1,11 @@
 package ink.knowledge.models.conversion
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class ConversionJob(
     val jobId: String,
     val requestId: String,
-    val status: ConversionStatus,
     val groups: List<ConversionGroupStatus>,
 )
 
@@ -15,14 +13,5 @@ data class ConversionJob(
 data class ConversionGroupStatus(
     val groupId: String,
     val revision: Long,
-    val status: ConversionStatus,
+    val outcome: GroupOutcome,
 )
-
-@Serializable
-enum class ConversionStatus {
-    @SerialName("queued")
-    QUEUED,
-
-    @SerialName("superseded")
-    SUPERSEDED,
-}
