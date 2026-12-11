@@ -95,6 +95,9 @@ static void consistent(const QString &source) {
                                              end};
             check(std::is_sorted(bounds.begin(), bounds.end()), "frame nests inside its block in " + source, item);
         }
+        if (block.contains("marker"))
+            check(QStringList{"[ ]", "[x]", "[X]"}.contains(slice(source, block.value("marker").toMap())),
+                  "marker is the task box in " + source, block);
     }
 }
 
@@ -384,6 +387,16 @@ static void provenance() {
     check(segments(cell.value("inlines").toList()) == "28-29"
               && frames(cell.value("frames").toList()) == "STRONG 26-31/28-29",
           "table cell spans", cell);
+
+    const QString tasks = "- [ ]\n- [x] done\n- [ ] **a**";
+    consistent(tasks);
+    const QVariantList items = MarkdownParser::parse(tasks);
+    check(!items.value(0).toMap().contains("marker"), "a bare box has no marker", items.value(0));
+    check(items.value(1).toMap().value("marker") == QVariantMap{{"start", 8}, {"end", 11}}, "checked task marker",
+          items.value(1));
+    check(items.value(2).toMap().value("marker") == QVariantMap{{"start", 19}, {"end", 22}}
+              && frames(items.value(2).toMap().value("frames").toList()) == "STRONG 23-28/25-26",
+          "open task marker and frames", items.value(2));
 }
 
 // Every block's [start, end) is its source text, through emoji, accents and frontmatter.

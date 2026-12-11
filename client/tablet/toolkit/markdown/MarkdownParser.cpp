@@ -79,6 +79,7 @@ struct Node {
     std::vector<Frame> frames;
     qsizetype first = -1, last = -1;
     qsizetype opener = -1; // Fenced code: the info string's position on the opening fence line.
+    qsizetype marker = -1; // Task: the position of its [ ] box.
     int level = 0;
     unsigned start = 1;
     bool task = false, checked = false;
@@ -119,6 +120,7 @@ struct Event {
 struct Builder {
     const QString &source;
     const char *bytes;
+    const char *input; // md4c's input; task mark offsets count from it.
     const std::vector<qsizetype> &utf16;
     const std::vector<Wikilink> &links;
     qsizetype cursor; // End of the source consumed so far.
@@ -335,6 +337,7 @@ struct Builder {
             const auto *item = static_cast<MD_BLOCK_LI_DETAIL *>(detail);
             node.task = item->is_task;
             node.checked = item->is_task && (item->task_mark == 'x' || item->task_mark == 'X');
+            if (item->is_task) node.marker = position(input + item->task_mark_offset - 1);
         } else if (type == MD_BLOCK_CODE) {
             const auto *code = static_cast<MD_BLOCK_CODE_DETAIL *>(detail);
             node.fence = code->fence_char;
@@ -756,6 +759,8 @@ struct Converter {
             if (item.task) {
                 block[u"kind"_s] = u"task"_s;
                 block[u"checked"_s] = item.checked;
+                if (!own.pieces.empty())
+                    block[u"marker"_s] = QVariantMap{{u"start"_s, item.marker}, {u"end"_s, item.marker + 3}};
             } else {
                 block[u"kind"_s] = u"listItem"_s;
                 block[u"ordered"_s] = list.type == MD_BLOCK_OL;
@@ -879,7 +884,7 @@ QVariantList MarkdownParser::parse(const QString &source) {
 
     const qsizetype body = bodyStart(source);
     const qsizetype bodyByte = QStringView(source).left(body).toUtf8().size();
-    Builder builder{source, bytes.constData(), utf16, links, body};
+    Builder builder{source, bytes.constData(), bytes.constData() + bodyByte, utf16, links, body};
     MD_PARSER parser{};
     parser.flags =
         MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS | MD_FLAG_PERMISSIVEAUTOLINKS | MD_FLAG_HIGHLIGHT;
