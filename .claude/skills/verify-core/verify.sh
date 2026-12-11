@@ -48,7 +48,7 @@ cmd_launch() {
     [[ -d "$vault/.obsidian" ]] || die "$vault has no .obsidian folder; create vaults with: verify.sh vault"
   fi
   (cd "$CORE" && ./gradlew installDist -q)
-  local id run p db db_port password
+  local id run p
   id="$(date +%Y%m%d-%H%M%S)-$$"
   run="$BASE/$id"
   mkdir -p "$run/instance" "$run/evidence"
@@ -60,16 +60,8 @@ cmd_launch() {
   echo "$p" > "$run/port"
   basename "$vault" > "$run/vault"
   echo "$vault" > "$run/root"
-  password="$(openssl rand -hex 24)"
-  db="$(POSTGRES_PASSWORD="$password" docker run --detach --rm --publish 127.0.0.1::5432 \
-    --tmpfs /var/lib/postgresql/data --env POSTGRES_PASSWORD --env POSTGRES_DB=knowledge \
-    --env POSTGRES_USER=knowledge postgres:17-alpine)" || abort "$run" "could not start PostgreSQL"
-  echo "$db" > "$run/instance/postgres"
-  wait_for_db "$db" || abort "$run" "PostgreSQL not ready"
-  db_port="$(docker port "$db" 5432)" || abort "$run" "could not find PostgreSQL port"
   PORT="$p" VAULT_ROOT="$vault" IDENTITY_DIR="$run/instance/identity" \
-    DATABASE_JDBC_URL="jdbc:postgresql://${db_port}/knowledge" DATABASE_USER=knowledge \
-    DATABASE_PASSWORD="$password" nohup "$BIN" > "$run/instance/server.log" 2>&1 &
+    nohup "$BIN" > "$run/instance/server.log" 2>&1 &
   echo $! > "$run/pid"
   for _ in $(seq 1 60); do
     if health_ok "https://127.0.0.1:$p"; then echo "$run"; return; fi
@@ -79,25 +71,10 @@ cmd_launch() {
   abort "$run" "not ready after 30s"
 }
 
-wait_for_db() {
-  for _ in $(seq 1 60); do
-    if docker exec "$1" pg_isready -q -h 127.0.0.1 -U knowledge -d knowledge; then return; fi
-    sleep 0.5
-  done
-  return 1
-}
-
-stop_db() {
-  if [[ -f "$1/instance/postgres" ]]; then
-    docker rm -f "$(cat "$1/instance/postgres")" > /dev/null
-  fi
-}
-
 # abort <run> <message>: prints the server log, removes the run, and exits.
 abort() {
   [[ ! -f "$1/pid" ]] || kill "$(cat "$1/pid")" 2>/dev/null || true
   [[ ! -f "$1/instance/server.log" ]] || cat "$1/instance/server.log" >&2
-  stop_db "$1" || true
   rm -rf "$1"
   die "$2"
 }
@@ -130,7 +107,6 @@ cmd_stop() {
     kill "$(pid)"
     for _ in $(seq 1 20); do kill -0 "$(pid)" 2>/dev/null || break; sleep 0.25; done
   fi
-  stop_db "$VERIFY_RUN"
   [[ -d "$VERIFY_RUN/instance" ]] && cp "$VERIFY_RUN/instance/server.log" "$VERIFY_RUN/evidence/server.log"
   rm -rf "$VERIFY_RUN/instance" "$VERIFY_RUN/pid"
   [[ "$(cat "$VERIFY_RUN/root")" == "$BASE/vaults/"* ]] && rm -rf "$(cat "$VERIFY_RUN/root")"
