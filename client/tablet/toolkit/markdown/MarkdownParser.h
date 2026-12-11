@@ -6,7 +6,7 @@
 // Markdown text to wire-schema blocks (see MarkdownView.qml): CommonMark with GFM tables, strikethrough, task
 // lists and autolinks, plus Obsidian wikilinks, embeds, callouts, highlights and tags. Leading YAML frontmatter
 // is skipped. start and end are UTF-16 indexes into source; a block spans its source lines minus quote markers.
-// Inline segments locate rendered text in source.
+// Segments and frames locate rendered text and markup in source.
 class MarkdownParser : public QObject {
     Q_OBJECT
     QML_ELEMENT
