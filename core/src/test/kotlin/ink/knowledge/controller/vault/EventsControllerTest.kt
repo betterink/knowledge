@@ -28,7 +28,7 @@ class EventsControllerTest {
     @Test
     fun fileEditIsStreamed() =
         withVault {
-            val client = createClient { install(SSE) }
+            val client = client.config { install(SSE) }
             client.sse("/v1/events") {
                 val events = incoming.filter { it.event != null }.produceIn(this)
                 val ready = events.receive()
@@ -53,7 +53,7 @@ class EventsControllerTest {
                     .single()
                     .jsonObject["id"]!!
                     .jsonPrimitive.content
-            val streaming = createClient { install(SSE) }
+            val streaming = client.config { install(SSE) }
             streaming.sse("/v1/events") {
                 val events = incoming.filter { it.event != null }.produceIn(this)
                 assertEquals("ready", events.receive().event)

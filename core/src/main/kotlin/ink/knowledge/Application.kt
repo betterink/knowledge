@@ -1,6 +1,7 @@
 package ink.knowledge
 
 import ink.knowledge.configuration.core.ServerIdentity
+import ink.knowledge.configuration.core.configureAuthentication
 import ink.knowledge.configuration.core.configureDependencies
 import ink.knowledge.configuration.core.configureRouting
 import ink.knowledge.configuration.core.configureSerialization
@@ -37,6 +38,7 @@ suspend fun Application.module(
     configureDependencies(database)
     configureSerialization()
     configureExceptionHandling()
+    configureAuthentication()
     configureRouting(instanceId)
     configureWatcher()
 }
