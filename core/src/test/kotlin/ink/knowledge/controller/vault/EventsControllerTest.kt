@@ -1,5 +1,6 @@
 package ink.knowledge.controller.vault
 
+import ink.knowledge.module
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.sse.sse
@@ -31,6 +32,7 @@ class EventsControllerTest {
                 val vault = MapApplicationConfig("vault.root" to root.toString(), "vault.rescanSeconds" to "3600")
                 config = ApplicationConfig("application.conf").mergeWith(vault)
             }
+            application { module("test-instance") }
             block()
         }
 

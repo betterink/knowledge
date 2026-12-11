@@ -19,4 +19,5 @@ vendor-libs/
 !.env.example
 *.pem
 *.key
+*.p12
 secrets/

@@ -1,5 +1,6 @@
 package ink.knowledge.controller.workspace
 
+import ink.knowledge.module
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -25,6 +26,7 @@ class ViewsControllerTest {
                 val vault = MapApplicationConfig("vault.root" to VaultFactory.create().toString())
                 config = ApplicationConfig("application.conf").mergeWith(vault)
             }
+            application { module("test-instance") }
             block()
         }
 
