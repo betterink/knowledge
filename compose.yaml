@@ -3,7 +3,13 @@ services:
     build: ./core
     restart: unless-stopped
     user: "${CONTAINER_USER:-app}"
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
+      DATABASE_JDBC_URL: jdbc:postgresql://postgres:5432/knowledge
+      DATABASE_USER: knowledge
+      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       AI_OCR_PROVIDER: "${AI_OCR_PROVIDER:-openrouter}"
@@ -15,6 +21,7 @@ services:
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
     volumes:
+      - backend-identity:/var/lib/knowledge/identity
       - type: bind
         source: "${VAULT_PATH:?set VAULT_PATH to the vault folder}"
         target: /vault
@@ -22,3 +29,21 @@ services:
         bind:
           selinux: z
           create_host_path: false
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: knowledge
+      POSTGRES_USER: knowledge
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  backend-identity:
+  postgres-data:
