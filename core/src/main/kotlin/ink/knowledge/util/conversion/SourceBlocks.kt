@@ -6,6 +6,7 @@ import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
 import org.commonmark.node.Code
+import org.commonmark.node.Document
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.ListItem
@@ -14,19 +15,26 @@ import org.commonmark.node.Paragraph
 import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 
-private val parser =
+internal val parser =
     Parser
         .builder()
         .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
         .extensions(listOf(TaskListItemsExtension.create()))
         .build()
 
-/** Source [start, end) with its markers, around inline content [contentStart, contentEnd). */
+/** Source [start, end) with its markers, around inline content [contentStart, contentEnd); [code] content is literal. */
 internal data class Framed(
     val start: Int,
     val end: Int,
     val contentStart: Int,
     val contentEnd: Int,
+    val code: Boolean = false,
+)
+
+/** New lines go at line start [at], each led by [prefix]; a null prefix sets them apart as top-level blocks. */
+internal data class Placement(
+    val at: Int,
+    val prefix: String?,
 )
 
 private data class Span(
@@ -41,6 +49,7 @@ internal class SourceBlocks(
     val bodyStart = FrontmatterParser.bodyStart(markdown)
     private val document = parser.parse(markdown.substring(bodyStart))
     private val nodes = document.descendants().toList()
+    private val sourceLines = SourceLines(markdown)
     private val contentLines = nodes.filter { it is Paragraph || it is Heading }.associateWith { it.contentLines() }
 
     /** Inline containers whose delimiters wrap their content, such as emphasis, links and code. */
@@ -61,7 +70,7 @@ internal class SourceBlocks(
                         )
                     }
                 }
-            content?.let { Framed(outer.start, outer.end, it.start, it.end) }
+            content?.let { Framed(outer.start, outer.end, it.start, it.end, node is Code) }
         }
 
     /** Headings, paragraphs, single-paragraph list items and paragraph lines without a bullet: removed as whole lines. */
@@ -90,6 +99,37 @@ internal class SourceBlocks(
     /** Offsets where the inline content of a line or a markup ends. */
     val contentEnds: Set<Int> = (contentLines.values.flatten().map { it.end } + markup.map { it.contentEnd }).toSet()
 
+    /** Block insertion gaps: top-level heading or paragraph content ends, list item content starts and ends. */
+    val blockGaps: Map<Int, Placement> =
+        nodes
+            .flatMap { node ->
+                when {
+                    node is ListItem -> node.siblings()
+                    node.parent is Document ->
+                        listOfNotNull(contentLines[node]?.lastOrNull()?.let { node.placeAfter(null)?.let { at -> it.end to at } })
+                    else -> emptyList()
+                }
+            }.toMap()
+
+    /** Where a callout on [start, end) goes: after the innermost heading, paragraph or list item holding it. */
+    fun commentPlacement(
+        start: Int,
+        end: Int,
+    ): Placement? {
+        val (anchor, span) =
+            nodes
+                .filter { it is Paragraph || it is Heading || it is ListItem }
+                .mapNotNull { node -> node.span()?.takeIf { it.start <= start && end <= it.end }?.let { node to it } }
+                .lastOrNull() ?: return null
+        val item = anchor as? ListItem ?: anchor.parent as? ListItem
+        val at = sourceLines.around(span.end).second
+        return when {
+            item != null -> item.indent()?.let { Placement(at, it) }
+            anchor.parent is Document -> Placement(at, null)
+            else -> null
+        }
+    }
+
     /** Deepest blocks overlapping [start, end); an empty range matches blocks containing it. */
     fun innermost(
         start: Int,
@@ -105,6 +145,28 @@ internal class SourceBlocks(
             .mapNotNull { child -> child.sourceBlock()?.takeIf { it.overlaps(start, end) }?.let { child to it } }
             .flatMap { (child, block) -> child.innermost(start, end).ifEmpty { listOf(block) } }
             .toList()
+
+    /** Siblings go before this item's first paragraph content or after its last, copying its marker. */
+    private fun ListItem.siblings(): List<Pair<Int, Placement>> {
+        val blocks = children().filterIsInstance<Block>().toList()
+        val first = (blocks.firstOrNull() as? Paragraph)?.let(contentLines::getValue)?.firstOrNull() ?: return emptyList()
+        val line = sourceLines.around(first.start).first
+        val from = span()?.start ?: return emptyList()
+        val marker = (from until first.start).firstOrNull { !markdown[it].isHorizontalSpace() }?.takeIf { it >= line } ?: return emptyList()
+        val number = markdown.substring(marker).takeWhile(Char::isDigit)
+        val rest = markdown.substring(marker + number.length, first.start).replace("[x]", "[ ]", ignoreCase = true)
+        val sibling = { bump: Int -> markdown.substring(line, marker) + (number.toIntOrNull()?.plus(bump) ?: "") + rest }
+        val last = (blocks.last() as? Paragraph)?.let { p -> p.placeAfter(sibling(1))?.let { contentLines.getValue(p).last().end to it } }
+        return listOfNotNull(first.start to Placement(line, sibling(0)), last)
+    }
+
+    /** Line prefix nesting a block in this item: quote markers kept, list markers blanked. */
+    private fun ListItem.indent(): String? =
+        children().filterIsInstance<Block>().firstOrNull()?.span()?.start?.let { at ->
+            markdown.substring(sourceLines.around(at).first, at).map(::indentOf).joinToString("")
+        }
+
+    private fun Node.placeAfter(prefix: String?) = span()?.let { Placement(sourceLines.around(it.end).second, prefix) }
 
     /** Trimmed inline content per source line; a list item's task box counts as marker. */
     private fun Node.contentLines(): List<Span> {
@@ -144,6 +206,8 @@ internal class SourceBlocks(
 }
 
 internal fun Char.isHorizontalSpace() = this == ' ' || this == '\t'
+
+private fun indentOf(char: Char) = if (char == '>' || char.isHorizontalSpace()) char else ' '
 
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 

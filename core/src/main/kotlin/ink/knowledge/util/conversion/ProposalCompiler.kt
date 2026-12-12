@@ -50,19 +50,22 @@ internal fun Interpretation.compile(
     require(group.strokes.map(Stroke::id).containsAll(strokeIds)) { "Interpretation strokes must belong to group ${group.groupId}" }
     val target = group.candidates.find { it.id == operation.targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
     return group.propose(source, request, strokeIds, listOf(target)) { blocks ->
-        reject(target.kind in targetKinds[operation::class].orEmpty(), RejectionReason.INCOMPATIBLE_OPERATION)
+        reject(target.kind in targetKinds.getValue(operation::class), RejectionReason.INCOMPATIBLE_OPERATION)
         when (val edit = operation) {
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
             is ReplaceRange -> listOf(Splice(target.start, target.end, edit.text.singleLine()))
             is WrapRange -> listOf(target.highlight(blocks))
             is DeleteRange -> listOf(blocks.cleanDelete(target.start, target.end))
             is ToggleTask -> listOf(blocks.toggle(target))
-            is AddComment, is Footnote, is InsertBlock -> throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
+            is Footnote -> blocks.footnote(target.end, edit.text.singleLine())
+            is AddComment ->
+                listOf(blocks.addLines(blocks.commentPlacement(target.start, target.end), "> [!comment]", "> ${edit.text.singleLine()}"))
+            is InsertBlock -> listOf(blocks.addLines(blocks.blockGaps[target.start], edit.text.singleLine()))
         }
     }
 }
 
-/** Target kinds each operation accepts; absent operations accept none. */
+/** Target kinds each operation accepts. */
 private val targetKinds: Map<KClass<out Operation>, Set<TargetKind>> =
     mapOf(
         InsertText::class to setOf(TargetKind.GAP),
@@ -70,6 +73,9 @@ private val targetKinds: Map<KClass<out Operation>, Set<TargetKind>> =
         WrapRange::class to setOf(TargetKind.WORD, TargetKind.RANGE),
         DeleteRange::class to setOf(TargetKind.WORD, TargetKind.RANGE, TargetKind.BLOCK),
         ToggleTask::class to setOf(TargetKind.TASK_BOX),
+        Footnote::class to setOf(TargetKind.WORD, TargetKind.RANGE),
+        AddComment::class to setOf(TargetKind.WORD, TargetKind.RANGE, TargetKind.BLOCK),
+        InsertBlock::class to setOf(TargetKind.GAP),
     )
 
 /** Stable across retries of the same request: nothing is stored. */
@@ -119,14 +125,14 @@ private fun Action.propose(
 
 private fun String.singleLine() = also { reject(isNotEmpty() && none { it == '\n' || it == '\r' }, RejectionReason.INCOMPATIBLE_OPERATION) }
 
-/** Highlights this range unless it cuts through markup delimiters. */
+/** Highlights this range unless it cuts through markup delimiters or lies in code. */
 private fun TargetCandidate.highlight(blocks: SourceBlocks): Splice {
     reject(
         blocks.markup.all { frame ->
             end <= frame.start ||
                 frame.end <= start ||
                 (start <= frame.start && frame.end <= end) ||
-                (frame.contentStart <= start && end <= frame.contentEnd)
+                (frame.contentStart <= start && end <= frame.contentEnd && !frame.code)
         },
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
@@ -156,4 +162,38 @@ private fun SourceBlocks.insert(
     val lead = " ".takeIf { markdown.isWordBefore(gap) && !text.first().isWhitespace() }.orEmpty()
     val trail = " ".takeIf { markdown.isWordAt(gap) && !text.last().isWhitespace() }.orEmpty()
     return Splice(gap, gap, lead + text + trail)
+}
+
+/** References a new footnote at [end] and defines it as [text] after the note's last line. */
+private fun SourceBlocks.footnote(
+    end: Int,
+    text: String,
+): List<Splice> {
+    val trimmed = markdown.trimEnd()
+    reject(end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['), RejectionReason.INCOMPATIBLE_OPERATION)
+    reject(markup.none { it.code && it.start < end && end < it.end }, RejectionReason.INCOMPATIBLE_OPERATION)
+    val numbers =
+        markdown
+            .split("[^")
+            .drop(1)
+            .map { it.substringBefore(']') }
+            .filter { it.all(Char::isDigit) }
+    val label = "[^${numbers.mapNotNull(String::toIntOrNull).fold(0, ::maxOf) + 1}]"
+    val last = trimmed.substringAfterLast('\n')
+    val definitions = last.startsWith("[^") && last.substringAfter(']').startsWith(':')
+    val place = Placement(SourceLines(markdown).around(trimmed.length).second, "".takeIf { definitions })
+    return listOf(Splice(end, end, label), addLines(place, "$label: $text"))
+}
+
+/** Adds [lines] at [place] in the note's line ending; rejects a missing place. */
+private fun SourceBlocks.addLines(
+    place: Placement?,
+    vararg lines: String,
+): Splice {
+    val (at, prefix) = place ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
+    val eol = if (markdown.substringBefore('\n').endsWith('\r')) "\r\n" else "\n"
+    val open = eol.takeIf { at == markdown.length && !markdown.endsWith('\n') }.orEmpty()
+    val apart = eol.takeIf { prefix == null }.orEmpty()
+    val close = apart.takeIf { markdown.substring(at, SourceLines(markdown).around(at).second).isNotBlank() }.orEmpty()
+    return Splice(at, at, open + apart + lines.joinToString("") { prefix.orEmpty() + it + eol } + close)
 }
