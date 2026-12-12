@@ -13,6 +13,7 @@ import ink.knowledge.models.conversion.InsertText
 import ink.knowledge.models.conversion.Interpretation
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.Operation
+import ink.knowledge.models.conversion.Placement
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
@@ -129,10 +130,10 @@ private fun String.singleLine() = also { ensure(isNotEmpty() && none { it == '\n
 private fun TargetCandidate.highlight(blocks: SourceBlocks): Splice {
     ensure(
         blocks.markup.all { frame ->
-            end <= frame.start ||
-                frame.end <= start ||
-                (start <= frame.start && frame.end <= end) ||
-                (frame.contentStart <= start && end <= frame.contentEnd && !frame.code)
+            end <= frame.outer.start ||
+                frame.outer.end <= start ||
+                (start <= frame.outer.start && frame.outer.end <= end) ||
+                (frame.content.start <= start && end <= frame.content.end && !frame.code)
         },
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
@@ -171,7 +172,7 @@ private fun SourceBlocks.footnote(
 ): List<Splice> {
     val trimmed = markdown.trimEnd()
     ensure(end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['), RejectionReason.INCOMPATIBLE_OPERATION)
-    ensure(markup.none { it.code && it.start < end && end < it.end }, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(markup.none { it.code && it.outer.start < end && end < it.outer.end }, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
         markdown
             .split("[^")
