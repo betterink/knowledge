@@ -1,7 +1,7 @@
 package ink.knowledge.models.conversion
 
 /** A named recognition step; an empty answer passes the group on. */
-internal class Route(
+class Route(
     val name: String,
     val recognize: suspend (InkGroup) -> List<Interpretation>,
 )

@@ -2,6 +2,7 @@ package ink.knowledge
 
 import ink.knowledge.configuration.core.ServerIdentity
 import ink.knowledge.configuration.core.configureAuthentication
+import ink.knowledge.configuration.core.configureConversionWorker
 import ink.knowledge.configuration.core.configureDependencies
 import ink.knowledge.configuration.core.configureRouting
 import ink.knowledge.configuration.core.configureSerialization
@@ -41,4 +42,5 @@ suspend fun Application.module(
     configureAuthentication()
     configureRouting(instanceId)
     configureWatcher()
+    configureConversionWorker()
 }

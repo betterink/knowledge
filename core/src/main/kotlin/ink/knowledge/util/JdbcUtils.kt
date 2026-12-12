@@ -5,7 +5,7 @@ import java.sql.PreparedStatement
 
 internal fun <T> Connection.execute(
     sql: String,
-    vararg parameters: Any,
+    vararg parameters: Any?,
     block: PreparedStatement.() -> T,
 ): T =
     prepareStatement(sql).use { statement ->
