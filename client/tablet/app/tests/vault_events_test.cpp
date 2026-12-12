@@ -1,20 +1,11 @@
+#include "TestSupport.h"
 #include "VaultEvents.h"
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDeadlineTimer>
 #include <QtCore/QDebug>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEventLoop>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
-#include <functional>
-
-// Runs the event loop until done() holds, or gives up after ms.
-static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
-    const QDeadlineTimer deadline(ms);
-    while (!done() && !deadline.hasExpired())
-        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
-    return done();
-}
 
 // Answers the nth /v1/events connection with scripts[n], then closes all but the last.
 struct EventServer {

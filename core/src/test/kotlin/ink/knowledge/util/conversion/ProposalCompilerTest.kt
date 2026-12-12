@@ -28,6 +28,9 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import org.commonmark.node.Block
+import org.commonmark.node.ListBlock
+import org.commonmark.node.Node
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -114,7 +117,45 @@ class ProposalCompilerTest {
                     "*a «b» c*" to "*a ==b== c*",
                     "see [«docs»](u) now" to "see [==docs==](u) now",
                     "«see [docs](u)» now" to "==see [docs](u)== now",
+                    "run «`x`» now" to "run ==`x`== now",
                     "- [ ] «Ship Friday»\r\n- next\r\n" to "- [ ] ==Ship Friday==\r\n- next\r\n",
+                ),
+            Footnote("t", "Note") to
+                listOf(
+                    "Ship **«Friday»**, now\n" to "Ship **Friday[^1]**, now\n\n[^1]: Note\n",
+                    "see [docs](u) «now»" to "see [docs](u) now[^1]\n\n[^1]: Note\n",
+                    "- one\n- «two»\n" to "- one\n- two[^1]\n\n[^1]: Note\n",
+                    "Ship «Friday»\r\n" to "Ship Friday[^1]\r\n\r\n[^1]: Note\r\n",
+                    "a[^1] «b» c[^3]\n\n[^1]: x\n[^3]: y\n" to "a[^1] b[^4] c[^3]\n\n[^1]: x\n[^3]: y\n[^4]: Note\n",
+                    "«a»\n\n```\ncode\n```\n" to "a[^1]\n\n```\ncode\n```\n\n[^1]: Note\n",
+                    "a[^note] «b»\r\n\r\n[^note]: x\r\n\r\n" to "a[^note] b[^1]\r\n\r\n[^note]: x\r\n[^1]: Note\r\n\r\n",
+                ),
+            AddComment("t", "Note") to
+                listOf(
+                    "Ship **«Friday»**\n\nnext\n" to "Ship **Friday**\n\n> [!comment]\n> Note\n\nnext\n",
+                    "see [«docs»](u)" to "see [docs](u)\n\n> [!comment]\n> Note\n",
+                    "# «Title»\r\nbody\r\n" to "# Title\r\n\r\n> [!comment]\r\n> Note\r\n\r\nbody\r\n",
+                    "- a\n- «b»\n- c\n" to "- a\n- b\n  > [!comment]\n  > Note\n- c\n",
+                    "- a\n«- b»\n  - c\n" to "- a\n- b\n  - c\n  > [!comment]\n  > Note\n",
+                    "1. a\n   - «b»\n2. c\n" to "1. a\n   - b\n     > [!comment]\n     > Note\n2. c\n",
+                    "- [ ] Ship «Friday»\r\n- next\r\n" to "- [ ] Ship Friday\r\n  > [!comment]\r\n  > Note\r\n- next\r\n",
+                    "> - a\n> - «b»\n" to "> - a\n> - b\n>   > [!comment]\n>   > Note\n",
+                ),
+            InsertBlock("t", "Buy bread") to
+                listOf(
+                    "- a‸\n- b\n" to "- a\n- Buy bread\n- b\n",
+                    "- a\n- ‸b\n" to "- a\n- Buy bread\n- b\n",
+                    "- a‸\r\n- b\r\n" to "- a\r\n- Buy bread\r\n- b\r\n",
+                    "a‸\n\nb\n" to "a\n\nBuy bread\n\nb\n",
+                    "a‸\r\n\r\nb\r\n" to "a\r\n\r\nBuy bread\r\n\r\nb\r\n",
+                    "Intro.‸\n\n- a\n- b\n" to "Intro.\n\nBuy bread\n\n- a\n- b\n",
+                    "Intro.\n\n- ‸a\n- b\n" to "Intro.\n\n- Buy bread\n- a\n- b\n",
+                    "Ship **Friday**‸\n# Next\n" to "Ship **Friday**\n\nBuy bread\n\n# Next\n",
+                    "see [docs](u)‸" to "see [docs](u)\n\nBuy bread\n",
+                    "1. a\n2. b‸" to "1. a\n2. b\n3. Buy bread\n",
+                    "3) ‸a\n" to "3) Buy bread\n3) a\n",
+                    "- [x] Ship‸\r\n- [ ] next\r\n" to "- [x] Ship\r\n- [ ] Buy bread\r\n- [ ] next\r\n",
+                    "- a\n  * ‸b\n" to "- a\n  * Buy bread\n  * b\n",
                 ),
         )
 
@@ -126,9 +167,9 @@ class ProposalCompilerTest {
             WrapRange("t") to setOf(TargetKind.WORD, TargetKind.RANGE),
             DeleteRange("t") to setOf(TargetKind.WORD, TargetKind.RANGE, TargetKind.BLOCK),
             ToggleTask("t") to setOf(TargetKind.TASK_BOX),
-            AddComment("t", "new") to emptySet(),
-            Footnote("t", "new") to emptySet(),
-            InsertBlock("t", "new") to emptySet(),
+            AddComment("t", "new") to setOf(TargetKind.WORD, TargetKind.RANGE, TargetKind.BLOCK),
+            Footnote("t", "new") to setOf(TargetKind.WORD, TargetKind.RANGE),
+            InsertBlock("t", "new") to setOf(TargetKind.GAP),
         )
 
     @Test
@@ -214,8 +255,46 @@ class ProposalCompilerTest {
             Triple(WrapRange("t"), "Ship **Fri«day**, now»", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(WrapRange("t"), "see [«docs](u)» now", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(WrapRange("t"), "run `«x` now»", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(WrapRange("t"), "run `«x»` now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(Footnote("t", "Note"), "run `«x»` now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(Footnote("t", "Note"), "«word»(x) now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(Footnote("t", "Note"), "«word»[x] now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(Footnote("t", "Note"), "end «word\n\n»", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(Footnote("t", "Note"), "«word»\n\n```\ncode\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(AddComment("t", "Note"), "> «quoted»", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(AddComment("t", "Note"), "- «a»\n  > old\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(AddComment("t", "Note"), "«- a\n  > old»\n- b\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "- - b‸\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "- - ‸b\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "Ship ‸Friday now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "Ship **Friday‸**\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "a‸\nb\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "‸a\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "- a‸\n  - b\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "-\n  a‸\n", RejectionReason.INCOMPATIBLE_OPERATION),
+        ).plus(
+            listOf("", "a\nb").flatMap { text ->
+                listOf(AddComment("t", text) to "«a»\n", Footnote("t", text) to "«a»\n", InsertBlock("t", text) to "a‸\n")
+                    .map { (operation, marked) -> Triple(operation, marked, RejectionReason.INCOMPATIBLE_OPERATION) }
+            },
         ).forEach { (operation, marked, reason) ->
             assertEquals(Rejected(reason), operation.inferred(marked.filter { it !in "«»‸" }, marked.candidate()), marked)
+        }
+    }
+
+    @Test
+    fun commentsParseAsCalloutsInsideTheirListItemOrAfterTheirBlock() {
+        listOf(
+            "- a\n- «b»\n- c\n" to "BulletList(tight)[ListItem[Paragraph] ListItem[Paragraph BlockQuote[Paragraph]] ListItem[Paragraph]]",
+            "- [ ] Ship «Friday»\r\n- next\r\n" to "BulletList(tight)[ListItem[Paragraph BlockQuote[Paragraph]] ListItem[Paragraph]]",
+            "1. a\n   - «b»\n2. c\n" to
+                "OrderedList(tight)[ListItem[Paragraph BulletList(tight)[ListItem[Paragraph BlockQuote[Paragraph]]]] ListItem[Paragraph]]",
+            "> - a\n> - «b»\n" to "BlockQuote[BulletList(tight)[ListItem[Paragraph] ListItem[Paragraph BlockQuote[Paragraph]]]]",
+            "# «Title»\r\nbody\r\n" to "Heading BlockQuote[Paragraph] Paragraph",
+        ).forEach { (marked, outline) ->
+            val source = marked.filter { it !in "«»" }
+            val proposal = assertIs<Proposal>(AddComment("t", "Note").inferred(source, marked.candidate()), marked)
+            assertEquals(outline, parser.parse(assertOnlyHunksChange(source, proposal)).outline(), marked)
         }
     }
 
@@ -346,6 +425,13 @@ class ProposalCompilerTest {
         assertEquals(sha256(result.encodeToByteArray()), proposal.resultHash)
         return result
     }
+
+    /** Block children of this node, naming tight lists. */
+    private fun Node.outline(): String =
+        generateSequence(firstChild) { it.next }.filterIsInstance<Block>().joinToString(" ") { block ->
+            val name = block.javaClass.simpleName + "(tight)".takeIf { (block as? ListBlock)?.isTight == true }.orEmpty()
+            block.outline().let { if (it.isEmpty()) name else "$name[$it]" }
+        }
 
     private fun ExplicitCommand.propose(source: String) = assertIs<Proposal>(compile(source, request))
 

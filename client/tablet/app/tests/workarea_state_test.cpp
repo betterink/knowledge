@@ -1,3 +1,4 @@
+#include "TestSupport.h"
 #include "WorkareaState.h"
 #include <QtCore/QMetaEnum>
 #include <cstdio>
@@ -9,13 +10,6 @@ using Tool = WorkareaState::Tool;
 using Action = std::function<void(WorkareaState &)>;
 
 static constexpr Mode Hidden = Mode::Hidden, Docked = Mode::Docked, Overlay = Mode::Overlay;
-static int failures = 0;
-
-static void check(bool ok, const QString &what) {
-    if (ok) return;
-    std::fprintf(stderr, "FAIL: %s\n", qPrintable(what));
-    ++failures;
-}
 
 // What the page shows: panel modes, scrim and column set.
 struct Shown {
