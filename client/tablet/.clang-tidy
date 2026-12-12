@@ -1,0 +1,16 @@
+Checks: >-
+  -*,
+  misc-use-internal-linkage,
+  misc-use-anonymous-namespace,
+  misc-anonymous-namespace-in-header,
+  misc-definitions-in-headers,
+  readability-function-size,
+  readability-function-cognitive-complexity,
+  readability-identifier-naming
+HeaderFilterRegex: '/client/tablet/(app|api|toolkit)/'
+ExcludeHeaderFilterRegex: '/third_party/|/api/ApiModels\.h$'
+CheckOptions:
+  readability-function-size.LineThreshold: 60
+  readability-function-cognitive-complexity.Threshold: 25
+  readability-identifier-naming.PrivateMemberPrefix: m_
+  readability-identifier-naming.ProtectedMemberPrefix: m_

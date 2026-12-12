@@ -36,7 +36,9 @@ internal fun ExplicitCommand.compile(
     return propose(source, request, emptyList(), candidates) { blocks ->
         when (val edit = command) {
             is DeleteRange -> targets.getValue(edit.targetId).let { listOf(blocks.cleanDelete(it.start, it.end)) }
-            is MoveRange -> targets.getValue(edit.targetId).moveTo(targets.getValue(edit.destinationGapId).start, blocks)
+            is MoveRange -> targets.getValue(edit.targetId)
+                .moveTo(targets.getValue(edit.destinationGapId).start, blocks)
+
             is ToggleTask -> targets.getValue(edit.targetId).let { listOf(blocks.toggle(it)) }
         }
     }
@@ -48,8 +50,11 @@ internal fun Interpretation.compile(
     source: String,
     request: ConversionRequest,
 ): GroupOutcome {
-    require(group.strokes.map(Stroke::id).containsAll(strokeIds)) { "Interpretation strokes must belong to group ${group.groupId}" }
-    val target = group.candidates.find { it.id == operation.targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
+    require(
+        group.strokes.map(Stroke::id).containsAll(strokeIds)
+    ) { "Interpretation strokes must belong to group ${group.groupId}" }
+    val target =
+        group.candidates.find { it.id == operation.targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
     return group.propose(source, request, strokeIds, listOf(target)) { blocks ->
         ensure(target.kind in targetKinds.getValue(operation::class), RejectionReason.INCOMPATIBLE_OPERATION)
         when (val edit = operation) {
@@ -60,7 +65,14 @@ internal fun Interpretation.compile(
             is ToggleTask -> listOf(blocks.toggle(target))
             is Footnote -> blocks.footnote(target.end, edit.text.singleLine())
             is AddComment ->
-                listOf(blocks.addLines(blocks.commentPlacement(target.start, target.end), "> [!comment]", "> ${edit.text.singleLine()}"))
+                listOf(
+                    blocks.addLines(
+                        blocks.commentPlacement(target.start, target.end),
+                        "> [!comment]",
+                        "> ${edit.text.singleLine()}"
+                    )
+                )
+
             is InsertBlock -> listOf(blocks.addLines(blocks.blockGaps[target.start], edit.text.singleLine()))
         }
     }
@@ -124,16 +136,17 @@ private fun Action.propose(
         Rejected(rejection.reason)
     }
 
-private fun String.singleLine() = also { ensure(isNotEmpty() && none { it == '\n' || it == '\r' }, RejectionReason.INCOMPATIBLE_OPERATION) }
+private fun String.singleLine() =
+    also { ensure(isNotEmpty() && none { it == '\n' || it == '\r' }, RejectionReason.INCOMPATIBLE_OPERATION) }
 
 /** Highlights this range unless it cuts through markup delimiters or lies in code. */
 private fun TargetCandidate.highlight(blocks: SourceBlocks): Splice {
     ensure(
         blocks.markup.all { frame ->
             end <= frame.outer.start ||
-                frame.outer.end <= start ||
-                (start <= frame.outer.start && frame.outer.end <= end) ||
-                (frame.content.start <= start && end <= frame.content.end && !frame.code)
+                    frame.outer.end <= start ||
+                    (start <= frame.outer.start && frame.outer.end <= end) ||
+                    (frame.content.start <= start && end <= frame.content.end && !frame.code)
         },
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
@@ -171,8 +184,15 @@ private fun SourceBlocks.footnote(
     text: String,
 ): List<Splice> {
     val trimmed = markdown.trimEnd()
-    ensure(end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['), RejectionReason.INCOMPATIBLE_OPERATION)
-    ensure(markup.none { it.code && it.outer.start < end && end < it.outer.end }, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(
+        end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['),
+        RejectionReason.INCOMPATIBLE_OPERATION
+    )
+    ensure(
+        markup.none { it.code && it.outer.start < end && end < it.outer.end },
+        RejectionReason.INCOMPATIBLE_OPERATION
+    )
+    ensure(!endsInOpenFence, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
         markdown
             .split("[^")

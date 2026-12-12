@@ -1,16 +1,11 @@
 package ink.knowledge.controller.workspace
 
-import ink.knowledge.module
-import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.AppFactory
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.config.ApplicationConfig
-import io.ktor.server.config.MapApplicationConfig
-import io.ktor.server.config.mergeWith
 import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -20,15 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ViewsControllerTest {
-    private fun withVault(block: suspend ApplicationTestBuilder.() -> Unit) =
-        testApplication {
-            environment {
-                val vault = MapApplicationConfig("vault.root" to VaultFactory.create().toString())
-                config = ApplicationConfig("application.conf").mergeWith(vault)
-            }
-            application { module("test-instance") }
-            block()
-        }
+    private fun withVault(block: suspend ApplicationTestBuilder.() -> Unit) = AppFactory.testApp(block = block)
 
     @Test
     fun viewsListsEveryEmbedByHostAndRaw() =

@@ -7,6 +7,7 @@ import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.conversion.ConversionService
+import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
@@ -18,10 +19,11 @@ import io.ktor.server.config.property
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.provide
 import io.ktor.server.plugins.di.resolve
+import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-fun Application.configureDependencies() {
+fun Application.configureDependencies(database: DataSource) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
@@ -31,6 +33,8 @@ fun Application.configureDependencies() {
         ?.let { log.warn("AI roles not configured, calls return 503: ${it.joinToString()}") }
     dependencies {
         provide<VaultProperties> { vault }
+        provide<DataSource> { database }
+        provide(::DeviceService)
         provide(::FileService)
         provide(::ConversionService)
         provide(::WorkspaceService)

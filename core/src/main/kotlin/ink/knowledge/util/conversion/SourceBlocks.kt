@@ -8,8 +8,10 @@ import ink.knowledge.util.page.FrontmatterParser
 import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.Document
+import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.ListItem
@@ -94,6 +96,9 @@ internal class SourceBlocks(
                 }
             }.toMap()
 
+    /** Whether the note ends inside a code fence that never closes. */
+    val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
+
     /** Where a callout on [start, end) goes: after the innermost heading, paragraph or list item holding it. */
     fun commentPlacement(
         start: Int,
@@ -106,8 +111,9 @@ internal class SourceBlocks(
                 .lastOrNull() ?: return null
         val item = anchor as? ListItem ?: anchor.parent as? ListItem
         val at = sourceLines.around(span.end).second
+        val quoteBeside = (if (anchor is ListItem) anchor.lastChild else anchor.next) is BlockQuote
         return when {
-            item != null -> item.indent()?.let { Placement(at, it) }
+            item != null -> item.indent()?.takeIf { !quoteBeside }?.let { Placement(at, it) }
             anchor.parent is Document -> Placement(at, null)
             else -> null
         }
@@ -135,7 +141,10 @@ internal class SourceBlocks(
         val first = (blocks.firstOrNull() as? Paragraph)?.let(contentLines::getValue)?.firstOrNull() ?: return emptyList()
         val line = sourceLines.around(first.start).first
         val from = span()?.start ?: return emptyList()
-        val marker = (from until first.start).firstOrNull { !markdown[it].isHorizontalSpace() }?.takeIf { it >= line } ?: return emptyList()
+        val marker =
+            (from until first.start)
+                .firstOrNull { !markdown[it].isHorizontalSpace() }
+                ?.takeIf { it >= line && markdown.substring(line, it).all { c -> indentOf(c) == c } } ?: return emptyList()
         val number = markdown.substring(marker).takeWhile(Char::isDigit)
         val rest = markdown.substring(marker + number.length, first.start).replace("[x]", "[ ]", ignoreCase = true)
         val sibling = { bump: Int -> markdown.substring(line, marker) + (number.toIntOrNull()?.plus(bump) ?: "") + rest }

@@ -1,16 +1,12 @@
 package ink.knowledge.controller.vault
 
-import ink.knowledge.module
+import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.sse.sse
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
-import io.ktor.server.config.ApplicationConfig
-import io.ktor.server.config.MapApplicationConfig
-import io.ktor.server.config.mergeWith
 import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.withTimeout
@@ -27,19 +23,12 @@ class EventsControllerTest {
     private val root = VaultFactory.create()
 
     private fun withVault(block: suspend ApplicationTestBuilder.() -> Unit) =
-        testApplication {
-            environment {
-                val vault = MapApplicationConfig("vault.root" to root.toString(), "vault.rescanSeconds" to "3600")
-                config = ApplicationConfig("application.conf").mergeWith(vault)
-            }
-            application { module("test-instance") }
-            block()
-        }
+        AppFactory.testApp(root, "vault.rescanSeconds" to "3600", block = block)
 
     @Test
     fun fileEditIsStreamed() =
         withVault {
-            val client = createClient { install(SSE) }
+            val client = client.config { install(SSE) }
             client.sse("/v1/events") {
                 val events = incoming.filter { it.event != null }.produceIn(this)
                 val ready = events.receive()
@@ -64,7 +53,7 @@ class EventsControllerTest {
                     .single()
                     .jsonObject["id"]!!
                     .jsonPrimitive.content
-            val streaming = createClient { install(SSE) }
+            val streaming = client.config { install(SSE) }
             streaming.sse("/v1/events") {
                 val events = incoming.filter { it.event != null }.produceIn(this)
                 assertEquals("ready", events.receive().event)
