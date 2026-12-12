@@ -13,7 +13,7 @@ qt_add_qml_module(knowledge-app
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h page/PageStrokeSurface.h page/FileInkStates.h page/Uuid.h
-        page/InkGeometry.cpp page/InkGeometry.h
+        page/InkGeometry.cpp page/InkGeometry.h page/PageInkCanvas.cpp page/PageInkCanvas.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml

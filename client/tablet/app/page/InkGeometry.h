@@ -1,10 +1,9 @@
 #pragma once
+#include <QtCore/QHash>
 #include <QtCore/QList>
-#include <QtCore/QObject>
 #include <QtCore/QPointF>
 #include <QtCore/QRectF>
-#include <QtCore/QVariant>
-#include <QtQml/qqmlregistration.h>
+#include <QtCore/QString>
 #include <optional>
 
 namespace geometry {
@@ -20,22 +19,24 @@ struct Anchor {
     QPointF offset;
 };
 
+struct InkPoint {
+    QPointF at;
+    qreal pressure = 0;
+};
+
+// A recorded stroke; anchors[i] places points[i] when present.
+struct Stroke {
+    QString id;
+    QList<InkPoint> points;
+    QList<std::optional<Anchor>> anchors;
+};
+
 bool insidePolygon(QPointF point, const QList<QPointF> &polygon);
 // The block vertically nearest the point; the first wins a tie.
 std::optional<Anchor> anchor(QPointF point, const QList<Block> &blocks);
 // Whether the eraser path crosses or passes within radius of the path.
 bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius);
+// Where a stroke draws now; breaks where its block is not laid out.
+QList<QList<InkPoint>> strokePaths(const Stroke &stroke, const QHash<QString, QRectF> &bounds);
 
 } // namespace geometry
-
-// Page ink geometry for QML, on {x, y} points.
-class InkGeometry : public QObject {
-    Q_OBJECT
-    QML_ELEMENT
-    QML_SINGLETON
-public:
-    Q_INVOKABLE bool insidePolygon(const QVariantMap &point, const QVariantList &polygon) const;
-    // blocks: [{id, x, y, width, height}]; returns {id, x, y} or null per point.
-    Q_INVOKABLE QVariantList anchorPoints(const QVariantList &points, const QVariantList &blocks) const;
-    Q_INVOKABLE bool hits(const QVariantList &eraser, const QVariantList &path, qreal radius) const;
-};
