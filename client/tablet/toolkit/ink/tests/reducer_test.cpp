@@ -1,13 +1,5 @@
 #include "InkState.h"
-#include <QtCore/QDebug>
-
-static int failures = 0;
-
-static void check(bool ok, const char *what) {
-    if (ok) return;
-    qWarning() << "FAIL:" << what;
-    ++failures;
-}
+#include "TestSupport.h"
 
 template <class T> static T id(const char *name) { return T{QUuid::createUuidV5(QUuid(), QString(name))}; }
 
