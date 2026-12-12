@@ -9,8 +9,9 @@ sealed interface EditCommand
 @Serializable
 @SerialName("delete_range")
 data class DeleteRange(
-    val targetId: String,
-) : EditCommand
+    override val targetId: String,
+) : EditCommand,
+    Operation
 
 @Serializable
 @SerialName("move_range")
@@ -22,5 +23,6 @@ data class MoveRange(
 @Serializable
 @SerialName("toggle_task")
 data class ToggleTask(
-    val targetId: String,
-) : EditCommand
+    override val targetId: String,
+) : EditCommand,
+    Operation
