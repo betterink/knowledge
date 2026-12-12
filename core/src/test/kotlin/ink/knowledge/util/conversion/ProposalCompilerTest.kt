@@ -28,6 +28,7 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.hash.sha256
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

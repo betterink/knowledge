@@ -23,6 +23,7 @@ import ink.knowledge.models.conversion.WrapRange
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.hash.sha256
 import kotlinx.serialization.json.Json
 import kotlin.reflect.KClass
 
