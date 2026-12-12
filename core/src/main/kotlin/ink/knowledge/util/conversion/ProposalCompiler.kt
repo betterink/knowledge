@@ -50,7 +50,7 @@ internal fun Interpretation.compile(
     require(group.strokes.map(Stroke::id).containsAll(strokeIds)) { "Interpretation strokes must belong to group ${group.groupId}" }
     val target = group.candidates.find { it.id == operation.targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
     return group.propose(source, request, strokeIds, listOf(target)) { blocks ->
-        reject(target.kind in targetKinds.getValue(operation::class), RejectionReason.INCOMPATIBLE_OPERATION)
+        ensure(target.kind in targetKinds.getValue(operation::class), RejectionReason.INCOMPATIBLE_OPERATION)
         when (val edit = operation) {
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
             is ReplaceRange -> listOf(Splice(target.start, target.end, edit.text.singleLine()))
@@ -90,7 +90,7 @@ private class Rejection(
     val reason: RejectionReason,
 ) : Exception()
 
-private fun reject(
+private fun ensure(
     valid: Boolean,
     reason: RejectionReason,
 ) {
@@ -106,9 +106,9 @@ private fun Action.propose(
     compile: (SourceBlocks) -> List<Splice>,
 ): GroupOutcome =
     try {
-        reject(targets.none { it.frontmatterTarget != null }, RejectionReason.UNSUPPORTED_TARGET)
+        ensure(targets.none { it.frontmatterTarget != null }, RejectionReason.UNSUPPORTED_TARGET)
         val blocks = SourceBlocks(source)
-        reject(targets.all { it.start >= blocks.bodyStart }, RejectionReason.UNSUPPORTED_TARGET)
+        ensure(targets.all { it.start >= blocks.bodyStart }, RejectionReason.UNSUPPORTED_TARGET)
         val splices = compile(blocks)
         val result = applySplices(source, splices)
         Proposal(
@@ -123,11 +123,11 @@ private fun Action.propose(
         Rejected(rejection.reason)
     }
 
-private fun String.singleLine() = also { reject(isNotEmpty() && none { it == '\n' || it == '\r' }, RejectionReason.INCOMPATIBLE_OPERATION) }
+private fun String.singleLine() = also { ensure(isNotEmpty() && none { it == '\n' || it == '\r' }, RejectionReason.INCOMPATIBLE_OPERATION) }
 
 /** Highlights this range unless it cuts through markup delimiters or lies in code. */
 private fun TargetCandidate.highlight(blocks: SourceBlocks): Splice {
-    reject(
+    ensure(
         blocks.markup.all { frame ->
             end <= frame.start ||
                 frame.end <= start ||
@@ -140,7 +140,7 @@ private fun TargetCandidate.highlight(blocks: SourceBlocks): Splice {
 }
 
 private fun SourceBlocks.toggle(box: TargetCandidate): Splice {
-    reject(box.start in taskBoxes, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(box.start in taskBoxes, RejectionReason.INCOMPATIBLE_OPERATION)
     return Splice(box.start, box.end, if (box.markdown == "[ ]") "[x]" else "[ ]")
 }
 
@@ -149,7 +149,7 @@ private fun TargetCandidate.moveTo(
     blocks: SourceBlocks,
 ): List<Splice> {
     val delete = blocks.cleanDelete(start, end)
-    reject(gap < delete.start || gap > delete.end, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(gap < delete.start || gap > delete.end, RejectionReason.INCOMPATIBLE_OPERATION)
     val insert = blocks.insert(gap, blocks.snap(start, end).let { (from, to) -> blocks.markdown.substring(from, to) })
     return if (gap < delete.start) listOf(insert, delete) else listOf(delete, insert)
 }
@@ -170,8 +170,8 @@ private fun SourceBlocks.footnote(
     text: String,
 ): List<Splice> {
     val trimmed = markdown.trimEnd()
-    reject(end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['), RejectionReason.INCOMPATIBLE_OPERATION)
-    reject(markup.none { it.code && it.start < end && end < it.end }, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['), RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(markup.none { it.code && it.start < end && end < it.end }, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
         markdown
             .split("[^")
