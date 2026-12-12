@@ -4,6 +4,7 @@ import ink.knowledge.models.error.ErrorResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 
@@ -17,6 +18,12 @@ fun Application.configureExceptionHandling() {
         }
         exception<IllegalArgumentException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, cause.message.orEmpty()))
+        }
+        exception<BadRequestException> { call, _ ->
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, "Invalid request"))
+        }
+        exception<AiException> { call, cause ->
+            call.respond(HttpStatusCode.fromValue(cause.status), ErrorResponse(cause.status, cause.message.orEmpty()))
         }
     }
 }

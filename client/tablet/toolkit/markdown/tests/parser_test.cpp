@@ -2,6 +2,7 @@
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDebug>
 #include <QtCore/QFile>
+#include <algorithm>
 
 static int failures = 0;
 
@@ -27,9 +28,83 @@ static QVariantList preorder(const QVariantList &blocks) {
     return all;
 }
 
+// The parse without segments, for checks of the other fields.
+static QVariant plain(const QVariant &value) {
+    if (value.typeId() == QMetaType::QVariantList) {
+        QVariantList list = value.toList();
+        for (QVariant &item : list)
+            item = plain(item);
+        return list;
+    }
+    if (value.typeId() != QMetaType::QVariantMap) return value;
+    QVariantMap map = value.toMap();
+    map.remove("segments");
+    for (QVariant &item : map)
+        item = plain(item);
+    return map;
+}
+
+// The text an inline shows.
+static QString shown(const QVariantMap &in) {
+    const QString kind = in.value("kind").toString(), alias = in.value("alias").toString();
+    if (kind == "wikilink") return alias.isEmpty() ? in.value("raw").toString() : alias;
+    if (kind == "tag") return "#" + in.value("name").toString();
+    if (kind == "lineBreak") return QString(QChar(0x2028));
+    if (kind == "url" && in.value("text").toString().isEmpty()) return in.value("href").toString();
+    return in.value("text").toString();
+}
+
+// Segments render each inline; spans stay inside their block.
+static void consistent(const QString &source) {
+    for (const QVariant &value : preorder(MarkdownParser::parse(source))) {
+        const QVariantMap block = value.toMap();
+        const qsizetype start = block.value("start").toLongLong(), end = block.value("end").toLongLong();
+        QVariantList runs = {block.value("inlines"), block.value("title")};
+        QVariantList frames = block.value("frames").toList() + block.value("titleFrames").toList();
+        for (const QVariant &row : QVariantList{block.value("header")} + block.value("rows").toList())
+            for (const QVariant &cell : row.toMap().value("cells").toList()) {
+                runs << cell.toMap().value("inlines");
+                frames += cell.toMap().value("frames").toList();
+            }
+        for (const QVariant &run : runs) {
+            qsizetype at = start;
+            for (const QVariant &in : run.toList()) {
+                const QString text = shown(in.toMap());
+                qsizetype offset = 0;
+                for (const QVariant &item : in.toMap().value("segments").toList()) {
+                    const QVariantMap segment = item.toMap();
+                    const qsizetype from = segment.value("start").toLongLong(), to = segment.value("end").toLongLong();
+                    const qsizetype length = segment.value("renderLength").toLongLong();
+                    check(from >= at && to > from && to <= end, "segment in order inside its block in " + source, item);
+                    check(segment.value("mode") == "ATOMIC"
+                              || (length == to - from && text.mid(offset, length) == source.mid(from, to - from)),
+                          "verbatim segment is its slice in " + source, item);
+                    offset += length;
+                    at = to;
+                }
+                check(offset == text.size(), "segments render the inline in " + source, in);
+            }
+        }
+        for (const QVariant &item : frames) {
+            const QVariantMap frame = item.toMap();
+            const QList<qsizetype> bounds = {start,
+                                             frame.value("start").toLongLong(),
+                                             frame.value("contentStart").toLongLong(),
+                                             frame.value("contentEnd").toLongLong(),
+                                             frame.value("end").toLongLong(),
+                                             end};
+            check(std::is_sorted(bounds.begin(), bounds.end()), "frame nests inside its block in " + source, item);
+        }
+        if (block.contains("marker"))
+            check(QStringList{"[ ]", "[x]", "[X]"}.contains(slice(source, block.value("marker").toMap())),
+                  "marker is the task box in " + source, block);
+    }
+}
+
 // The single block source parses to, checked for kind and source slice.
 static QVariantMap only(const QString &source, const QString &kind, const QString &expectedSlice) {
-    const QVariantList blocks = MarkdownParser::parse(source);
+    consistent(source);
+    const QVariantList blocks = plain(MarkdownParser::parse(source)).toList();
     check(blocks.size() == 1, "one block from " + source, blocks);
     const QVariantMap block = blocks.value(0).toMap();
     check(block.value("kind") == kind, kind + " from " + source, block);
@@ -51,7 +126,7 @@ static void blockKinds() {
     check(block.value("inlines").toList() == QVariantList{text("First line second line")}, "paragraph inlines", block);
 
     const QString list = "- one\n- two\n  1. nested\n  2. next\n";
-    QVariantList blocks = MarkdownParser::parse(list);
+    QVariantList blocks = plain(MarkdownParser::parse(list)).toList();
     check(blocks.size() == 4, "four list items", blocks);
     const QVariantMap nested = blocks.value(2).toMap();
     check(blocks.value(0).toMap().value("kind") == "listItem" && slice(list, blocks.value(0).toMap()) == "- one",
@@ -68,7 +143,7 @@ static void blockKinds() {
           "numbering starts at the first number", blocks);
 
     const QString tasks = "- [x] done\n- [ ] open\n";
-    blocks = MarkdownParser::parse(tasks);
+    blocks = plain(MarkdownParser::parse(tasks)).toList();
     check(blocks.size() == 2 && blocks.value(0).toMap().value("kind") == "task"
               && blocks.value(0).toMap().value("checked") == true
               && slice(tasks, blocks.value(0).toMap()) == "- [x] done"
@@ -194,7 +269,7 @@ static void inlineKinds() {
               == QVariantList{QVariantMap{{"kind", "tag"}, {"name", "project"}}, text(" and a#not and #123 "),
                               QVariantMap{{"kind", "tag"}, {"name", "a/b-c"}}},
           "tags", inlines("#project and a#not and #123 #a/b-c"));
-    const QVariantList breaks = MarkdownParser::parse("a  \nb<br>c").value(0).toMap().value("inlines").toList();
+    const QVariantList breaks = plain(MarkdownParser::parse("a  \nb<br>c").value(0).toMap().value("inlines")).toList();
     check(breaks
               == QVariantList{text("a"), QVariantMap{{"kind", "lineBreak"}}, text("b"),
                               QVariantMap{{"kind", "lineBreak"}}, text("c")},
@@ -203,11 +278,133 @@ static void inlineKinds() {
           inlines("&amp; &#233; &#x1F600; &unknown;"));
 }
 
+// Segments as start-end, or start-end:renderLength when atomic.
+static QString segments(const QVariantList &inlines) {
+    QStringList out;
+    for (const QVariant &in : inlines) {
+        QStringList parts;
+        for (const QVariant &item : in.toMap().value("segments").toList()) {
+            const QVariantMap segment = item.toMap();
+            parts << segment.value("start").toString() + "-" + segment.value("end").toString()
+                         + (segment.value("mode") == "ATOMIC" ? ":" + segment.value("renderLength").toString() : "");
+        }
+        out << parts.join(' ');
+    }
+    return out.join(" | ");
+}
+
+// Frames as KIND start-end/contentStart-contentEnd.
+static QString frames(const QVariantList &frames) {
+    QStringList out;
+    for (const QVariant &item : frames) {
+        const QVariantMap frame = item.toMap();
+        out << frame.value("kind").toString() + " " + frame.value("start").toString() + "-"
+                   + frame.value("end").toString() + "/" + frame.value("contentStart").toString() + "-"
+                   + frame.value("contentEnd").toString();
+    }
+    return out.join(", ");
+}
+
+// The first block holding inlines has exactly these source spans.
+static void spans(const QString &source, const QString &expectedSegments, const QString &expectedFrames) {
+    consistent(source);
+    for (const QVariant &value : preorder(MarkdownParser::parse(source))) {
+        const QVariantMap block = value.toMap();
+        const bool callout = block.contains("title");
+        if (!callout && !block.contains("inlines")) continue;
+        const QString actual = segments(block.value(callout ? "title" : "inlines").toList());
+        check(actual == expectedSegments, "segments of " + source, actual);
+        const QString actualFrames = frames(block.value(callout ? "titleFrames" : "frames").toList());
+        check(actualFrames == expectedFrames, "frames of " + source, actualFrames);
+        return;
+    }
+    check(false, "inlines in " + source);
+}
+
+static void provenance() {
+    spans("Ship **Friday**, review Friday.", "0-5 | 7-13 | 15-31", "STRONG 5-15/7-13");
+    spans("😀 **b** 😀", "0-3 | 5-6 | 8-11", "STRONG 3-8/5-6");
+    spans("Café *x*", "0-6 | 7-8", "EMPHASIS 6-9/7-8");
+    spans("\\*", "0-2:1", "");
+    spans("**\\*x**", "2-4:1 4-5", "STRONG 0-7/2-5");
+    spans("&amp; &#233; &#x1F600; &unknown;", "0-5:1 5-6 6-12:1 12-13 13-22:2 22-23 23-32:9", "");
+    spans("[[Page|caf&eacute;]] x", "7-18 | 20-22", "WIKILINK 0-20/7-18");
+    spans("[[a `b` x@y.co]] z", "2-14 | 16-18", "WIKILINK 0-16/2-14, CODE 4-7/5-6, LINK 8-14/8-14");
+    spans(QString("[[a") + QChar(0) + "b]] z", "2-5 | 7-9", "WIKILINK 0-7/2-5");
+    spans("**foo**\nbar", "2-5 | 7-8:1 8-11", "STRONG 0-7/2-5");
+    spans(QString("a") + QChar(0) + QChar(0) + "b", "0-1 1-2:1 2-3:1 3-4", "");
+    spans("a  \nb", "0-1 | 1-4:1 | 4-5", "");
+    spans("a\\\nb", "0-1 | 1-3:1 | 3-4", "");
+    spans(QChar(0) + QString("a"), "0-1:1 1-2", "");
+    spans(QString("a\n") + QChar(0), "0-1 1-2:1 2-3:1", "");
+    spans("[\nb](u)", "1-2:1 2-3", "LINK 0-7/1-3");
+    spans("x<br>y", "0-1 | 1-5:1 | 5-6", "");
+    spans("*a*\r\nb  \r\nc", "1-2 | 3-5:1 5-6 | 6-10:1 | 10-11", "EMPHASIS 0-3/1-2");
+    spans("---\ntitle: x\n---\nA **b**", "17-19 | 21-22", "STRONG 19-24/21-22");
+    spans("> a *b\n> c* d", "2-4 | 5-6 6-7:1 9-10 | 11-13", "EMPHASIS 4-11/5-10");
+    spans("- a *b\n  c* d", "2-4 | 5-6 6-7:1 9-10 | 11-13", "EMPHASIS 4-11/5-10");
+    spans("***x***", "3-4", "EMPHASIS 0-7/1-6, STRONG 1-6/3-4");
+    spans("***x** y*", "3-4 | 6-8", "EMPHASIS 0-9/1-8, STRONG 1-6/3-4");
+    spans("*a **b***", "1-3 | 5-6", "EMPHASIS 0-9/1-8, STRONG 3-8/5-6");
+    spans("_a_b_", "1-4", "EMPHASIS 0-5/1-4");
+    spans("**a *b* c**", "2-4 | 5-6 | 7-9", "STRONG 0-11/2-9, EMPHASIS 4-7/5-6");
+    spans("a ` b ` c", "0-2 | 4-5 | 7-9", "CODE 2-7/4-5");
+    spans("`a\nb`", "1-2 2-3:1 3-4", "CODE 0-5/1-4");
+    spans("`\nfoo\n`", "2-5", "CODE 0-7/2-5");
+    spans("`\n`\na", "1-2:1 | 3-4:1 4-5", "CODE 0-3/1-2");
+    spans("a`\nfoo\n`b", "0-1 | 3-6 | 6-7:1 8-9", "CODE 1-8/3-6");
+    spans("a [](https://x.org) b", "0-2 | 2-19:13 | 19-21", "LINK 2-19/3-3");
+    spans("[](https://x.org) b", "0-17:13 | 17-19", "LINK 0-17/1-1");
+    spans("[\n](u) x", "1-2:1 | 6-8", "LINK 0-6/1-2");
+    spans("[r]: /u \"[]\"\n\n[](x) y", "14-19:1 | 19-21", "LINK 14-19/15-15");
+    spans("![](a.png) x", "0-10:5 | 10-12", "IMAGE 0-10/2-2");
+    spans("[![](i)](u)", "0-11:1", "LINK 0-11/1-7, IMAGE 1-7/3-3");
+    spans("[![b](i)](u)", "3-4", "LINK 0-12/1-8, IMAGE 1-8/3-4");
+    spans("<https://x.org> https://y.org", "1-14 | 15-16 | 16-29", "LINK 0-15/1-14, LINK 16-29/16-29");
+    spans("[a][r] [b] [c][] [d](</u v> \"t\") [b](x y)\n\n[r]: /u\n[b]: /u\n[c]: /u",
+          "1-2 | 6-7 | 8-9 | 10-11 | 12-13 | 16-17 | 18-19 | 32-33 | 34-35 | 36-41",
+          "LINK 0-6/1-2, LINK 7-10/8-9, LINK 11-16/12-13, LINK 17-32/18-19, LINK 33-36/34-35");
+    const QString callout = "> [!note] Mind **the** gap\n> Body *x*";
+    spans(callout, "10-15 | 17-20 | 22-26", "STRONG 15-22/17-20");
+    spans("> [!x[[y]] t", "7-8 | 10-12", "WIKILINK 5-10/7-8");
+    const QVariantMap body =
+        MarkdownParser::parse(callout).value(0).toMap().value("children").toList().value(0).toMap();
+    check(segments(body.value("inlines").toList()) == "29-34 | 35-36"
+              && frames(body.value("frames").toList()) == "EMPHASIS 34-37/35-36",
+          "callout body spans", body);
+    const QString table = "| A | B |\n|:--|--:|\n| 1 | **2** |";
+    const QVariantMap cell = MarkdownParser::parse(table)
+                                 .value(0)
+                                 .toMap()
+                                 .value("rows")
+                                 .toList()
+                                 .value(0)
+                                 .toMap()
+                                 .value("cells")
+                                 .toList()
+                                 .value(1)
+                                 .toMap();
+    check(segments(cell.value("inlines").toList()) == "28-29"
+              && frames(cell.value("frames").toList()) == "STRONG 26-31/28-29",
+          "table cell spans", cell);
+
+    const QString tasks = "- [ ]\n- [x] done\n- [ ] **a**";
+    consistent(tasks);
+    const QVariantList items = MarkdownParser::parse(tasks);
+    check(!items.value(0).toMap().contains("marker"), "a bare box has no marker", items.value(0));
+    check(items.value(1).toMap().value("marker") == QVariantMap{{"start", 8}, {"end", 11}}, "checked task marker",
+          items.value(1));
+    check(items.value(2).toMap().value("marker") == QVariantMap{{"start", 19}, {"end", 22}}
+              && frames(items.value(2).toMap().value("frames").toList()) == "STRONG 23-28/25-26",
+          "open task marker and frames", items.value(2));
+}
+
 // Every block's [start, end) is its source text, through emoji, accents and frontmatter.
 static void referenceSlices() {
     QFile file(FIXTURES "/reference.md");
     check(file.open(QIODevice::ReadOnly), "reference.md opens");
     const QString source = QString::fromUtf8(file.readAll());
+    consistent(source);
     const QStringList expected = {
         "# Café ☕ reference",
         "Plain, **strong**, *emphasis*, ~~struck~~, ==highlighted==, `code <span>`, a link to [[Other page|another "
@@ -249,8 +446,9 @@ static void referenceSlices() {
 int main() {
     blockKinds();
     inlineKinds();
+    provenance();
     referenceSlices();
     if (failures) return 1;
-    qInfo() << "PASS: parser block kinds, inline kinds, UTF-16 offsets, ids";
+    qInfo() << "PASS: parser block kinds, inline kinds, UTF-16 offsets, ids, source spans";
     return 0;
 }

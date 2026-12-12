@@ -1,22 +1,36 @@
 package ink.knowledge.util.conversion
 
+import ink.knowledge.models.conversion.AddComment
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.EditCommand
 import ink.knowledge.models.conversion.ExplicitCommand
+import ink.knowledge.models.conversion.Footnote
+import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.InsertBlock
+import ink.knowledge.models.conversion.InsertText
+import ink.knowledge.models.conversion.Interpretation
 import ink.knowledge.models.conversion.MoveRange
+import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
+import ink.knowledge.models.conversion.ReplaceRange
 import ink.knowledge.models.conversion.SourceBlock
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.ToggleTask
+import ink.knowledge.models.conversion.WrapRange
+import ink.knowledge.models.geometry.ContentRect
+import ink.knowledge.models.ink.CaptureFrame
+import ink.knowledge.models.ink.PngImage
+import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class ProposalCompilerTest {
@@ -72,6 +86,51 @@ class ProposalCompilerTest {
             "‸a **«b»** c" to "**b** a c",
         )
 
+    /** «» marks the target range and ‸ its gap; the second column is the note after the operation. */
+    private val edits =
+        mapOf(
+            InsertText("t", "new") to
+                listOf(
+                    "Ship ‸Friday now" to "Ship new Friday now",
+                    "Ship Friday‸ now" to "Ship Friday new now",
+                    "Ship **‸Friday**" to "Ship **new Friday**",
+                    "Ship **Friday‸**, now" to "Ship **Friday new**, now",
+                    "see [docs‸](u) now" to "see [docs new](u) now",
+                    "- one\n- ‸two\n" to "- one\n- new two\n",
+                    "- [ ] Ship‸\r\n- next\r\n" to "- [ ] Ship new\r\n- next\r\n",
+                ),
+            ReplaceRange("t", "Monday") to
+                listOf(
+                    "Ship «**Friday**», now" to "Ship Monday, now",
+                    "Fr«id»ay" to "FrMondayay",
+                    "see [«docs»](u) now" to "see [Monday](u) now",
+                    "- [ ] Ship «Friday»\r\n- next\r\n" to "- [ ] Ship Monday\r\n- next\r\n",
+                    "Review «😀» notes\r\n" to "Review Monday notes\r\n",
+                ),
+            WrapRange("t") to
+                listOf(
+                    "Ship **«Friday»**, now" to "Ship **==Friday==**, now",
+                    "Ship «**Friday**», now" to "Ship ==**Friday**==, now",
+                    "*a «b» c*" to "*a ==b== c*",
+                    "see [«docs»](u) now" to "see [==docs==](u) now",
+                    "«see [docs](u)» now" to "==see [docs](u)== now",
+                    "- [ ] «Ship Friday»\r\n- next\r\n" to "- [ ] ==Ship Friday==\r\n- next\r\n",
+                ),
+        )
+
+    /** Target kinds each operation accepts; every other kind is incompatible. */
+    private val accepted =
+        mapOf(
+            InsertText("t", "new") to setOf(TargetKind.GAP),
+            ReplaceRange("t", "new") to setOf(TargetKind.WORD, TargetKind.RANGE),
+            WrapRange("t") to setOf(TargetKind.WORD, TargetKind.RANGE),
+            DeleteRange("t") to setOf(TargetKind.WORD, TargetKind.RANGE, TargetKind.BLOCK),
+            ToggleTask("t") to setOf(TargetKind.TASK_BOX),
+            AddComment("t", "new") to emptySet(),
+            Footnote("t", "new") to emptySet(),
+            InsertBlock("t", "new") to emptySet(),
+        )
+
     @Test
     fun deletingTheFirstFridayRemovesItsEmptyBoldAndOneSpace() {
         val source = "Ship **Friday**, review Friday."
@@ -88,6 +147,104 @@ class ProposalCompilerTest {
             ),
             ExplicitCommand("group", 1, candidates, DeleteRange("first")).propose(source),
         )
+    }
+
+    @Test
+    fun replacingTheFirstFridayKeepsItsBoldAndTheSecondFriday() {
+        val source = "Ship **Friday**, review Friday."
+        val result = "Ship **Monday**, review Friday."
+        val candidates = listOf(target("first", TargetKind.WORD, 7, "Friday"), target("second", TargetKind.WORD, 24, "Friday"))
+        assertEquals(
+            Proposal(
+                proposalId("request", "group", 1, 0),
+                "base",
+                listOf("s1", "s2"),
+                listOf(Splice(7, 13, "Monday")),
+                sha256(result.encodeToByteArray()),
+                listOf(PreviewHunk(0, listOf(source), listOf(result), listOf(SourceBlock("Paragraph", 0, 31)))),
+            ),
+            Interpretation(listOf("s1", "s2"), ReplaceRange("first", "Monday")).compile(group(candidates), source, request),
+        )
+    }
+
+    @Test
+    fun inferredEditsChangeOnlyTheirTargetAcrossMarkupListsAndCrlf() {
+        edits.forEach { (operation, fixtures) ->
+            fixtures.forEach { (marked, expected) ->
+                val source = marked.filter { it !in "«»‸" }
+                val proposal = assertIs<Proposal>(operation.inferred(source, marked.candidate()), marked)
+                assertEquals(expected, assertOnlyHunksChange(source, proposal), marked)
+            }
+        }
+    }
+
+    @Test
+    fun operationsRejectTargetKindsTheyDoNotAccept() {
+        val source = "- [ ] Ship Friday\n"
+        val candidates =
+            listOf(
+                target("t", TargetKind.WORD, 11, "Friday"),
+                target("t", TargetKind.RANGE, 6, "Ship Friday"),
+                gap("t", 6),
+                target("t", TargetKind.TASK_BOX, 2, "[ ]"),
+                target("t", TargetKind.BLOCK, 0, "- [ ] Ship Friday"),
+            )
+        accepted.forEach { (operation, kinds) ->
+            candidates.forEach { candidate ->
+                val outcome = operation.inferred(source, candidate)
+                if (candidate.kind in kinds) {
+                    assertIs<Proposal>(outcome, "$operation on ${candidate.kind}")
+                } else {
+                    assertEquals(incompatible, outcome, "$operation on ${candidate.kind}")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rejectsUnknownCandidatesCutMarkupAndLineBreaksWithoutAProposal() {
+        listOf(
+            Triple(ReplaceRange("missing", "Monday"), "Ship «Friday» now", RejectionReason.UNKNOWN_CANDIDATE),
+            Triple(InsertText("t", "a\nb"), "Ship ‸Friday now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertText("t", ""), "Ship ‸Friday now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(ReplaceRange("t", ""), "Ship «Friday» now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(ReplaceRange("t", "a\r\nb"), "Ship «Friday» now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(ReplaceRange("t", "a\rb"), "Ship «Friday» now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(WrapRange("t"), "Ship «**Fri»day**", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(WrapRange("t"), "Ship **Fri«day**, now»", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(WrapRange("t"), "see [«docs](u)» now", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(WrapRange("t"), "run `«x` now»", RejectionReason.INCOMPATIBLE_OPERATION),
+        ).forEach { (operation, marked, reason) ->
+            assertEquals(Rejected(reason), operation.inferred(marked.filter { it !in "«»‸" }, marked.candidate()), marked)
+        }
+    }
+
+    @Test
+    fun onlyTheSelectedTargetMustLieInTheBody() {
+        val source = "---\ntitle: Plan\n---\nShip Friday\n"
+        val title = target("title", TargetKind.WORD, source.indexOf("Plan"), "Plan")
+        val word = target("t", TargetKind.WORD, source.indexOf("Friday"), "Friday")
+        assertEquals(Rejected(RejectionReason.UNSUPPORTED_TARGET), ReplaceRange("title", "Week").inferred(source, title, word))
+        val proposal = assertIs<Proposal>(ReplaceRange("t", "Monday").inferred(source, title, word))
+        assertEquals("---\ntitle: Plan\n---\nShip Monday\n", applySplices(source, proposal.splices))
+    }
+
+    @Test
+    fun strokesOutsideTheGroupFailAsARoutingError() {
+        val interpretation = Interpretation(listOf("s1", "other"), ReplaceRange("t", "Monday"))
+        val source = "Ship «Friday» now"
+        assertFailsWith<IllegalArgumentException> {
+            interpretation.compile(group(listOf(source.candidate())), source.filter { it !in "«»" }, request)
+        }
+    }
+
+    @Test
+    fun inferredDeletesAndTogglesCompileLikeTheirExplicitCommands() {
+        deletions.forEach { (marked, _) -> DeleteRange("t").compilesLikeItsCommand(marked.filter { it !in "«»" }, marked.candidate()) }
+        listOf("[ ]", "[x]").forEach { box ->
+            ToggleTask("t").compilesLikeItsCommand(note, target("t", TargetKind.TASK_BOX, note.indexOf(box), box))
+        }
+        ToggleTask("t").compilesLikeItsCommand("a `[ ]` b", target("t", TargetKind.TASK_BOX, 3, "[ ]"))
     }
 
     @Test
@@ -192,6 +349,28 @@ class ProposalCompilerTest {
 
     private fun ExplicitCommand.propose(source: String) = assertIs<Proposal>(compile(source, request))
 
+    private fun Operation.inferred(
+        source: String,
+        vararg candidates: TargetCandidate,
+    ) = Interpretation(listOf("s1"), this).compile(group(candidates.toList()), source, request)
+
+    /** Asserts the inferred outcome equals the explicit command's, crediting the strokes. */
+    private fun <T> T.compilesLikeItsCommand(
+        source: String,
+        candidate: TargetCandidate,
+    ) where T : EditCommand, T : Operation {
+        val explicit = command(this, candidate).compile(source, request)
+        assertEquals((explicit as? Proposal)?.copy(strokeIds = listOf("s1")) ?: explicit, inferred(source, candidate), source)
+    }
+
+    /** The ‸ gap or «» range of this marked text as candidate "t". */
+    private fun String.candidate() =
+        if ('‸' in this) {
+            gap("t", markAt('‸'))
+        } else {
+            target("t", TargetKind.RANGE, markAt('«'), filter { it !in "«»" }.substring(markAt('«'), markAt('»')))
+        }
+
     /** Offset of [mark] once every mark is removed from this marked text. */
     private fun String.markAt(mark: Char) = indexOf(mark).let { at -> at - take(at).count { it in "«»‸" } }
 
@@ -199,6 +378,15 @@ class ProposalCompilerTest {
         edit: EditCommand,
         vararg candidates: TargetCandidate,
     ) = ExplicitCommand("group", 1, candidates.toList(), edit)
+
+    private fun group(candidates: List<TargetCandidate>) =
+        InkGroup(
+            "group",
+            1,
+            candidates,
+            listOf(Stroke("s1", emptyList()), Stroke("s2", emptyList())),
+            CaptureFrame(ContentRect(0.0, 0.0, 1.0, 1.0), 1.0, PngImage(""), PngImage("")),
+        )
 
     private fun target(
         id: String,

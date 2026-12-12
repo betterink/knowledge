@@ -3,6 +3,7 @@ import QtQuick
 import Ink.Design
 import Ink.Markdown
 import Ink.Strokes
+import "inkGeometry.js" as InkGeometry
 
 Item {
     id: ink
@@ -45,18 +46,6 @@ Item {
     onStrokesChanged: canvas.requestPaint()
     onVisibleChanged: if (visible) canvas.requestPaint()
 
-    function insidePolygon(point, points): bool {
-        let inside = false
-        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-            const a = points[i]
-            const b = points[j]
-            if ((a.y > point.y) !== (b.y > point.y)
-                    && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y))
-                inside = !inside
-        }
-        return inside
-    }
-
     function blockTargets(points, selecting: bool): var {
         const top = ink.view.contentY
         const bottom = top + ink.view.height
@@ -76,7 +65,7 @@ Item {
             const containsSample = points.some(point => point.x >= item.x && point.x <= item.x + item.width
                                                && point.y >= item.y && point.y <= item.y + item.height)
             const center = { x: item.x + item.width / 2, y: item.y + item.height / 2 }
-            if (selecting ? !containsSample && !ink.insidePolygon(center, points)
+            if (selecting ? !containsSample && !InkGeometry.insidePolygon(center, points)
                           : lastY < item.y || firstY > item.y + item.height)
                 continue
             targets.push({
@@ -85,19 +74,6 @@ Item {
             })
         }
         return targets.sort((a, b) => a.start - b.start)
-    }
-
-    function anchorPoint(point, bounds): var {
-        let closest = null
-        let distance = Infinity
-        for (const [id, rect] of bounds) {
-            const gap = Math.max(rect.y - point.y, point.y - rect.y - rect.height, 0)
-            if (gap < distance) {
-                closest = { id: id, x: point.x - rect.x, y: point.y - rect.y }
-                distance = gap
-            }
-        }
-        return closest
     }
 
     function strokePaths(stroke): var {
@@ -119,49 +95,13 @@ Item {
         return paths
     }
 
-    function distanceSquared(point, start, end): real {
-        const dx = end.x - start.x
-        const dy = end.y - start.y
-        const length = dx * dx + dy * dy
-        const t = length ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0
-        return (point.x - start.x - t * dx) ** 2 + (point.y - start.y - t * dy) ** 2
-    }
-
-    function intersects(a, b, c, d): bool {
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const ex = d.x - c.x
-        const ey = d.y - c.y
-        const cross = dx * ey - dy * ex
-        if (!cross)
-            return false
-        const x = c.x - a.x
-        const y = c.y - a.y
-        const t = (x * ey - y * ex) / cross
-        const u = (x * dy - y * dx) / cross
-        return t >= 0 && t <= 1 && u >= 0 && u <= 1
-    }
-
-    function hits(eraser, points): bool {
-        const radiusSquared = Tokens.dp(10) ** 2
-        return eraser.some((b, i) => {
-            const a = eraser[Math.max(0, i - 1)]
-            return points.some((d, j) => {
-                const c = points[Math.max(0, j - 1)]
-                return ink.intersects(a, b, c, d)
-                    || Math.min(ink.distanceSquared(a, c, d), ink.distanceSquared(b, c, d),
-                                ink.distanceSquared(c, a, b), ink.distanceSquared(d, a, b)) <= radiusSquared
-            })
-        })
-    }
-
     function finish() {
         const points = ink.samples
         if (points.length === 0)
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             ink.inkStore.erase(ink.strokes
-                .filter(stroke => ink.strokePaths(stroke).some(path => ink.hits(points, path)))
+                .filter(stroke => ink.strokePaths(stroke).some(path => InkGeometry.hits(points, path, Tokens.dp(10))))
                 .map(stroke => stroke.id))
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (points.length >= 3)
@@ -176,7 +116,7 @@ Item {
                 layout: ink.layout,
                 points: points,
                 blocks: ink.blockTargets(points, false),
-                anchors: points.map(point => ink.anchorPoint(point, bounds))
+                anchors: points.map(point => InkGeometry.anchorPoint(point, bounds))
             }, Uuid.create())
         }
     }
