@@ -7,8 +7,10 @@ import javax.sql.DataSource
 
 fun openDatabase(directory: Path): DataSource =
     SQLiteDataSource()
-        .apply { url = "jdbc:sqlite:${directory.resolve("knowledge.db")}" }
-        .also {
+        .apply {
+            url = "jdbc:sqlite:${directory.resolve("knowledge.db")}"
+            setTransactionMode("IMMEDIATE")
+        }.also {
             Flyway
                 .configure()
                 .dataSource(it)

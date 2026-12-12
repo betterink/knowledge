@@ -1,12 +1,11 @@
 package ink.knowledge.service.device
 
 import ink.knowledge.models.device.DevicePrincipal
+import ink.knowledge.util.execute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.sql.Connection
-import java.sql.PreparedStatement
 import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
@@ -61,13 +60,3 @@ class DeviceService(
 }
 
 private fun hash(token: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
-
-private fun <T> Connection.execute(
-    sql: String,
-    vararg parameters: Any,
-    block: PreparedStatement.() -> T,
-): T =
-    prepareStatement(sql).use { statement ->
-        parameters.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
-        statement.block()
-    }

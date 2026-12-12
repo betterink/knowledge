@@ -64,6 +64,7 @@ The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secr
 | --- | --- |
 | `controller/<domain>/` | Ktor routes. They call services and return models. |
 | `service/<domain>/` | Services only. |
+| `repository/<domain>/` | SQL for one domain: queries, row encoding, transactions. Services call it. |
 | `util/<domain>/` | Pure helpers: parsers, evaluators, lookups built per call. |
 | `models/<domain>/` | `@Serializable` types visible outside their file, and other domain types. |
 | `configuration/properties/` | `@Serializable` config read from `application.conf`. |
