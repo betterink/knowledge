@@ -1,11 +1,9 @@
 package ink.knowledge.controller.conversion
 
 import ink.knowledge.models.conversion.ConversionRequest
-import ink.knowledge.models.error.ErrorResponse
 import ink.knowledge.service.conversion.ConversionService
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -20,13 +18,7 @@ fun Route.conversionController(service: ConversionService) {
     val path = "/v1/conversions"
     route(path) {
         post {
-            val request =
-                try {
-                    call.receive<ConversionRequest>()
-                } catch (_: BadRequestException) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, "Invalid conversion request"))
-                    return@post
-                }
+            val request = call.receive<ConversionRequest>()
             val job = withContext(Dispatchers.IO) { service.submit(request) }
             call.response.header(HttpHeaders.Location, "$path/${job.jobId}")
             call.respond(HttpStatusCode.Accepted, job)
