@@ -1,4 +1,5 @@
 #include "NavigationHistory.h"
+#include "TestSupport.h"
 #include <cstdio>
 #include <functional>
 
@@ -6,14 +7,6 @@ namespace {
 
 using Kind = NavigationHistory::Kind;
 using Action = std::function<void(NavigationHistory &)>;
-
-int failures = 0;
-
-void check(bool ok, const QString &what) {
-    if (ok) return;
-    std::fprintf(stderr, "FAIL: %s\n", qPrintable(what));
-    ++failures;
-}
 
 // Entries as "f:path" or "n:path=label", then the current index.
 struct Shown {

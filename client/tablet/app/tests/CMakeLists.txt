@@ -19,7 +19,7 @@ add_test(NAME workarea-state COMMAND workarea-state-test)
 
 add_executable(navigation-history-test navigation_history_test.cpp ../ui/NavigationHistory.cpp ../ui/NavigationHistory.h)
 target_include_directories(navigation-history-test PRIVATE ../ui)
-target_link_libraries(navigation-history-test PRIVATE Qt6::Qml)
+target_link_libraries(navigation-history-test PRIVATE rm::testing Qt6::Qml)
 add_test(NAME navigation-history COMMAND navigation-history-test)
 
 add_executable(page-screen-test page_screen_test.cpp)
