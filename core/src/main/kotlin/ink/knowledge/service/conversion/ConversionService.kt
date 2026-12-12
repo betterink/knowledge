@@ -25,15 +25,14 @@ class ConversionService(
     private val lock = Any()
 
     fun submit(request: ConversionRequest): ConversionJob {
-        val encoded = ApiJson.encodeToString(request)
         // Find job if exists and return snapshot
-        synchronized(lock) { database.connection.use { it.existingJob(request.requestId, encoded) } }?.let { return it }
+        synchronized(lock) { database.connection.use { it.existingJob(request) } }?.let { return it }
         val note = validateConversion(request, files::read).getValue(request.notePath)
         val outcomes = request.actions.map { (it as? ExplicitCommand)?.compile(note, request) ?: Queued }
 
         return synchronized(lock) {
             database.connection.use { connection ->
-                connection.transaction { existingJob(request.requestId, encoded) ?: insert(request, encoded, outcomes) }
+                connection.transaction { existingJob(request) ?: insert(request, outcomes) }
             }
         }
     }
@@ -49,20 +48,18 @@ class ConversionService(
             }
         }
 
-    private fun Connection.existingJob(
-        requestId: String,
-        encoded: String,
-    ): ConversionJob? =
-        execute("SELECT job_id, request FROM conversion_jobs WHERE request_id = ?", requestId) {
+    private fun Connection.existingJob(request: ConversionRequest): ConversionJob? =
+        execute("SELECT job_id, request FROM conversion_jobs WHERE request_id = ?", request.requestId) {
             executeQuery().use { rows -> if (rows.next()) rows.getString(1) to rows.getString(2) else null }
         }?.let { (jobId, stored) ->
-            if (stored != encoded) throw ConflictException("Request ID already used: $requestId")
-            snapshot(jobId, requestId)
+            if (ApiJson.decodeFromString<ConversionRequest>(stored) != request) {
+                throw ConflictException("Request ID already used: ${request.requestId}")
+            }
+            snapshot(jobId, request.requestId)
         }
 
     private fun Connection.insert(
         request: ConversionRequest,
-        encoded: String,
         outcomes: List<GroupOutcome>,
     ): ConversionJob {
         request.actions.firstOrNull { isLatest(request.notePath, it.groupId, it.revision) }?.let {
@@ -73,7 +70,12 @@ class ConversionService(
             .randomUUID()
             .toString()
             .also { jobId ->
-                execute("INSERT INTO conversion_jobs (job_id, request_id, request) VALUES (?, ?, ?)", jobId, request.requestId, encoded) {
+                execute(
+                    "INSERT INTO conversion_jobs (job_id, request_id, request) VALUES (?, ?, ?)",
+                    jobId,
+                    request.requestId,
+                    ApiJson.encodeToString(request),
+                ) {
                     executeUpdate()
                 }
                 request.actions.zip(outcomes).forEachIndexed { position, (action, outcome) ->
