@@ -1,7 +1,10 @@
 package ink.knowledge.util.conversion
 
+import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.Action
 import ink.knowledge.models.conversion.AddComment
+import ink.knowledge.models.conversion.Ambiguous
+import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.ExplicitCommand
@@ -25,6 +28,9 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.reflect.KClass
 
 /** Compiles a validated command into splices over the captured note [source], or rejects it. */
@@ -46,18 +52,34 @@ internal fun ExplicitCommand.compile(
     }
 }
 
-/** Compiles an interpretation of [group] over [source], or rejects it. */
+/** One proposal, a choice per compiled alternative, or the first rejection when none compile. */
+internal fun List<Interpretation>.compile(
+    group: InkGroup,
+    source: String,
+    request: ConversionRequest,
+): GroupOutcome {
+    val outcomes = mapIndexed { choice, interpretation -> interpretation.compile(group, source, request, choice) }
+    val proposals = zip(outcomes).mapNotNull { (interpretation, outcome) -> (outcome as? Proposal)?.let { interpretation to it } }
+    return when (proposals.size) {
+        0 -> outcomes.first()
+        1 -> proposals.single().second
+        else -> Ambiguous(proposals.map { (interpretation, proposal) -> Choice(interpretation.label(group), proposal) })
+    }
+}
+
+/** Compiles an interpretation of [group] over [source] as alternative [choice], or rejects it. */
 internal fun Interpretation.compile(
     group: InkGroup,
     source: String,
     request: ConversionRequest,
+    choice: Int = 0,
 ): GroupOutcome {
     require(
         group.strokes.map(Stroke::id).containsAll(strokeIds),
     ) { "Interpretation strokes must belong to group ${group.groupId}" }
     val target =
         group.candidates.find { it.id == operation.targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
-    return group.propose(source, request, strokeIds, listOf(target)) { blocks ->
+    return group.propose(source, request, strokeIds, listOf(target), choice) { blocks ->
         ensure(target.kind in targetKinds.getValue(operation::class), RejectionReason.INCOMPATIBLE_OPERATION)
         when (val edit = operation) {
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
@@ -78,6 +100,14 @@ internal fun Interpretation.compile(
             is InsertBlock -> listOf(blocks.addLines(blocks.blockGaps[target.start], edit.text.singleLine()))
         }
     }
+}
+
+/** Names the operation, its target's source text and any written text. */
+private fun Interpretation.label(group: InkGroup): String {
+    val fields = ApiJson.encodeToJsonElement<Operation>(operation).jsonObject
+    val target = group.candidates.first { it.id == operation.targetId }.markdown
+    val text = fields["text"]?.jsonPrimitive?.content
+    return listOfNotNull(fields.getValue("kind").jsonPrimitive.content, "\"$target\"", text?.let { "\"$it\"" }).joinToString(" ")
 }
 
 /** Target kinds each operation accepts. */
@@ -118,6 +148,7 @@ private fun Action.propose(
     request: ConversionRequest,
     strokeIds: List<String>,
     targets: List<TargetCandidate>,
+    choice: Int = 0,
     compile: (SourceBlocks) -> List<Splice>,
 ): GroupOutcome =
     try {
@@ -127,7 +158,7 @@ private fun Action.propose(
         val splices = compile(blocks)
         val result = applySplices(source, splices)
         Proposal(
-            proposalId(request.requestId, groupId, revision, 0),
+            proposalId(request.requestId, groupId, revision, choice),
             request.baseSourceHash,
             strokeIds,
             splices,
