@@ -3,6 +3,7 @@ package ink.knowledge.repository.conversion
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
+import ink.knowledge.models.conversion.Queued
 import ink.knowledge.util.execute
 import java.sql.Connection
 import javax.sql.DataSource
@@ -34,7 +35,19 @@ class ConversionRepository(
             jobId: String,
             request: ConversionRequest,
             outcomes: List<GroupOutcome>,
+            source: String,
         ): StoredJob
+
+        /** The oldest queued group that is still its latest revision. */
+        fun nextQueued(): QueuedGroup?
+
+        /** Records [outcome] only while the group is queued and latest; true when recorded. */
+        fun record(
+            jobId: String,
+            position: Int,
+            outcome: GroupOutcome,
+            route: String?,
+        ): Boolean
     }
 
     private class JdbcTx(
@@ -56,12 +69,14 @@ class ConversionRepository(
             jobId: String,
             request: ConversionRequest,
             outcomes: List<GroupOutcome>,
+            source: String,
         ): StoredJob {
             connection.execute(
-                "INSERT INTO conversion_jobs (job_id, request_id, request) VALUES (?, ?, ?)",
+                "INSERT INTO conversion_jobs (job_id, request_id, request, source) VALUES (?, ?, ?, ?)",
                 jobId,
                 request.requestId,
                 ApiJson.encodeToString(request),
+                source,
             ) { executeUpdate() }
             request.actions.zip(outcomes).forEachIndexed { position, (action, outcome) ->
                 connection.execute(
@@ -76,6 +91,41 @@ class ConversionRepository(
             }
             return StoredJob(jobId, request, groups(jobId))
         }
+
+        override fun nextQueued(): QueuedGroup? =
+            connection.execute(
+                """
+                SELECT queued.job_id, queued.position, jobs.request, jobs.source
+                FROM conversion_groups queued JOIN conversion_jobs jobs ON jobs.job_id = queued.job_id
+                WHERE queued.outcome = ? AND queued.revision = ($LATEST_REVISION)
+                ORDER BY jobs.rowid, queued.position LIMIT 1
+                """,
+                QUEUED,
+            ) {
+                executeQuery().use { rows ->
+                    rows.takeIf { it.next() }?.let {
+                        QueuedGroup(it.getString(1), it.getInt(2), ApiJson.decodeFromString(it.getString(3)), it.getString(4))
+                    }
+                }
+            }
+
+        override fun record(
+            jobId: String,
+            position: Int,
+            outcome: GroupOutcome,
+            route: String?,
+        ): Boolean =
+            connection.execute(
+                """
+                UPDATE conversion_groups AS queued SET outcome = ?, route = ?
+                WHERE job_id = ? AND position = ? AND outcome = ? AND revision = ($LATEST_REVISION)
+                """,
+                ApiJson.encodeToString<GroupOutcome>(outcome),
+                route,
+                jobId,
+                position,
+                QUEUED,
+            ) { executeUpdate() == 1 }
 
         private fun job(
             sql: String,
@@ -117,6 +167,19 @@ data class StoredJob(
     val request: ConversionRequest,
     val groups: List<StoredGroup>,
 )
+
+data class QueuedGroup(
+    val jobId: String,
+    val position: Int,
+    val request: ConversionRequest,
+    val source: String?,
+)
+
+private val QUEUED = ApiJson.encodeToString<GroupOutcome>(Queued)
+
+private const val LATEST_REVISION =
+    "SELECT MAX(latest.revision) FROM conversion_groups latest " +
+        "WHERE latest.note_path = queued.note_path AND latest.group_id = queued.group_id"
 
 data class StoredGroup(
     val groupId: String,
