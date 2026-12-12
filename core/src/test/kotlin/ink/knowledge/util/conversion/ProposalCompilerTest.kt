@@ -127,6 +127,7 @@ class ProposalCompilerTest {
                     "- one\n- «two»\n" to "- one\n- two[^1]\n\n[^1]: Note\n",
                     "Ship «Friday»\r\n" to "Ship Friday[^1]\r\n\r\n[^1]: Note\r\n",
                     "a[^1] «b» c[^3]\n\n[^1]: x\n[^3]: y\n" to "a[^1] b[^4] c[^3]\n\n[^1]: x\n[^3]: y\n[^4]: Note\n",
+                    "«a»\n\n```\ncode\n```\n" to "a[^1]\n\n```\ncode\n```\n\n[^1]: Note\n",
                     "a[^note] «b»\r\n\r\n[^note]: x\r\n\r\n" to "a[^note] b[^1]\r\n\r\n[^note]: x\r\n[^1]: Note\r\n\r\n",
                 ),
             AddComment("t", "Note") to
@@ -259,6 +260,7 @@ class ProposalCompilerTest {
             Triple(Footnote("t", "Note"), "«word»(x) now", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(Footnote("t", "Note"), "«word»[x] now", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(Footnote("t", "Note"), "end «word\n\n»", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(Footnote("t", "Note"), "«word»\n\n```\ncode\n", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(AddComment("t", "Note"), "> «quoted»", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "Ship ‸Friday now", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "Ship **Friday‸**\n", RejectionReason.INCOMPATIBLE_OPERATION),

@@ -7,6 +7,7 @@ import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
 import org.commonmark.node.Code
 import org.commonmark.node.Document
+import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.ListItem
@@ -110,6 +111,9 @@ internal class SourceBlocks(
                     else -> emptyList()
                 }
             }.toMap()
+
+    /** Whether the note ends inside a code fence that never closes. */
+    val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
 
     /** Where a callout on [start, end) goes: after the innermost heading, paragraph or list item holding it. */
     fun commentPlacement(

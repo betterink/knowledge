@@ -172,6 +172,7 @@ private fun SourceBlocks.footnote(
     val trimmed = markdown.trimEnd()
     ensure(end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['), RejectionReason.INCOMPATIBLE_OPERATION)
     ensure(markup.none { it.code && it.start < end && end < it.end }, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(!endsInOpenFence, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
         markdown
             .split("[^")
