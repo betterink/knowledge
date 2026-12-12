@@ -158,7 +158,10 @@ internal class SourceBlocks(
         val first = (blocks.firstOrNull() as? Paragraph)?.let(contentLines::getValue)?.firstOrNull() ?: return emptyList()
         val line = sourceLines.around(first.start).first
         val from = span()?.start ?: return emptyList()
-        val marker = (from until first.start).firstOrNull { !markdown[it].isHorizontalSpace() }?.takeIf { it >= line } ?: return emptyList()
+        val marker =
+            (from until first.start)
+                .firstOrNull { !markdown[it].isHorizontalSpace() }
+                ?.takeIf { it >= line && markdown.substring(line, it).all { c -> indentOf(c) == c } } ?: return emptyList()
         val number = markdown.substring(marker).takeWhile(Char::isDigit)
         val rest = markdown.substring(marker + number.length, first.start).replace("[x]", "[ ]", ignoreCase = true)
         val sibling = { bump: Int -> markdown.substring(line, marker) + (number.toIntOrNull()?.plus(bump) ?: "") + rest }
