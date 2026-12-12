@@ -38,7 +38,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -49,6 +52,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class ConversionServiceTest {
@@ -266,6 +270,25 @@ class ConversionServiceTest {
         assertEquals(listOf(Unresolved(listOf("stroke"))), failing.status(broken.jobId).outcomes())
         assertIs<Proposal>(failing.status(ticked.jobId).outcomes().single())
     }
+
+    @Test
+    fun routeTimeoutLeavesItsGroupUnresolvedAndTheWorkerRunning() =
+        runBlocking {
+            val slowRoute =
+                Route("slow") {
+                    if (it.groupId == "ink") withTimeout(1.milliseconds) { delay(1.seconds) }
+                    emptyList()
+                }
+            val timingOut = withRoutes(slowRoute, ruleRoute)
+            val worker = launch(Dispatchers.IO) { timingOut.run() }
+            val completions = async(start = CoroutineStart.UNDISPATCHED) { timingOut.completions.take(2).toList() }
+            val slow = timingOut.submit(request)
+            val ticked = timingOut.submit(tickRequest)
+            assertEquals(listOf(slow.jobId, ticked.jobId), withTimeout(5.seconds) { completions.await() }.map { it.jobId })
+            assertEquals(listOf(Unresolved(listOf("stroke"))), timingOut.status(slow.jobId).outcomes())
+            assertIs<Proposal>(timingOut.status(ticked.jobId).outcomes().single())
+            worker.cancelAndJoin()
+        }
 
     @Test
     fun runningWorkerRoutesSubmissionsAndPublishesCompletions() =

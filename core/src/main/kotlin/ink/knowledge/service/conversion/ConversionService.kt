@@ -22,9 +22,10 @@ import ink.knowledge.util.conversion.compile
 import ink.knowledge.util.conversion.interpret
 import ink.knowledge.util.conversion.ruleRoute
 import ink.knowledge.util.conversion.validateConversion
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -57,7 +58,15 @@ class ConversionService(
     }
 
     /** Routes queued ink groups at start and after each submission, until cancelled. */
-    suspend fun run(): Unit = wake.apply { trySend(Unit) }.consumeEach { drain() }
+    suspend fun run(): Unit =
+        wake.apply { trySend(Unit) }.consumeEach {
+            try {
+                drain()
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                log.warn("Conversion worker failed; retrying on the next submission", e)
+            }
+        }
 
     /** Routes the oldest queued latest group and records its outcome once; false when none is queued. */
     internal suspend fun routeNext(): Boolean {
@@ -85,9 +94,8 @@ class ConversionService(
     ): Routed =
         try {
             routes.interpret(group, source, request)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             log.warn("Routing failed for group ${group.groupId}; recording it unresolved", e)
             Routed(null, Unresolved(group.strokes.map(Stroke::id)))
         }
