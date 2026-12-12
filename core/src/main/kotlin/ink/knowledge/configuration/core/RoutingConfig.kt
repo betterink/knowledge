@@ -9,6 +9,7 @@ import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
+import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
@@ -31,9 +32,11 @@ suspend fun Application.configureRouting(instanceId: String) {
     install(SSE)
     routing {
         get("/health") { call.respond(health) }
-        conversionController(conversions)
-        workspaceController(state, fileService)
-        viewsController(state)
-        eventsController(state)
+        authenticate {
+            conversionController(conversions)
+            workspaceController(state, fileService)
+            viewsController(state)
+            eventsController(state)
+        }
     }
 }

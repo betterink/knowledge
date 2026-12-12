@@ -10,8 +10,8 @@ class DatabaseTest {
     fun migrationCreatesDatabaseBesideIdentity() {
         val directory = Files.createTempDirectory("database-test")
         try {
-            migrateDatabase(directory)
-            migrateDatabase(directory)
+            openDatabase(directory)
+            openDatabase(directory)
             val tables =
                 DriverManager.getConnection("jdbc:sqlite:${directory.resolve("knowledge.db")}").use { connection ->
                     connection.metaData.getTables(null, null, "flyway_schema_history", null).use { it.next() }
