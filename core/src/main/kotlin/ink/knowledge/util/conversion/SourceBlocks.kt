@@ -143,8 +143,6 @@ internal class SourceBlocks(
     ): Boolean = if (from == to) from in start..end else from < end && start < to
 }
 
-internal fun Char.isHorizontalSpace() = this == ' ' || this == '\t'
-
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 
 private fun Node.descendants(): Sequence<Node> = children().flatMap { sequenceOf(it) + it.descendants() }

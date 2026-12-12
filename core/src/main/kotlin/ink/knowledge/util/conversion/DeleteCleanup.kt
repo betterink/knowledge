@@ -70,7 +70,3 @@ private fun String.wordStart(at: Int): Int =
 
 private fun String.wordEnd(at: Int): Int =
     if (isWordBefore(at)) generateSequence(at) { if (isWordAt(it)) offsetByCodePoints(it, 1) else null }.last() else at
-
-internal fun String.isWordBefore(at: Int) = at > 0 && Character.isLetterOrDigit(codePointBefore(at))
-
-internal fun String.isWordAt(at: Int) = at < length && Character.isLetterOrDigit(codePointAt(at))
