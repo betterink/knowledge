@@ -29,5 +29,5 @@ set_tests_properties(page-screen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscre
 
 add_executable(ink-geometry-test ink_geometry_test.cpp ../page/InkGeometry.cpp ../page/InkGeometry.h)
 target_include_directories(ink-geometry-test PRIVATE ../page)
-target_link_libraries(ink-geometry-test PRIVATE rm::testing Qt6::Qml)
+target_link_libraries(ink-geometry-test PRIVATE rm::testing Qt6::Core)
 add_test(NAME ink-geometry COMMAND ink-geometry-test)

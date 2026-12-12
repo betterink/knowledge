@@ -1,6 +1,5 @@
 #include "InkGeometry.h"
 #include <algorithm>
-#include <iterator>
 #include <limits>
 
 namespace {
@@ -22,25 +21,6 @@ bool intersects(QPointF a, QPointF b, QPointF c, QPointF d) {
     const qreal t = (ac.x() * cd.y() - ac.y() * cd.x()) / cross;
     const qreal u = (ac.x() * ab.y() - ac.y() * ab.x()) / cross;
     return t >= 0 && t <= 1 && u >= 0 && u <= 1;
-}
-
-QPointF toPoint(const QVariant &value) {
-    const QVariantMap map = value.toMap();
-    return {map.value("x").toDouble(), map.value("y").toDouble()};
-}
-
-QList<QPointF> toPoints(const QVariantList &values) {
-    QList<QPointF> points;
-    points.reserve(values.size());
-    std::transform(values.begin(), values.end(), std::back_inserter(points), toPoint);
-    return points;
-}
-
-geometry::Block toBlock(const QVariant &value) {
-    const QVariantMap map = value.toMap();
-    return {map.value("id").toString(),
-            {map.value("x").toDouble(), map.value("y").toDouble(), map.value("width").toDouble(),
-             map.value("height").toDouble()}};
 }
 
 } // namespace
@@ -90,26 +70,22 @@ bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius
     return false;
 }
 
+QList<QList<InkPoint>> strokePaths(const Stroke &stroke, const QHash<QString, QRectF> &bounds) {
+    QList<QList<InkPoint>> paths;
+    bool open = false;
+    for (qsizetype i = 0; i < stroke.points.size(); ++i) {
+        const std::optional<Anchor> anchor = stroke.anchors.value(i);
+        const auto rect = anchor ? bounds.find(anchor->id) : bounds.end();
+        if (anchor && rect == bounds.end()) {
+            open = false;
+            continue;
+        }
+        if (!open) paths.emplaceBack();
+        open = true;
+        const InkPoint &point = stroke.points[i];
+        paths.last().append(anchor ? InkPoint{rect->topLeft() + anchor->offset, point.pressure} : point);
+    }
+    return paths;
+}
+
 } // namespace geometry
-
-bool InkGeometry::insidePolygon(const QVariantMap &point, const QVariantList &polygon) const {
-    return geometry::insidePolygon(toPoint(point), toPoints(polygon));
-}
-
-QVariantList InkGeometry::anchorPoints(const QVariantList &points, const QVariantList &blocks) const {
-    QList<geometry::Block> typed;
-    typed.reserve(blocks.size());
-    std::transform(blocks.begin(), blocks.end(), std::back_inserter(typed), toBlock);
-    QVariantList anchors;
-    anchors.reserve(points.size());
-    std::transform(points.begin(), points.end(), std::back_inserter(anchors), [&typed](const QVariant &point) {
-        const auto found = geometry::anchor(toPoint(point), typed);
-        return found ? QVariant(QVariantMap{{"id", found->id}, {"x", found->offset.x()}, {"y", found->offset.y()}})
-                     : QVariant::fromValue(nullptr);
-    });
-    return anchors;
-}
-
-bool InkGeometry::hits(const QVariantList &eraser, const QVariantList &path, qreal radius) const {
-    return geometry::hits(toPoints(eraser), toPoints(path), radius);
-}

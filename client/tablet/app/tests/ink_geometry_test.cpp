@@ -34,21 +34,18 @@ void erasing() {
     check(!geometry::hits({}, stroke, 10), "an empty eraser hits nothing");
 }
 
-void qml() {
-    const InkGeometry ink;
-    const QVariantMap center{{"x", 5}, {"y", 5}};
-    const QVariantList polygon{QVariantMap{{"x", 0}, {"y", 0}}, QVariantMap{{"x", 10}, {"y", 0}},
-                               QVariantMap{{"x", 10}, {"y", 10}}, QVariantMap{{"x", 0}, {"y", 10}}};
-    check(ink.insidePolygon(center, polygon), "QML points convert to a polygon");
-    const QVariantList blocks{QVariantMap{{"id", "a"}, {"x", 0}, {"y", 0}, {"width", 100}, {"height", 20}}};
-    const QVariantList anchored = ink.anchorPoints({QVariantMap{{"x", 30}, {"y", 10}, {"pressure", 0.5}}}, blocks);
-    check(anchored.size() == 1 && anchored[0].toMap() == QVariantMap{{"id", "a"}, {"x", 30.0}, {"y", 10.0}},
-          "anchorPoints gives {id, x, y} per point");
-    const QVariantList unanchored = ink.anchorPoints({center}, {});
-    check(unanchored.size() == 1 && unanchored[0].metaType() == QMetaType::fromType<std::nullptr_t>(),
-          "a point with no block anchors to null");
-    check(ink.hits({center}, polygon, 5) && !ink.hits({center}, polygon, 4),
-          "QML hits converts both paths and keeps the radius");
+void paths() {
+    const geometry::Stroke stroke{"s",
+                                  {{{1, 1}, 0.5}, {{2, 2}, 0.4}, {{3, 3}, 0.3}, {{4, 4}, 0.2}},
+                                  {geometry::Anchor{"a", {1, 1}}, geometry::Anchor{"gone", {0, 0}}, std::nullopt}};
+    const auto drawn = geometry::strokePaths(stroke, {{"a", QRectF(10, 20, 50, 50)}});
+    check(drawn.size() == 2 && drawn[0].size() == 1 && drawn[1].size() == 2,
+          "a point whose block is not laid out splits the path");
+    check(drawn.value(0).value(0).at == QPointF(11, 21) && drawn.value(0).value(0).pressure == 0.5,
+          "an anchored point moves with its block and keeps its pressure");
+    check(drawn.value(1).value(0).at == QPointF(3, 3) && drawn.value(1).value(1).at == QPointF(4, 4),
+          "unanchored points draw where they were captured");
+    check(geometry::strokePaths({"e", {}, {}}, {}).isEmpty(), "an empty stroke draws nothing");
 }
 
 } // namespace
@@ -57,6 +54,6 @@ int main() {
     polygon();
     anchors();
     erasing();
-    qml();
+    paths();
     return failures == 0 ? 0 : 1;
 }
