@@ -122,23 +122,6 @@ class BaseEvaluator(
             else -> order(a, b)
         }
 
-    private fun order(
-        a: Value,
-        b: Value,
-    ): Int = compare(a, b) ?: rank(a).compareTo(rank(b)).takeIf { it != 0 } ?: display(a).compareTo(display(b), ignoreCase = true)
-
-    private fun rank(value: Value): Int =
-        when (value) {
-            is Value.Number -> 0
-            is Value.Date -> 1
-            is Value.Text -> 2
-            is Value.Bool -> 3
-            is Value.Link -> 4
-            is Value.File -> 5
-            is Value.List -> 6
-            Value.Null -> 7
-        }
-
     // ------ Expressions ------
 
     private class Scope(
@@ -210,68 +193,6 @@ class BaseEvaluator(
         }
     }
 
-    /** Links and files are equal when they name the same vault path. */
-    private fun same(
-        a: Value,
-        b: Value,
-    ): Boolean {
-        val pathA = path(a)
-        val pathB = path(b)
-        if (pathA != null && pathB != null) return pathA == pathB
-        return when {
-            a is Value.Link && b is Value.Link -> LinkUtils.linkpath(a.raw).equals(LinkUtils.linkpath(b.raw), ignoreCase = true)
-            a is Value.List && b is Value.List -> a.items.size == b.items.size && a.items.zip(b.items).all { (x, y) -> same(x, y) }
-            else -> a == b || compare(a, b) == 0
-        }
-    }
-
-    private fun path(value: Value): String? =
-        when (value) {
-            is Value.Link -> value.target
-            is Value.File -> value.path
-            else -> null
-        }
-
-    /** Orders like values; null when they cannot be compared. */
-    private fun compare(
-        a: Value,
-        b: Value,
-    ): Int? {
-        if (a is Value.Number && b is Value.Number) return a.value.compareTo(b.value)
-        if (a is Value.Bool && b is Value.Bool) return a.value.compareTo(b.value)
-        val textA = text(a) ?: return null
-        val textB = text(b) ?: return null
-        return textA.compareTo(textB, ignoreCase = true).takeIf { it != 0 } ?: textA.compareTo(textB)
-    }
-
-    private fun text(value: Value): String? =
-        when (value) {
-            is Value.Text -> value.value
-            is Value.Date -> value.value
-            else -> null
-        }
-
-    private fun contains(
-        receiver: Value,
-        value: Value,
-    ): Boolean =
-        when (receiver) {
-            is Value.List -> receiver.items.any { same(it, value) }
-            is Value.Text -> value is Value.Text && value.value in receiver.value
-            is Value.Link -> same(receiver, value)
-            else -> false
-        }
-
-    private fun truthy(value: Value): Boolean =
-        when (value) {
-            is Value.Bool -> value.value
-            is Value.Text -> value.value.isNotEmpty()
-            is Value.Number -> value.value != 0.0
-            is Value.List -> value.items.isNotEmpty()
-            is Value.Date, is Value.Link, is Value.File -> true
-            Value.Null -> false
-        }
-
     // ------ Files and properties ------
 
     private fun fileProperty(
@@ -325,30 +246,6 @@ class BaseEvaluator(
             is LinkValue -> Value.Link(property.raw, resolver.resolve(source, LinkUtils.linkpath(property.raw)))
             is ListValue -> Value.List(property.items.map { value(it, source) })
             NullValue -> Value.Null
-        }
-
-    private fun property(value: Value): PropertyValue =
-        when (value) {
-            is Value.Text -> TextValue(value.value)
-            is Value.Number -> NumberValue(value.value)
-            is Value.Bool -> BoolValue(value.value)
-            is Value.Date -> DateValue(value.value)
-            is Value.Link -> LinkValue(value.raw)
-            is Value.File -> LinkValue(value.path)
-            is Value.List -> ListValue(value.items.map(::property))
-            Value.Null -> NullValue
-        }
-
-    private fun display(value: Value): String =
-        when (value) {
-            is Value.Text -> value.value
-            is Value.Number -> if (value.value % 1.0 == 0.0) value.value.toLong().toString() else value.value.toString()
-            is Value.Bool -> value.value.toString()
-            is Value.Date -> value.value
-            is Value.Link -> value.raw
-            is Value.File -> value.path
-            is Value.List -> value.items.joinToString(", ", transform = ::display)
-            Value.Null -> ""
         }
 
     private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
