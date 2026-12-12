@@ -1,13 +1,13 @@
 #include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "TestSupport.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkareaState.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QBuffer>
 #include <QtCore/QCryptographicHash>
-#include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -28,7 +28,6 @@
 #include <QtQuick/QQuickItemGrabResult>
 #include <QtQuick/QQuickWindow>
 #include <cstdio>
-#include <functional>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
@@ -56,27 +55,12 @@ static const QByteArray boardRequest = "/v1/files/Notes/Board.md";
 static const QString viewId = "c0ffee";
 static const QByteArray viewRequest = "/v1/views/c0ffee";
 
-static int failures = 0;
 static int warnings = 0;
 
 // Counts QML and test warnings, skipping Qt's own categories.
 static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
     if (type >= QtWarningMsg && !QByteArray(context.category).startsWith("qt.")) ++warnings;
     std::fprintf(stderr, "%s\n", qPrintable(message));
-}
-
-static void check(bool ok, const QString &what) {
-    if (ok) return;
-    std::fprintf(stderr, "FAIL: %s\n", qPrintable(what));
-    ++failures;
-}
-
-// Runs the event loop until done() holds, or gives up after ms.
-static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
-    const QDeadlineTimer deadline(ms);
-    while (!done() && !deadline.hasExpired())
-        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
-    return done();
 }
 
 static QString sha256(const QByteArray &body) {

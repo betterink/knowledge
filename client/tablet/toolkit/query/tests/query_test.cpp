@@ -1,7 +1,7 @@
 #include "QueryClient.h"
+#include "TestSupport.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
-#include <QtCore/QDeadlineTimer>
 #include <QtCore/QDebug>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QTemporaryDir>
@@ -11,20 +11,11 @@
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
-#include <functional>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 
 using Status = Query::Status;
 using FetchStatus = Query::FetchStatus;
-
-// Runs the event loop until done() holds, or gives up after ms.
-static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
-    const QDeadlineTimer deadline(ms);
-    while (!done() && !deadline.hasExpired())
-        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
-    return done();
-}
 
 // Answers GET <path> after delayMs with bodies[path] and etags[path] as they were when asked, or 404;
 // counts requests by path. Held paths never answer; broken paths send a truncated body.

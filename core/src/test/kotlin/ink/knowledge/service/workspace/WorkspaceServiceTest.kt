@@ -85,6 +85,14 @@ class WorkspaceServiceTest {
     }
 
     @Test
+    fun titleSkipsYamlCommentInCrlfFrontmatter() {
+        val root = VaultFactory.create()
+        Files.writeString(root.resolve("Crlf.md"), "---\r\n# comment\r\ntags: [a]\r\n---\r\n# Real\r\n")
+        val loaded = load(root)
+        assertEquals("Real", (flatten(loaded.root).single { it.path == "Crlf.md" } as Page).title)
+    }
+
+    @Test
     fun folderNoteIsSameNamePage() {
         assertEquals("Projects/Projects.md", (node("Projects") as Folder).folderNote?.path)
         assertNull((node("A") as Folder).folderNote)

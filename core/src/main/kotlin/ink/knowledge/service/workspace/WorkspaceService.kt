@@ -16,6 +16,7 @@ import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.FenceUtils
 import ink.knowledge.util.LinkUtils
 import ink.knowledge.util.media.MediaReader
+import ink.knowledge.util.page.FrontmatterParser
 import ink.knowledge.util.workspace.LinkResolver
 
 /** Builds the workspace tree and resolved links from the vault files. */
@@ -96,11 +97,11 @@ class WorkspaceService(
     /** First H1 outside frontmatter and fenced code. */
     private fun titleOf(text: String): String? {
         val lines = text.split('\n')
-        val bodyStart = if (lines.firstOrNull() == "---") lines.drop(1).indexOf("---") + 2 else 0
+        val bodyStart = FrontmatterParser.bodyStart(text)
         val fenced = FenceUtils.ranges(text)
         val offsets = lines.runningFold(0) { offset, line -> offset + line.length + 1 }
         return lines.indices
-            .firstOrNull { index -> index >= bodyStart && fenced.none { offsets[index] in it } && lines[index].startsWith("# ") }
+            .firstOrNull { index -> offsets[index] >= bodyStart && fenced.none { offsets[index] in it } && lines[index].startsWith("# ") }
             ?.let { lines[it].removePrefix("# ").trim() }
     }
 

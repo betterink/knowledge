@@ -18,7 +18,7 @@ qt_add_qml_module(knowledge-app
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
         workspace/screens/FolderView.qml
-        page/PageScreen.qml page/BaseBlock.qml page/PageInk.qml page/blocks.js
+        page/PageScreen.qml page/BaseBlock.qml page/PageInk.qml page/blocks.js page/inkGeometry.js
         workarea/WorkareaScreen.qml workarea/ContextPanel.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
