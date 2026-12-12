@@ -26,7 +26,7 @@ fun Route.conversionController(service: ConversionService) {
 
         get("/{jobId}") {
             call.response.header(HttpHeaders.CacheControl, "no-store")
-            call.respond(service.status(call.parameters["jobId"].orEmpty()))
+            call.respond(withContext(Dispatchers.IO) { service.status(call.parameters["jobId"].orEmpty()) })
         }
     }
 }

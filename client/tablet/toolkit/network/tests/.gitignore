@@ -1,0 +1,3 @@
+# Throwaway TLS identities for network-test, not secrets.
+!genuine.test.key
+!impostor.test.key

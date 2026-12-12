@@ -16,3 +16,11 @@ target_link_libraries(blocks-test PRIVATE rm::markdown)
 target_compile_definitions(blocks-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME markdown-blocks COMMAND blocks-test)
 set_tests_properties(markdown-blocks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+# Source map check; the vault run needs SOURCE_MAP_VAULT=1 and ~/docs.
+add_executable(source-map-test source_map_test.cpp)
+target_link_libraries(source-map-test PRIVATE rm::markdown)
+target_compile_definitions(source-map-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME markdown-source-map COMMAND source-map-test)
+add_test(NAME markdown-source-map-vault COMMAND source-map-test --vault)
+set_tests_properties(markdown-source-map markdown-source-map-vault PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen" SKIP_RETURN_CODE 77)

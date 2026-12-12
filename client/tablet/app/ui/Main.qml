@@ -12,63 +12,28 @@ Window {
     required property QueryClient queryClient
     required property string server
     required property bool fullscreen
-    readonly property int historyLimit: 20
-    property int current: 0
-    readonly property var destination: current < history.count ? history.get(current) : undefined
-    readonly property bool noteOpen: destination?.kind === "note"
-    readonly property string folderPath: {
-        const path = destination?.path ?? ""
-        return noteOpen ? path.slice(0, Math.max(0, path.lastIndexOf("/"))) : path
-    }
+    readonly property bool noteOpen: history.kind === NavigationHistory.Note
+    readonly property string folderPath: noteOpen
+        ? history.path.slice(0, Math.max(0, history.path.lastIndexOf("/"))) : history.path
     property PageScreen page: null
-    function openDestination(kind: string, path: string, label: string) {
-        if (window.destination?.kind === kind && window.destination.path === path) return
-        const next = window.current + 1
-        if (history.count > next) history.remove(next, history.count - next)
-        history.append({ kind: kind, path: path, entryLabel: label })
-        if (history.count > window.historyLimit) history.remove(0)
-        window.current = history.count - 1
-    }
     function openFile(node: var) {
         if (node.format !== "MARKDOWN") {
             toast.show("This file can't be opened on the tablet yet.", null)
             return
         }
-        window.openDestination("note", node.path, node.label)
+        history.open(NavigationHistory.Note, node.path, node.label)
     }
     function openFolder(path: string) {
         if (path !== "" && !window.workspaceStore.folders[path]) return
         workspaceScreen.reveal(path)
-        window.openDestination("folder", path, "")
+        history.open(NavigationHistory.Folder, path, "")
     }
-    function reconcileHistory() {
-        const folders = window.workspaceStore.folders
-        let next = window.current
-        for (let i = history.count - 1; i >= 0; --i) {
-            const entry = history.get(i)
-            const exists = entry.kind === "folder"
-                ? entry.path === "" || !!folders[entry.path]
-                : window.workspaceStore.file(entry.path).format === "MARKDOWN"
-            if (exists) continue
-            history.remove(i)
-            if (i <= window.current) --next
-        }
-        if (history.count === 0) history.append({ kind: "folder", path: "", entryLabel: "" })
-        next = Math.max(0, next)
-        for (let i = history.count - 1; i > 0; --i) {
-            const left = history.get(i - 1)
-            const right = history.get(i)
-            if (left.kind !== right.kind || left.path !== right.path) continue
-            const duplicate = i === next ? i - 1 : i
-            history.remove(duplicate)
-            if (duplicate < next) --next
-        }
-        window.current = next
+    function exists(kind: int, path: string): bool {
+        return kind === NavigationHistory.Folder
+            ? path === "" || !!window.workspaceStore.folders[path]
+            : window.workspaceStore.file(path).format === "MARKDOWN"
     }
-    ListModel {
-        id: history
-        ListElement { kind: "folder"; path: ""; entryLabel: "" }
-    }
+    NavigationHistory { id: history }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
     visible: true
@@ -117,15 +82,15 @@ Window {
                 Loader {
                     id: entry
                     required property int index
-                    required property string kind
+                    required property int kind
                     required property string path
                     required property string entryLabel
                     anchors.fill: parent
-                    active: kind === "note"
-                    visible: index === window.current
+                    active: kind === NavigationHistory.Note
+                    visible: index === history.current
                     Binding {
                         window.page: entry.item as PageScreen
-                        when: entry.index === window.current
+                        when: entry.index === history.current
                         restoreMode: Binding.RestoreNone
                     }
                     sourceComponent: PageScreen {
@@ -155,16 +120,16 @@ Window {
             IconButton {
                 text: "Back"
                 icon.name: "arrow-left"
-                enabled: window.current > 0
+                enabled: history.canGoBack
                 icon.color: enabled ? Tokens.ink : Tokens.ink3
-                onClicked: --window.current
+                onClicked: history.back()
             }
             IconButton {
                 text: "Forward"
                 icon.name: "arrow-right"
-                enabled: window.current < history.count - 1
+                enabled: history.canGoForward
                 icon.color: enabled ? Tokens.ink : Tokens.ink3
-                onClicked: ++window.current
+                onClicked: history.forward()
             }
         }
     }
@@ -192,7 +157,7 @@ Window {
     }
     Connections {
         target: window.workspaceStore
-        function onChanged() { window.reconcileHistory() }
+        function onChanged() { history.reconcile(window.exists) }
         function onRefreshFailed() {
             const saved = window.workspaceStore.syncState === WorkspaceStore.SyncState.Offline
             toast.show(saved ? "Couldn't reach the server. Showing the saved copy." : "Couldn't reach the server.",

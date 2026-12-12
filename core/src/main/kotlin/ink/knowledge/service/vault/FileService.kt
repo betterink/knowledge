@@ -5,14 +5,12 @@ import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.vault.VaultIndex
 import ink.knowledge.models.vault.Version
-import java.io.OutputStream
+import ink.knowledge.util.hash.sha256
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
-import java.security.DigestInputStream
-import java.security.MessageDigest
 
 /**
  * File store parsing service
@@ -65,10 +63,8 @@ class FileService(
         val file = existingFile(path)
         val size = Files.size(file)
         val modified = Files.getLastModifiedTime(file).toMillis()
-        val digest = MessageDigest.getInstance("SHA-256")
-        DigestInputStream(Files.newInputStream(file), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
         return Version(
-            hash = digest.digest().toHexString(),
+            hash = Files.newInputStream(file).use(::sha256),
             size = size,
             modified = modified,
         )

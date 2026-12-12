@@ -269,6 +269,8 @@ static void inlineKinds() {
               == QVariantList{QVariantMap{{"kind", "tag"}, {"name", "project"}}, text(" and a#not and #123 "),
                               QVariantMap{{"kind", "tag"}, {"name", "a/b-c"}}},
           "tags", inlines("#project and a#not and #123 #a/b-c"));
+    check(inlines("#nai\u0308ve") == QVariantList{QVariantMap{{"kind", "tag"}, {"name", "nai\u0308ve"}}},
+          "a tag keeps its combining marks", inlines("#nai\u0308ve"));
     const QVariantList breaks = plain(MarkdownParser::parse("a  \nb<br>c").value(0).toMap().value("inlines")).toList();
     check(breaks
               == QVariantList{text("a"), QVariantMap{{"kind", "lineBreak"}}, text("b"),
@@ -351,6 +353,9 @@ static void provenance() {
     spans("a ` b ` c", "0-2 | 4-5 | 7-9", "CODE 2-7/4-5");
     spans("`a\nb`", "1-2 2-3:1 3-4", "CODE 0-5/1-4");
     spans("`\nfoo\n`", "2-5", "CODE 0-7/2-5");
+    spans("a  **b**   c", "0-1 1-3:1 | 5-6 | 8-11:1 11-12", "STRONG 3-8/5-6");
+    spans("a\tb [c  d](u)", "0-1 1-2:1 2-4 | 5-6 6-8:1 8-9", "LINK 4-13/5-9");
+    spans("`a  b`", "1-5", "CODE 0-6/1-5");
     spans("`\n`\na", "1-2:1 | 3-4:1 4-5", "CODE 0-3/1-2");
     spans("a`\nfoo\n`b", "0-1 | 3-6 | 6-7:1 8-9", "CODE 1-8/3-6");
     spans("a [](https://x.org) b", "0-2 | 2-19:13 | 19-21", "LINK 2-19/3-3");
