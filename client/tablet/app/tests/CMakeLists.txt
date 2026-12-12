@@ -17,6 +17,11 @@ target_include_directories(workarea-state-test PRIVATE ../workarea)
 target_link_libraries(workarea-state-test PRIVATE Qt6::Qml)
 add_test(NAME workarea-state COMMAND workarea-state-test)
 
+add_executable(navigation-history-test navigation_history_test.cpp ../ui/NavigationHistory.cpp ../ui/NavigationHistory.h)
+target_include_directories(navigation-history-test PRIVATE ../ui)
+target_link_libraries(navigation-history-test PRIVATE Qt6::Qml)
+add_test(NAME navigation-history COMMAND navigation-history-test)
+
 add_executable(page-screen-test page_screen_test.cpp)
 target_link_libraries(page-screen-test PRIVATE knowledge-app)
 add_test(NAME page-screen COMMAND page-screen-test)
