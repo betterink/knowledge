@@ -8,11 +8,13 @@ import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.conversion.ConversionService
+import ink.knowledge.service.conversion.TranscriptionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
 import ink.knowledge.service.workspace.WorkspaceService
+import ink.knowledge.util.conversion.ruleRoute
 import io.ktor.client.engine.cio.CIO
 import io.ktor.server.application.Application
 import io.ktor.server.application.log
@@ -38,7 +40,10 @@ fun Application.configureDependencies(database: DataSource) {
         provide(::DeviceService)
         provide(::FileService)
         provide(::ConversionRepository)
-        provide(::ConversionService)
+        provide(::TranscriptionService)
+        provide<ConversionService> {
+            ConversionService(resolve(), resolve(), listOf(ruleRoute, resolve<TranscriptionService>().route))
+        }
         provide(::WorkspaceService)
         provide<OpenRouterService> { OpenRouterService(ai.openrouter, CIO.create { requestTimeout = 120_000 }) }
         provide<AnthropicService> { AnthropicService(ai.anthropic) }
