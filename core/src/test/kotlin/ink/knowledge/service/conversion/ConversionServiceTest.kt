@@ -22,6 +22,7 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.factory.VaultFactory
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,7 @@ class ConversionServiceTest {
     private val root = VaultFactory.create().also { Files.writeString(it.resolve("Week.md"), week) }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val service = ConversionService(files, openDatabase(directory))
+    private val service = ConversionService(files, ConversionRepository(openDatabase(directory)))
     private val group =
         InkGroup(
             groupId = "ink",
@@ -167,7 +168,7 @@ class ConversionServiceTest {
             )
         }
 
-    private fun restarted() = ConversionService(files, openDatabase(directory))
+    private fun restarted() = ConversionService(files, ConversionRepository(openDatabase(directory)))
 
     private fun ConversionJob.outcomes() = groups.map { it.outcome }
 }
