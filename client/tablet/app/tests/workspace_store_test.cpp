@@ -1,7 +1,7 @@
+#include "TestSupport.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDeadlineTimer>
 #include <QtCore/QDebug>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFile>
@@ -92,14 +92,6 @@ static void serve(QTcpServer &server, const QByteArray &body) {
             socket->disconnectFromHost();
         });
     });
-}
-
-// Runs the event loop until done() holds, or gives up after ms.
-static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
-    const QDeadlineTimer deadline(ms);
-    while (!done() && !deadline.hasExpired())
-        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
-    return done();
 }
 
 // Live vault: answers /v1/workspace with body and holds /v1/events open after a ready event.
