@@ -262,6 +262,8 @@ class ProposalCompilerTest {
             Triple(Footnote("t", "Note"), "end «word\n\n»", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(Footnote("t", "Note"), "«word»\n\n```\ncode\n", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(AddComment("t", "Note"), "> «quoted»", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(AddComment("t", "Note"), "- «a»\n  > old\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(AddComment("t", "Note"), "«- a\n  > old»\n- b\n", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "Ship ‸Friday now", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "Ship **Friday‸**\n", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "a‸\nb\n", RejectionReason.INCOMPATIBLE_OPERATION),

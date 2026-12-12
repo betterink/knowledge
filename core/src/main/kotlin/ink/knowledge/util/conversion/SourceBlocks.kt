@@ -5,6 +5,7 @@ import ink.knowledge.util.page.FrontmatterParser
 import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.Document
 import org.commonmark.node.FencedCodeBlock
@@ -127,8 +128,9 @@ internal class SourceBlocks(
                 .lastOrNull() ?: return null
         val item = anchor as? ListItem ?: anchor.parent as? ListItem
         val at = sourceLines.around(span.end).second
+        val quoteBeside = (if (anchor is ListItem) anchor.lastChild else anchor.next) is BlockQuote
         return when {
-            item != null -> item.indent()?.let { Placement(at, it) }
+            item != null -> item.indent()?.takeIf { !quoteBeside }?.let { Placement(at, it) }
             anchor.parent is Document -> Placement(at, null)
             else -> null
         }
