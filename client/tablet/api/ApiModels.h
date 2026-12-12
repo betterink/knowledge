@@ -11,6 +11,7 @@ namespace api {
 enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
 enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
+enum class ProposalState { confirmed, applied, spent, stale, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
 struct Workspace;
 struct Folder;
@@ -39,6 +40,7 @@ struct Queued;
 struct Rejected;
 struct Superseded;
 struct Unresolved;
+struct ProposalConfirmation;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -240,6 +242,12 @@ struct SourceBlock {
     int end{};
 };
 
+struct ProposalConfirmation {
+    QString proposalId{};
+    ProposalState state{};
+    std::vector<QString> retiredStrokeIds{};
+};
+
 struct VaultIndex {
     std::vector<QString> folders{};
     std::map<QString, Version> files{};
@@ -394,6 +402,7 @@ QByteArray encode(const ConversionRequest &request);
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
+extern template std::optional<ProposalConfirmation> parse<ProposalConfirmation>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
