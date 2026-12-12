@@ -21,7 +21,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 
 ## Requirements
 
-1. macOS with Homebrew `qt`, `cmake` and clang-format 23.x on `PATH`.
+1. macOS with Homebrew `qt`, `cmake` and clang-format 23.x on `PATH`, plus Homebrew `llvm` 23.x for clang-tidy.
 2. Docker Desktop (tablet build).
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.

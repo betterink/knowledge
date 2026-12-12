@@ -34,7 +34,7 @@ models:
 
 # Tablet (macOS)
 
-# Mac build and all native tests (includes format and qmllint)
+# Mac build and all native tests (includes format, tidy and qmllint)
 tablet-test:
     {{tablet}} test
 
