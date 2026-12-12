@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <limits>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -14,6 +15,10 @@ namespace {
 
 enum Mark { Strong, Emphasis, Strike, Highlight, MarkCount };
 const std::array<QString, MarkCount> markNames = {u"STRONG"_s, u"EMPHASIS"_s, u"STRIKE"_s, u"HIGHLIGHT"_s};
+const QHash<int, QString> frameKinds = {{MD_SPAN_STRONG, u"STRONG"_s}, {MD_SPAN_EM, u"EMPHASIS"_s},
+                                        {MD_SPAN_DEL, u"STRIKE"_s},    {MD_SPAN_MARK, u"HIGHLIGHT"_s},
+                                        {MD_SPAN_CODE, u"CODE"_s},     {MD_SPAN_A, u"LINK"_s},
+                                        {MD_SPAN_IMG, u"IMAGE"_s},     {MD_SPAN_WIKILINK, u"WIKILINK"_s}};
 
 // Fences an Obsidian plugin draws; they become unsupported blocks, not code.
 const QStringList pluginFences = {u"dataview"_s, u"dataviewjs"_s, u"query"_s, u"tasks"_s, u"base"_s};
@@ -46,7 +51,7 @@ void append(std::vector<Segment> &segments, const Segment &segment) {
     }
 }
 
-// An md4c span; its content excludes delimiters.
+// An md4c span or wikilink; its content excludes delimiters.
 struct Frame {
     MD_SPANTYPE type;
     qsizetype start = -1, end = -1, contentStart = -1, contentEnd = -1;
@@ -74,6 +79,7 @@ struct Node {
     std::vector<Frame> frames;
     qsizetype first = -1, last = -1;
     qsizetype opener = -1; // Fenced code: the info string's position on the opening fence line.
+    qsizetype marker = -1; // Task: the position of its [ ] box.
     int level = 0;
     unsigned start = 1;
     bool task = false, checked = false;
@@ -114,6 +120,7 @@ struct Event {
 struct Builder {
     const QString &source;
     const char *bytes;
+    const char *input; // md4c's input; task mark offsets count from it.
     const std::vector<qsizetype> &utf16;
     const std::vector<Wikilink> &links;
     qsizetype cursor; // End of the source consumed so far.
@@ -330,6 +337,7 @@ struct Builder {
             const auto *item = static_cast<MD_BLOCK_LI_DETAIL *>(detail);
             node.task = item->is_task;
             node.checked = item->is_task && (item->task_mark == 'x' || item->task_mark == 'X');
+            if (item->is_task) node.marker = position(input + item->task_mark_offset - 1);
         } else if (type == MD_BLOCK_CODE) {
             const auto *code = static_cast<MD_BLOCK_CODE_DETAIL *>(detail);
             node.fence = code->fence_char;
@@ -447,6 +455,7 @@ struct Builder {
                                 open = alias.isEmpty() ? close - link->raw.size() : close - alias.size();
                 node.pieces.push_back({Piece::Link, {}, 0, link->start, link->end, {}, index});
                 node.pieces.back().segments = {{open, close, close - open, false}};
+                node.frames.push_back({MD_SPAN_WIKILINK, link->start, link->end, open, close});
             }
             lastLink = index;
             at = std::min(end, link->end);
@@ -547,6 +556,18 @@ struct Converter {
         }
         return out;
     }
+    static QVariantList frames(const std::vector<Frame> &frames, qsizetype from = 0,
+                               qsizetype to = std::numeric_limits<qsizetype>::max()) {
+        QVariantList out;
+        for (const Frame &frame : frames)
+            if (frame.start >= from && frame.start < to)
+                out << QVariantMap{{u"kind"_s, frameKinds.value(frame.type)},
+                                   {u"start"_s, frame.start},
+                                   {u"end"_s, frame.end},
+                                   {u"contentStart"_s, frame.contentStart},
+                                   {u"contentEnd"_s, frame.contentEnd}};
+        return out;
+    }
 
     QVariantList inlines(const std::vector<Piece> &pieces, size_t from = 0) const {
         QVariantList out;
@@ -622,7 +643,10 @@ struct Converter {
     void add(const Node &node, int depth, QVariantList &out) {
         switch (node.type) {
         case MD_BLOCK_H:
-            out << leaf({{u"kind"_s, u"heading"_s}, {u"level"_s, node.level}, {u"inlines"_s, inlines(node.pieces)}},
+            out << leaf({{u"kind"_s, u"heading"_s},
+                         {u"level"_s, node.level},
+                         {u"inlines"_s, inlines(node.pieces)},
+                         {u"frames"_s, frames(node.frames)}},
                         node.first, node.last, depth);
             break;
         case MD_BLOCK_P: out << paragraph(node, depth); break;
@@ -671,7 +695,9 @@ struct Converter {
                          {u"alias"_s, alias}},
                         node.first, node.last, depth);
         }
-        return leaf({{u"kind"_s, u"paragraph"_s}, {u"inlines"_s, inlines(node.pieces)}}, node.first, node.last, depth);
+        return leaf(
+            {{u"kind"_s, u"paragraph"_s}, {u"inlines"_s, inlines(node.pieces)}, {u"frames"_s, frames(node.frames)}},
+            node.first, node.last, depth);
     }
     // Fenced code spans its fences. The opener holds the info string, or is the line before the first code line.
     QVariantMap code(const Node &node, int depth) {
@@ -708,7 +734,7 @@ struct Converter {
             for (const Node &row : section.children) {
                 QVariantList cells;
                 for (const Node &cell : row.children)
-                    cells << QVariantMap{{u"inlines"_s, inlines(cell.pieces)}};
+                    cells << QVariantMap{{u"inlines"_s, inlines(cell.pieces)}, {u"frames"_s, frames(cell.frames)}};
                 if (section.type == MD_BLOCK_THEAD) {
                     header = {{u"cells"_s, cells}};
                     for (const Node &cell : row.children)
@@ -728,10 +754,13 @@ struct Converter {
             // A tight item holds its text; a loose one holds it in a first paragraph.
             const bool loose = item.pieces.empty() && !item.children.empty() && item.children[0].type == MD_BLOCK_P;
             const Node &own = loose ? item.children[0] : item;
-            QVariantMap block{{u"level"_s, level}, {u"inlines"_s, inlines(own.pieces)}};
+            QVariantMap block{
+                {u"level"_s, level}, {u"inlines"_s, inlines(own.pieces)}, {u"frames"_s, frames(own.frames)}};
             if (item.task) {
                 block[u"kind"_s] = u"task"_s;
                 block[u"checked"_s] = item.checked;
+                if (!own.pieces.empty())
+                    block[u"marker"_s] = QVariantMap{{u"start"_s, item.marker}, {u"end"_s, item.marker + 3}};
             } else {
                 block[u"kind"_s] = u"listItem"_s;
                 block[u"ordered"_s] = list.type == MD_BLOCK_OL;
@@ -781,16 +810,22 @@ struct Converter {
         }
         cursor = std::max(cursor, lineEnd(callout.capturedEnd()));
         QVariantList children;
+        // Frames starting on the title line stay with it.
+        const qsizetype bodyFrom =
+            split < head->pieces.size() ? head->pieces[split].segments.front().end : source.size();
         if (split < head->pieces.size()) {
             const qsizetype body = contentStart(source.indexOf('\n', callout.capturedEnd()) + 1, depth + 1);
-            children << place({{u"kind"_s, u"paragraph"_s}, {u"inlines"_s, inlines(head->pieces, split + 1)}}, body,
-                              lineEnd(std::max(head->last - 1, body)));
+            children << place({{u"kind"_s, u"paragraph"_s},
+                               {u"inlines"_s, inlines(head->pieces, split + 1)},
+                               {u"frames"_s, frames(head->frames, bodyFrom)}},
+                              body, lineEnd(std::max(head->last - 1, body)));
         }
         children += blocks(node.children, depth + 1, 1);
         const QString fold = callout.captured(2);
         return place({{u"kind"_s, u"callout"_s},
                       {u"type"_s, callout.captured(1).toLower()},
                       {u"title"_s, inlines(title)},
+                      {u"titleFrames"_s, frames(head->frames, 0, bodyFrom)},
                       {u"folded"_s, fold.isEmpty() ? QVariant() : QVariant(fold == "-"_L1)},
                       {u"children"_s, children}},
                      start, cursor);
@@ -849,7 +884,7 @@ QVariantList MarkdownParser::parse(const QString &source) {
 
     const qsizetype body = bodyStart(source);
     const qsizetype bodyByte = QStringView(source).left(body).toUtf8().size();
-    Builder builder{source, bytes.constData(), utf16, links, body};
+    Builder builder{source, bytes.constData(), bytes.constData() + bodyByte, utf16, links, body};
     MD_PARSER parser{};
     parser.flags =
         MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS | MD_FLAG_PERMISSIVEAUTOLINKS | MD_FLAG_HIGHLIGHT;
