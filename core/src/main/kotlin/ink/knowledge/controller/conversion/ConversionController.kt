@@ -28,5 +28,9 @@ fun Route.conversionController(service: ConversionService) {
             call.response.header(HttpHeaders.CacheControl, "no-store")
             call.respond(withContext(Dispatchers.IO) { service.status(call.parameters["jobId"].orEmpty()) })
         }
+
+        post("/proposals/{proposalId}/confirm") {
+            call.respond(withContext(Dispatchers.IO) { service.confirm(call.parameters["proposalId"].orEmpty()) })
+        }
     }
 }

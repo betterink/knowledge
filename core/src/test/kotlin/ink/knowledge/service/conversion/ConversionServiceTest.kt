@@ -1,9 +1,12 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.ApiJson
+import ink.knowledge.models.conversion.Ambiguous
+import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
@@ -14,11 +17,15 @@ import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.ProposalConfirmation
+import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.Route
+import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.Superseded
+import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
@@ -33,6 +40,7 @@ import ink.knowledge.util.conversion.applySplices
 import ink.knowledge.util.conversion.ruleRoute
 import ink.knowledge.util.execute
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -58,14 +66,19 @@ import kotlin.time.Duration.Companion.seconds
 class ConversionServiceTest {
     private val week = "Ship **Friday**, review Friday.\n"
     private val todo = "- [ ] Buy milk\n"
+    private val tasks = "- [ ] ship\n- [ ] test\n"
+    private val shipped = "- [x] ship\n- [ ] test\n"
+    private val tested = "- [ ] ship\n- [x] test\n"
     private val root =
         VaultFactory.create().also {
             Files.writeString(it.resolve("Week.md"), week)
             Files.writeString(it.resolve("Todo.md"), todo)
+            Files.writeString(it.resolve("Tasks.md"), tasks)
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val service = ConversionService(files, ConversionRepository(openDatabase(directory)))
+    private val applied = Files.createTempDirectory("applied")
+    private val service = ConversionService(files, ConversionRepository(openDatabase(directory)), ConversionProperties(applied.toString()))
     private val group =
         InkGroup(
             groupId = "ink",
@@ -244,6 +257,16 @@ class ConversionServiceTest {
     }
 
     @Test
+    fun routedProposalConfirmsIntoTheAppliedCopy() {
+        val job = service.submit(tickRequest)
+        assertTrue(runBlocking { service.routeNext() })
+        val proposal = assertIs<Proposal>(service.status(job.jobId).outcomes().single())
+        assertEquals(ProposalConfirmation(proposal.proposalId, ProposalState.APPLIED, listOf("s1")), service.confirm(proposal.proposalId))
+        assertEquals("- [x] Buy milk\n", Files.readString(applied.resolve("Todo.md")))
+        assertEquals(todo, Files.readString(root.resolve("Todo.md")))
+    }
+
+    @Test
     fun queuedGroupIsRoutedAfterRestart() {
         val job = service.submit(tickRequest)
         assertTrue(runBlocking { restarted().routeNext() })
@@ -306,6 +329,81 @@ class ConversionServiceTest {
         assertFailsWith<NotFoundException> { service.status("missing") }
     }
 
+    @Test
+    fun confirmedCheckboxTogglesOnlyTheAppliedCopy() {
+        val proposal = proposalOf(service.submit(toggleShip()))
+        val receipt = service.confirm(proposal.proposalId)
+        assertEquals(ProposalConfirmation(proposal.proposalId, ProposalState.APPLIED, proposal.strokeIds), receipt)
+        assertEquals(shipped, appliedTasks())
+        assertEquals(tasks, files.read("Tasks.md").decodeToString())
+    }
+
+    @Test
+    fun confirmRetriedAfterRestartReturnsTheSameReceipt() {
+        val proposal = proposalOf(service.submit(toggleShip()))
+        val receipt = service.confirm(proposal.proposalId)
+        assertEquals(receipt, restarted().confirm(proposal.proposalId))
+        assertEquals(shipped, appliedTasks())
+    }
+
+    @Test
+    fun writeThatLandedBeforeTheReceiptIsNotRepeated() {
+        val proposal = proposalOf(service.submit(toggleShip()))
+        Files.writeString(applied.resolve("Tasks.md"), shipped)
+        assertEquals(ProposalState.APPLIED, service.confirm(proposal.proposalId).state)
+        assertEquals(shipped, appliedTasks())
+    }
+
+    @Test
+    fun changedSourceIsStaleAndWritesNothing() {
+        val proposal = proposalOf(service.submit(toggleShip()))
+        Files.writeString(root.resolve("Tasks.md"), tasks + "- [ ] deploy\n")
+        assertEquals(ProposalConfirmation(proposal.proposalId, ProposalState.STALE, emptyList()), service.confirm(proposal.proposalId))
+        Files.writeString(root.resolve("Tasks.md"), tasks)
+        assertEquals(ProposalState.STALE, service.confirm(proposal.proposalId).state)
+        assertFalse(Files.exists(applied.resolve("Tasks.md")))
+    }
+
+    @Test
+    fun confirmingAnotherChoiceAfterOneAppliedSpendsIt() {
+        val (ship, test) = ambiguousChoices()
+        assertEquals(ProposalConfirmation(ship.proposalId, ProposalState.APPLIED, listOf("ship-stroke")), service.confirm(ship.proposalId))
+        assertEquals(ProposalConfirmation(test.proposalId, ProposalState.SPENT, emptyList()), service.confirm(test.proposalId))
+        assertEquals(shipped, appliedTasks())
+    }
+
+    @Test
+    fun concurrentChoiceConfirmsApplyExactlyOne() =
+        runBlocking {
+            val choices = ambiguousChoices().toList()
+            val receipts = List(8) { async(Dispatchers.IO) { service.confirm(choices[it % 2].proposalId) } }.awaitAll()
+            val winner =
+                receipts
+                    .filter { it.state == ProposalState.APPLIED }
+                    .map { it.proposalId }
+                    .distinct()
+                    .single()
+            receipts.forEach { assertEquals(if (it.proposalId == winner) ProposalState.APPLIED else ProposalState.SPENT, it.state) }
+            assertEquals(if (winner == choices.first().proposalId) shipped else tested, appliedTasks())
+        }
+
+    @Test
+    fun siblingWriteThatLandedBeforeACrashSpendsTheOtherChoice() {
+        val (ship, test) = ambiguousChoices()
+        Files.writeString(applied.resolve("Tasks.md"), shipped)
+        assertEquals(ProposalState.SPENT, service.confirm(test.proposalId).state)
+        assertEquals(ProposalConfirmation(ship.proposalId, ProposalState.APPLIED, listOf("ship-stroke")), service.confirm(ship.proposalId))
+        assertEquals(shipped, appliedTasks())
+    }
+
+    @Test
+    fun supersededProposalWritesNothing() {
+        val original = proposalOf(service.submit(toggleShip()))
+        service.submit(toggleShip(requestId = "newer", revision = 2))
+        assertEquals(ProposalConfirmation(original.proposalId, ProposalState.SUPERSEDED, emptyList()), service.confirm(original.proposalId))
+        assertFalse(Files.exists(applied.resolve("Tasks.md")))
+    }
+
     private val fridayDelete =
         week.indexOf("Friday").let { start ->
             val friday = TargetCandidate("friday", "paragraph", TargetKind.WORD, start, start + 6, "Friday", emptyList())
@@ -317,9 +415,59 @@ class ConversionServiceTest {
             )
         }
 
-    private fun restarted() = ConversionService(files, ConversionRepository(openDatabase(directory)))
+    private fun toggleShip(
+        requestId: String = "toggle",
+        revision: Long = 1,
+    ): ConversionRequest {
+        val box = TargetCandidate("box", "task", TargetKind.TASK_BOX, 2, 5, "[ ]", emptyList())
+        return ConversionRequest(
+            requestId,
+            "Tasks.md",
+            files.version("Tasks.md").hash,
+            listOf(ExplicitCommand("box", revision, listOf(box), ToggleTask("box"))),
+        )
+    }
 
-    private fun withRoutes(vararg routes: Route) = ConversionService(files, ConversionRepository(openDatabase(directory)), routes.toList())
+    /** Inserts one Ambiguous result whose choices tick the ship or the test box. */
+    private fun ambiguousChoices(): Pair<Proposal, Proposal> {
+        val base = files.version("Tasks.md").hash
+
+        fun tick(
+            label: String,
+            result: String,
+        ): Proposal {
+            val box = tasks.indexOf("[ ] $label")
+            return Proposal(
+                label,
+                base,
+                listOf("$label-stroke"),
+                listOf(Splice(box, box + 3, "[x]")),
+                sha256(result.encodeToByteArray()),
+                emptyList(),
+            )
+        }
+
+        val choices = tick("ship", shipped) to tick("test", tested)
+        ConversionRepository(openDatabase(directory)).transaction {
+            insert(
+                "ambiguous",
+                ConversionRequest("ambiguous", "Tasks.md", base, listOf(group.copy(groupId = "pick"))),
+                listOf(Ambiguous(listOf(Choice("ship", choices.first), Choice("test", choices.second)))),
+                tasks,
+            )
+        }
+        return choices
+    }
+
+    private fun appliedTasks() = Files.readString(applied.resolve("Tasks.md"))
+
+    private fun proposalOf(job: ConversionJob) = assertIs<Proposal>(job.outcomes().single())
+
+    private fun restarted() =
+        ConversionService(files, ConversionRepository(openDatabase(directory)), ConversionProperties(applied.toString()))
+
+    private fun withRoutes(vararg routes: Route) =
+        ConversionService(files, ConversionRepository(openDatabase(directory)), ConversionProperties(applied.toString()), routes.toList())
 
     private fun stored(
         jobId: String,

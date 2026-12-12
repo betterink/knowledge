@@ -1,5 +1,6 @@
 package ink.knowledge.service.conversion
 
+import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ConversionGroupStatus
@@ -9,19 +10,28 @@ import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.ProposalConfirmation
+import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Route
 import ink.knowledge.models.conversion.Routed
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
+import ink.knowledge.models.conversion.proposals
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conversion.RecordedState
+import ink.knowledge.repository.conversion.StoredConfirmation
 import ink.knowledge.repository.conversion.StoredJob
+import ink.knowledge.repository.conversion.StoredProposal
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.util.conversion.applySplices
 import ink.knowledge.util.conversion.compile
 import ink.knowledge.util.conversion.interpret
 import ink.knowledge.util.conversion.ruleRoute
 import ink.knowledge.util.conversion.validateConversion
+import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,13 +40,20 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.slf4j.LoggerFactory
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private val log = LoggerFactory.getLogger(ConversionService::class.java)
 
 class ConversionService(
     private val files: FileService,
     private val repository: ConversionRepository,
+    properties: ConversionProperties,
     private val routes: List<Route> = listOf(ruleRoute),
 ) {
     private val lock = Any()
@@ -45,6 +62,8 @@ class ConversionService(
 
     /** Hints that a group result was recorded; a missed hint is still readable through [status]. */
     val completions: SharedFlow<GroupCompletion> = completed.asSharedFlow()
+    private val noteLocks = ConcurrentHashMap<String, Any>()
+    private val notes = AppliedNotes(files, Path.of(properties.writeRoot).toAbsolutePath().normalize())
 
     fun submit(request: ConversionRequest): ConversionJob {
         // Find job if exists and return snapshot
@@ -100,6 +119,49 @@ class ConversionService(
             Routed(null, Unresolved(group.strokes.map(Stroke::id)))
         }
 
+    /** Applies at most once; takes the note lock before [lock]. */
+    fun confirm(proposalId: String): ProposalConfirmation =
+        synchronized(noteLocks.computeIfAbsent(stored(proposalId).notePath) { Any() }) {
+            val stored = stored(proposalId)
+            val proposal =
+                stored.group.outcome.proposals
+                    .single { it.proposalId == proposalId }
+            val state = stored.confirmation?.stateOf(proposalId) ?: stored.settle(proposal)
+            ProposalConfirmation(proposalId, state, proposal.strokeIds.takeIf { state == ProposalState.APPLIED }.orEmpty())
+        }
+
+    private fun stored(proposalId: String): StoredProposal =
+        synchronized(lock) { repository.transaction { proposal(proposalId) } }
+            ?: throw NotFoundException("Proposal not found: $proposalId")
+
+    /** Settles from the live note; supersession stays unrecorded. */
+    private fun StoredProposal.settle(proposal: Proposal): ProposalState {
+        val live = notes.read(notePath)
+        val hash = sha256(live)
+        val landed = group.outcome.proposals.firstOrNull { it.resultHash.equals(hash, ignoreCase = true) }
+        val confirmation =
+            when {
+                landed != null -> StoredConfirmation(landed.proposalId, RecordedState.APPLIED)
+                group.revision < group.latestRevision -> return ProposalState.SUPERSEDED
+                proposal.baseSourceHash.equals(hash, ignoreCase = true) -> {
+                    notes.write(notePath, applySplices(live.decodeToString(), proposal.splices).encodeToByteArray())
+                    StoredConfirmation(proposal.proposalId, RecordedState.APPLIED)
+                }
+                else -> StoredConfirmation(proposal.proposalId, RecordedState.STALE)
+            }
+        synchronized(lock) {
+            repository.transaction { recordConfirmation(jobId, group.groupId, confirmation.proposalId, confirmation.state) }
+        }
+        return confirmation.stateOf(proposal.proposalId)
+    }
+
+    /** One recorded row answers for its whole group. */
+    private fun StoredConfirmation.stateOf(proposalId: String): ProposalState =
+        when (state) {
+            RecordedState.STALE -> ProposalState.STALE
+            RecordedState.APPLIED -> if (this.proposalId == proposalId) ProposalState.APPLIED else ProposalState.SPENT
+        }
+
     private fun ConversionRepository.Tx.existingJob(request: ConversionRequest): ConversionJob? =
         jobByRequestId(request.requestId)?.let {
             if (it.request != request) {
@@ -126,4 +188,30 @@ class ConversionService(
             request.requestId,
             groups.map { ConversionGroupStatus(it.groupId, it.revision, if (it.revision < it.latestRevision) Superseded else it.outcome) },
         )
+}
+
+/** Note copies under [root], resolved by the vault path policy. */
+private class AppliedNotes(
+    private val files: FileService,
+    private val root: Path,
+) {
+    fun read(path: String): ByteArray = target(path).takeIf { Files.isRegularFile(it) }?.let(Files::readAllBytes) ?: files.read(path)
+
+    fun write(
+        path: String,
+        bytes: ByteArray,
+    ) {
+        val target = target(path)
+        Files.createDirectories(target.parent)
+        val temporary = Files.createTempFile(target.parent, ".${target.fileName}", ".tmp")
+        try {
+            Files.write(temporary, bytes)
+            FileChannel.open(temporary, StandardOpenOption.WRITE).use { it.force(true) }
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun target(path: String): Path = root.resolve(files.root.relativize(files.existingFile(path)))
 }

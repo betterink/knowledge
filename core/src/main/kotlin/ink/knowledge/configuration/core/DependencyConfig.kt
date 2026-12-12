@@ -1,6 +1,7 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.configuration.properties.AiProperties
+import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conversion.ConversionRepository
@@ -28,12 +29,14 @@ fun Application.configureDependencies(database: DataSource) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
+    val conversion = property<ConversionProperties>("conversion")
     ModelRole.entries
         .mapNotNull { role -> ai.unset(role)?.let { "$role ($it)" } }
         .takeIf { it.isNotEmpty() }
         ?.let { log.warn("AI roles not configured, calls return 503: ${it.joinToString()}") }
     dependencies {
         provide<VaultProperties> { vault }
+        provide<ConversionProperties> { conversion }
         provide<DataSource> { database }
         provide(::DeviceService)
         provide(::FileService)

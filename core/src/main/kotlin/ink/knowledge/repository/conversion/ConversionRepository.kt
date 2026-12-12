@@ -4,6 +4,7 @@ import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.proposals
 import ink.knowledge.util.execute
 import java.sql.Connection
 import javax.sql.DataSource
@@ -48,6 +49,15 @@ class ConversionRepository(
             outcome: GroupOutcome,
             route: String?,
         ): Boolean
+
+        fun proposal(proposalId: String): StoredProposal?
+
+        fun recordConfirmation(
+            jobId: String,
+            groupId: String,
+            proposalId: String,
+            state: RecordedState,
+        )
     }
 
     private class JdbcTx(
@@ -88,6 +98,7 @@ class ConversionRepository(
                     action.revision,
                     ApiJson.encodeToString<GroupOutcome>(outcome),
                 ) { executeUpdate() }
+                indexProposals(jobId, position, outcome)
             }
             return StoredJob(jobId, request, groups(jobId))
         }
@@ -115,17 +126,78 @@ class ConversionRepository(
             outcome: GroupOutcome,
             route: String?,
         ): Boolean =
-            connection.execute(
-                """
+            connection
+                .execute(
+                    """
                 UPDATE conversion_groups AS queued SET outcome = ?, route = ?
                 WHERE job_id = ? AND position = ? AND outcome = ? AND revision = ($LATEST_REVISION)
                 """,
-                ApiJson.encodeToString<GroupOutcome>(outcome),
-                route,
+                    ApiJson.encodeToString<GroupOutcome>(outcome),
+                    route,
+                    jobId,
+                    position,
+                    QUEUED,
+                ) { executeUpdate() == 1 }
+                .also { if (it) indexProposals(jobId, position, outcome) }
+
+        private fun indexProposals(
+            jobId: String,
+            position: Int,
+            outcome: GroupOutcome,
+        ) = outcome.proposals.forEach {
+            connection.execute(
+                "INSERT INTO conversion_proposals (proposal_id, job_id, group_id) SELECT ?, job_id, group_id FROM conversion_groups WHERE job_id = ? AND position = ?",
+                it.proposalId,
                 jobId,
                 position,
-                QUEUED,
-            ) { executeUpdate() == 1 }
+            ) { executeUpdate() }
+        }
+
+        override fun proposal(proposalId: String): StoredProposal? =
+            connection
+                .execute(
+                    """
+                    SELECT proposal.job_id, proposal.group_id, queued.note_path FROM conversion_proposals proposal
+                    JOIN conversion_groups queued ON queued.job_id = proposal.job_id AND queued.group_id = proposal.group_id
+                    WHERE proposal.proposal_id = ?
+                    """,
+                    proposalId,
+                ) {
+                    executeQuery().use { rows ->
+                        if (rows.next()) Triple(rows.getString(1), rows.getString(2), rows.getString(3)) else null
+                    }
+                }?.let { (jobId, groupId, notePath) ->
+                    StoredProposal(jobId, notePath, groups(jobId).single { it.groupId == groupId }, confirmation(jobId, groupId))
+                }
+
+        override fun recordConfirmation(
+            jobId: String,
+            groupId: String,
+            proposalId: String,
+            state: RecordedState,
+        ) {
+            connection.execute(
+                "INSERT INTO conversion_confirmations (job_id, group_id, proposal_id, state) VALUES (?, ?, ?, ?)",
+                jobId,
+                groupId,
+                proposalId,
+                state.name.lowercase(),
+            ) { executeUpdate() }
+        }
+
+        private fun confirmation(
+            jobId: String,
+            groupId: String,
+        ): StoredConfirmation? =
+            connection.execute(
+                "SELECT proposal_id, state FROM conversion_confirmations WHERE job_id = ? AND group_id = ?",
+                jobId,
+                groupId,
+            ) {
+                executeQuery().use { rows ->
+                    if (rows.next()) StoredConfirmation(rows.getString(1), RecordedState.valueOf(rows.getString(2).uppercase())) else null
+                }
+            }
 
         private fun job(
             sql: String,
@@ -187,3 +259,18 @@ data class StoredGroup(
     val outcome: GroupOutcome,
     val latestRevision: Long,
 )
+
+data class StoredProposal(
+    val jobId: String,
+    val notePath: String,
+    val group: StoredGroup,
+    val confirmation: StoredConfirmation?,
+)
+
+/** The one recorded confirm outcome of a group. */
+data class StoredConfirmation(
+    val proposalId: String,
+    val state: RecordedState,
+)
+
+enum class RecordedState { APPLIED, STALE }

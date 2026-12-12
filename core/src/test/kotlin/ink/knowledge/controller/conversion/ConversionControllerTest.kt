@@ -32,4 +32,10 @@ class ConversionControllerTest {
                 assertEquals(expected, Json.parseToJsonElement(response.bodyAsText()))
             }
         }
+
+    @Test
+    fun confirmingUnknownProposalIsNotFound() =
+        AppFactory.testApp {
+            assertEquals(HttpStatusCode.NotFound, client.post("/v1/conversions/proposals/missing/confirm").status)
+        }
 }
