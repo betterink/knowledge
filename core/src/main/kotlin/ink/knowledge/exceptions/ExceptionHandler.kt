@@ -20,7 +20,7 @@ fun Application.configureExceptionHandling() {
             call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, cause.message.orEmpty()))
         }
         exception<BadRequestException> { call, _ ->
-            call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, "Invalid conversion request"))
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, "Invalid request"))
         }
         exception<AiException> { call, cause ->
             call.respond(HttpStatusCode.fromValue(cause.status), ErrorResponse(cause.status, cause.message.orEmpty()))

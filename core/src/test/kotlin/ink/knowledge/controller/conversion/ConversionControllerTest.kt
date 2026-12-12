@@ -37,7 +37,7 @@ class ConversionControllerTest {
                 val expected =
                     buildJsonObject {
                         put("status", 400)
-                        put("message", "Invalid conversion request")
+                        put("message", "Invalid request")
                     }
                 assertEquals(expected, Json.parseToJsonElement(response.bodyAsText()))
             }
