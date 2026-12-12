@@ -25,7 +25,7 @@ const QStringList pluginFences = {u"dataview"_s, u"dataviewjs"_s, u"query"_s, u"
 
 // Core's LinkUtils pattern, so start, end and raw match Page.links in /v1/workspace.
 const QRegularExpression wikilinkPattern(uR"((!?)\[\[([^\[\]\n]+?)\]\])"_s);
-const QRegularExpression tagPattern(uR"((?<!\S)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*))"_s);
+const QRegularExpression tagPattern(uR"((?<!\S)#([\p{L}\p{M}\p{N}_/-]*[\p{L}_/-][\p{L}\p{M}\p{N}_/-]*))"_s);
 const QRegularExpression calloutPattern(uR"(\[!([^\]\s]+)\]([+-]?)[ \t]*)"_s);
 const QRegularExpression breakTag(uR"(^<br\s*/?>$)"_s, QRegularExpression::CaseInsensitiveOption);
 
@@ -49,6 +49,39 @@ void append(std::vector<Segment> &segments, const Segment &segment) {
     } else {
         segments.push_back(segment);
     }
+}
+
+// Shows each blank run in verbatim text as one space.
+void collapse(QString &text, std::vector<Segment> &segments) {
+    QString shown;
+    std::vector<Segment> kept;
+    qsizetype at = 0;
+    const auto blank = [&](qsizetype index) { return text[index] == ' ' || text[index] == '\t'; };
+    for (const Segment &segment : segments) {
+        if (segment.atomic) {
+            shown += text.mid(at, segment.render);
+            kept.push_back(segment);
+            at += segment.render;
+            continue;
+        }
+        for (const qsizetype end = at + segment.render; at < end;) {
+            qsizetype next = at;
+            while (next < end && blank(next))
+                ++next;
+            const qsizetype source = segment.start + at - (end - segment.render);
+            if (next - at > 1 || (next > at && text[at] == '\t')) {
+                shown += ' ';
+                kept.push_back({source, source + next - at, 1, true});
+            } else {
+                next = std::max(next, at + 1);
+                shown += text[at];
+                append(kept, {source, source + 1, 1, false});
+            }
+            at = next;
+        }
+    }
+    text = shown;
+    segments = kept;
 }
 
 // An md4c span or wikilink; its content excludes delimiters.
@@ -599,7 +632,8 @@ struct Converter {
             next = 0;
         };
         for (size_t index = from; index < pieces.size(); ++index) {
-            const Piece &piece = pieces[index];
+            Piece piece = pieces[index];
+            if (piece.kind == Piece::Text || piece.kind == Piece::Url) collapse(piece.text, piece.segments);
             if (piece.kind == Piece::Text) {
                 if (piece.marks != runMarks) {
                     flush();

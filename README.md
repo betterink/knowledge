@@ -21,7 +21,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 
 ## Requirements
 
-1. macOS with Homebrew `qt`, `cmake` and clang-format 23.x on `PATH`.
+1. macOS with Homebrew `qt`, `cmake` and clang-format 23.x on `PATH`, plus Homebrew `llvm` 23.x for clang-tidy.
 2. Docker Desktop (tablet build).
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
@@ -64,6 +64,7 @@ The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secr
 | --- | --- |
 | `controller/<domain>/` | Ktor routes. They call services and return models. |
 | `service/<domain>/` | Services only. |
+| `repository/<domain>/` | SQL for one domain: queries, row encoding, transactions. Services call it. |
 | `util/<domain>/` | Pure helpers: parsers, evaluators, lookups built per call. |
 | `models/<domain>/` | `@Serializable` types visible outside their file, and other domain types. |
 | `configuration/properties/` | `@Serializable` config read from `application.conf`. |

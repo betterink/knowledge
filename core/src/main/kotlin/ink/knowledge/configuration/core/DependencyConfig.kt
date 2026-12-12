@@ -3,6 +3,7 @@ package ink.knowledge.configuration.core
 import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
+import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
@@ -36,6 +37,7 @@ fun Application.configureDependencies(database: DataSource) {
         provide<DataSource> { database }
         provide(::DeviceService)
         provide(::FileService)
+        provide(::ConversionRepository)
         provide(::ConversionService)
         provide(::WorkspaceService)
         provide<OpenRouterService> { OpenRouterService(ai.openrouter, CIO.create { requestTimeout = 120_000 }) }

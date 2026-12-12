@@ -19,8 +19,8 @@ internal fun SourceBlocks.snap(
     start: Int,
     end: Int,
 ): Pair<Int, Int> =
-    markup.sortedBy { it.end - it.start }.fold(markdown.wordStart(start) to markdown.wordEnd(end)) { (s, e), frame ->
-        if (s <= frame.contentStart && frame.contentEnd <= e) minOf(s, frame.start) to maxOf(e, frame.end) else s to e
+    markup.sortedBy { it.outer.end - it.outer.start }.fold(markdown.wordStart(start) to markdown.wordEnd(end)) { (s, e), frame ->
+        if (s <= frame.content.start && frame.content.end <= e) minOf(s, frame.outer.start) to maxOf(e, frame.outer.end) else s to e
     }
 
 /** Whole lines of the units whose content the range covers, plus one surplus blank line. */
@@ -29,10 +29,10 @@ private fun SourceBlocks.wholeLines(
     end: Int,
 ): Splice? {
     val lines = SourceLines(markdown)
-    val first = units.firstOrNull { lines.around(it.start).first <= start && start <= it.contentStart } ?: return null
-    val last = units.lastOrNull { it.contentEnd <= end && end <= lines.around(it.end).second } ?: return null
-    val from = lines.around(first.start).first
-    val to = lines.around(last.end).second
+    val first = units.firstOrNull { lines.around(it.outer.start).first <= start && start <= it.content.start } ?: return null
+    val last = units.lastOrNull { it.content.end <= end && end <= lines.around(it.outer.end).second } ?: return null
+    val from = lines.around(first.outer.start).first
+    val to = lines.around(last.outer.end).second
     val blankBefore = from > bodyStart && markdown.isBlankLine(lines.around(from - 1))
     val blankAfter = to < markdown.length && markdown.isBlankLine(lines.around(to))
     return when {

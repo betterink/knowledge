@@ -1,7 +1,7 @@
 #include "InkDesign.h"
 #include "MediaProvider.h"
+#include "TestSupport.h"
 #include <QtCore/QBuffer>
-#include <QtCore/QDeadlineTimer>
 #include <QtCore/QDebug>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
@@ -13,18 +13,9 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextureFactory>
-#include <functional>
 #include <vector>
 
 Q_IMPORT_QML_PLUGIN(Ink_MediaPlugin)
-
-// Runs the event loop until done() holds, or gives up after ms.
-static bool waitUntil(const std::function<bool()> &done, int ms = 5000) {
-    const QDeadlineTimer deadline(ms);
-    while (!done() && !deadline.hasExpired())
-        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
-    return done();
-}
 
 // Serves bodies after delayMs, else 404; tracks requests and peak.
 struct FakeServer {
