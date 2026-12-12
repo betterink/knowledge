@@ -1,6 +1,7 @@
 package ink.knowledge.util.conversion
 
 import ink.knowledge.models.conversion.AddComment
+import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.EditCommand
@@ -207,6 +208,39 @@ class ProposalCompilerTest {
             ),
             Interpretation(listOf("s1", "s2"), ReplaceRange("first", "Monday")).compile(group(candidates), source, request),
         )
+    }
+
+    @Test
+    fun alternativesBecomeChoicesWithDistinctStableIdsAndDropRejections() {
+        val source = "Ship Friday now"
+        val candidates = listOf(target("t", TargetKind.WORD, 5, "Friday"))
+        val alternatives =
+            listOf(
+                Interpretation(listOf("s1"), ReplaceRange("t", "Monday")),
+                Interpretation(listOf("s1"), InsertText("t", "x")),
+                Interpretation(listOf("s1"), ReplaceRange("t", "Sunday")),
+            )
+        val ambiguous = assertIs<Ambiguous>(alternatives.compile(group(candidates), source, request))
+        assertEquals(
+            listOf("replace_range \"Friday\" \"Monday\"", "replace_range \"Friday\" \"Sunday\""),
+            ambiguous.choices.map { it.label },
+        )
+        assertEquals(listOf(0, 2).map { proposalId("request", "group", 1, it) }, ambiguous.choices.map { it.proposal.proposalId })
+        assertEquals(ambiguous, alternatives.compile(group(candidates), source, request))
+    }
+
+    @Test
+    fun oneCompilingAlternativeIsAProposalAndNoneRejectsWithTheFirstReason() {
+        val source = "Ship Friday now"
+        val candidates = listOf(target("t", TargetKind.WORD, 5, "Friday"))
+        val single = listOf(Interpretation(listOf("s1"), ReplaceRange("t", "Monday")))
+        assertEquals(
+            proposalId("request", "group", 1, 0),
+            assertIs<Proposal>(single.compile(group(candidates), source, request)).proposalId,
+        )
+        val failing =
+            listOf(Interpretation(listOf("s1"), ReplaceRange("missing", "Monday")), Interpretation(listOf("s1"), InsertText("t", "x")))
+        assertEquals(Rejected(RejectionReason.UNKNOWN_CANDIDATE), failing.compile(group(candidates), source, request))
     }
 
     @Test
