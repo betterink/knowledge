@@ -3,7 +3,6 @@ import QtQuick
 import Ink.Design
 import Ink.Markdown
 import Ink.Strokes
-import "inkGeometry.js" as InkGeometry
 
 Item {
     id: ink
@@ -116,7 +115,7 @@ Item {
                 layout: ink.layout,
                 points: points,
                 blocks: ink.blockTargets(points, false),
-                anchors: points.map(point => InkGeometry.anchorPoint(point, bounds))
+                anchors: InkGeometry.anchorPoints(points, Array.from(bounds, ([id, rect]) => Object.assign({ id: id }, rect)))
             }, Uuid.create())
         }
     }
