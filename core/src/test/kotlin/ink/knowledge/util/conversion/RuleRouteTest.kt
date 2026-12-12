@@ -29,6 +29,13 @@ class RuleRouteTest {
     }
 
     @Test
+    fun strokesAreReadInDrawingOrderNotListOrder() {
+        val down = Stroke("b-down", listOf(PenSample(13.0, 19.0, 0, 1.0), PenSample(18.0, 25.0, 10, 1.0)))
+        val up = Stroke("a-up", listOf(PenSample(18.0, 25.0, 40, 1.0), PenSample(27.0, 13.0, 50, 1.0)))
+        assertEquals(listOf(Interpretation(listOf("a-up", "b-down"), ToggleTask("box"))), recognize(listOf(up, down), box))
+    }
+
+    @Test
     fun theRuleHoldsForTranslatedAndScaledBoxes() {
         listOf(
             ContentRect(110.0, 210.0, 20.0, 20.0) to tick.map { (x, y) -> x + 100 to y + 200 },

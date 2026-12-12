@@ -19,7 +19,7 @@ internal val ruleRoute =
 
 /** The single task box with one rectangle holding the whole tick, in content coordinates (y down). */
 private fun InkGroup.tickedBox(): TargetCandidate? {
-    val samples = strokes.flatMap(Stroke::samples)
+    val samples = strokes.sortedBy { it.samples.firstOrNull()?.elapsedMs }.flatMap(Stroke::samples)
     val points = samples.take(1) + samples.zipWithNext().filterNot { (a, b) -> b.at(a) }.map { it.second }
     return candidates
         .filter { it.kind == TargetKind.TASK_BOX }
