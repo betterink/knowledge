@@ -21,8 +21,8 @@ import ink.knowledge.models.page.NumberValue
 import ink.knowledge.models.page.PropertyValue
 import ink.knowledge.models.page.TextValue
 import ink.knowledge.util.LinkUtils
+import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.workspace.LinkResolver
-import java.security.MessageDigest
 
 /** Evaluates Base embeds; every vault file is a candidate row. */
 class BaseEvaluator(
@@ -40,7 +40,7 @@ class BaseEvaluator(
     ): Dataview {
         val path = resolver.resolve(host, LinkUtils.linkpath(raw))?.takeIf { it in bases }
         val wanted = LinkUtils.subpath(raw)
-        val empty = Dataview(sha256("$host\n$raw"), host, raw, path, null, emptyList(), emptyList(), "", null)
+        val empty = Dataview(sha256("$host\n$raw".toByteArray()), host, raw, path, null, emptyList(), emptyList(), "", null)
         val view =
             when (val base = path?.let(bases::getValue)) {
                 null -> {
@@ -59,7 +59,7 @@ class BaseEvaluator(
                     }
                 }
             }
-        return view.copy(resultHash = sha256(ApiJson.encodeToString(view)))
+        return view.copy(resultHash = sha256(ApiJson.encodeToString(view).toByteArray()))
     }
 
     private fun pick(
@@ -247,6 +247,4 @@ class BaseEvaluator(
             is ListValue -> Value.List(property.items.map { value(it, source) })
             NullValue -> Value.Null
         }
-
-    private fun sha256(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
 }
