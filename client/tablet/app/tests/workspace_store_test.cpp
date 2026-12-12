@@ -263,13 +263,13 @@ int main(int argc, char **argv) {
         QueryClient queries(&client, *db, 32 << 20);
         VaultQueries::follow(events, queries);
         WorkspaceStore store(queries);
-        int failures = 0;
-        QObject::connect(&store, &WorkspaceStore::refreshFailed, [&failures] { ++failures; });
+        int refreshFailures = 0;
+        QObject::connect(&store, &WorkspaceStore::refreshFailed, [&refreshFailures] { ++refreshFailures; });
         if (!waitFor(store, &WorkspaceStore::syncChanged)) return 16;
         const QDateTime after = QDateTime::currentDateTimeUtc();
-        if (failures || syncState(store) != SyncState::Synced || syncedAt(store) < before || syncedAt(store) > after
-            || store.property("name") != "Renamed vault") {
-            qWarning() << failures << syncState(store) << syncedAt(store);
+        if (refreshFailures || syncState(store) != SyncState::Synced || syncedAt(store) < before
+            || syncedAt(store) > after || store.property("name") != "Renamed vault") {
+            qWarning() << refreshFailures << syncState(store) << syncedAt(store);
             return 17;
         }
         QueryClient restarted(nullptr, *db, 32 << 20);
