@@ -19,7 +19,8 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 2. Creates `$TMPDIR/verify-core/<run-id>/` with `instance/` (vault, server log) and `evidence/`.
 3. Seeds `instance/vault-<run-id>/` with the fixture described in [features/README.md](features/README.md).
 4. Starts the server on a free local port. The server keeps its identity and SQLite database in its own `instance/identity/` directory.
-5. Ready means `/health` returns status `ok` and a SHA-256 certificate fingerprint. The script prints the run dir when ready. On failure it prints the server log and cleans up the run.
+5. Pairs a device by inserting it into that database and stores its token in `$VERIFY_RUN/token`. `req` and `doctor` send it as a bearer token; every `/v1` route returns 401 without it.
+6. Ready means `/health` returns status `ok`, a SHA-256 certificate fingerprint, and the device is paired. The script prints the run dir when ready. On failure it prints the server log and cleans up the run.
 
 `launch <vault>` serves that folder instead of seeding one. The folder must contain `.obsidian/`. `stop` deletes it only when `verify.sh vault` created it.
 
