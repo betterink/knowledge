@@ -9,8 +9,8 @@ import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.page.FrontmatterParser
-import java.security.MessageDigest
 
 internal fun validateConversion(
     request: ConversionRequest,
@@ -63,8 +63,6 @@ internal fun validateConversion(
     }
     return sources.mapValues { (_, source) -> source.markdown }
 }
-
-internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 
 private data class CapturedSource(
     val hash: String,
