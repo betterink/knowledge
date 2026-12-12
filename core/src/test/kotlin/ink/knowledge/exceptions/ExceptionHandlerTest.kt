@@ -1,5 +1,6 @@
 package ink.knowledge.exceptions
 
+import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.module
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
@@ -14,6 +15,7 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -26,7 +28,7 @@ class ExceptionHandlerTest {
                 config = ApplicationConfig("application.conf").mergeWith(vault)
             }
             application {
-                module("test-instance")
+                module("test-instance", openDatabase(Files.createTempDirectory("database")))
                 routing { get("/ai") { throw AiException(503, "AI role OCR is not configured") } }
             }
             val response = client.get("/ai")

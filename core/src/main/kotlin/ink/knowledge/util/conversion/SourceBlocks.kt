@@ -1,6 +1,9 @@
 package ink.knowledge.util.conversion
 
+import ink.knowledge.models.conversion.Framed
+import ink.knowledge.models.conversion.Placement
 import ink.knowledge.models.conversion.SourceBlock
+import ink.knowledge.models.conversion.TextRange
 import ink.knowledge.util.page.FrontmatterParser
 import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
@@ -24,26 +27,6 @@ internal val parser =
         .extensions(listOf(TaskListItemsExtension.create()))
         .build()
 
-/** Source [start, end) with its markers, around inline content [contentStart, contentEnd); [code] content is literal. */
-internal data class Framed(
-    val start: Int,
-    val end: Int,
-    val contentStart: Int,
-    val contentEnd: Int,
-    val code: Boolean = false,
-)
-
-/** New lines go at line start [at], each led by [prefix]; a null prefix sets them apart as top-level blocks. */
-internal data class Placement(
-    val at: Int,
-    val prefix: String?,
-)
-
-private data class Span(
-    val start: Int,
-    val end: Int,
-)
-
 /** Commonmark structure of a note body, addressed in full-source UTF-16 offsets. */
 internal class SourceBlocks(
     val markdown: String,
@@ -63,16 +46,16 @@ internal class SourceBlocks(
                     val ticks = markdown.substring(outer.start, outer.end).takeWhile { it == '`' }.length
                     val inner = markdown.substring(outer.start + ticks, outer.end - ticks)
                     val pad = if (inner.length > 1 && inner.first() == ' ' && inner.last() == ' ' && inner.isNotBlank()) 1 else 0
-                    Span(outer.start + ticks + pad, outer.end - ticks - pad)
+                    TextRange(outer.start + ticks + pad, outer.end - ticks - pad)
                 } else {
                     node.children().mapNotNull { it.span() }.toList().takeIf { it.isNotEmpty() }?.let {
-                        Span(
+                        TextRange(
                             it.first().start,
                             it.last().end,
                         )
                     }
                 }
-            content?.let { Framed(outer.start, outer.end, it.start, it.end, node is Code) }
+            content?.let { Framed(outer, it, node is Code) }
         }
 
     /** Headings, paragraphs, single-paragraph list items and paragraph lines without a bullet: removed as whole lines. */
@@ -85,21 +68,21 @@ internal class SourceBlocks(
                     else -> null
                 }
             val lines = content?.let(contentLines::get)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            node.span()?.let { Framed(it.start, it.end, lines.first().start, lines.last().end) }
+            node.span()?.let { Framed(it, TextRange(lines.first().start, lines.last().end)) }
         } +
             contentLines
                 .filterKeys { it is Paragraph }
                 .flatMap { (node, lines) -> lines.drop(if (node.parent is ListItem && node.previous !is Block) 1 else 0) }
-                .map { Framed(it.start, it.end, it.start, it.end) }
+                .map { Framed(it, it) }
 
     /** Offsets of task list checkboxes. */
     val taskBoxes: Set<Int> = nodes.filterIsInstance<TaskListItemMarker>().mapNotNull { it.next?.span()?.start }.toSet()
 
     /** Offsets where the inline content of a line or a markup starts. */
-    val contentStarts: Set<Int> = (contentLines.values.flatten().map { it.start } + markup.map { it.contentStart }).toSet()
+    val contentStarts: Set<Int> = (contentLines.values.flatten().map { it.start } + markup.map { it.content.start }).toSet()
 
     /** Offsets where the inline content of a line or a markup ends. */
-    val contentEnds: Set<Int> = (contentLines.values.flatten().map { it.end } + markup.map { it.contentEnd }).toSet()
+    val contentEnds: Set<Int> = (contentLines.values.flatten().map { it.end } + markup.map { it.content.end }).toSet()
 
     /** Block insertion gaps: top-level heading or paragraph content ends, list item content starts and ends. */
     val blockGaps: Map<Int, Placement> =
@@ -178,7 +161,7 @@ internal class SourceBlocks(
     private fun Node.placeAfter(prefix: String?) = span()?.let { Placement(sourceLines.around(it.end).second, prefix) }
 
     /** Trimmed inline content per source line; a list item's task box counts as marker. */
-    private fun Node.contentLines(): List<Span> {
+    private fun Node.contentLines(): List<TextRange> {
         val lines =
             descendants()
                 .filter { it !is HardLineBreak }
@@ -193,14 +176,14 @@ internal class SourceBlocks(
     private fun trim(
         start: Int,
         end: Int,
-    ): Span {
+    ): TextRange {
         val from = (start until end).firstOrNull { !markdown[it].isHorizontalSpace() } ?: end
-        return Span(from, (end - 1 downTo from).firstOrNull { !markdown[it].isHorizontalSpace() }?.plus(1) ?: from)
+        return TextRange(from, (end - 1 downTo from).firstOrNull { !markdown[it].isHorizontalSpace() }?.plus(1) ?: from)
     }
 
-    private fun Node.span(): Span? =
+    private fun Node.span(): TextRange? =
         sourceSpans.takeIf { it.isNotEmpty() }?.let {
-            Span(
+            TextRange(
                 bodyStart + it.first().inputIndex,
                 bodyStart + it.last().run { inputIndex + length },
             )
@@ -213,8 +196,6 @@ internal class SourceBlocks(
         to: Int,
     ): Boolean = if (from == to) from in start..end else from < end && start < to
 }
-
-internal fun Char.isHorizontalSpace() = this == ' ' || this == '\t'
 
 private fun indentOf(char: Char) = if (char == '>' || char.isHorizontalSpace()) char else ' '
 
