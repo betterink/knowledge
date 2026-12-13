@@ -26,6 +26,8 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 
 AI settings (`AI_<ROLE>_MODEL`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`) are optional and passed through from the caller's environment. Without them the server starts and AI calls fail with 503. Never read `.env` for keys.
 
+`launch` fills each AI setting the caller left unset from the macOS keychain, service `knowledge-dev`, account named after the variable. The values reach only the server process. Store one with `security add-generic-password -U -s knowledge-dev -a AI_OCR_MODEL -w`, which prompts for the value.
+
 ## Mock vaults
 
 Build a vault holding exactly the files a check needs, such as a corrupt PNG or an SVG with a comment before its root:
