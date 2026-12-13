@@ -14,6 +14,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 object AppFactory {
+    /** Placeholder AI settings: startup requires every role, and tests never reach a provider. */
+    private val aiConfigured =
+        arrayOf("ai.openrouter.apiKey" to "test") +
+            listOf("ocr", "classification", "multimodal").map { "ai.roles.$it.model" to "test-$it" }
+
     /** Full module over [vault]; [ApplicationTestBuilder.client] holds a paired device's token. */
     fun testApp(
         vault: Path = VaultFactory.create(),
@@ -24,7 +29,7 @@ object AppFactory {
         val database = openDatabase(databaseDirectory)
         val token = DeviceService(database).register("Test tablet", "test")
         environment {
-            val overrides = MapApplicationConfig("vault.root" to vault.toString(), *properties)
+            val overrides = MapApplicationConfig("vault.root" to vault.toString(), *aiConfigured, *properties)
             config = ApplicationConfig("application.conf").mergeWith(overrides)
         }
         application { module("test-instance", database) }

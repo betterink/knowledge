@@ -30,8 +30,7 @@ fun Application.configureDependencies(database: DataSource) {
     val ai = property<AiProperties>("ai")
     ModelRole.entries
         .mapNotNull { role -> ai.unset(role)?.let { "$role ($it)" } }
-        .takeIf { it.isNotEmpty() }
-        ?.let { log.warn("AI roles not configured, calls return 503: ${it.joinToString()}") }
+        .let { check(it.isEmpty()) { "AI roles not configured: ${it.joinToString()}" } }
     dependencies {
         provide<VaultProperties> { vault }
         provide<DataSource> { database }

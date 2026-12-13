@@ -114,13 +114,10 @@ class AiServiceTest {
         }
 
     @Test
-    fun unconfiguredRoleFailsWith503NamingItsEnvVar() =
-        runTest {
-            val backend = FakeBackend("x")
-            val ai = AiService(properties(anthropicKey = ""), mapOf(AiProperties.Provider.OPENROUTER to backend))
-            val error = assertFailsWith<AiException> { ai.complete(ModelRole.MULTIMODAL, prompt) }
-            assertEquals(503 to "AI role MULTIMODAL is not configured; set ANTHROPIC_API_KEY", error.status to error.message)
-            assertEquals("x", ai.complete(ModelRole.CLASSIFICATION, prompt))
-            assertEquals("AI_OCR_MODEL", properties(ocrModel = "").unset(ModelRole.OCR))
-        }
+    fun unsetNamesTheEnvVarARoleStillNeeds() {
+        assertEquals("ANTHROPIC_API_KEY", properties(anthropicKey = "").unset(ModelRole.MULTIMODAL))
+        assertNull(properties(anthropicKey = "").unset(ModelRole.CLASSIFICATION))
+        assertEquals("AI_OCR_MODEL", properties(ocrModel = "").unset(ModelRole.OCR))
+        assertEquals(emptyList(), ModelRole.entries.mapNotNull(properties()::unset))
+    }
 }
