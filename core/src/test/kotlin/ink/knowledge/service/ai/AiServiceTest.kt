@@ -40,9 +40,11 @@ class AiServiceTest {
         multimodal: AiProperties.Provider = AiProperties.Provider.ANTHROPIC,
         anthropicKey: String = "key",
         ocrModel: String = "ocr-model",
+        selfHostedUrl: String = "",
     ) = AiProperties(
         AiProperties.OpenRouter("https://openrouter.test", "key"),
         AiProperties.Anthropic("https://anthropic.test", anthropicKey),
+        AiProperties.SelfHosted(selfHostedUrl, ""),
         AiProperties.Roles(
             AiProperties.Route(AiProperties.Provider.OPENROUTER, ocrModel),
             AiProperties.Route(classification, "cls-model"),
@@ -122,5 +124,15 @@ class AiServiceTest {
             assertEquals(503 to "AI role MULTIMODAL is not configured; set ANTHROPIC_API_KEY", error.status to error.message)
             assertEquals("x", ai.complete(ModelRole.CLASSIFICATION, prompt))
             assertEquals("AI_OCR_MODEL", properties(ocrModel = "").unset(ModelRole.OCR))
+            assertEquals(
+                "SELF_HOSTED_BASE_URL",
+                properties(classification = AiProperties.Provider.SELF_HOSTED).unset(ModelRole.CLASSIFICATION),
+            )
+            assertNull(
+                properties(
+                    classification = AiProperties.Provider.SELF_HOSTED,
+                    selfHostedUrl = "http://models.test/v1",
+                ).unset(ModelRole.CLASSIFICATION),
+            )
         }
 }
