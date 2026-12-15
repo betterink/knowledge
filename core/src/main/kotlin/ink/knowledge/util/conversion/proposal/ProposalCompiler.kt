@@ -2,17 +2,13 @@ package ink.knowledge.util.conversion.proposal
 
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.AddComment
-import ink.knowledge.models.conversion.Ambiguous
-import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.Footnote
 import ink.knowledge.models.conversion.GroupOutcome
-import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.InsertBlock
 import ink.knowledge.models.conversion.InsertText
-import ink.knowledge.models.conversion.Interpretation
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Placement
@@ -23,7 +19,6 @@ import ink.knowledge.models.conversion.ReplaceRange
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.conversion.WrapRange
-import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.util.conversion.markdown.SourceBlocks
@@ -58,45 +53,6 @@ internal fun ExplicitCommand.compile(
             is ToggleTask -> targets.getValue(edit.targetId).let { listOf(blocks.toggle(it)) }
         }
     }
-}
-
-/** One proposal, a choice per compiled alternative, or the first rejection when none compile. */
-internal fun List<Interpretation>.compile(
-    group: InkGroup,
-    source: String,
-    request: ConversionRequest,
-): GroupOutcome {
-    val outcomes = mapIndexed { choice, interpretation -> interpretation.compile(group, source, request, choice) }
-    val proposals = zip(outcomes).mapNotNull { (interpretation, outcome) -> (outcome as? Proposal)?.let { interpretation to it } }
-    return when (proposals.size) {
-        0 -> outcomes.first()
-        1 -> proposals.single().second
-        else ->
-            Ambiguous(
-                proposals.map { (interpretation, proposal) ->
-                    Choice(interpretation.operation.label(group.candidates), proposal)
-                },
-            )
-    }
-}
-
-/** Compiles an interpretation of [group] over [source] as alternative [choice], or rejects it. */
-internal fun Interpretation.compile(
-    group: InkGroup,
-    source: String,
-    request: ConversionRequest,
-    choice: Int = 0,
-): GroupOutcome {
-    require(
-        group.strokes.map(Stroke::id).containsAll(strokeIds),
-    ) { "Interpretation strokes must belong to group ${group.groupId}" }
-    return operation.compile(
-        group.candidates,
-        strokeIds,
-        proposalId(request.requestId, group.groupId, group.revision, choice),
-        source,
-        request,
-    )
 }
 
 /** Compiles this operation on its target among [candidates] as [proposalId], or rejects it. */
