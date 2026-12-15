@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { PayloadPanel } from "@/src/features/payload";
 import { listRuns, readRun, RunSidebar } from "@/src/features/runs";
 import {
   PagePanel,
@@ -29,7 +30,8 @@ export default async function ScenarioPage(
     >
       <ScenarioHotkeys previous={href(at - 1)} next={href(at + 1)} />
       <ScenarioHeader scenario={scenario} index={at + 1} />
-      <section className="band border-b-0">
+      <section className="band grid grid-cols-1 items-start gap-4 border-b-0 xl:grid-cols-[minmax(280px,5fr)_minmax(0,8fr)]">
+        <PayloadPanel scenario={scenario} />
         <PagePanel scenario={scenario} />
       </section>
     </AppShell>

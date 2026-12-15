@@ -15,3 +15,6 @@ export type { CornersProps } from './Corners';
 
 export { Panel } from './Panel';
 export type { PanelProps } from './Panel';
+
+export { Button } from './Button';
+export type { ButtonProps } from './Button';
