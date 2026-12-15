@@ -1,0 +1,52 @@
+package ink.knowledge.evaluation
+
+import ink.knowledge.configuration.properties.AiProperties
+import ink.knowledge.enums.ai.ModelRole
+import ink.knowledge.service.ai.AiService
+import ink.knowledge.service.ai.AnthropicService
+import ink.knowledge.service.ai.OpenRouterService
+import ink.knowledge.service.ai.SelfHostedService
+import ink.knowledge.service.conversion.RecognitionService
+import io.ktor.client.engine.cio.CIO
+import io.ktor.server.config.ApplicationConfig
+import io.ktor.server.config.getAs
+import kotlinx.coroutines.runBlocking
+import kotlin.io.path.Path
+import kotlin.io.path.createParentDirectories
+
+/** Scores `scripted` or `live` recognition: `<mode> <seed> <perFamily>`. */
+fun main(args: Array<String>) {
+    val (mode, seed, perFamily) = args
+    val cases = intentCases(seed.toLong(), perFamily.toInt())
+    val header = "Intent generator $INTENT_GENERATOR_VERSION, seed $seed, $perFamily per family, ${cases.size} cases"
+    val results =
+        when (mode) {
+            "scripted" -> runBlocking { intentRun(cases.also { println(header) }, recognise = cases.labelled()) }
+            "live" -> live(cases, header)
+            else -> error("Mode must be scripted or live, not $mode")
+        }
+    val file = Path("build/intent/$mode-seed$seed.jsonl").createParentDirectories()
+    print(results.report())
+    results.writeJsonLines(file)
+    println(file.toAbsolutePath())
+}
+
+/** One multimodal call per case, configured as the server is. */
+private fun live(
+    cases: List<IntentCase>,
+    header: String,
+): List<IntentResult> {
+    val ai = ApplicationConfig(null).property("ai").getAs<AiProperties>()
+    ai.unset(ModelRole.MULTIMODAL)?.let { error("Multimodal role is not configured: set $it") }
+    val route = ai.route(ModelRole.MULTIMODAL)
+    val backend =
+        when (route.provider) {
+            AiProperties.Provider.OPENROUTER -> OpenRouterService(ai.openrouter, CIO.create { requestTimeout = 120_000 })
+            AiProperties.Provider.ANTHROPIC -> AnthropicService(ai.anthropic)
+            AiProperties.Provider.SELF_HOSTED -> SelfHostedService(ai.selfhosted, CIO.create { requestTimeout = 120_000 })
+        }
+    println("$header, ${route.provider.name.lowercase()} ${route.model}, ${cases.size} model calls")
+    return backend.use {
+        runBlocking { intentRun(cases, recognise = RecognitionService(AiService(ai, mapOf(route.provider to backend)))::recognize) }
+    }
+}
