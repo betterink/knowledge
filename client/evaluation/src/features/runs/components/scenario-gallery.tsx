@@ -28,6 +28,7 @@ export const ScenarioGallery: FC<Props> = ({ run, verdict }) => {
         {shown.map(({ scenario, index }) => (
           <ScenarioCard
             key={scenario.requestId}
+            run={run.name}
             scenario={scenario}
             index={index}
           />
