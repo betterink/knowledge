@@ -1,7 +1,12 @@
+import { redirect } from "next/navigation";
+
+import { listRuns } from "@/src/features/runs";
 import { AppShell, SidebarPanel } from "@/src/features/shell";
 import { Label } from "@/src/shared/ui";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const [first] = await listRuns();
+  if (first) redirect(`/${first}`);
   return (
     <AppShell
       sidebar={
