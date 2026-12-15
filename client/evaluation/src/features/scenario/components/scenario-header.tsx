@@ -4,6 +4,7 @@ import { VerdictTag } from "@/src/features/runs";
 import { inkGroups } from "@/src/features/runs/lib/scenario";
 import type { Scenario } from "@/src/features/runs/types";
 import { verdictSummary } from "@/src/features/scenario/lib/verdict";
+import { counted } from "@/src/shared/lib/counted";
 import { Label } from "@/src/shared/ui";
 
 interface Props {
@@ -29,8 +30,8 @@ export const ScenarioHeader: FC<Props> = ({ scenario, index }) => {
       </h1>
       <p className="body max-w-[92ch]">{verdictSummary(scenario)}</p>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <Label>{groups.length} ink groups</Label>
-        <Label>{strokes} strokes</Label>
+        <Label>{counted(groups.length, "ink group")}</Label>
+        <Label>{counted(strokes, "stroke")}</Label>
         <Label>{scenario.latencyMs} ms</Label>
       </div>
     </section>

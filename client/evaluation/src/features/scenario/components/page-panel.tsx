@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState, type FC } from "react";
 
 import { InkPage } from "@/src/features/page";
+import { useHotStrokes } from "@/src/features/reading/components/hot-strokes";
 import { inkGroups } from "@/src/features/runs/lib/scenario";
 import type { Scenario } from "@/src/features/runs/types";
 import { PageLegend } from "@/src/features/scenario/components/page-legend";
@@ -21,6 +22,7 @@ const LAYERS = [
 
 /** The drawn page with its layer controls and the crops the model saw. */
 export const PagePanel: FC<Props> = ({ scenario }) => {
+  const hot = useHotStrokes();
   const [colorBy, setColorBy] = useState<"role" | "group">("role");
   const [layers, setLayers] = useState({ boxes: false, ids: false, crops: true });
   return (
@@ -55,7 +57,7 @@ export const PagePanel: FC<Props> = ({ scenario }) => {
         ))}
       </div>
       <Corners className="graph">
-        <InkPage scenario={scenario} colorBy={colorBy} {...layers} />
+        <InkPage scenario={scenario} colorBy={colorBy} hot={hot} {...layers} />
       </Corners>
       <PageLegend scenario={scenario} colorBy={colorBy} crops={layers.crops} />
       <div className="section-header pt-2">
