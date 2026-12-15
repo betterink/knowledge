@@ -44,15 +44,11 @@ class InkEvidenceTest {
     }
 
     @Test
-    fun strokePairsReportTimeGapAndDistanceInLineHeights() {
+    fun strokesConsecutiveInTimeReportTimeGapAndDistanceInLineHeights() {
         val later = stroke("later", 400, 10 to 72, 50 to 72)
         val overlapping = stroke("overlapping", 50, 10 to 32, 50 to 32)
         assertEquals(
-            listOf(
-                PairEvidence("later", "line", 350, 2.0),
-                PairEvidence("later", "overlapping", 300, 2.0),
-                PairEvidence("line", "overlapping", 0, 0.0),
-            ),
+            listOf(PairEvidence("line", "overlapping", 0, 0.0), PairEvidence("overlapping", "later", 300, 2.0)),
             inkEvidence(listOf(group("g1", listOf(word), later, below, overlapping))).groups.single().pairs,
         )
     }
@@ -87,12 +83,32 @@ class InkEvidenceTest {
         assertEquals(ContentRect(20.0, 5.0, 0.0, 0.0), dot.bounds)
         assertEquals(listOf(7L, 7L, 0.0, null), listOf(dot.startMs, dot.endMs, dot.pathLength, dot.straightness))
         assertTrue(dot.candidates.isEmpty())
-        assertEquals(listOf(PairEvidence("dot", "line", 0, 27.0)), evidence.groups.single().pairs)
+        assertEquals(listOf(PairEvidence("line", "dot", 0, 27.0)), evidence.groups.single().pairs)
+    }
+
+    @Test
+    fun aStrokeWithoutSamplesIsListedUnmeasured() {
+        val evidence = inkEvidence(listOf(group("g1", listOf(word), Stroke("blank", emptyList()), below))).groups.single()
+        assertEquals(listOf("line") to listOf("blank"), evidence.strokes.map { it.strokeId } to evidence.unmeasured)
+        assertTrue(evidence.pairs.isEmpty())
     }
 
     @Test
     fun rendersTheSameFactsAsTheSameTextWithoutSymbolWords() {
-        val groups = listOf(group("g1", listOf(word), below, above), group("g2", emptyList(), stroke("far", 5000, 10 to 132, 50 to 136)))
+        val groups =
+            listOf(
+                group("g1", listOf(word), below, Stroke("blank", emptyList()), above),
+                group(
+                    "g2",
+                    emptyList(),
+                    stroke(
+                        "far",
+                        5000,
+                        10 to 132,
+                        50 to 136,
+                    ),
+                ),
+            )
         val text = inkEvidence(groups).render()
         assertEquals(text, inkEvidence(groups).render())
         assertEquals(
@@ -104,6 +120,7 @@ class InkEvidenceTest {
               near w1 x_cover=1.00 y_off=0.60 inside=false d=0.10
             stroke note box=20.00,0.00,20.00,6.00 t=400..500 len=23.32 straight=0.86
               near w1 x_cover=0.50 y_off=-0.85 inside=false d=0.20
+            stroke blank no samples
             pair line note gap=350 d=1.30
             group g2
             stroke far box=10.00,132.00,40.00,4.00 t=5000..5050 len=40.20 straight=1.00

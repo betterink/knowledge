@@ -35,6 +35,7 @@ internal fun InkEvidence.render(): String =
             groups.flatMap { group ->
                 listOf("group ${group.groupId}") +
                     group.strokes.flatMap { stroke -> listOf(stroke.line()) + stroke.candidates.map { it.line() } } +
+                    group.unmeasured.map { "stroke $it no samples" } +
                     group.pairs.map { "pair ${it.line()}" }
             } +
             groupPairs.map { "groups ${it.line()}" }
@@ -64,7 +65,15 @@ private fun List<InkGroup>.lineHeight(): Double? =
 
 private fun InkGroup.evidence(lineHeight: Double): GroupEvidence {
     val measured = strokes.filter { it.samples.isNotEmpty() }.map { it.evidence(candidates, lineHeight) }
-    return GroupEvidence(groupId, measured, measured.map { Span(it.strokeId, it.bounds, it.startMs, it.endMs) }.pairs(lineHeight))
+    return GroupEvidence(
+        groupId,
+        measured,
+        strokes.filter { it.samples.isEmpty() }.map(Stroke::id),
+        measured
+            .map { Span(it.strokeId, it.bounds, it.startMs, it.endMs) }
+            .sortedBy(Span::startMs)
+            .zipWithNext { a, b -> a.pair(b, lineHeight) },
+    )
 }
 
 private fun Stroke.evidence(
@@ -113,13 +122,15 @@ private fun GroupEvidence.span() =
     Span(groupId, strokes.map { it.bounds }.reduce(ContentRect::union), strokes.minOf { it.startMs }, strokes.maxOf { it.endMs })
 
 /** Every unordered pair, in list order. */
-private fun List<Span>.pairs(lineHeight: Double) =
-    flatMapIndexed { index, a ->
-        drop(index + 1).map { b ->
-            val (earlier, later) = listOf(a, b).sortedBy(Span::startMs)
-            PairEvidence(a.id, b.id, maxOf(0, later.startMs - earlier.endMs), a.bounds.distanceTo(b.bounds) / lineHeight)
-        }
-    }
+private fun List<Span>.pairs(lineHeight: Double) = flatMapIndexed { index, a -> drop(index + 1).map { a.pair(it, lineHeight) } }
+
+private fun Span.pair(
+    other: Span,
+    lineHeight: Double,
+): PairEvidence {
+    val (earlier, later) = listOf(this, other).sortedBy(Span::startMs)
+    return PairEvidence(id, other.id, maxOf(0, later.startMs - earlier.endMs), bounds.distanceTo(other.bounds) / lineHeight)
+}
 
 private fun List<PenSample>.bounds() =
     ContentRect(

@@ -12,6 +12,7 @@ internal data class InkEvidence(
 internal data class GroupEvidence(
     val groupId: String,
     val strokes: List<StrokeEvidence>,
+    val unmeasured: List<String>,
     val pairs: List<PairEvidence>,
 )
 
