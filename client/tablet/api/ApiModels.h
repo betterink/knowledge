@@ -35,6 +35,8 @@ struct Proposed;
 struct Splice;
 struct PreviewHunk;
 struct SourceBlock;
+struct Explained;
+struct Merged;
 struct Queued;
 struct Rejected;
 struct Superseded;
@@ -69,7 +71,9 @@ using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
 // Selected by the "kind" field.
 using AttachmentMetadata = std::variant<Animation, Document, Image, Plain, Unreadable, Video>;
 // Selected by the "kind" field.
-using GroupOutcome = std::variant<Ambiguous, Proposed, Queued, Rejected, Superseded, Unresolved>;
+using GroupOutcome = std::variant<Ambiguous, Explained, Merged, Proposed, Queued, Rejected, Superseded, Unresolved>;
+// Selected by the "kind" field.
+using ReviewableEdit = std::variant<Ambiguous, Proposed>;
 // Selected by the "kind" field.
 using PropertyValue = std::variant<BoolValue, DateValue, LinkValue, ListValue, NullValue, NumberValue, TextValue>;
 // Selected by the "kind" field.
@@ -185,6 +189,15 @@ struct ConversionJob {
 
 struct Ambiguous {
     std::vector<Choice> choices{};
+};
+
+struct Explained {
+    std::vector<ReviewableEdit> edits{};
+    std::vector<QString> unresolvedStrokeIds{};
+};
+
+struct Merged {
+    QString groupId{};
 };
 
 struct Proposed {
