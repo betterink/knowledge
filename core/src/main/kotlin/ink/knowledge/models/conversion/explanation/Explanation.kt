@@ -1,4 +1,8 @@
-package ink.knowledge.models.conversion
+package ink.knowledge.models.conversion.explanation
+
+import ink.knowledge.models.conversion.GroupOutcome
+import ink.knowledge.models.conversion.Operation
+import ink.knowledge.models.conversion.RejectionReason
 
 /** A joint reading of every ink group in one request. */
 internal data class Explanation(

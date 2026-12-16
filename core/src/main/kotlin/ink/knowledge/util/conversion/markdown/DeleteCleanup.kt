@@ -1,4 +1,4 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.markdown
 
 import ink.knowledge.models.conversion.Splice
 
