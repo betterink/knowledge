@@ -10,7 +10,7 @@ const EXTENSION = ".jsonl";
 
 const directory = () =>
   process.env.EVALUATION_TRACES ??
-  path.resolve(process.cwd(), "../../core/build/intent");
+  path.resolve(process.cwd(), "../../core/build/recognition");
 
 export const parseTrace = (text: string): Scenario[] =>
   text

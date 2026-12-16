@@ -3,12 +3,12 @@ package ink.knowledge.evaluation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class IntentTagsTest {
-    private val cases = intentCases(1, 1)
+class RecognitionTagsTest {
+    private val cases = recognitionCases(1, 1)
 
     @Test
     fun everyFamilyDeclaresItsTags() {
-        assertEquals(cases.map { it.family }, IntentTag.families.keys.toList())
+        assertEquals(cases.map { it.family }, RecognitionTag.families.keys.toList())
     }
 
     @Test

@@ -6,7 +6,7 @@ import ink.knowledge.models.page.TargetKind
 import java.awt.Font
 import java.awt.font.FontRenderContext
 
-internal const val INTENT_SOURCE =
+internal const val RECOGNITION_SOURCE =
     "Review Thursday, ship Monday.\n\nShip Friday, review Friday.\n\n- [ ] Email Sam the draft\n\nNotes from the planning call.\n"
 
 internal const val PAGE_WIDTH = 640.0
@@ -31,25 +31,25 @@ internal data class PrintedLine(
     val baseline: Double,
 )
 
-private val blocks = INTENT_SOURCE.lines().filter(String::isNotBlank)
+private val blocks = RECOGNITION_SOURCE.lines().filter(String::isNotBlank)
 
 internal val printedLines: List<PrintedLine> =
     blocks.mapIndexed { row, block ->
         val marker = TASK_MARKER.takeIf(block::startsWith).orEmpty()
         PrintedLine(
             block.removePrefix(marker),
-            INTENT_SOURCE.indexOf(block) + marker.length,
+            RECOGNITION_SOURCE.indexOf(block) + marker.length,
             COLUMN_LEFT + if (marker.isEmpty()) 0.0 else BOX_SIZE + 8,
             FIRST_BASELINE + row * LINE_PITCH,
         )
     }
 
 /** Words, gaps, task boxes, blocks and bands with printed bounds. */
-internal val intentCandidates: List<TargetCandidate> =
+internal val recognitionCandidates: List<TargetCandidate> =
     printedLines.flatMapIndexed { row, line ->
         val top = line.baseline - ascent
         val blockId = "block$row"
-        val blockStart = INTENT_SOURCE.indexOf(blocks[row])
+        val blockStart = RECOGNITION_SOURCE.indexOf(blocks[row])
         val task = blockStart < line.start
 
         fun candidate(

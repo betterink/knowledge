@@ -18,19 +18,19 @@ import kotlin.io.path.createParentDirectories
 fun main(args: Array<String>) {
     val (mode, seed, perFamily) = args
     val tags = args.drop(3)
-    val cases = intentCases(seed.toLong(), perFamily.toInt()).filter { it.tags().containsAll(tags) }
+    val cases = recognitionCases(seed.toLong(), perFamily.toInt()).filter { it.tags().containsAll(tags) }
     check(cases.isNotEmpty()) { "No case has every tag of $tags" }
     val header =
-        "Intent generator $INTENT_GENERATOR_VERSION, seed $seed, $perFamily per family, ${cases.size} cases" +
+        "Recognition generator $RECOGNITION_GENERATOR_VERSION, seed $seed, $perFamily per family, ${cases.size} cases" +
             tags.joinToString("") { ", $it" }
     val results =
         when (mode) {
-            "scripted" -> runBlocking { intentRun(cases.also { println(header) }, recognise = cases.labelled()) }
+            "scripted" -> runBlocking { recognitionRun(cases.also { println(header) }, recognise = cases.labelled()) }
             "live" -> live(cases, header)
             else -> error("Mode must be scripted or live, not $mode")
         }
     val suffix = tags.joinToString("") { "-${it.replace(':', '-')}" }
-    val file = Path("build/intent/$mode-seed$seed$suffix.jsonl").createParentDirectories()
+    val file = Path("build/recognition/$mode-seed$seed$suffix.jsonl").createParentDirectories()
     print(results.report())
     results.writeJsonLines(file)
     println(file.toAbsolutePath())
@@ -38,9 +38,9 @@ fun main(args: Array<String>) {
 
 /** One multimodal call per case, configured as the server is. */
 private fun live(
-    cases: List<IntentCase>,
+    cases: List<RecognitionCase>,
     header: String,
-): List<IntentResult> {
+): List<RecognitionResult> {
     val ai = ApplicationConfig(null).property("ai").getAs<AiProperties>()
     ai.unset(ModelRole.MULTIMODAL)?.let { error("Multimodal role is not configured: set $it") }
     val route = ai.route(ModelRole.MULTIMODAL)
@@ -52,6 +52,6 @@ private fun live(
         }
     println("$header, ${route.provider.name.lowercase()} ${route.model}, ${cases.size} model calls")
     return backend.use {
-        runBlocking { intentRun(cases, recognise = RecognitionService(AiService(ai, mapOf(route.provider to backend)))::recognize) }
+        runBlocking { recognitionRun(cases, recognise = RecognitionService(AiService(ai, mapOf(route.provider to backend)))::recognize) }
     }
 }

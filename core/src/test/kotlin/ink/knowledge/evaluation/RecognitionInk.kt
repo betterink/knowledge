@@ -99,7 +99,7 @@ internal fun inkGroup(
             (samples.maxOf(PenSample::y) + CROP_MARGIN).coerceAtMost(PAGE_HEIGHT) - top,
         )
     val capture = CaptureFrame(region, PIXELS_PER_UNIT, crop(region, strokes, false), crop(region, strokes, true))
-    return InkGroup(groupId, 1, intentCandidates, strokes, capture)
+    return InkGroup(groupId, 1, recognitionCandidates, strokes, capture)
 }
 
 /** PNG of [region]: the strokes, over the page when [printed]. */
@@ -125,7 +125,7 @@ private fun crop(
         if (printed) {
             font = pageFont
             printedLines.forEach { drawString(it.text, it.x.toFloat(), it.baseline.toFloat()) }
-            intentCandidates
+            recognitionCandidates
                 .filter { it.kind == TargetKind.TASK_BOX }
                 .flatMap { it.bounds }
                 .forEach { draw(Rectangle2D.Double(it.x, it.y, it.width, it.height)) }

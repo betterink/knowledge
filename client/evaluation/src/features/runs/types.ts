@@ -1,4 +1,4 @@
-/** One line of an intent trace, as core's evaluation runner writes it. */
+/** One line of an recognition trace, as core's evaluation runner writes it. */
 export interface Scenario {
   requestId: string;
   family: string;
