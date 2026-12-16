@@ -3,9 +3,13 @@ package ink.knowledge.models.conversion
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** A proposal's state after a confirm request. */
+/** A proposal's state after an apply request. */
 @Serializable
 enum class ProposalState {
+    /** Not applied yet; an ambiguous edit awaits a choice. */
+    @SerialName("pending")
+    PENDING,
+
     /** Reserved for asynchronous writes; nothing returns it yet. */
     @SerialName("confirmed")
     CONFIRMED,
@@ -13,7 +17,7 @@ enum class ProposalState {
     @SerialName("applied")
     APPLIED,
 
-    /** A sibling choice of the same result was applied. */
+    /** A sibling choice of the same edit was applied. */
     @SerialName("spent")
     SPENT,
 
@@ -25,11 +29,18 @@ enum class ProposalState {
     SUPERSEDED,
 }
 
-/** Durable receipt of a confirm request. */
+/** One proposal's state in an apply receipt. */
 @Serializable
-data class ProposalConfirmation(
+data class ProposalApplication(
     val proposalId: String,
     val state: ProposalState,
     /** The proposal's strokes when [state] is applied, else empty. */
     val retiredStrokeIds: List<String>,
+)
+
+/** Durable receipt of applying a recognition, an edit or a proposal by ID. */
+@Serializable
+data class ApplicationReceipt(
+    val applicationId: String,
+    val proposals: List<ProposalApplication>,
 )
