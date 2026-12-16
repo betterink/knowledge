@@ -1,0 +1,124 @@
+package ink.knowledge.evaluation
+
+import ink.knowledge.models.ApiJson
+import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.GroupOutcome
+import ink.knowledge.models.conversion.Operation
+import ink.knowledge.models.conversion.RejectionReason
+import ink.knowledge.util.conversion.ink.measureInk
+import ink.knowledge.util.conversion.ink.toPromptText
+import kotlinx.serialization.Serializable
+import java.nio.file.Path
+import kotlin.io.path.writeLines
+
+private const val FAMILY_WIDTH = 26
+private val columns =
+    listOf("cases") + IntentVerdict.entries.map { it.name.lowercase() } + listOf("wrong-target", "coverage", "mean-ms", "max-ms")
+
+/** A row per family and in total, then every case not correct. */
+internal fun List<IntentResult>.report(): String =
+    (
+        listOf("family".row(columns, "dropped")) +
+            groupBy { it.case.family }.map { (family, results) -> results.counted(family) } +
+            counted("total") +
+            filter { it.score.verdict != IntentVerdict.CORRECT }.map { result ->
+                val expected = result.case.expected().joinToString(" or ") { result.case.rendered(it.map(::listOf)) }
+                val actual = result.error ?: result.case.rendered(result.score.actual)
+                "${result.case.request.requestId} ${result.score.verdict} ${result.score.stage ?: "-"} expected $expected actual $actual"
+            }
+    ).joinToString("") { "$it\n" }
+
+/** One JSON line per case in [file]: its input, answer and reading. */
+internal fun List<IntentResult>.writeJsonLines(file: Path) {
+    file.writeLines(
+        map { result ->
+            ApiJson.encodeToString(
+                CaseLine(
+                    result.case.request.requestId,
+                    result.case.family,
+                    result.score.verdict.name,
+                    result.score.wrong?.name,
+                    result.score.stage?.name,
+                    result.latencyMs,
+                    result.case.source,
+                    result.case.request,
+                    measureInk(result.case.groups()).toPromptText(),
+                    result.case.answer,
+                    result.explanation?.edits?.map { edit ->
+                        edit.readings.map { ReadingLine(it.groupId, it.operation, it.strokes.associate { (id, role) -> id to role.name }) }
+                    },
+                    result.dropped.map { DroppedLine(it.edit, it.reading, it.reason.name, it.rejection) },
+                    result.outcomes,
+                    result.error,
+                ),
+            )
+        },
+    )
+}
+
+private fun List<IntentResult>.counted(name: String): String {
+    val drops = flatMap { it.dropped }.groupingBy { it.reason }.eachCount()
+    return name.row(
+        listOf(size) +
+            IntentVerdict.entries.map { verdict -> count { it.score.verdict == verdict } } +
+            listOf(
+                count { it.score.wrong == IntentWrong.TARGET },
+                "${count { it.score.actual.isNotEmpty() } * 100 / size}%",
+                sumOf { it.latencyMs } / size,
+                maxOf { it.latencyMs },
+            ),
+        drops
+            .toSortedMap()
+            .map { (reason, count) -> "$reason=$count" }
+            .joinToString(" ")
+            .ifEmpty { "-" },
+    )
+}
+
+private fun String.row(
+    cells: List<Any>,
+    dropped: String,
+) = padEnd(FAMILY_WIDTH) + cells.zip(columns).joinToString("") { (cell, column) -> " " + "$cell".padStart(column.length) } + "  $dropped"
+
+/** Edits joined by +, the readings of a choice by /. */
+private fun IntentCase.rendered(edits: List<List<IntentEdit>>) =
+    edits
+        .joinToString(" + ") { readings ->
+            readings.joinToString(" / ") { edit ->
+                val target = edit.target?.second?.let { "\"${source.substring(it.start, it.end)}\"@${it.start}" } ?: "?"
+                listOfNotNull(edit.operation, target, edit.text?.let { "\"$it\"" }).joinToString(" ")
+            }
+        }.ifEmpty { "nothing" }
+
+@Serializable
+private data class CaseLine(
+    val requestId: String,
+    val family: String,
+    val verdict: String,
+    val wrong: String?,
+    val stage: String?,
+    val latencyMs: Long,
+    val source: String,
+    val request: ConversionRequest,
+    val measurements: String,
+    val answer: IntentAnswer,
+    val explanation: List<List<ReadingLine>>?,
+    val dropped: List<DroppedLine>,
+    val outcomes: Map<String, GroupOutcome>,
+    val error: String?,
+)
+
+@Serializable
+private data class ReadingLine(
+    val groupId: String,
+    val operation: Operation,
+    val strokes: Map<String, String>,
+)
+
+@Serializable
+private data class DroppedLine(
+    val edit: Int,
+    val reading: Int?,
+    val reason: String,
+    val rejection: RejectionReason?,
+)
