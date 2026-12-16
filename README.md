@@ -85,9 +85,13 @@ The backend runs in Docker Compose and serves a vault folder that the host alrea
 
 1. `cp .env.example .env`
 2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_<ROLE>_MODEL` for `OCR`, `CLASSIFICATION` and `MULTIMODAL`, and optionally `AI_<ROLE>_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses. The backend starts without them, logs which are missing, and AI calls for an unconfigured role fail with 503.
-3. Run `docker compose up -d --build --wait`.
-4. Run `curl -kf https://127.0.0.1:8080/health` as a local check of the self-signed HTTPS endpoint. Use your `PORT` if changed. The response includes `status` and `instance_id`.
-5. For LAN access, set `BIND_ADDRESS=0.0.0.0` and rerun `docker compose up -d`. Every `/v1` route requires a paired device token; only `/health` is open.
+3. Choose the network binding. The default `BIND_ADDRESS=0.0.0.0` publishes HTTPS on **all IPv4 interfaces**, including public interfaces. Restrict access to trusted networks or set `BIND_ADDRESS` to a specific LAN address. Use `127.0.0.1` for local-only operation without discovery. Existing explicit bindings remain in effect.
+4. Run `docker compose up -d --build --wait`.
+5. Run `curl -kf https://127.0.0.1:8080/health` as a local check of the self-signed HTTPS endpoint. Substitute the configured address and port for a specific binding. The response includes `status` and `instance_id`.
+
+On Linux, Compose starts discovery alongside Core. The discovery container uses host networking and advertises `DISPLAY_NAME` (default `Knowledge`) and the published port over mDNS on private IPv4 networks. The name and certificate fingerprint are visible to nearby devices. Every `/v1` route requires a paired device token.
+
+Check `docker compose logs discovery` and run `avahi-browse -r _knowledge._tcp` from another host on the same LAN. Allow multicast UDP 5353 and the published HTTPS port on the trusted network. Discovery checks Core every five seconds and withdraws the record if Core becomes unavailable. Docker Desktop runs containers in a VM, so LAN discovery can differ from native Linux.
 
 Compose keeps the TLS key, certificate and SQLite database in the `backend-identity` volume, which survives `docker compose down`. Keep the same Compose project name across redeployments. Use a separate project name for each deployment on a shared Docker host. The `CONTAINER_USER` must stay consistent so it can read the private keystore.
 
