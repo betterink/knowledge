@@ -20,7 +20,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Bump when the page, a family or its jitter changes. */
-internal const val INTENT_GENERATOR_VERSION = 2
+internal const val RECOGNITION_GENERATOR_VERSION = 2
 
 private const val THROUGH = 0.57
 private const val BETWEEN = 0.75
@@ -110,7 +110,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
                 listOf(
                     explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to ids.flatten().toSet()),
                     explained(
-                        listOf(Change(day.end, day.end, "[^1]"), INTENT_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }),
+                        listOf(Change(day.end, day.end, "[^1]"), RECOGNITION_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }),
                         Footnote(day.id, text) to ids.flatten().toSet(),
                     ),
                 )
@@ -140,7 +140,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
             Scene(listOf(line(target, UNDER))) { (mark) -> listOf(explained(listOf(target.highlighted()), WrapRange(target.id) to mark)) }
         },
         "gap-writing" to {
-            val band = intentCandidates.filter { it.id.startsWith("band") }.take(2).random(this)
+            val band = recognitionCandidates.filter { it.id.startsWith("band") }.take(2).random(this)
             val area = band.bounds.single()
             val text = additions.random(this)
             Scene(listOf(handwriting(text, area.x + nextDouble(0.0, 80.0), area.y + area.height * 0.6 + jitter(4.0)))) { (writing) ->
@@ -267,22 +267,22 @@ private val families: List<Pair<String, Random.() -> Scene>> =
     )
 
 /** [perFamily] cases of every family, reproducible from [seed]. */
-internal fun intentCases(
+internal fun recognitionCases(
     seed: Long,
     perFamily: Int,
-): List<IntentCase> =
+): List<RecognitionCase> =
     Random(seed).let { random ->
         families.flatMap { (family, make) ->
             List(perFamily) { index ->
                 val scene = random.make()
                 val strokes = inked(scene.parts, random.nextLong(600_000), scene.pauses)
                 val groups = scene.groups.mapIndexed { group, parts -> inkGroup("group$group", parts.flatMap(strokes::get)) }
-                IntentCase(
+                RecognitionCase(
                     family,
-                    IntentTag.families.getValue(family),
-                    INTENT_SOURCE,
-                    ConversionRequest("$family-$index", "Intent.md", sha256(INTENT_SOURCE.encodeToByteArray()), groups),
-                    IntentAnswer(scene.acceptable(strokes.map { it.map(Stroke::id).toSet() }), scene.mayAsk),
+                    RecognitionTag.families.getValue(family),
+                    RECOGNITION_SOURCE,
+                    ConversionRequest("$family-$index", "Recognition.md", sha256(RECOGNITION_SOURCE.encodeToByteArray()), groups),
+                    RecognitionAnswer(scene.acceptable(strokes.map { it.map(Stroke::id).toSet() }), scene.mayAsk),
                 )
             }
         }
@@ -291,7 +291,7 @@ internal fun intentCases(
 private val days = listOf(word("Thursday"), word("Monday"), word("Friday"), word("Friday", 1))
 
 private val neighbouringDays = listOf(days[0] to days[1], days[2] to days[3])
-private val taskBox = intentCandidates.single { it.kind == TargetKind.TASK_BOX }
+private val taskBox = recognitionCandidates.single { it.kind == TargetKind.TASK_BOX }
 
 private fun Random.day() = days.random(this)
 
@@ -302,9 +302,9 @@ private fun Random.otherThan(day: TargetCandidate) = (weekdays - day.markdown).r
 private fun word(
     text: String,
     occurrence: Int = 0,
-) = intentCandidates.filter { it.kind == TargetKind.WORD && it.markdown == text }[occurrence]
+) = recognitionCandidates.filter { it.kind == TargetKind.WORD && it.markdown == text }[occurrence]
 
-private fun gapAfter(word: TargetCandidate) = intentCandidates.single { it.kind == TargetKind.GAP && it.start == word.end }.id
+private fun gapAfter(word: TargetCandidate) = recognitionCandidates.single { it.kind == TargetKind.GAP && it.start == word.end }.id
 
 /** A line across [word] with replacement [text] above. */
 private fun Random.replacing(
@@ -318,7 +318,7 @@ private fun Random.replacing(
 }
 
 private fun unresolved(doodle: List<Pair<Double, Double>>) =
-    Scene(listOf(listOf(doodle))) { (strokes) -> listOf(ExpectedExplanation(emptyList(), strokes, INTENT_SOURCE)) }
+    Scene(listOf(listOf(doodle))) { (strokes) -> listOf(ExpectedExplanation(emptyList(), strokes, RECOGNITION_SOURCE)) }
 
 /** [word] replaced by [text] and [other] highlighted. */
 private fun replacedBeside(
@@ -337,7 +337,7 @@ private fun explained(
     edits.map { (operation, strokes) -> ExpectedEdit("group0", operation, strokes) },
     emptySet(),
     changes.sortedByDescending { it.start }.fold(
-        INTENT_SOURCE,
+        RECOGNITION_SOURCE,
     ) { note, change -> note.replaceRange(change.start, change.end, change.text) },
 )
 
@@ -351,7 +351,7 @@ private fun TargetCandidate.followedBy(text: String) = Change(end, end, " $text"
 private fun afterBlock(
     target: TargetCandidate,
     vararg lines: String,
-) = (INTENT_SOURCE.indexOf('\n', target.end) + 1).let { at -> Change(at, at, "\n" + lines.joinToString("") { "$it\n" }) }
+) = (RECOGNITION_SOURCE.indexOf('\n', target.end) + 1).let { at -> Change(at, at, "\n" + lines.joinToString("") { "$it\n" }) }
 
 private fun Random.line(
     word: TargetCandidate,

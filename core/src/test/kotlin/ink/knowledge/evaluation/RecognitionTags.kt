@@ -1,7 +1,7 @@
 package ink.knowledge.evaluation
 
 /** What a family declares; its request cannot show it. */
-internal enum class IntentTag(
+internal enum class RecognitionTag(
     val facet: String,
 ) {
     UNDERLINE("mark"),
@@ -26,7 +26,7 @@ internal enum class IntentTag(
 
     companion object {
         /** Every family's declared tags. */
-        val families: Map<String, Set<IntentTag>> =
+        val families: Map<String, Set<RecognitionTag>> =
             mapOf(
                 "underline-time" to setOf(UNDERLINE, ABOVE),
                 "underline-weekday" to setOf(UNDERLINE, ABOVE),
@@ -61,7 +61,7 @@ internal enum class IntentTag(
 }
 
 /** Declared then derived tags as `facet:value`, sorted. */
-internal fun IntentCase.tags(): List<String> =
+internal fun RecognitionCase.tags(): List<String> =
     (
         declared.map { "${it.facet}:${it.name.lowercase()}" } +
             expected().flatten().map { "operation:${it.operation}" } +

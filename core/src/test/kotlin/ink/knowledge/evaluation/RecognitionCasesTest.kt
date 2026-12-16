@@ -14,15 +14,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-class IntentCasesTest {
-    private val cases = intentCases(7, 2)
+class RecognitionCasesTest {
+    private val cases = recognitionCases(7, 2)
 
-    private fun IntentCase.groups() = request.actions.filterIsInstance<InkGroup>()
+    private fun RecognitionCase.groups() = request.actions.filterIsInstance<InkGroup>()
 
     @Test
     fun casesAreReproducibleFromTheirSeed() {
-        assertEquals(cases, intentCases(7, 2))
-        assertNotEquals(cases.map { it.request.actions }, intentCases(8, 2).map { it.request.actions })
+        assertEquals(cases, recognitionCases(7, 2))
+        assertNotEquals(cases.map { it.request.actions }, recognitionCases(8, 2).map { it.request.actions })
     }
 
     @Test

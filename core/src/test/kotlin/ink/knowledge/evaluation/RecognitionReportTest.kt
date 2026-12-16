@@ -16,16 +16,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class IntentReportTest {
-    private fun run(recogniser: List<IntentCase>.() -> IntentRecogniser) =
-        intentCases(1, 2).let { cases -> runBlocking { intentRun(cases, { 0 }, cases.recogniser()) } }
+class RecognitionReportTest {
+    private fun run(recogniser: List<RecognitionCase>.() -> Recogniser) =
+        recognitionCases(1, 2).let { cases -> runBlocking { recognitionRun(cases, { 0 }, cases.recogniser()) } }
 
     @Test
     fun theReportListsFamiliesThenTheTotalThenTagsThenEveryCaseNotCorrect() {
         val results = run { wrongTarget() }
         val lines = results.report().lines()
         val table = lines.take(30)
-        val incorrect = results.filter { it.score.verdict != IntentVerdict.CORRECT }
+        val incorrect = results.filter { it.score.verdict != RecognitionVerdict.CORRECT }
         assertEquals(results.report(), run { wrongTarget() }.report())
         assertEquals(listOf("family") + results.map { it.case.family }.distinct() + "total", table.map { it.substringBefore(' ') })
         assertEquals(1, table.map { it.substringBeforeLast("  ").length }.toSet().size)
@@ -67,12 +67,12 @@ class IntentReportTest {
     fun jsonLinesHoldOneRepeatableRecordPerCase() {
         val files =
             List(2) {
-                Files.createTempFile("intent", ".jsonl").also { file -> run { unknownId() }.writeJsonLines(file) }.readLines()
+                Files.createTempFile("recognition", ".jsonl").also { file -> run { unknownId() }.writeJsonLines(file) }.readLines()
             }
         assertEquals(files[0], files[1])
         assertEquals(56, files[0].size)
         val line = ApiJson.parseToJsonElement(files[0].first { it.startsWith("""{"requestId":"task-tick-0",""") }).jsonObject
-        val case = intentCases(1, 2).first { it.request.requestId == "task-tick-0" }
+        val case = recognitionCases(1, 2).first { it.request.requestId == "task-tick-0" }
         assertEquals(
             listOf("requestId", "family", "tags", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements") +
                 listOf("answer", "explanation", "dropped", "outcomes", "error"),
@@ -89,7 +89,7 @@ class IntentReportTest {
         assertEquals(case.source, line.getValue("source").jsonPrimitive.content)
         assertEquals(case.request, ApiJson.decodeFromJsonElement<ConversionRequest>(line.getValue("request")))
         assertEquals(measureInk(case.groups()).toPromptText(), line.getValue("measurements").jsonPrimitive.content)
-        assertEquals(case.answer, ApiJson.decodeFromJsonElement<IntentAnswer>(line.getValue("answer")))
+        assertEquals(case.answer, ApiJson.decodeFromJsonElement<RecognitionAnswer>(line.getValue("answer")))
         assertEquals(
             """[[{"groupId":"group0","operation":{"kind":"toggle_task","targetId":"missing"},"strokes":{"s0":"CONTENT"}}]]""",
             line.getValue("explanation").toString(),
