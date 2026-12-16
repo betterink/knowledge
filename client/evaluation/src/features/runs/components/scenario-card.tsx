@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { FC } from "react";
 
 import { InkPage } from "@/src/features/page/components/ink-page";
@@ -7,15 +8,16 @@ import type { Scenario } from "@/src/features/runs/types";
 import { Label } from "@/src/shared/ui";
 
 interface Props {
+  run: string;
   scenario: Scenario;
   index: number;
 }
 
-/** One scenario as its page drawing, family and verdict. */
-export const ScenarioCard: FC<Props> = ({ scenario, index }) => {
+/** One scenario as its page drawing, family and verdict; opens it. */
+export const ScenarioCard: FC<Props> = ({ run, scenario, index }) => {
   const strokes = inkGroups(scenario).flatMap((group) => group.strokes).length;
   return (
-    <article className="card">
+    <Link href={`/${run}/${scenario.requestId}`} className="card">
       <div className="card__media graph h-auto">
         <InkPage scenario={scenario} />
         <Label tone="accent" className="card__index">
@@ -29,6 +31,6 @@ export const ScenarioCard: FC<Props> = ({ scenario, index }) => {
           {strokes} strokes / {scenario.latencyMs} ms
         </Label>
       </div>
-    </article>
+    </Link>
   );
 };

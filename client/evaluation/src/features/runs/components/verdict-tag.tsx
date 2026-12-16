@@ -14,12 +14,17 @@ const MARK: Record<Verdict, string> = {
 
 interface Props {
   verdict: Verdict;
+  /** Only the square, with the name as its tooltip. */
+  bare?: boolean;
 }
 
 /** A verdict as a status square and its name. */
-export const VerdictTag: FC<Props> = ({ verdict }) => (
-  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+export const VerdictTag: FC<Props> = ({ verdict, bare }) => (
+  <span
+    title={verdict.replace("_", " ").toLowerCase()}
+    className="inline-flex items-center gap-2 whitespace-nowrap"
+  >
     <Marker className={MARK[verdict]} />
-    <Label tone="ink">{verdict.replace("_", " ")}</Label>
+    {!bare && <Label tone="ink">{verdict.replace("_", " ")}</Label>}
   </span>
 );

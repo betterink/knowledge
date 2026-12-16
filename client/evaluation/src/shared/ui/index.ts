@@ -9,3 +9,9 @@ export type { NavProps } from './Nav';
 
 export { KeyValue } from './KeyValue';
 export type { KeyValueProps } from './KeyValue';
+
+export { Corners } from './Corners';
+export type { CornersProps } from './Corners';
+
+export { Panel } from './Panel';
+export type { PanelProps } from './Panel';
