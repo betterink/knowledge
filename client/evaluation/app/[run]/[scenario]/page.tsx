@@ -30,7 +30,7 @@ export default async function ScenarioPage(
       footer={`${at + 1} of ${run.scenarios.length}`}
     >
       <ScenarioHotkeys previous={href(at - 1)} next={href(at + 1)} />
-      <ScenarioHeader scenario={scenario} index={at + 1} />
+      <ScenarioHeader run={run.name} scenario={scenario} index={at + 1} />
       <HotStrokes>
         <section className="band grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(280px,5fr)_minmax(0,8fr)]">
           <PayloadPanel scenario={scenario} />

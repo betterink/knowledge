@@ -2,6 +2,7 @@
 export interface Scenario {
   requestId: string;
   family: string;
+  tags: string[];
   verdict: Verdict;
   wrong: "TARGET" | "TEXT" | "OPERATION" | "EXTRA_EDIT" | null;
   stage: "MODEL" | "VERIFICATION" | "ERROR" | null;
