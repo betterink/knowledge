@@ -50,7 +50,7 @@ class DeviceRepository(
         }
 }
 
-private object Devices : Table("devices") {
+internal object Devices : Table("devices") {
     val deviceId = text("device_id")
     val displayName = text("display_name")
     val deviceInfo = text("device_info")

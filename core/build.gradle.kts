@@ -39,6 +39,7 @@ dependencies {
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.exposed:exposed-migration-jdbc:1.6.2")
     ktlintRuleset(project(":lint-rules"))
 }
 
