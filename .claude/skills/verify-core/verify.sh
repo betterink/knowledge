@@ -12,6 +12,7 @@ need_run() { [[ -n "${VERIFY_RUN:-}" && -d "$VERIFY_RUN" ]] || die "set VERIFY_R
 port() { cat "$VERIFY_RUN/port"; }
 pid() { cat "$VERIFY_RUN/pid"; }
 https() { curl --insecure "$@"; }
+authed() { https -H "Authorization: Bearer $(cat "$VERIFY_RUN/token")" "$@"; }
 health_ok() { https -sf "$1/health" | jq -e '.status == "ok" and (.instance_id | test("^[0-9a-f]{64}$"))' > /dev/null; }
 
 write() { mkdir -p "$(dirname "$1")"; printf '%b' "$2" > "$1"; }
@@ -40,6 +41,17 @@ cmd_vault() {
   echo "$v"
 }
 
+# pair <run>: registers a device in the run's database and stores its token.
+pair() {
+  local token now
+  token="$(openssl rand -hex 32)"
+  now="$(($(date +%s) * 1000))"
+  sqlite3 -cmd '.timeout 5000' "$1/instance/identity/knowledge.db" \
+    "INSERT INTO devices (device_id, display_name, device_info, token_hash, paired_at, last_seen)
+     VALUES ('verify-core', 'verify-core', 'verify.sh', x'$(printf %s "$token" | shasum -a 256 | cut -d' ' -f1)', $now, $now)"
+  (umask 077 && echo "$token" > "$1/token")
+}
+
 # launch [vault]: serves vault, or a freshly seeded fixture when none is given.
 cmd_launch() {
   local vault=""
@@ -64,7 +76,7 @@ cmd_launch() {
     nohup "$BIN" > "$run/instance/server.log" 2>&1 &
   echo $! > "$run/pid"
   for _ in $(seq 1 60); do
-    if health_ok "https://127.0.0.1:$p"; then echo "$run"; return; fi
+    if health_ok "https://127.0.0.1:$p"; then pair "$run" || abort "$run" "could not pair a device"; echo "$run"; return; fi
     kill -0 "$(cat "$run/pid")" 2>/dev/null || abort "$run" "server exited"
     sleep 0.5
   done
@@ -85,7 +97,7 @@ cmd_doctor() {
   kill -0 "$(pid)" 2>/dev/null || die "pid $(pid) not running"
   lsof -nP -a -p "$(pid)" -iTCP:"$p" -sTCP:LISTEN > /dev/null || die "port $p not owned by pid $(pid)"
   health_ok "https://127.0.0.1:$p" || die "/health not ok"
-  local name; name="$(https -sf "https://127.0.0.1:$p/v1/workspace" | jq -r .name)"
+  local name; name="$(authed -sf "https://127.0.0.1:$p/v1/workspace" | jq -r .name)"
   [[ "$name" == "$(cat "$VERIFY_RUN/vault")" ]] || die "serving vault '$name', expected '$(cat "$VERIFY_RUN/vault")'"
   echo "ok pid=$(pid) port=$p vault=$name"
 }
@@ -97,7 +109,7 @@ cmd_req() {
   shift 2
   local url="https://127.0.0.1:$(port)$path"
   echo "GET $url${*:+ $*}" > "$dir/$label.request"
-  https -s --path-as-is "$@" -D "$dir/$label.headers" -o "$dir/$label.body" -w '%{http_code}' "$url" > "$dir/$label.status"
+  authed -s --path-as-is "$@" -D "$dir/$label.headers" -o "$dir/$label.body" -w '%{http_code}' "$url" > "$dir/$label.status"
   echo "$(cat "$dir/$label.status") $dir/$label.body"
 }
 
@@ -108,7 +120,7 @@ cmd_stop() {
     for _ in $(seq 1 20); do kill -0 "$(pid)" 2>/dev/null || break; sleep 0.25; done
   fi
   [[ -d "$VERIFY_RUN/instance" ]] && cp "$VERIFY_RUN/instance/server.log" "$VERIFY_RUN/evidence/server.log"
-  rm -rf "$VERIFY_RUN/instance" "$VERIFY_RUN/pid"
+  rm -rf "$VERIFY_RUN/instance" "$VERIFY_RUN/pid" "$VERIFY_RUN/token"
   [[ "$(cat "$VERIFY_RUN/root")" == "$BASE/vaults/"* ]] && rm -rf "$(cat "$VERIFY_RUN/root")"
   echo "stopped; evidence kept at $VERIFY_RUN/evidence"
 }
