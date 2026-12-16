@@ -14,32 +14,32 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class IntentInkTest {
-    private val source = INTENT_SOURCE.encodeToByteArray()
+class RecognitionInkTest {
+    private val source = RECOGNITION_SOURCE.encodeToByteArray()
 
     private fun parts(seed: Long) =
         Random(seed).run { listOf(listOf(path(listOf(300.0 to 98.0, 372.0 to 98.0))), handwriting("Friday?", 300.0, 60.0)) }
 
     @Test
     fun thePageOffersEveryTargetKindWithBoundsInsideThePage() {
-        val words = intentCandidates.filter { it.kind == TargetKind.WORD }.map { it.markdown }
+        val words = recognitionCandidates.filter { it.kind == TargetKind.WORD }.map { it.markdown }
         assertTrue(words.containsAll(listOf("Thursday", "Monday")))
         assertEquals(2, words.count { it == "Friday" })
-        assertEquals(TargetKind.entries.toSet() - TargetKind.RANGE, intentCandidates.map { it.kind }.toSet())
-        assertEquals(listOf("band0", "band1", "band3"), intentCandidates.filter { it.id.startsWith("band") }.map { it.id })
+        assertEquals(TargetKind.entries.toSet() - TargetKind.RANGE, recognitionCandidates.map { it.kind }.toSet())
+        assertEquals(listOf("band0", "band1", "band3"), recognitionCandidates.filter { it.id.startsWith("band") }.map { it.id })
         assertTrue(
-            intentCandidates.flatMap { it.bounds }.all {
+            recognitionCandidates.flatMap { it.bounds }.all {
                 it.x >= 0 && it.y >= 0 && it.width > 0 && it.height > 0 && it.x + it.width <= PAGE_WIDTH && it.y + it.height <= PAGE_HEIGHT
             },
         )
-        val friday = intentCandidates.filter { it.markdown == "Friday" }.map { it.bounds.single() }
+        val friday = recognitionCandidates.filter { it.markdown == "Friday" }.map { it.bounds.single() }
         assertTrue(friday[0].x + friday[0].width < friday[1].x && friday[0].y == friday[1].y)
     }
 
     @Test
     fun aGroupOverThePageIsAValidConversion() {
         val group = inkGroup("group", inked(parts(1), 0).flatten())
-        validateConversion(ConversionRequest("request", "Intent.md", sha256(source), listOf(group))) { source }
+        validateConversion(ConversionRequest("request", "Recognition.md", sha256(source), listOf(group))) { source }
     }
 
     @Test
@@ -58,6 +58,14 @@ class IntentInkTest {
         val times = all.flatMap(Stroke::samples).map { it.elapsedMs }
         assertEquals(5_000, times.first())
         assertTrue(times.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun aPauseDelaysItsPartAndEveryLaterStroke() {
+        val starts = { pauses: List<Long> -> inked(parts(1), 0, pauses).map { part -> part.map { it.samples.first().elapsedMs } } }
+        val (mark, writing) = starts(listOf(0, 30_000))
+        assertEquals(starts(emptyList())[0], mark)
+        assertEquals(starts(emptyList())[1].map { it + 30_000 }, writing)
     }
 
     @Test

@@ -13,15 +13,19 @@ import kotlin.io.path.writeLines
 
 private const val FAMILY_WIDTH = 26
 private val columns =
-    listOf("cases") + IntentVerdict.entries.map { it.name.lowercase() } + listOf("wrong-target", "coverage", "mean-ms", "max-ms")
+    listOf("cases") + RecognitionVerdict.entries.map { it.name.lowercase() } + listOf("wrong-target", "coverage", "mean-ms", "max-ms")
 
-/** A row per family and in total, then every case not correct. */
-internal fun List<IntentResult>.report(): String =
+/** A row per family, in total and per tag, then every case not correct. */
+internal fun List<RecognitionResult>.report(): String =
     (
         listOf("family".row(columns, "dropped")) +
             groupBy { it.case.family }.map { (family, results) -> results.counted(family) } +
             counted("total") +
-            filter { it.score.verdict != IntentVerdict.CORRECT }.map { result ->
+            flatMap { result -> result.case.tags().map { it to result } }
+                .groupBy({ it.first }, { it.second })
+                .toSortedMap()
+                .map { (tag, results) -> results.counted(tag) } +
+            filter { it.score.verdict != RecognitionVerdict.CORRECT }.map { result ->
                 val expected = result.case.expected().joinToString(" or ") { result.case.rendered(it.map(::listOf)) }
                 val actual = result.error ?: result.case.rendered(result.score.actual)
                 "${result.case.request.requestId} ${result.score.verdict} ${result.score.stage ?: "-"} expected $expected actual $actual"
@@ -29,13 +33,14 @@ internal fun List<IntentResult>.report(): String =
     ).joinToString("") { "$it\n" }
 
 /** One JSON line per case in [file]: its input, answer and reading. */
-internal fun List<IntentResult>.writeJsonLines(file: Path) {
+internal fun List<RecognitionResult>.writeJsonLines(file: Path) {
     file.writeLines(
         map { result ->
             ApiJson.encodeToString(
                 CaseLine(
                     result.case.request.requestId,
                     result.case.family,
+                    result.case.tags(),
                     result.score.verdict.name,
                     result.score.wrong?.name,
                     result.score.stage?.name,
@@ -56,13 +61,13 @@ internal fun List<IntentResult>.writeJsonLines(file: Path) {
     )
 }
 
-private fun List<IntentResult>.counted(name: String): String {
+private fun List<RecognitionResult>.counted(name: String): String {
     val drops = flatMap { it.dropped }.groupingBy { it.reason }.eachCount()
     return name.row(
         listOf(size) +
-            IntentVerdict.entries.map { verdict -> count { it.score.verdict == verdict } } +
+            RecognitionVerdict.entries.map { verdict -> count { it.score.verdict == verdict } } +
             listOf(
-                count { it.score.wrong == IntentWrong.TARGET },
+                count { it.score.wrong == RecognitionWrong.TARGET },
                 "${count { it.score.actual.isNotEmpty() } * 100 / size}%",
                 sumOf { it.latencyMs } / size,
                 maxOf { it.latencyMs },
@@ -81,7 +86,7 @@ private fun String.row(
 ) = padEnd(FAMILY_WIDTH) + cells.zip(columns).joinToString("") { (cell, column) -> " " + "$cell".padStart(column.length) } + "  $dropped"
 
 /** Edits joined by +, the readings of a choice by /. */
-private fun IntentCase.rendered(edits: List<List<IntentEdit>>) =
+private fun RecognitionCase.rendered(edits: List<List<RecognitionEdit>>) =
     edits
         .joinToString(" + ") { readings ->
             readings.joinToString(" / ") { edit ->
@@ -94,6 +99,7 @@ private fun IntentCase.rendered(edits: List<List<IntentEdit>>) =
 private data class CaseLine(
     val requestId: String,
     val family: String,
+    val tags: List<String>,
     val verdict: String,
     val wrong: String?,
     val stage: String?,
@@ -101,7 +107,7 @@ private data class CaseLine(
     val source: String,
     val request: ConversionRequest,
     val measurements: String,
-    val answer: IntentAnswer,
+    val answer: RecognitionAnswer,
     val explanation: List<List<ReadingLine>>?,
     val dropped: List<DroppedLine>,
     val outcomes: Map<String, GroupOutcome>,

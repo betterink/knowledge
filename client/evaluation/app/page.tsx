@@ -1,7 +1,12 @@
+import { redirect } from "next/navigation";
+
+import { listRuns } from "@/src/features/runs";
 import { AppShell, SidebarPanel } from "@/src/features/shell";
 import { Label } from "@/src/shared/ui";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const [first] = await listRuns();
+  if (first) redirect(`/${first}`);
   return (
     <AppShell
       sidebar={
@@ -14,7 +19,7 @@ export default function HomePage() {
         <Label tone="accent">Runs</Label>
         <h1 className="display display--heading">No evaluation runs yet</h1>
         <p className="body">
-          Run <code>just evaluate-intent</code> from the repository root, then
+          Run <code>just evaluate-recognition</code> from the repository root, then
           reload.
         </p>
       </section>

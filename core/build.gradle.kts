@@ -50,11 +50,11 @@ tasks.register<JavaExec>("generateClientModels") {
     args(clientModels.asFile.path)
 }
 
-tasks.register<JavaExec>("evaluateIntent") {
+tasks.register<JavaExec>("evaluateRecognition") {
     group = "verification"
-    description = "Scores a recogniser on generated intent cases; pass --args=\"<mode> <seed> <perFamily>\"."
+    description = "Scores a recogniser on generated recognition cases; pass --args=\"<mode> <seed> <perFamily> <tags>\"."
     classpath = sourceSets.test.get().runtimeClasspath
-    mainClass.set("ink.knowledge.evaluation.IntentEvaluationKt")
+    mainClass.set("ink.knowledge.evaluation.RecognitionEvaluationKt")
     jvmArgs("-Djava.awt.headless=true")
 }
 

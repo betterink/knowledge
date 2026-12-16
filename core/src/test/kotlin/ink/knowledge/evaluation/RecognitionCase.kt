@@ -5,16 +5,17 @@ import ink.knowledge.models.conversion.Operation
 import kotlinx.serialization.Serializable
 
 /** A labelled request over the note [source]. */
-internal data class IntentCase(
+internal data class RecognitionCase(
     val family: String,
+    val declared: Set<RecognitionTag>,
     val source: String,
     val request: ConversionRequest,
-    val answer: IntentAnswer,
+    val answer: RecognitionAnswer,
 )
 
 /** Any [acceptable] recognition is correct; [mayAsk] accepts a choice. */
 @Serializable
-internal data class IntentAnswer(
+internal data class RecognitionAnswer(
     val acceptable: List<ExpectedExplanation>,
     val mayAsk: Boolean,
 )

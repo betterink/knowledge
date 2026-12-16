@@ -16,26 +16,26 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
 /** The first acceptable recognition, one reading per edit. */
-internal fun List<IntentCase>.labelled() = scripted { case -> case.edits().map { listOf(it) } }
+internal fun List<RecognitionCase>.labelled() = scripted { case -> case.edits().map { listOf(it) } }
 
 /** Every edit as a choice with its moved reading. */
-internal fun List<IntentCase>.asking() = scripted { case -> case.edits().map { listOfNotNull(it, it.moved(case)) } }
+internal fun List<RecognitionCase>.asking() = scripted { case -> case.edits().map { listOfNotNull(it, it.moved(case)) } }
 
 /** Every edit moved to another candidate of its kind. */
-internal fun List<IntentCase>.wrongTarget() = scripted { case -> case.edits().map { listOf(it.moved(case) ?: it) } }
+internal fun List<RecognitionCase>.wrongTarget() = scripted { case -> case.edits().map { listOf(it.moved(case) ?: it) } }
 
 /** Every edit on a candidate ID nobody offered. */
-internal fun List<IntentCase>.unknownId() =
+internal fun List<RecognitionCase>.unknownId() =
     scripted { case ->
         case.edits().map { listOf(it.copy(operation = it.operation.on("missing"))) }
     }
 
-internal val silent: IntentRecogniser = { _, _ -> Recognition(emptyList()) }
+internal val silent: Recogniser = { _, _ -> Recognition(emptyList()) }
 
-internal val failing: IntentRecogniser = { _, _ -> error("scripted failure") }
+internal val failing: Recogniser = { _, _ -> error("scripted failure") }
 
 /** Answers each case, found by its ink, from [readings]. */
-private fun List<IntentCase>.scripted(readings: (IntentCase) -> List<List<ExpectedEdit>>): IntentRecogniser =
+private fun List<RecognitionCase>.scripted(readings: (RecognitionCase) -> List<List<ExpectedEdit>>): Recogniser =
     associateBy { it.groups() }.let { cases ->
         { groups, _ ->
             Recognition(
@@ -48,17 +48,18 @@ private fun List<IntentCase>.scripted(readings: (IntentCase) -> List<List<Expect
         }
     }
 
-private fun IntentCase.edits() =
+private fun RecognitionCase.edits() =
     answer.acceptable
         .first()
         .edits
 
-/** This edit on the next same-kind candidate that compiles. */
-private fun ExpectedEdit.moved(case: IntentCase): ExpectedEdit? {
+/** This edit on the next free same-kind candidate that compiles. */
+private fun ExpectedEdit.moved(case: RecognitionCase): ExpectedEdit? {
     val candidates = case.groups().first { it.groupId == groupId }.candidates
     val at = candidates.indexOfFirst { it.id == operation.targetId }
+    val taken = case.edits().map { it.operation.targetId }
     return (candidates.drop(at + 1) + candidates.take(at))
-        .filter { it.kind == candidates[at].kind }
+        .filter { it.kind == candidates[at].kind && it.id !in taken }
         .sortedByDescending { it.markdown == candidates[at].markdown }
         .map { copy(operation = operation.on(it.id)) }
         .firstOrNull { it.operation.compile(candidates, strokeIds.toList(), "", case.source, case.request) is Proposal }
