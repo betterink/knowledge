@@ -6,3 +6,6 @@ export type { MarkerProps } from './Marker';
 
 export { Nav } from './Nav';
 export type { NavProps } from './Nav';
+
+export { KeyValue } from './KeyValue';
+export type { KeyValueProps } from './KeyValue';
