@@ -90,6 +90,8 @@ bool read(Reader &, const QJsonValue &, Rejected &);
 bool read(Reader &, const QJsonValue &, RejectionReason &);
 bool read(Reader &, const QJsonValue &, Superseded &);
 bool read(Reader &, const QJsonValue &, Unresolved &);
+bool read(Reader &, const QJsonValue &, ProposalConfirmation &);
+bool read(Reader &, const QJsonValue &, ProposalState &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
 bool read(Reader &, const QJsonValue &, Dataview &);
@@ -494,6 +496,25 @@ bool read(Reader &r, const QJsonValue &json, Unresolved &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
     return field(r, object, "strokeIds", out.strokeIds);
+}
+
+bool read(Reader &r, const QJsonValue &json, ProposalConfirmation &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "proposalId", out.proposalId)
+        && field(r, object, "state", out.state)
+        && field(r, object, "retiredStrokeIds", out.retiredStrokeIds);
+}
+
+bool read(Reader &r, const QJsonValue &json, ProposalState &out) {
+    static const std::map<QString, ProposalState> values{
+        {"confirmed", ProposalState::confirmed},
+        {"applied", ProposalState::applied},
+        {"spent", ProposalState::spent},
+        {"stale", ProposalState::stale},
+        {"superseded", ProposalState::superseded},
+    };
+    return lookup(r, json, values, out);
 }
 
 bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
@@ -910,6 +931,7 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
 }
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
+template std::optional<ProposalConfirmation> parse<ProposalConfirmation>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
