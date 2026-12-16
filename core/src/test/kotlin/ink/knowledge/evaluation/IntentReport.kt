@@ -15,12 +15,16 @@ private const val FAMILY_WIDTH = 26
 private val columns =
     listOf("cases") + IntentVerdict.entries.map { it.name.lowercase() } + listOf("wrong-target", "coverage", "mean-ms", "max-ms")
 
-/** A row per family and in total, then every case not correct. */
+/** A row per family, in total and per tag, then every case not correct. */
 internal fun List<IntentResult>.report(): String =
     (
         listOf("family".row(columns, "dropped")) +
             groupBy { it.case.family }.map { (family, results) -> results.counted(family) } +
             counted("total") +
+            flatMap { result -> result.case.tags().map { it to result } }
+                .groupBy({ it.first }, { it.second })
+                .toSortedMap()
+                .map { (tag, results) -> results.counted(tag) } +
             filter { it.score.verdict != IntentVerdict.CORRECT }.map { result ->
                 val expected = result.case.expected().joinToString(" or ") { result.case.rendered(it.map(::listOf)) }
                 val actual = result.error ?: result.case.rendered(result.score.actual)
@@ -36,6 +40,7 @@ internal fun List<IntentResult>.writeJsonLines(file: Path) {
                 CaseLine(
                     result.case.request.requestId,
                     result.case.family,
+                    result.case.tags(),
                     result.score.verdict.name,
                     result.score.wrong?.name,
                     result.score.stage?.name,
@@ -94,6 +99,7 @@ private fun IntentCase.rendered(edits: List<List<IntentEdit>>) =
 private data class CaseLine(
     val requestId: String,
     val family: String,
+    val tags: List<String>,
     val verdict: String,
     val wrong: String?,
     val stage: String?,

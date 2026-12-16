@@ -14,18 +14,23 @@ import kotlinx.coroutines.runBlocking
 import kotlin.io.path.Path
 import kotlin.io.path.createParentDirectories
 
-/** Scores `scripted` or `live` recognition: `<mode> <seed> <perFamily>`. */
+/** Scores `scripted` or `live` recognition: `<mode> <seed> <perFamily> <tags>`. */
 fun main(args: Array<String>) {
     val (mode, seed, perFamily) = args
-    val cases = intentCases(seed.toLong(), perFamily.toInt())
-    val header = "Intent generator $INTENT_GENERATOR_VERSION, seed $seed, $perFamily per family, ${cases.size} cases"
+    val tags = args.drop(3)
+    val cases = intentCases(seed.toLong(), perFamily.toInt()).filter { it.tags().containsAll(tags) }
+    check(cases.isNotEmpty()) { "No case has every tag of $tags" }
+    val header =
+        "Intent generator $INTENT_GENERATOR_VERSION, seed $seed, $perFamily per family, ${cases.size} cases" +
+            tags.joinToString("") { ", $it" }
     val results =
         when (mode) {
             "scripted" -> runBlocking { intentRun(cases.also { println(header) }, recognise = cases.labelled()) }
             "live" -> live(cases, header)
             else -> error("Mode must be scripted or live, not $mode")
         }
-    val file = Path("build/intent/$mode-seed$seed.jsonl").createParentDirectories()
+    val suffix = tags.joinToString("") { "-${it.replace(':', '-')}" }
+    val file = Path("build/intent/$mode-seed$seed$suffix.jsonl").createParentDirectories()
     print(results.report())
     results.writeJsonLines(file)
     println(file.toAbsolutePath())

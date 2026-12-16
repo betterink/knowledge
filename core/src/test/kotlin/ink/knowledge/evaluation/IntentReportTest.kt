@@ -21,7 +21,7 @@ class IntentReportTest {
         intentCases(1, 2).let { cases -> runBlocking { intentRun(cases, { 0 }, cases.recogniser()) } }
 
     @Test
-    fun theReportListsFamiliesInGenerationOrderThenTheTotalThenEveryCaseNotCorrect() {
+    fun theReportListsFamiliesThenTheTotalThenTagsThenEveryCaseNotCorrect() {
         val results = run { wrongTarget() }
         val lines = results.report().lines()
         val table = lines.take(30)
@@ -41,7 +41,9 @@ class IntentReportTest {
             "repeated-word-0 WRONG MODEL expected replace_range \"Friday\"@51 \"Sunday\" actual replace_range \"Friday\"@36 \"Sunday\"",
             lines.first { it.startsWith("repeated-word-0 ") },
         )
-        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(30).dropLast(1).map { it.substringBefore(' ') })
+        val tags = results.flatMap { it.case.tags() }.distinct().sorted()
+        assertEquals(tags, lines.subList(30, 30 + tags.size).map { it.substringBefore(' ') })
+        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(30 + tags.size).dropLast(1).map { it.substringBefore(' ') })
     }
 
     @Test
@@ -72,9 +74,13 @@ class IntentReportTest {
         val line = ApiJson.parseToJsonElement(files[0].first { it.startsWith("""{"requestId":"task-tick-0",""") }).jsonObject
         val case = intentCases(1, 2).first { it.request.requestId == "task-tick-0" }
         assertEquals(
-            listOf("requestId", "family", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements", "answer") +
-                listOf("explanation", "dropped", "outcomes", "error"),
+            listOf("requestId", "family", "tags", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements") +
+                listOf("answer", "explanation", "dropped", "outcomes", "error"),
             line.keys.toList(),
+        )
+        assertEquals(
+            """["edits:one","groups:one","intent:clear","mark:tick","operation:toggle_task"]""",
+            line.getValue("tags").toString(),
         )
         assertEquals(
             """{"requestId":"task-tick-0","family":"task-tick","verdict":"INCOMPLETE","wrong":null,"stage":"MODEL","latencyMs":0}""",
