@@ -6,6 +6,7 @@ import ink.knowledge.models.conversion.Route
 import ink.knowledge.models.conversion.Routed
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.ink.Stroke
+import ink.knowledge.util.conversion.proposal.compile
 
 /** Compiles the first answer from these routes, in order, over [source]. */
 internal suspend fun List<Route>.interpret(

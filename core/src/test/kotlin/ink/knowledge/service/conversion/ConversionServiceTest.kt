@@ -29,7 +29,7 @@ import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.service.vault.FileService
-import ink.knowledge.util.conversion.applySplices
+import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.conversion.ruleRoute
 import ink.knowledge.util.execute
 import ink.knowledge.util.factory.VaultFactory

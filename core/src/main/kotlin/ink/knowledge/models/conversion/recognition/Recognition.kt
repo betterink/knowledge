@@ -1,12 +1,16 @@
-package ink.knowledge.models.conversion
+package ink.knowledge.models.conversion.recognition
+
+import ink.knowledge.models.conversion.GroupOutcome
+import ink.knowledge.models.conversion.Operation
+import ink.knowledge.models.conversion.RejectionReason
 
 /** A joint reading of every ink group in one request. */
-internal data class Explanation(
-    val edits: List<ExplainedEdit>,
+internal data class Recognition(
+    val edits: List<RecognizedEdit>,
 )
 
 /** One intended edit; several readings are alternatives. */
-internal data class ExplainedEdit(
+internal data class RecognizedEdit(
     val readings: List<Reading>,
 )
 

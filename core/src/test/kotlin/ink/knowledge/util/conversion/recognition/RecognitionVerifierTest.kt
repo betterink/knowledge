@@ -1,26 +1,26 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.recognition
 
 import ink.knowledge.models.conversion.AddComment
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
-import ink.knowledge.models.conversion.DropReason
-import ink.knowledge.models.conversion.Dropped
 import ink.knowledge.models.conversion.Explained
-import ink.knowledge.models.conversion.ExplainedEdit
-import ink.knowledge.models.conversion.Explanation
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.InsertText
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Proposal
-import ink.knowledge.models.conversion.Reading
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.ReplaceRange
-import ink.knowledge.models.conversion.StrokeRole
-import ink.knowledge.models.conversion.StrokeUse
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.conversion.WrapRange
+import ink.knowledge.models.conversion.recognition.DropReason
+import ink.knowledge.models.conversion.recognition.Dropped
+import ink.knowledge.models.conversion.recognition.Reading
+import ink.knowledge.models.conversion.recognition.Recognition
+import ink.knowledge.models.conversion.recognition.RecognizedEdit
+import ink.knowledge.models.conversion.recognition.StrokeRole
+import ink.knowledge.models.conversion.recognition.StrokeUse
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PenSample
@@ -28,11 +28,13 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.proposal.proposalId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-class ExplanationVerifierTest {
+class RecognitionVerifierTest {
     private val note = "Review Thursday, ship Monday."
     private val request = ConversionRequest("request", "Note.md", "base", emptyList())
     private val candidates =
@@ -126,7 +128,7 @@ class ExplanationVerifierTest {
                 edit(InsertText("monday", "Friday").by("s1"), replace.by("s1")),
                 edit(highlight.by("s1" to StrokeRole.MARK)),
                 edit(DeleteRange("tail").by("s2" to StrokeRole.MARK)),
-                ExplainedEdit(emptyList()),
+                RecognizedEdit(emptyList()),
             )
         assertEquals(
             listOf(
@@ -188,10 +190,10 @@ class ExplanationVerifierTest {
 
     private fun verify(
         groups: List<InkGroup>,
-        vararg edits: ExplainedEdit,
-    ) = Explanation(edits.toList()).outcomes(groups, note, request)
+        vararg edits: RecognizedEdit,
+    ) = Recognition(edits.toList()).outcomes(groups, note, request)
 
-    private fun edit(vararg readings: Reading) = ExplainedEdit(readings.toList())
+    private fun edit(vararg readings: Reading) = RecognizedEdit(readings.toList())
 
     private fun Operation.by(vararg strokes: Pair<String, StrokeRole>) =
         Reading("a", this, strokes.map { (id, role) -> StrokeUse(id, role) })

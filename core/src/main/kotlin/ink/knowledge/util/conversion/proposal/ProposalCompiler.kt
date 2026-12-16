@@ -1,4 +1,4 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.proposal
 
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.AddComment
@@ -26,6 +26,14 @@ import ink.knowledge.models.conversion.WrapRange
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.markdown.SourceBlocks
+import ink.knowledge.util.conversion.markdown.SourceLines
+import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.markdown.cleanDelete
+import ink.knowledge.util.conversion.markdown.isWordAt
+import ink.knowledge.util.conversion.markdown.isWordBefore
+import ink.knowledge.util.conversion.markdown.previewHunks
+import ink.knowledge.util.conversion.markdown.snap
 import ink.knowledge.util.hash.sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
