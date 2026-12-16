@@ -16,7 +16,6 @@ import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
-import ink.knowledge.models.conversion.Explained
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
@@ -25,9 +24,10 @@ import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
-import ink.knowledge.models.conversion.ProposalConfirmation
+import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.Splice
@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
+import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -217,7 +218,6 @@ class ConversionServiceTest {
         assertEquals(listOf("s1"), proposal.strokeIds)
         assertFalse(runBlocking { service.recognizeNext() })
         assertEquals(service.status(job.jobId), restarted().status(job.jobId))
-        assertEquals("joint", stored(job.jobId, "route"))
     }
 
     @Test
@@ -225,7 +225,7 @@ class ConversionServiceTest {
         val job = service.submit(request)
         assertTrue(runBlocking { service.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("stroke"))), service.status(job.jobId).outcomes())
-        assertEquals("joint", stored(job.jobId, "route"))
+        assertFailsWith<SQLException> { stored(job.jobId, "route") }
     }
 
     @Test
@@ -268,7 +268,7 @@ class ConversionServiceTest {
         val job = service.submit(tickRequest)
         assertTrue(runBlocking { service.recognizeNext() })
         val proposal = service.status(job.jobId).proposal()
-        assertEquals(ProposalConfirmation(proposal.proposalId, ProposalState.APPLIED, listOf("s1")), service.confirm(proposal.proposalId))
+        assertEquals(ProposalApplication(proposal.proposalId, ProposalState.APPLIED, listOf("s1")), service.confirm(proposal.proposalId))
         assertEquals("- [x] Buy milk\n", Files.readString(applied.resolve("Todo.md")))
         assertEquals(todo, Files.readString(root.resolve("Todo.md")))
     }
@@ -298,7 +298,6 @@ class ConversionServiceTest {
         assertTrue(runBlocking { failing.recognizeNext() })
         assertTrue(runBlocking { failing.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("stroke"))), failing.status(broken.jobId).outcomes())
-        assertEquals(null, stored(broken.jobId, "route"))
         failing.status(ticked.jobId).proposal()
     }
 
@@ -358,7 +357,7 @@ class ConversionServiceTest {
             assertFalse(counting.recognizeNext())
             assertEquals(listOf(listOf("tick", "ink")), calls)
             val (ticked, untouched) = counting.status(job.jobId).outcomes()
-            assertIs<Proposal>(assertIs<Explained>(ticked).edits.single())
+            assertIs<Proposal>(assertIs<Recognised>(ticked).edits.single())
             assertEquals(Unresolved(listOf("stroke")), untouched)
             assertEquals(listOf("tick", "ink"), withTimeout(5.seconds) { completions.await() }.map { it.groupId })
         }
@@ -373,7 +372,7 @@ class ConversionServiceTest {
         assertTrue(runBlocking { joining.recognizeNext() })
         val (merged, carried) = joining.status(job.jobId).outcomes()
         assertEquals(Merged("mark"), merged)
-        val proposal = assertIs<Proposal>(assertIs<Explained>(carried).edits.single())
+        val proposal = assertIs<Proposal>(assertIs<Recognised>(carried).edits.single())
         assertEquals("Ship **Monday**, review Friday.\n", applySplices(week, proposal.splices))
         assertEquals(listOf("stroke", "late"), proposal.strokeIds)
     }
@@ -406,7 +405,7 @@ class ConversionServiceTest {
     fun confirmedCheckboxTogglesOnlyTheAppliedCopy() {
         val proposal = proposalOf(service.submit(toggleShip()))
         val receipt = service.confirm(proposal.proposalId)
-        assertEquals(ProposalConfirmation(proposal.proposalId, ProposalState.APPLIED, proposal.strokeIds), receipt)
+        assertEquals(ProposalApplication(proposal.proposalId, ProposalState.APPLIED, proposal.strokeIds), receipt)
         assertEquals(shipped, appliedTasks())
         assertEquals(tasks, files.read("Tasks.md").decodeToString())
     }
@@ -431,7 +430,7 @@ class ConversionServiceTest {
     fun changedSourceIsStaleAndWritesNothing() {
         val proposal = proposalOf(service.submit(toggleShip()))
         Files.writeString(root.resolve("Tasks.md"), tasks + "- [ ] deploy\n")
-        assertEquals(ProposalConfirmation(proposal.proposalId, ProposalState.STALE, emptyList()), service.confirm(proposal.proposalId))
+        assertEquals(ProposalApplication(proposal.proposalId, ProposalState.STALE, emptyList()), service.confirm(proposal.proposalId))
         Files.writeString(root.resolve("Tasks.md"), tasks)
         assertEquals(ProposalState.STALE, service.confirm(proposal.proposalId).state)
         assertFalse(Files.exists(applied.resolve("Tasks.md")))
@@ -440,8 +439,8 @@ class ConversionServiceTest {
     @Test
     fun confirmingAnotherChoiceAfterOneAppliedSpendsIt() {
         val (ship, test) = ambiguousChoices()
-        assertEquals(ProposalConfirmation(ship.proposalId, ProposalState.APPLIED, listOf("ship-stroke")), service.confirm(ship.proposalId))
-        assertEquals(ProposalConfirmation(test.proposalId, ProposalState.SPENT, emptyList()), service.confirm(test.proposalId))
+        assertEquals(ProposalApplication(ship.proposalId, ProposalState.APPLIED, listOf("ship-stroke")), service.confirm(ship.proposalId))
+        assertEquals(ProposalApplication(test.proposalId, ProposalState.SPENT, emptyList()), service.confirm(test.proposalId))
         assertEquals(shipped, appliedTasks())
     }
 
@@ -465,7 +464,7 @@ class ConversionServiceTest {
         val (ship, test) = ambiguousChoices()
         Files.writeString(applied.resolve("Tasks.md"), shipped)
         assertEquals(ProposalState.SPENT, service.confirm(test.proposalId).state)
-        assertEquals(ProposalConfirmation(ship.proposalId, ProposalState.APPLIED, listOf("ship-stroke")), service.confirm(ship.proposalId))
+        assertEquals(ProposalApplication(ship.proposalId, ProposalState.APPLIED, listOf("ship-stroke")), service.confirm(ship.proposalId))
         assertEquals(shipped, appliedTasks())
     }
 
@@ -473,7 +472,7 @@ class ConversionServiceTest {
     fun supersededProposalWritesNothing() {
         val original = proposalOf(service.submit(toggleShip()))
         service.submit(toggleShip(requestId = "newer", revision = 2))
-        assertEquals(ProposalConfirmation(original.proposalId, ProposalState.SUPERSEDED, emptyList()), service.confirm(original.proposalId))
+        assertEquals(ProposalApplication(original.proposalId, ProposalState.SUPERSEDED, emptyList()), service.confirm(original.proposalId))
         assertFalse(Files.exists(applied.resolve("Tasks.md")))
     }
 
@@ -525,7 +524,7 @@ class ConversionServiceTest {
             insert(
                 "ambiguous",
                 ConversionRequest("ambiguous", "Tasks.md", base, listOf(group.copy(groupId = "pick"))),
-                listOf(Ambiguous(listOf(Choice("ship", choices.first), Choice("test", choices.second)))),
+                listOf(Ambiguous("pick", listOf(Choice("ship", choices.first), Choice("test", choices.second)))),
                 tasks,
             )
         }
@@ -559,7 +558,7 @@ class ConversionServiceTest {
                     AiProperties.OpenRouter("", ""),
                     AiProperties.Anthropic("", "key"),
                     AiProperties.SelfHosted("", ""),
-                    AiProperties.Roles(route, route, route),
+                    AiProperties.Roles(route),
                 )
             ConversionService(
                 files,
@@ -594,5 +593,5 @@ class ConversionServiceTest {
 
     private fun ConversionJob.outcomes() = groups.map { it.outcome }
 
-    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Explained>(outcomes().single()).edits.single())
+    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Recognised>(outcomes().single()).edits.single())
 }

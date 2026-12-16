@@ -13,7 +13,7 @@ val GroupOutcome.proposals: List<Proposal>
         when (this) {
             is Proposal -> listOf(this)
             is Ambiguous -> choices.map(Choice::proposal)
-            is Explained -> edits.flatMap(ReviewableEdit::proposals)
+            is Recognised -> edits.flatMap(ReviewableEdit::proposals)
             Queued, Superseded, is Rejected, is Unresolved, is Merged -> emptyList()
         }
 
@@ -39,6 +39,7 @@ data object Superseded : GroupOutcome
 @Serializable
 @SerialName("ambiguous")
 data class Ambiguous(
+    val editId: String,
     val choices: List<Choice>,
 ) : GroupOutcome,
     ReviewableEdit
@@ -74,8 +75,9 @@ data class Unresolved(
 ) : GroupOutcome
 
 @Serializable
-@SerialName("explained")
-data class Explained(
+@SerialName("recognised")
+data class Recognised(
+    val recognitionId: String,
     val edits: List<ReviewableEdit>,
     val unresolvedStrokeIds: List<String>,
 ) : GroupOutcome

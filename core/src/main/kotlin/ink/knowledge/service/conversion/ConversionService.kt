@@ -11,7 +11,7 @@ import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Proposal
-import ink.knowledge.models.conversion.ProposalConfirmation
+import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Superseded
@@ -93,7 +93,7 @@ class ConversionService(
             repository.transaction {
                 groups.filter { (position, group) ->
                     val outcome = outcomes?.getValue(group.groupId) ?: Unresolved(group.strokes.map(Stroke::id))
-                    record(next.jobId, position, outcome, "joint".takeIf { outcomes != null })
+                    record(next.jobId, position, outcome)
                 }
             }
         }.forEach { (_, group) -> completed.tryEmit(GroupCompletion(next.jobId, group.groupId, group.revision)) }
@@ -127,14 +127,14 @@ class ConversionService(
         }
 
     /** Applies at most once; takes the note lock before [lock]. */
-    fun confirm(proposalId: String): ProposalConfirmation =
+    fun confirm(proposalId: String): ProposalApplication =
         synchronized(noteLocks.computeIfAbsent(stored(proposalId).notePath) { Any() }) {
             val stored = stored(proposalId)
             val proposal =
                 stored.group.outcome.proposals
                     .single { it.proposalId == proposalId }
             val state = stored.confirmation?.stateOf(proposalId) ?: stored.settle(proposal)
-            ProposalConfirmation(proposalId, state, proposal.strokeIds.takeIf { state == ProposalState.APPLIED }.orEmpty())
+            ProposalApplication(proposalId, state, proposal.strokeIds.takeIf { state == ProposalState.APPLIED }.orEmpty())
         }
 
     private fun stored(proposalId: String): StoredProposal =

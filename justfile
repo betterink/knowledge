@@ -53,7 +53,7 @@ demo vault="":
     vault={{quote(vault)}}
     if [ -f .env ]; then
         [ -n "$vault" ] || vault="$(env_value VAULT_PATH)"
-        for key in AI_{OCR,CLASSIFICATION,MULTIMODAL}_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY SELF_HOSTED_BASE_URL SELF_HOSTED_API_KEY; do
+        for key in AI_MULTIMODAL_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY SELF_HOSTED_BASE_URL SELF_HOSTED_API_KEY; do
             value="$(env_value "$key")"
             [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
         done

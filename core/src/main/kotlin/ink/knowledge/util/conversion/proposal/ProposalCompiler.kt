@@ -116,6 +116,21 @@ internal fun proposalId(
     choice: Int,
 ): String = sha256(Json.encodeToString(listOf(requestId, groupId, "$revision", "$choice")).encodeToByteArray())
 
+/** Identifies a group revision's recognition as a whole. */
+internal fun recognitionId(
+    requestId: String,
+    groupId: String,
+    revision: Long,
+): String = sha256(Json.encodeToString(listOf(requestId, groupId, "$revision")).encodeToByteArray())
+
+/** Identifies one edit of a group revision's recognition. */
+internal fun editId(
+    requestId: String,
+    groupId: String,
+    revision: Long,
+    edit: Int,
+): String = sha256(Json.encodeToString(listOf(requestId, groupId, "$revision", "edit", "$edit")).encodeToByteArray())
+
 private class Rejection(
     val reason: RejectionReason,
 ) : Exception()

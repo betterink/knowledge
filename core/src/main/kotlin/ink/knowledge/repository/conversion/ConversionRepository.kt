@@ -47,7 +47,6 @@ class ConversionRepository(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-            route: String?,
         ): Boolean
 
         fun proposal(proposalId: String): StoredProposal?
@@ -133,16 +132,14 @@ class ConversionRepository(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-            route: String?,
         ): Boolean =
             connection
                 .execute(
                     """
-                UPDATE conversion_groups AS queued SET outcome = ?, route = ?
+                UPDATE conversion_groups AS queued SET outcome = ?
                 WHERE job_id = ? AND position = ? AND outcome = ? AND revision = ($LATEST_REVISION)
                 """,
                     ApiJson.encodeToString<GroupOutcome>(outcome),
-                    route,
                     jobId,
                     position,
                     QUEUED,
