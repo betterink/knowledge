@@ -7,6 +7,8 @@ BIN="$CORE/build/install/knowledge-backend/bin/knowledge-backend"
 TMP="${TMPDIR:-/tmp}"
 BASE="${TMP%/}/verify-core"
 
+API_KEYS=(OPENROUTER_API_KEY ANTHROPIC_API_KEY SELF_HOSTED_API_KEY)
+
 die() { echo "error: $*" >&2; exit 1; }
 need_run() { [[ -n "${VERIFY_RUN:-}" && -d "$VERIFY_RUN" ]] || die "set VERIFY_RUN to the dir printed by launch"; }
 port() { cat "$VERIFY_RUN/port"; }
@@ -41,6 +43,17 @@ cmd_vault() {
   echo "$v"
 }
 
+# keychain: exports each API key the caller left unset from the macOS keychain (service knowledge-dev).
+keychain() {
+  command -v security > /dev/null || return 0
+  local name value
+  for name in "${API_KEYS[@]}"; do
+    [[ -z "${!name:-}" ]] || continue
+    value="$(security find-generic-password -s knowledge-dev -a "$name" -w 2> /dev/null)" || continue
+    export "$name=$value"
+  done
+}
+
 # pair <run>: registers a device in the run's database and stores its token.
 pair() {
   local token now
@@ -72,6 +85,7 @@ cmd_launch() {
   echo "$p" > "$run/port"
   basename "$vault" > "$run/vault"
   echo "$vault" > "$run/root"
+  keychain
   PORT="$p" VAULT_ROOT="$vault" IDENTITY_DIR="$run/instance/identity" \
     nohup "$BIN" > "$run/instance/server.log" 2>&1 &
   echo $! > "$run/pid"

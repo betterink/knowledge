@@ -26,6 +26,8 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 
 AI settings (`AI_<ROLE>_MODEL`, `AI_<ROLE>_PROVIDER`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `SELF_HOSTED_BASE_URL`, `SELF_HOSTED_API_KEY`) are passed through from the caller's environment. Every role must be configured, or the server exits and `launch` prints its log. Never read `.env` for keys.
 
+`launch` fills each API key the caller left unset (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `SELF_HOSTED_API_KEY`) from the macOS keychain, service `knowledge-dev`, account named after the variable. The values reach only the server process. Store one with `security add-generic-password -U -s knowledge-dev -a ANTHROPIC_API_KEY -w`, which prompts for the value. Models, providers and base URLs are not secrets: set them in the environment or `.env`.
+
 ## Mock vaults
 
 Build a vault holding exactly the files a check needs, such as a corrupt PNG or an SVG with a comment before its root:
