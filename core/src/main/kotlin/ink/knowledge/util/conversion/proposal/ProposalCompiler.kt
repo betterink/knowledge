@@ -140,7 +140,7 @@ internal fun Operation.label(candidates: List<TargetCandidate>): String {
 }
 
 /** Target kinds each operation accepts. */
-private val targetKinds: Map<KClass<out Operation>, Set<TargetKind>> =
+internal val targetKinds: Map<KClass<out Operation>, Set<TargetKind>> =
     mapOf(
         InsertText::class to setOf(TargetKind.GAP),
         ReplaceRange::class to setOf(TargetKind.WORD, TargetKind.RANGE),

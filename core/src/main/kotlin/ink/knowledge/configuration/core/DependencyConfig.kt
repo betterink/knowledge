@@ -9,6 +9,7 @@ import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.ai.SelfHostedService
 import ink.knowledge.service.conversion.ConversionService
+import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
@@ -40,6 +41,7 @@ fun Application.configureDependencies(database: DataSource) {
         provide(::FileService)
         provide(::ConversionRepository)
         provide(::ConversionService)
+        provide(::RecognitionService)
         provide(::WorkspaceService)
         provide<OpenRouterService> { OpenRouterService(ai.openrouter, CIO.create { requestTimeout = 120_000 }) }
         provide<AnthropicService> { AnthropicService(ai.anthropic) }
