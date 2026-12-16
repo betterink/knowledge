@@ -279,6 +279,7 @@ internal fun intentCases(
                 val groups = scene.groups.mapIndexed { group, parts -> inkGroup("group$group", parts.flatMap(strokes::get)) }
                 IntentCase(
                     family,
+                    IntentTag.families.getValue(family),
                     INTENT_SOURCE,
                     ConversionRequest("$family-$index", "Intent.md", sha256(INTENT_SOURCE.encodeToByteArray()), groups),
                     IntentAnswer(scene.acceptable(strokes.map { it.map(Stroke::id).toSet() }), scene.mayAsk),

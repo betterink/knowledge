@@ -34,7 +34,7 @@ models:
 
 # Score a recogniser on generated intent cases; live calls the multimodal model once per case.
 # AI settings come from the shell, else from .env; API keys otherwise from keychain service knowledge-dev.
-evaluate-intent mode="scripted" seed="1" per_family="2":
+evaluate-intent mode="scripted" seed="1" per_family="2" *tags:
     #!/usr/bin/env bash
     set -euo pipefail
     env_value() { local v; v="$(sed -n "s/^$1=//p" .env | tr -d '\r')"; v="${v#[\"\']}"; echo "${v%[\"\']}"; }
@@ -49,7 +49,7 @@ evaluate-intent mode="scripted" seed="1" per_family="2":
             [ -n "${!key:-}" ] || ! value="$(security find-generic-password -s knowledge-dev -a "$key" -w 2>/dev/null)" || export "$key=$value"
         done
     fi
-    cd core && ./gradlew -q evaluateIntent --args={{quote(mode + " " + seed + " " + per_family)}}
+    cd core && ./gradlew -q evaluateIntent --args={{quote(trim(mode + " " + seed + " " + per_family + " " + tags))}}
 
 # Evaluation client
 

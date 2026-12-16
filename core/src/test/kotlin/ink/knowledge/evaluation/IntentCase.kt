@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 /** A labelled request over the note [source]. */
 internal data class IntentCase(
     val family: String,
+    val declared: Set<IntentTag>,
     val source: String,
     val request: ConversionRequest,
     val answer: IntentAnswer,
