@@ -7,23 +7,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface GroupOutcome
 
-/** Proposals a confirm can name; siblings share one group. */
-val GroupOutcome.proposals: List<Proposal>
-    get() =
-        when (this) {
-            is Proposal -> listOf(this)
-            is Ambiguous -> choices.map(Choice::proposal)
-            is Recognised -> edits.flatMap(ReviewableEdit::proposals)
-            Queued, Superseded, is Rejected, is Unresolved, is Merged -> emptyList()
-        }
-
-val ReviewableEdit.proposals: List<Proposal>
-    get() =
-        when (this) {
-            is Proposal -> listOf(this)
-            is Ambiguous -> choices.map(Choice::proposal)
-        }
-
 /** An edit a writer reviews: one proposal or a choice. */
 @Serializable
 sealed interface ReviewableEdit

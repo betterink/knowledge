@@ -4,7 +4,7 @@ import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Queued
-import ink.knowledge.models.conversion.proposals
+import ink.knowledge.util.conversion.application.applicationIds
 import ink.knowledge.util.execute
 import java.sql.Connection
 import javax.sql.DataSource
@@ -49,13 +49,12 @@ class ConversionRepository(
             outcome: GroupOutcome,
         ): Boolean
 
-        fun proposal(proposalId: String): StoredProposal?
+        /** The job holding the recognition, edit or proposal [id]. */
+        fun target(id: String): StoredTarget?
 
-        fun recordConfirmation(
+        fun recordApplications(
             jobId: String,
-            groupId: String,
-            proposalId: String,
-            state: RecordedState,
+            applications: List<StoredApplication>,
         )
     }
 
@@ -97,7 +96,7 @@ class ConversionRepository(
                     action.revision,
                     ApiJson.encodeToString<GroupOutcome>(outcome),
                 ) { executeUpdate() }
-                indexProposals(jobId, position, outcome)
+                indexTargets(jobId, position, outcome)
             }
             return StoredJob(jobId, request, groups(jobId))
         }
@@ -144,64 +143,58 @@ class ConversionRepository(
                     position,
                     QUEUED,
                 ) { executeUpdate() == 1 }
-                .also { if (it) indexProposals(jobId, position, outcome) }
+                .also { if (it) indexTargets(jobId, position, outcome) }
 
-        private fun indexProposals(
+        private fun indexTargets(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-        ) = outcome.proposals.forEach {
+        ) = outcome.applicationIds.forEach {
             connection.execute(
-                "INSERT INTO conversion_proposals (proposal_id, job_id, group_id) SELECT ?, job_id, group_id FROM conversion_groups WHERE job_id = ? AND position = ?",
-                it.proposalId,
+                "INSERT INTO application_targets (target_id, job_id, group_id) SELECT ?, job_id, group_id FROM conversion_groups WHERE job_id = ? AND position = ?",
+                it,
                 jobId,
                 position,
             ) { executeUpdate() }
         }
 
-        override fun proposal(proposalId: String): StoredProposal? =
+        override fun target(id: String): StoredTarget? =
             connection
                 .execute(
                     """
-                    SELECT proposal.job_id, proposal.group_id, queued.note_path FROM conversion_proposals proposal
-                    JOIN conversion_groups queued ON queued.job_id = proposal.job_id AND queued.group_id = proposal.group_id
-                    WHERE proposal.proposal_id = ?
+                    SELECT target.job_id, target.group_id, queued.note_path, jobs.source FROM application_targets target
+                    JOIN conversion_groups queued ON queued.job_id = target.job_id AND queued.group_id = target.group_id
+                    JOIN conversion_jobs jobs ON jobs.job_id = target.job_id
+                    WHERE target.target_id = ?
                     """,
-                    proposalId,
+                    id,
                 ) {
                     executeQuery().use { rows ->
-                        if (rows.next()) Triple(rows.getString(1), rows.getString(2), rows.getString(3)) else null
+                        rows.takeIf { it.next() }?.let { listOf(it.getString(1), it.getString(2), it.getString(3), it.getString(4)) }
                     }
-                }?.let { (jobId, groupId, notePath) ->
-                    StoredProposal(jobId, notePath, groups(jobId).single { it.groupId == groupId }, confirmation(jobId, groupId))
+                }?.let { (jobId, groupId, notePath, source) ->
+                    StoredTarget(jobId, groupId, notePath, source, groups(jobId), applications(jobId))
                 }
 
-        override fun recordConfirmation(
+        override fun recordApplications(
             jobId: String,
-            groupId: String,
-            proposalId: String,
-            state: RecordedState,
-        ) {
+            applications: List<StoredApplication>,
+        ) = applications.forEach {
             connection.execute(
-                "INSERT INTO conversion_confirmations (job_id, group_id, proposal_id, state) VALUES (?, ?, ?, ?)",
+                "INSERT INTO applications (edit_id, job_id, proposal_id, state) VALUES (?, ?, ?, ?)",
+                it.editId,
                 jobId,
-                groupId,
-                proposalId,
-                state.name.lowercase(),
+                it.proposalId,
+                it.state.name.lowercase(),
             ) { executeUpdate() }
         }
 
-        private fun confirmation(
-            jobId: String,
-            groupId: String,
-        ): StoredConfirmation? =
-            connection.execute(
-                "SELECT proposal_id, state FROM conversion_confirmations WHERE job_id = ? AND group_id = ?",
-                jobId,
-                groupId,
-            ) {
+        private fun applications(jobId: String): List<StoredApplication> =
+            connection.execute("SELECT edit_id, proposal_id, state FROM applications WHERE job_id = ?", jobId) {
                 executeQuery().use { rows ->
-                    if (rows.next()) StoredConfirmation(rows.getString(1), RecordedState.valueOf(rows.getString(2).uppercase())) else null
+                    generateSequence { rows.takeIf { it.next() } }
+                        .map { StoredApplication(it.getString(1), it.getString(2), RecordedState.valueOf(it.getString(3).uppercase())) }
+                        .toList()
                 }
             }
 
@@ -266,15 +259,21 @@ data class StoredGroup(
     val latestRevision: Long,
 )
 
-data class StoredProposal(
+/** A job seen from one of its groups, with every recorded application. */
+data class StoredTarget(
     val jobId: String,
+    val groupId: String,
     val notePath: String,
-    val group: StoredGroup,
-    val confirmation: StoredConfirmation?,
-)
+    val source: String,
+    val groups: List<StoredGroup>,
+    val applications: List<StoredApplication>,
+) {
+    val group = groups.single { it.groupId == groupId }
+}
 
-/** The one recorded confirm outcome of a group. */
-data class StoredConfirmation(
+/** The one recorded apply outcome of an edit. */
+data class StoredApplication(
+    val editId: String,
     val proposalId: String,
     val state: RecordedState,
 )

@@ -12,6 +12,7 @@ import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.ReplaceRange
@@ -420,7 +421,12 @@ class ProposalCompilerTest {
             block.outline().let { if (it.isEmpty()) name else "$name[$it]" }
         }
 
-    private fun ExplicitCommand.propose(source: String) = assertIs<Proposal>(compile(source, request))
+    private fun ExplicitCommand.propose(source: String): Proposal {
+        val recognised = assertIs<Recognised>(compile(source, request))
+        assertEquals(recognitionId("request", groupId, revision), recognised.recognitionId)
+        assertEquals(emptyList(), recognised.unresolvedStrokeIds)
+        return assertIs<Proposal>(recognised.edits.single())
+    }
 
     private fun Operation.inferred(
         source: String,
@@ -432,7 +438,7 @@ class ProposalCompilerTest {
         source: String,
         candidate: TargetCandidate,
     ) where T : EditCommand, T : Operation {
-        val explicit = command(this, candidate).compile(source, request)
+        val explicit = command(this, candidate).compile(source, request).let { (it as? Recognised)?.edits?.single() as? Proposal ?: it }
         assertEquals((explicit as? Proposal)?.copy(strokeIds = listOf("s1")) ?: explicit, inferred(source, candidate), source)
     }
 

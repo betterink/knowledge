@@ -9,6 +9,7 @@ import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.ai.SelfHostedService
+import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
@@ -43,6 +44,7 @@ fun Application.configureDependencies(database: DataSource) {
         provide(::DeviceService)
         provide(::FileService)
         provide(::ConversionRepository)
+        provide(::ApplicationService)
         provide(::ConversionService)
         provide(::RecognitionService)
         provide(::WorkspaceService)

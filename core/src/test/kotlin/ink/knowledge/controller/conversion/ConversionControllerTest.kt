@@ -34,8 +34,8 @@ class ConversionControllerTest {
         }
 
     @Test
-    fun confirmingUnknownProposalIsNotFound() =
+    fun applyingUnknownIdIsNotFound() =
         AppFactory.testApp {
-            assertEquals(HttpStatusCode.NotFound, client.post("/v1/conversions/proposals/missing/confirm").status)
+            assertEquals(HttpStatusCode.NotFound, client.post("/v1/conversions/applications/missing").status)
         }
 }

@@ -57,7 +57,7 @@ export AI_MULTIMODAL_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:1
 
 The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secrets/identity` relative to its working directory. Set `IDENTITY_DIR` to override it.
 
-Confirmed conversions write to note copies under `secrets/applied`, not the vault. Set `CONVERSION_WRITE_ROOT` to override it.
+Applied conversions write to note copies under `secrets/applied`, not the vault. Set `CONVERSION_WRITE_ROOT` to override it.
 
 ### Backend layout
 
