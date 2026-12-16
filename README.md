@@ -50,6 +50,7 @@ cd core
 ./gradlew build   # compile, test, ktlint
 export AI_OCR_MODEL=... AI_CLASSIFICATION_MODEL=... AI_MULTIMODAL_MODEL=... OPENROUTER_API_KEY=...
 export AI_MULTIMODAL_PROVIDER=anthropic ANTHROPIC_API_KEY=...   # optional: route a role to Anthropic directly
+export AI_OCR_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:11434/v1   # optional: route a role to your own OpenAI-compatible server
 ./gradlew run     # https://localhost:8080/health
 ./gradlew ktlintFormat
 ```
