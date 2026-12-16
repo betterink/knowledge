@@ -57,7 +57,7 @@ class IntentScoreTest {
     @Test
     fun aMovedEditIsWrongByItsTarget() {
         val results = run(cases.wrongTarget()).filterNot { it.case.family in noEdits + loneTarget }
-        assertEquals(14, results.map { it.case.family }.toSet().size)
+        assertEquals(25, results.map { it.case.family }.toSet().size)
         assertTrue("repeated-word" in results.map { it.case.family })
         results.forEach {
             assertEquals(

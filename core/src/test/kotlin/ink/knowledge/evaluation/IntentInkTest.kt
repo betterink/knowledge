@@ -61,6 +61,14 @@ class IntentInkTest {
     }
 
     @Test
+    fun aPauseDelaysItsPartAndEveryLaterStroke() {
+        val starts = { pauses: List<Long> -> inked(parts(1), 0, pauses).map { part -> part.map { it.samples.first().elapsedMs } } }
+        val (mark, writing) = starts(listOf(0, 30_000))
+        assertEquals(starts(emptyList())[0], mark)
+        assertEquals(starts(emptyList())[1].map { it + 30_000 }, writing)
+    }
+
+    @Test
     fun cropsAreRenderedFromTheStrokesAtTheCaptureScale() {
         val capture = inkGroup("group", inked(parts(1), 0).flatten()).capture
         val ink = capture.inkCrop.decoded()
