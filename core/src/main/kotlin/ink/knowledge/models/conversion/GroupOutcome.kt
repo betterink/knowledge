@@ -13,8 +13,20 @@ val GroupOutcome.proposals: List<Proposal>
         when (this) {
             is Proposal -> listOf(this)
             is Ambiguous -> choices.map(Choice::proposal)
-            Queued, Superseded, is Rejected, is Unresolved -> emptyList()
+            is Explained -> edits.flatMap(ReviewableEdit::proposals)
+            Queued, Superseded, is Rejected, is Unresolved, is Merged -> emptyList()
         }
+
+val ReviewableEdit.proposals: List<Proposal>
+    get() =
+        when (this) {
+            is Proposal -> listOf(this)
+            is Ambiguous -> choices.map(Choice::proposal)
+        }
+
+/** An edit a writer reviews: one proposal or a choice. */
+@Serializable
+sealed interface ReviewableEdit
 
 @Serializable
 @SerialName("queued")
@@ -28,7 +40,8 @@ data object Superseded : GroupOutcome
 @SerialName("ambiguous")
 data class Ambiguous(
     val choices: List<Choice>,
-) : GroupOutcome
+) : GroupOutcome,
+    ReviewableEdit
 
 @Serializable
 data class Choice(
@@ -58,4 +71,18 @@ enum class RejectionReason {
 @SerialName("unresolved")
 data class Unresolved(
     val strokeIds: List<String>,
+) : GroupOutcome
+
+@Serializable
+@SerialName("explained")
+data class Explained(
+    val edits: List<ReviewableEdit>,
+    val unresolvedStrokeIds: List<String>,
+) : GroupOutcome
+
+/** Names the group carrying an edit these strokes joined. */
+@Serializable
+@SerialName("merged")
+data class Merged(
+    val groupId: String,
 ) : GroupOutcome

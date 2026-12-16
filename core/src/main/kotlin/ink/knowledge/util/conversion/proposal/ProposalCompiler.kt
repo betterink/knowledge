@@ -1,19 +1,14 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.proposal
 
 import ink.knowledge.models.ApiJson
-import ink.knowledge.models.conversion.Action
 import ink.knowledge.models.conversion.AddComment
-import ink.knowledge.models.conversion.Ambiguous
-import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.Footnote
 import ink.knowledge.models.conversion.GroupOutcome
-import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.InsertBlock
 import ink.knowledge.models.conversion.InsertText
-import ink.knowledge.models.conversion.Interpretation
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Placement
@@ -24,9 +19,16 @@ import ink.knowledge.models.conversion.ReplaceRange
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.conversion.WrapRange
-import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.markdown.SourceBlocks
+import ink.knowledge.util.conversion.markdown.SourceLines
+import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.markdown.cleanDelete
+import ink.knowledge.util.conversion.markdown.isWordAt
+import ink.knowledge.util.conversion.markdown.isWordBefore
+import ink.knowledge.util.conversion.markdown.previewHunks
+import ink.knowledge.util.conversion.markdown.snap
 import ink.knowledge.util.hash.sha256
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
@@ -40,7 +42,7 @@ internal fun ExplicitCommand.compile(
     request: ConversionRequest,
 ): GroupOutcome {
     val targets = candidates.associateBy(TargetCandidate::id)
-    return propose(source, request, emptyList(), candidates) { blocks ->
+    return propose(source, request, proposalId(request.requestId, groupId, revision, 0), emptyList(), candidates) { blocks ->
         when (val edit = command) {
             is DeleteRange -> targets.getValue(edit.targetId).let { listOf(blocks.cleanDelete(it.start, it.end)) }
             is MoveRange ->
@@ -53,36 +55,18 @@ internal fun ExplicitCommand.compile(
     }
 }
 
-/** One proposal, a choice per compiled alternative, or the first rejection when none compile. */
-internal fun List<Interpretation>.compile(
-    group: InkGroup,
+/** Compiles this operation on its target among [candidates] as [proposalId], or rejects it. */
+internal fun Operation.compile(
+    candidates: List<TargetCandidate>,
+    strokeIds: List<String>,
+    proposalId: String,
     source: String,
     request: ConversionRequest,
 ): GroupOutcome {
-    val outcomes = mapIndexed { choice, interpretation -> interpretation.compile(group, source, request, choice) }
-    val proposals = zip(outcomes).mapNotNull { (interpretation, outcome) -> (outcome as? Proposal)?.let { interpretation to it } }
-    return when (proposals.size) {
-        0 -> outcomes.first()
-        1 -> proposals.single().second
-        else -> Ambiguous(proposals.map { (interpretation, proposal) -> Choice(interpretation.label(group), proposal) })
-    }
-}
-
-/** Compiles an interpretation of [group] over [source] as alternative [choice], or rejects it. */
-internal fun Interpretation.compile(
-    group: InkGroup,
-    source: String,
-    request: ConversionRequest,
-    choice: Int = 0,
-): GroupOutcome {
-    require(
-        group.strokes.map(Stroke::id).containsAll(strokeIds),
-    ) { "Interpretation strokes must belong to group ${group.groupId}" }
-    val target =
-        group.candidates.find { it.id == operation.targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
-    return group.propose(source, request, strokeIds, listOf(target), choice) { blocks ->
-        ensure(target.kind in targetKinds.getValue(operation::class), RejectionReason.INCOMPATIBLE_OPERATION)
-        when (val edit = operation) {
+    val target = candidates.find { it.id == targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
+    return propose(source, request, proposalId, strokeIds, listOf(target)) { blocks ->
+        ensure(target.kind in targetKinds.getValue(this::class), RejectionReason.INCOMPATIBLE_OPERATION)
+        when (val edit = this) {
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
             is ReplaceRange -> listOf(Splice(target.start, target.end, edit.text.singleLine()))
             is WrapRange -> listOf(target.highlight(blocks))
@@ -104,15 +88,15 @@ internal fun Interpretation.compile(
 }
 
 /** Names the operation, its target's source text and any written text. */
-private fun Interpretation.label(group: InkGroup): String {
-    val fields = ApiJson.encodeToJsonElement<Operation>(operation).jsonObject
-    val target = group.candidates.first { it.id == operation.targetId }.markdown
+internal fun Operation.label(candidates: List<TargetCandidate>): String {
+    val fields = ApiJson.encodeToJsonElement<Operation>(this).jsonObject
+    val target = candidates.first { it.id == targetId }.markdown
     val text = fields["text"]?.jsonPrimitive?.content
     return listOfNotNull(fields.getValue("kind").jsonPrimitive.content, "\"$target\"", text?.let { "\"$it\"" }).joinToString(" ")
 }
 
 /** Target kinds each operation accepts. */
-private val targetKinds: Map<KClass<out Operation>, Set<TargetKind>> =
+internal val targetKinds: Map<KClass<out Operation>, Set<TargetKind>> =
     mapOf(
         InsertText::class to setOf(TargetKind.GAP),
         ReplaceRange::class to setOf(TargetKind.WORD, TargetKind.RANGE),
@@ -143,13 +127,13 @@ private fun ensure(
     if (!valid) throw Rejection(reason)
 }
 
-/** Guards [targets], then builds this group's proposal from [compile]. */
-private fun Action.propose(
+/** Guards [targets], then builds proposal [proposalId] from [compile]. */
+private fun propose(
     source: String,
     request: ConversionRequest,
+    proposalId: String,
     strokeIds: List<String>,
     targets: List<TargetCandidate>,
-    choice: Int = 0,
     compile: (SourceBlocks) -> List<Splice>,
 ): GroupOutcome =
     try {
@@ -159,7 +143,7 @@ private fun Action.propose(
         val splices = compile(blocks)
         val result = applySplices(source, splices)
         Proposal(
-            proposalId(request.requestId, groupId, revision, choice),
+            proposalId,
             request.baseSourceHash,
             strokeIds,
             splices,

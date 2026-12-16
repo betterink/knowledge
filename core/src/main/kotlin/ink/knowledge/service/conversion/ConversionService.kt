@@ -14,8 +14,6 @@ import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.ProposalConfirmation
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
-import ink.knowledge.models.conversion.Route
-import ink.knowledge.models.conversion.Routed
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.conversion.proposals
@@ -26,10 +24,9 @@ import ink.knowledge.repository.conversion.StoredConfirmation
 import ink.knowledge.repository.conversion.StoredJob
 import ink.knowledge.repository.conversion.StoredProposal
 import ink.knowledge.service.vault.FileService
-import ink.knowledge.util.conversion.applySplices
-import ink.knowledge.util.conversion.compile
-import ink.knowledge.util.conversion.interpret
-import ink.knowledge.util.conversion.ruleRoute
+import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.proposal.compile
+import ink.knowledge.util.conversion.recognition.outcomes
 import ink.knowledge.util.conversion.validateConversion
 import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.channels.Channel
@@ -54,7 +51,7 @@ class ConversionService(
     private val files: FileService,
     private val repository: ConversionRepository,
     properties: ConversionProperties,
-    private val routes: List<Route> = listOf(ruleRoute),
+    private val recognition: RecognitionService,
 ) {
     private val lock = Any()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -76,7 +73,7 @@ class ConversionService(
         }.also { wake.trySend(Unit) }
     }
 
-    /** Routes queued ink groups at start and after each submission, until cancelled. */
+    /** Recognises queued ink groups at start and after each submission, until cancelled. */
     suspend fun run(): Unit =
         wake.apply { trySend(Unit) }.consumeEach {
             try {
@@ -87,14 +84,19 @@ class ConversionService(
             }
         }
 
-    /** Routes the oldest queued latest group and records its outcome once; false when none is queued. */
-    internal suspend fun routeNext(): Boolean {
+    /** Recognises the oldest job's queued latest groups in one call; false when none is queued. */
+    internal suspend fun recognizeNext(): Boolean {
         val next = synchronized(lock) { repository.transaction { nextQueued() } } ?: return false
-        val group = next.request.actions[next.position] as InkGroup
-        val routed = next.source?.let { interpret(group, it, next.request) } ?: Routed(null, Unresolved(group.strokes.map(Stroke::id)))
-        synchronized(lock) { repository.transaction { record(next.jobId, next.position, routed.outcome, routed.route) } }
-            .takeIf { it }
-            ?.let { completed.tryEmit(GroupCompletion(next.jobId, group.groupId, group.revision)) }
+        val groups = next.positions.map { it to next.request.actions[it] as InkGroup }
+        val outcomes = next.source?.let { recognize(groups.map { (_, group) -> group }, it, next.request) }
+        synchronized(lock) {
+            repository.transaction {
+                groups.filter { (position, group) ->
+                    val outcome = outcomes?.getValue(group.groupId) ?: Unresolved(group.strokes.map(Stroke::id))
+                    record(next.jobId, position, outcome, "joint".takeIf { outcomes != null })
+                }
+            }
+        }.forEach { (_, group) -> completed.tryEmit(GroupCompletion(next.jobId, group.groupId, group.revision)) }
         return true
     }
 
@@ -103,20 +105,25 @@ class ConversionService(
             ?: throw NotFoundException("Conversion job not found: $jobId")
 
     private tailrec suspend fun drain() {
-        if (routeNext()) drain()
+        if (recognizeNext()) drain()
     }
 
-    private suspend fun interpret(
-        group: InkGroup,
+    /** Verified outcomes by group ID, or null when recognition fails. */
+    private suspend fun recognize(
+        groups: List<InkGroup>,
         source: String,
         request: ConversionRequest,
-    ): Routed =
+    ): Map<String, GroupOutcome>? =
         try {
-            routes.interpret(group, source, request)
+            recognition
+                .recognize(groups, source)
+                .outcomes(groups, source, request)
+                .also { if (it.dropped.isNotEmpty()) log.info("Request ${request.requestId} dropped ${it.dropped}") }
+                .outcomes
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            log.warn("Routing failed for group ${group.groupId}; recording it unresolved", e)
-            Routed(null, Unresolved(group.strokes.map(Stroke::id)))
+            log.warn("Recognition failed for request ${request.requestId}; recording its groups unresolved", e)
+            null
         }
 
     /** Applies at most once; takes the note lock before [lock]. */

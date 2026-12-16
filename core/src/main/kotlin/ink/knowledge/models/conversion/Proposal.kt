@@ -13,7 +13,8 @@ data class Proposal(
     val splices: List<Splice>,
     val resultHash: String,
     val hunks: List<PreviewHunk>,
-) : GroupOutcome
+) : GroupOutcome,
+    ReviewableEdit
 
 /** Replaces the original UTF-16 range [start, end) with [text]. */
 @Serializable

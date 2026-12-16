@@ -1,16 +1,13 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.proposal
 
 import ink.knowledge.models.conversion.AddComment
-import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.EditCommand
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.Footnote
-import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.InsertBlock
 import ink.knowledge.models.conversion.InsertText
-import ink.knowledge.models.conversion.Interpretation
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.PreviewHunk
@@ -22,20 +19,17 @@ import ink.knowledge.models.conversion.SourceBlock
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.conversion.WrapRange
-import ink.knowledge.models.geometry.ContentRect
-import ink.knowledge.models.ink.CaptureFrame
-import ink.knowledge.models.ink.PngImage
-import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.markdown.parser
 import ink.knowledge.util.hash.sha256
 import org.commonmark.node.Block
 import org.commonmark.node.ListBlock
 import org.commonmark.node.Node
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class ProposalCompilerTest {
@@ -206,41 +200,8 @@ class ProposalCompilerTest {
                 sha256(result.encodeToByteArray()),
                 listOf(PreviewHunk(0, listOf(source), listOf(result), listOf(SourceBlock("Paragraph", 0, 31)))),
             ),
-            Interpretation(listOf("s1", "s2"), ReplaceRange("first", "Monday")).compile(group(candidates), source, request),
+            ReplaceRange("first", "Monday").compile(candidates, listOf("s1", "s2"), proposalId("request", "group", 1, 0), source, request),
         )
-    }
-
-    @Test
-    fun alternativesBecomeChoicesWithDistinctStableIdsAndDropRejections() {
-        val source = "Ship Friday now"
-        val candidates = listOf(target("t", TargetKind.WORD, 5, "Friday"))
-        val alternatives =
-            listOf(
-                Interpretation(listOf("s1"), ReplaceRange("t", "Monday")),
-                Interpretation(listOf("s1"), InsertText("t", "x")),
-                Interpretation(listOf("s1"), ReplaceRange("t", "Sunday")),
-            )
-        val ambiguous = assertIs<Ambiguous>(alternatives.compile(group(candidates), source, request))
-        assertEquals(
-            listOf("replace_range \"Friday\" \"Monday\"", "replace_range \"Friday\" \"Sunday\""),
-            ambiguous.choices.map { it.label },
-        )
-        assertEquals(listOf(0, 2).map { proposalId("request", "group", 1, it) }, ambiguous.choices.map { it.proposal.proposalId })
-        assertEquals(ambiguous, alternatives.compile(group(candidates), source, request))
-    }
-
-    @Test
-    fun oneCompilingAlternativeIsAProposalAndNoneRejectsWithTheFirstReason() {
-        val source = "Ship Friday now"
-        val candidates = listOf(target("t", TargetKind.WORD, 5, "Friday"))
-        val single = listOf(Interpretation(listOf("s1"), ReplaceRange("t", "Monday")))
-        assertEquals(
-            proposalId("request", "group", 1, 0),
-            assertIs<Proposal>(single.compile(group(candidates), source, request)).proposalId,
-        )
-        val failing =
-            listOf(Interpretation(listOf("s1"), ReplaceRange("missing", "Monday")), Interpretation(listOf("s1"), InsertText("t", "x")))
-        assertEquals(Rejected(RejectionReason.UNKNOWN_CANDIDATE), failing.compile(group(candidates), source, request))
     }
 
     @Test
@@ -341,15 +302,6 @@ class ProposalCompilerTest {
         assertEquals(Rejected(RejectionReason.UNSUPPORTED_TARGET), ReplaceRange("title", "Week").inferred(source, title, word))
         val proposal = assertIs<Proposal>(ReplaceRange("t", "Monday").inferred(source, title, word))
         assertEquals("---\ntitle: Plan\n---\nShip Monday\n", applySplices(source, proposal.splices))
-    }
-
-    @Test
-    fun strokesOutsideTheGroupFailAsARoutingError() {
-        val interpretation = Interpretation(listOf("s1", "other"), ReplaceRange("t", "Monday"))
-        val source = "Ship «Friday» now"
-        assertFailsWith<IllegalArgumentException> {
-            interpretation.compile(group(listOf(source.candidate())), source.filter { it !in "«»" }, request)
-        }
     }
 
     @Test
@@ -473,7 +425,7 @@ class ProposalCompilerTest {
     private fun Operation.inferred(
         source: String,
         vararg candidates: TargetCandidate,
-    ) = Interpretation(listOf("s1"), this).compile(group(candidates.toList()), source, request)
+    ) = compile(candidates.toList(), listOf("s1"), proposalId("request", "group", 1, 0), source, request)
 
     /** Asserts the inferred outcome equals the explicit command's, crediting the strokes. */
     private fun <T> T.compilesLikeItsCommand(
@@ -499,15 +451,6 @@ class ProposalCompilerTest {
         edit: EditCommand,
         vararg candidates: TargetCandidate,
     ) = ExplicitCommand("group", 1, candidates.toList(), edit)
-
-    private fun group(candidates: List<TargetCandidate>) =
-        InkGroup(
-            "group",
-            1,
-            candidates,
-            listOf(Stroke("s1", emptyList()), Stroke("s2", emptyList())),
-            CaptureFrame(ContentRect(0.0, 0.0, 1.0, 1.0), 1.0, PngImage(""), PngImage("")),
-        )
 
     private fun target(
         id: String,

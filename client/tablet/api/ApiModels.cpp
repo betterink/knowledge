@@ -82,6 +82,9 @@ bool read(Reader &, const QJsonValue &, Proposed &);
 bool read(Reader &, const QJsonValue &, Splice &);
 bool read(Reader &, const QJsonValue &, PreviewHunk &);
 bool read(Reader &, const QJsonValue &, SourceBlock &);
+bool read(Reader &, const QJsonValue &, Explained &);
+bool read(Reader &, const QJsonValue &, ReviewableEdit &);
+bool read(Reader &, const QJsonValue &, Merged &);
 bool read(Reader &, const QJsonValue &, Queued &);
 bool read(Reader &, const QJsonValue &, Rejected &);
 bool read(Reader &, const QJsonValue &, RejectionReason &);
@@ -374,6 +377,8 @@ bool read(Reader &r, const QJsonValue &json, GroupOutcome &out) {
     using Read = bool (*)(Reader &, const QJsonValue &, GroupOutcome &);
     static const std::map<QString, Read> kinds{
         {"ambiguous", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Ambiguous>(r, json, out); }},
+        {"explained", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Explained>(r, json, out); }},
+        {"merged", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Merged>(r, json, out); }},
         {"proposed", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Proposed>(r, json, out); }},
         {"queued", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Queued>(r, json, out); }},
         {"rejected", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Rejected>(r, json, out); }},
@@ -435,6 +440,33 @@ bool read(Reader &r, const QJsonValue &json, SourceBlock &out) {
     return field(r, object, "type", out.type)
         && field(r, object, "start", out.start)
         && field(r, object, "end", out.end);
+}
+
+bool read(Reader &r, const QJsonValue &json, Explained &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "edits", out.edits)
+        && field(r, object, "unresolvedStrokeIds", out.unresolvedStrokeIds);
+}
+
+bool read(Reader &r, const QJsonValue &json, ReviewableEdit &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, ReviewableEdit &);
+    static const std::map<QString, Read> kinds{
+        {"ambiguous", [](Reader &r, const QJsonValue &json, ReviewableEdit &out) { return readAs<Ambiguous>(r, json, out); }},
+        {"proposed", [](Reader &r, const QJsonValue &json, ReviewableEdit &out) { return readAs<Proposed>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, Merged &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "groupId", out.groupId);
 }
 
 bool read(Reader &r, const QJsonValue &json, Queued &) {

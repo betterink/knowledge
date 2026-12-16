@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 data class AiProperties(
     val openrouter: OpenRouter,
     val anthropic: Anthropic,
+    val selfhosted: SelfHosted,
     val roles: Roles,
 ) {
     @Serializable
@@ -17,6 +18,9 @@ data class AiProperties(
 
         @SerialName("anthropic")
         ANTHROPIC,
+
+        @SerialName("selfhosted")
+        SELF_HOSTED,
     }
 
     @Serializable
@@ -27,6 +31,12 @@ data class AiProperties(
 
     @Serializable
     data class Anthropic(
+        val baseUrl: String,
+        val apiKey: String,
+    )
+
+    @Serializable
+    data class SelfHosted(
         val baseUrl: String,
         val apiKey: String,
     )
@@ -60,6 +70,7 @@ data class AiProperties(
                 route.model.isBlank() -> "AI_${role}_MODEL"
                 route.provider == Provider.OPENROUTER && openrouter.apiKey.isBlank() -> "OPENROUTER_API_KEY"
                 route.provider == Provider.ANTHROPIC && anthropic.apiKey.isBlank() -> "ANTHROPIC_API_KEY"
+                route.provider == Provider.SELF_HOSTED && selfhosted.baseUrl.isBlank() -> "SELF_HOSTED_BASE_URL"
                 else -> null
             }
         }

@@ -1,4 +1,4 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.markdown
 
 internal fun Char.isHorizontalSpace() = this == ' ' || this == '\t'
 

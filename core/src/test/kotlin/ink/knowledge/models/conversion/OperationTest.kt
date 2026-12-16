@@ -4,28 +4,28 @@ import ink.knowledge.models.ApiJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class InterpretationTest {
+class OperationTest {
     @Test
     fun roundTripsTextBearingEdit() {
         assertRoundTrip(
-            """{"strokeIds":["s1","s2"],"operation":{"kind":"replace_range","targetId":"w1","text":"Monday"}}""",
-            Interpretation(listOf("s1", "s2"), ReplaceRange("w1", "Monday")),
+            """{"kind":"replace_range","targetId":"w1","text":"Monday"}""",
+            ReplaceRange("w1", "Monday"),
         )
     }
 
     @Test
     fun roundTripsMarkWithoutText() {
         assertRoundTrip(
-            """{"strokeIds":["s1"],"operation":{"kind":"wrap_range","targetId":"r1"}}""",
-            Interpretation(listOf("s1"), WrapRange("r1")),
+            """{"kind":"wrap_range","targetId":"r1"}""",
+            WrapRange("r1"),
         )
     }
 
     @Test
     fun roundTripsBlockInsertion() {
         assertRoundTrip(
-            """{"strokeIds":["s1"],"operation":{"kind":"insert_block","targetId":"g1","text":"Buy bread"}}""",
-            Interpretation(listOf("s1"), InsertBlock("g1", "Buy bread")),
+            """{"kind":"insert_block","targetId":"g1","text":"Buy bread"}""",
+            InsertBlock("g1", "Buy bread"),
         )
     }
 
@@ -55,9 +55,9 @@ class InterpretationTest {
 
     private fun assertRoundTrip(
         json: String,
-        expected: Interpretation,
+        expected: Operation,
     ) {
-        assertEquals(expected, ApiJson.decodeFromString<Interpretation>(json))
+        assertEquals(expected, ApiJson.decodeFromString<Operation>(json))
         assertEquals(json, ApiJson.encodeToString(expected))
     }
 }
