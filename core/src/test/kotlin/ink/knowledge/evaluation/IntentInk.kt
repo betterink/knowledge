@@ -66,16 +66,18 @@ internal fun Random.handwriting(
     }
 }
 
-/** Strokes for [parts] in drawing order on the capture clock. */
+/** Strokes for [parts] in drawing order, each after its pause. */
 internal fun inked(
     parts: List<List<List<Pair<Double, Double>>>>,
     start: Long,
+    pauses: List<Long> = emptyList(),
 ): List<List<Stroke>> {
     val paths = parts.flatten()
+    val waited = parts.indices.flatMap { part -> List(parts[part].size) { pauses.take(part + 1).sum() } }
     val starts = paths.runningFold(start) { at, path -> at + path.size * SAMPLE_MS + PEN_LIFT_MS }
     val strokes =
         paths.mapIndexed { index, path ->
-            Stroke("s$index", path.mapIndexed { n, (x, y) -> PenSample(x, y, starts[index] + n * SAMPLE_MS, 0.5) })
+            Stroke("s$index", path.mapIndexed { n, (x, y) -> PenSample(x, y, starts[index] + waited[index] + n * SAMPLE_MS, 0.5) })
         }
     val firsts = parts.runningFold(0) { count, part -> count + part.size }
     return parts.indices.map { strokes.subList(firsts[it], firsts[it + 1]) }

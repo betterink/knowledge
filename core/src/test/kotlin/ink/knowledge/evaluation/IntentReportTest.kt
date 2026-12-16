@@ -24,7 +24,7 @@ class IntentReportTest {
     fun theReportListsFamiliesInGenerationOrderThenTheTotalThenEveryCaseNotCorrect() {
         val results = run { wrongTarget() }
         val lines = results.report().lines()
-        val table = lines.take(19)
+        val table = lines.take(30)
         val incorrect = results.filter { it.score.verdict != IntentVerdict.CORRECT }
         assertEquals(results.report(), run { wrongTarget() }.report())
         assertEquals(listOf("family") + results.map { it.case.family }.distinct() + "total", table.map { it.substringBefore(' ') })
@@ -34,14 +34,14 @@ class IntentReportTest {
             lines[0],
         )
         assertEquals(
-            "total                         34       6     0            0    28          0     0           28      88%       0      0  -",
-            lines[18],
+            "total                         56       6     0            0    50          0     0           50      92%       0      0  -",
+            lines[29],
         )
         assertEquals(
             "repeated-word-0 WRONG MODEL expected replace_range \"Friday\"@51 \"Sunday\" actual replace_range \"Friday\"@36 \"Sunday\"",
             lines.first { it.startsWith("repeated-word-0 ") },
         )
-        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(19).dropLast(1).map { it.substringBefore(' ') })
+        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(30).dropLast(1).map { it.substringBefore(' ') })
     }
 
     @Test
@@ -49,7 +49,7 @@ class IntentReportTest {
         val dropped = run { unknownId() }.report().lines()
         val asked = run { asking() }.report().lines()
         val failed = run { failing }.report().lines()
-        assertTrue(dropped[18].endsWith("  REJECTED=34 NO_READING=34"))
+        assertTrue(dropped[29].endsWith("  REJECTED=68 NO_READING=68"))
         assertEquals(
             "repeated-word-0 NEEDLESS_ASK MODEL expected replace_range \"Friday\"@51 \"Sunday\" " +
                 "actual replace_range \"Friday\"@51 \"Sunday\" / replace_range \"Friday\"@36 \"Sunday\"",
@@ -68,7 +68,7 @@ class IntentReportTest {
                 Files.createTempFile("intent", ".jsonl").also { file -> run { unknownId() }.writeJsonLines(file) }.readLines()
             }
         assertEquals(files[0], files[1])
-        assertEquals(34, files[0].size)
+        assertEquals(56, files[0].size)
         val line = ApiJson.parseToJsonElement(files[0].first { it.startsWith("""{"requestId":"task-tick-0",""") }).jsonObject
         val case = intentCases(1, 2).first { it.request.requestId == "task-tick-0" }
         assertEquals(

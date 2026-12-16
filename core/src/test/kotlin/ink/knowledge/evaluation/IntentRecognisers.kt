@@ -53,12 +53,13 @@ private fun IntentCase.edits() =
         .first()
         .edits
 
-/** This edit on the next same-kind candidate that compiles. */
+/** This edit on the next free same-kind candidate that compiles. */
 private fun ExpectedEdit.moved(case: IntentCase): ExpectedEdit? {
     val candidates = case.groups().first { it.groupId == groupId }.candidates
     val at = candidates.indexOfFirst { it.id == operation.targetId }
+    val taken = case.edits().map { it.operation.targetId }
     return (candidates.drop(at + 1) + candidates.take(at))
-        .filter { it.kind == candidates[at].kind }
+        .filter { it.kind == candidates[at].kind && it.id !in taken }
         .sortedByDescending { it.markdown == candidates[at].markdown }
         .map { copy(operation = operation.on(it.id)) }
         .firstOrNull { it.operation.compile(candidates, strokeIds.toList(), "", case.source, case.request) is Proposal }
