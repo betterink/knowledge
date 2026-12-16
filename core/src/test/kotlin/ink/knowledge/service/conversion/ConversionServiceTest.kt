@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
+import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -204,7 +205,6 @@ class ConversionServiceTest {
         assertEquals(listOf("s1"), proposal.strokeIds)
         assertFalse(runBlocking { service.recognizeNext() })
         assertEquals(service.status(job.jobId), restarted().status(job.jobId))
-        assertEquals("joint", stored(job.jobId, "route"))
     }
 
     @Test
@@ -212,7 +212,7 @@ class ConversionServiceTest {
         val job = service.submit(request)
         assertTrue(runBlocking { service.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("stroke"))), service.status(job.jobId).outcomes())
-        assertEquals("joint", stored(job.jobId, "route"))
+        assertFailsWith<SQLException> { stored(job.jobId, "route") }
     }
 
     @Test
@@ -275,7 +275,6 @@ class ConversionServiceTest {
         assertTrue(runBlocking { failing.recognizeNext() })
         assertTrue(runBlocking { failing.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("stroke"))), failing.status(broken.jobId).outcomes())
-        assertEquals(null, stored(broken.jobId, "route"))
         failing.status(ticked.jobId).proposal()
     }
 

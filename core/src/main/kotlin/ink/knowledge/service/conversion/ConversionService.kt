@@ -74,7 +74,7 @@ class ConversionService(
             repository.transaction {
                 groups.filter { (position, group) ->
                     val outcome = outcomes?.getValue(group.groupId) ?: Unresolved(group.strokes.map(Stroke::id))
-                    record(next.jobId, position, outcome, "joint".takeIf { outcomes != null })
+                    record(next.jobId, position, outcome)
                 }
             }
         }.forEach { (_, group) -> completed.tryEmit(GroupCompletion(next.jobId, group.groupId, group.revision)) }
