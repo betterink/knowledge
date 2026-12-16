@@ -51,6 +51,19 @@ evaluate-intent mode="scripted" seed="1" per_family="2":
     fi
     cd core && ./gradlew -q evaluateIntent --args={{quote(mode + " " + seed + " " + per_family)}}
 
+# Evaluation client
+
+evaluation-install:
+    cd client/evaluation && pnpm install --frozen-lockfile
+
+# Open the evaluation client on http://localhost:3000
+evaluation:
+    cd client/evaluation && pnpm dev
+
+# Lint, typecheck, test and build the evaluation client
+evaluation-check:
+    cd client/evaluation && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
 # Tablet (macOS)
 
 # Mac build and all native tests (includes format, tidy and qmllint)

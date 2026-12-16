@@ -15,6 +15,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
 | `client/tablet/deploy/` | SDK container, SDK candidate and on-device launcher |
+| `client/evaluation/` | Next.js client for inspecting intent evaluation runs; `src/shared/ui/` holds its design system |
 | `core/` | Kotlin + Ktor backend (Gradle) |
 | `docs/adr/` | Architecture decision records |
 | `tools/` | Host-side build, test and deploy scripts |
@@ -25,6 +26,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 2. Docker Desktop (tablet build).
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
+5. Node 20 or later and pnpm (evaluation client).
 
 ## Tablet
 
