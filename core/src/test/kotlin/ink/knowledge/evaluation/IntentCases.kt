@@ -1,0 +1,259 @@
+package ink.knowledge.evaluation
+
+import ink.knowledge.models.conversion.AddComment
+import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.DeleteRange
+import ink.knowledge.models.conversion.Footnote
+import ink.knowledge.models.conversion.InsertBlock
+import ink.knowledge.models.conversion.InsertText
+import ink.knowledge.models.conversion.Operation
+import ink.knowledge.models.conversion.ReplaceRange
+import ink.knowledge.models.conversion.ToggleTask
+import ink.knowledge.models.conversion.WrapRange
+import ink.knowledge.models.ink.Stroke
+import ink.knowledge.models.page.TargetCandidate
+import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.hash.sha256
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+/** Bump when the page, a family or its jitter changes. */
+internal const val INTENT_GENERATOR_VERSION = 1
+
+private const val THROUGH = 0.57
+private const val BETWEEN = 0.75
+private const val UNDER = 0.96
+private val weekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+private val times = listOf("9am", "noon", "3pm", "10:30")
+private val remarks = listOf("ask Sam", "check date", "too late")
+private val additions = listOf("Book the room", "Call Sam first", "Budget is tight")
+private val asides = listOf("Email", "draft", "Notes", "planning", "call")
+private val neighbours = listOf("Email" to "Sam", "the" to "draft", "Notes" to "from", "planning" to "call")
+
+/** Pen paths by part, and answers for their stroke IDs. */
+private class Scene(
+    val parts: List<List<List<Pair<Double, Double>>>>,
+    val groups: List<List<Int>> = listOf(parts.indices.toList()),
+    val mayAsk: Boolean = false,
+    val acceptable: (List<Set<String>>) -> List<ExpectedExplanation>,
+)
+
+/** A source range and the text that takes its place. */
+private data class Change(
+    val start: Int,
+    val end: Int,
+    val text: String,
+)
+
+private val families: List<Pair<String, Random.() -> Scene>> =
+    listOf(
+        "underline-time" to {
+            val day = day()
+            val time = times.random(this)
+            Scene(listOf(line(day, UNDER), above(day, time)), mayAsk = true) { (mark, writing) ->
+                listOf(
+                    explained(listOf(day.followedBy(time)), InsertText(gapAfter(day), time) to mark + writing),
+                    explained(
+                        listOf(day.highlighted(), day.followedBy(time)),
+                        WrapRange(day.id) to mark,
+                        InsertText(gapAfter(day), time) to writing,
+                    ),
+                )
+            }
+        },
+        "underline-weekday" to { day().let { replacing(it, otherThan(it), UNDER) } },
+        "underline-questioned-word" to {
+            val day = day()
+            val text = "${otherThan(day)}?"
+            Scene(listOf(line(day, UNDER), above(day, text)), mayAsk = true) { (mark, writing) ->
+                listOf(
+                    explained(listOf(day.becomes(text)), ReplaceRange(day.id, text) to mark + writing),
+                    explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to mark + writing),
+                )
+            }
+        },
+        "underline-remark" to {
+            val day = day()
+            val text = remarks.random(this)
+            Scene(listOf(line(day, UNDER), above(day, text))) { (mark, writing) ->
+                listOf(explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to mark + writing))
+            }
+        },
+        "between-line-word" to { day().let { replacing(it, otherThan(it), BETWEEN, mayAsk = true) } },
+        "repeated-word" to { word("Friday", 1).let { replacing(it, otherThan(it), UNDER) } },
+        "interleaved-highlight" to {
+            val day = day()
+            val text = otherThan(day)
+            val aside = word(asides.random(this))
+            Scene(listOf(line(day, UNDER), line(aside, UNDER), above(day, text))) { (mark, highlight, writing) ->
+                listOf(
+                    explained(
+                        listOf(day.becomes(text), aside.highlighted()),
+                        ReplaceRange(day.id, text) to mark + writing,
+                        WrapRange(aside.id) to highlight,
+                    ),
+                )
+            }
+        },
+        "two-groups" to { day().let { replacing(it, otherThan(it), UNDER, groups = listOf(listOf(0), listOf(1))) } },
+        "matching-stars" to {
+            val day = day()
+            val text = remarks.random(this)
+            val corner = day.bounds.single().let { it.x + it.width + 4 to it.y - 3 }
+            val foot = COLUMN_LEFT + nextDouble(0.0, 80.0) to PAGE_HEIGHT - nextDouble(40.0, 55.0)
+            val parts = listOf(listOf(star(corner)), listOf(star(foot)), handwriting(text, foot.first + 14, foot.second + 8))
+            Scene(parts) { ids ->
+                listOf(
+                    explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to ids.flatten().toSet()),
+                    explained(
+                        listOf(Change(day.end, day.end, "[^1]"), INTENT_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }),
+                        Footnote(day.id, text) to ids.flatten().toSet(),
+                    ),
+                )
+            }
+        },
+        "swap-loop" to {
+            val (first, second) = neighbours.random(this).let { (a, b) -> word(a).bounds.single() to word(b).bounds.single() }
+            val span = second.x + second.width - first.x
+            val middle = first.y + first.height * THROUGH
+            unresolved(path(List(25) { first.x + span * it / 24 to middle - first.height * 0.9 * sin(2 * PI * it / 24) }))
+        },
+        "margin-doodle" to {
+            val centre = COLUMN_LEFT + COLUMN_WIDTH + nextDouble(50.0, 90.0) to nextDouble(80.0, PAGE_HEIGHT - 80)
+            unresolved(path(List(40) { centre.first + it * 0.6 * cos(it * 0.5) to centre.second + it * 0.6 * sin(it * 0.5) }))
+        },
+        "strike-word" to { day().let { replacing(it, otherThan(it), THROUGH) } },
+        "scribble" to {
+            val target = (listOf("draft", "planning", "call").map(::word) + days).random(this)
+            val box = target.bounds.single()
+            val zigzag = List(24) { box.x + box.width * it / 23 to box.y + box.height * if (it % 2 == 0) 0.15 else 0.95 }
+            Scene(listOf(listOf(path(zigzag)))) { (mark) ->
+                listOf(explained(listOf(Change(target.start - 1, target.end, "")), DeleteRange(target.id) to mark))
+            }
+        },
+        "underline" to {
+            val target = (asides.map(::word) + days).random(this)
+            Scene(listOf(line(target, UNDER))) { (mark) -> listOf(explained(listOf(target.highlighted()), WrapRange(target.id) to mark)) }
+        },
+        "gap-writing" to {
+            val band = intentCandidates.filter { it.id.startsWith("band") }.take(2).random(this)
+            val area = band.bounds.single()
+            val text = additions.random(this)
+            Scene(listOf(handwriting(text, area.x + nextDouble(0.0, 80.0), area.y + area.height * 0.6 + jitter(4.0)))) { (writing) ->
+                listOf(explained(listOf(afterBlock(band, text)), InsertBlock(band.id, text) to writing))
+            }
+        },
+        "task-tick" to {
+            val box = intentCandidates.single { it.kind == TargetKind.TASK_BOX }
+            val area = box.bounds.single()
+            val tick = listOf(0.2 to 0.5, 0.4 to 0.8, 0.85 to 0.2).map { (x, y) -> area.x + area.width * x to area.y + area.height * y }
+            Scene(listOf(listOf(path(tick)))) { (mark) -> listOf(explained(listOf(box.becomes("[x]")), ToggleTask(box.id) to mark)) }
+        },
+        "replace-and-highlight" to {
+            val day = day()
+            val text = otherThan(day)
+            val aside = word(asides.random(this))
+            Scene(listOf(line(day, THROUGH), above(day, text), line(aside, UNDER))) { (mark, writing, highlight) ->
+                listOf(
+                    explained(
+                        listOf(day.becomes(text), aside.highlighted()),
+                        ReplaceRange(day.id, text) to mark + writing,
+                        WrapRange(aside.id) to highlight,
+                    ),
+                )
+            }
+        },
+    )
+
+/** [perFamily] cases of every family, reproducible from [seed]. */
+internal fun intentCases(
+    seed: Long,
+    perFamily: Int,
+): List<IntentCase> =
+    Random(seed).let { random ->
+        families.flatMap { (family, make) ->
+            List(perFamily) { index ->
+                val scene = random.make()
+                val strokes = inked(scene.parts, random.nextLong(600_000))
+                val groups = scene.groups.mapIndexed { group, parts -> inkGroup("group$group", parts.flatMap(strokes::get)) }
+                IntentCase(
+                    family,
+                    INTENT_SOURCE,
+                    ConversionRequest("$family-$index", "Intent.md", sha256(INTENT_SOURCE.encodeToByteArray()), groups),
+                    IntentAnswer(scene.acceptable(strokes.map { it.map(Stroke::id).toSet() }), scene.mayAsk),
+                )
+            }
+        }
+    }
+
+private val days = listOf(word("Thursday"), word("Monday"), word("Friday"), word("Friday", 1))
+
+private fun Random.day() = days.random(this)
+
+private fun Random.otherThan(day: TargetCandidate) = (weekdays - day.markdown).random(this)
+
+private fun word(
+    text: String,
+    occurrence: Int = 0,
+) = intentCandidates.filter { it.kind == TargetKind.WORD && it.markdown == text }[occurrence]
+
+private fun gapAfter(word: TargetCandidate) = intentCandidates.single { it.kind == TargetKind.GAP && it.start == word.end }.id
+
+/** A line across [word] with replacement [text] above. */
+private fun Random.replacing(
+    word: TargetCandidate,
+    text: String,
+    height: Double,
+    mayAsk: Boolean = false,
+    groups: List<List<Int>> = listOf(listOf(0, 1)),
+) = Scene(listOf(line(word, height), above(word, text)), groups, mayAsk) { (mark, writing) ->
+    listOf(explained(listOf(word.becomes(text)), ReplaceRange(word.id, text) to mark + writing))
+}
+
+private fun unresolved(doodle: List<Pair<Double, Double>>) =
+    Scene(listOf(listOf(doodle))) { (strokes) -> listOf(ExpectedExplanation(emptyList(), strokes, INTENT_SOURCE)) }
+
+/** First-group edits with their strokes, and the note after [changes]. */
+private fun explained(
+    changes: List<Change>,
+    vararg edits: Pair<Operation, Set<String>>,
+) = ExpectedExplanation(
+    edits.map { (operation, strokes) -> ExpectedEdit("group0", operation, strokes) },
+    emptySet(),
+    changes.sortedByDescending { it.start }.fold(
+        INTENT_SOURCE,
+    ) { note, change -> note.replaceRange(change.start, change.end, change.text) },
+)
+
+private fun TargetCandidate.becomes(text: String) = Change(start, end, text)
+
+private fun TargetCandidate.highlighted() = becomes("==$markdown==")
+
+private fun TargetCandidate.followedBy(text: String) = Change(end, end, " $text")
+
+/** [lines] as their own block after the block holding [target]. */
+private fun afterBlock(
+    target: TargetCandidate,
+    vararg lines: String,
+) = (INTENT_SOURCE.indexOf('\n', target.end) + 1).let { at -> Change(at, at, "\n" + lines.joinToString("") { "$it\n" }) }
+
+private fun Random.line(
+    word: TargetCandidate,
+    height: Double,
+): List<List<Pair<Double, Double>>> {
+    val box = word.bounds.single()
+    val y = box.y + box.height * height + jitter(0.8)
+    return listOf(path(listOf(box.x - 2 + jitter(2.0) to y, box.x + box.width + 2 + jitter(2.0) to y + jitter(1.5))))
+}
+
+private fun Random.above(
+    word: TargetCandidate,
+    text: String,
+) = word.bounds.single().let { handwriting(text, it.x + jitter(6.0), it.y - nextDouble(4.0, 9.0)) }
+
+private fun Random.star(centre: Pair<Double, Double>): List<Pair<Double, Double>> =
+    nextDouble(5.0, 7.0).let { radius ->
+        path(List(6) { centre.first + radius * sin(it * 4 * PI / 5) to centre.second - radius * cos(it * 4 * PI / 5) })
+    }
