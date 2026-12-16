@@ -20,24 +20,24 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class IntentScoreTest {
-    private val cases = intentCases(3, 2)
+class RecognitionScoreTest {
+    private val cases = recognitionCases(3, 2)
     private val noEdits = setOf("swap-loop", "margin-doodle")
     private val loneTarget = "task-tick"
 
     private fun run(
-        recognise: IntentRecogniser,
-        on: List<IntentCase> = cases,
-    ) = runBlocking { intentRun(on, recognise = recognise) }
+        recognise: Recogniser,
+        on: List<RecognitionCase> = cases,
+    ) = runBlocking { recognitionRun(on, recognise = recognise) }
 
-    private fun List<IntentResult>.verdicts() = map { Triple(it.case.request.requestId, it.score.verdict, it.score.stage) }
+    private fun List<RecognitionResult>.verdicts() = map { Triple(it.case.request.requestId, it.score.verdict, it.score.stage) }
 
-    private fun expecting(verdict: (IntentCase) -> Pair<IntentVerdict, IntentStage?>) =
+    private fun expecting(verdict: (RecognitionCase) -> Pair<RecognitionVerdict, RecognitionStage?>) =
         cases.map { case -> verdict(case).let { Triple(case.request.requestId, it.first, it.second) } }
 
     @Test
     fun theLabelledExplanationIsCorrectOnEveryCase() {
-        assertEquals(expecting { IntentVerdict.CORRECT to null }, run(cases.labelled()).verdicts())
+        assertEquals(expecting { RecognitionVerdict.CORRECT to null }, run(cases.labelled()).verdicts())
     }
 
     @Test
@@ -45,9 +45,9 @@ class IntentScoreTest {
         assertEquals(
             expecting {
                 when {
-                    it.family in noEdits + loneTarget -> IntentVerdict.CORRECT to null
-                    it.answer.mayAsk -> IntentVerdict.ASKED to null
-                    else -> IntentVerdict.NEEDLESS_ASK to IntentStage.MODEL
+                    it.family in noEdits + loneTarget -> RecognitionVerdict.CORRECT to null
+                    it.answer.mayAsk -> RecognitionVerdict.ASKED to null
+                    else -> RecognitionVerdict.NEEDLESS_ASK to RecognitionStage.MODEL
                 }
             },
             run(cases.asking()).verdicts(),
@@ -57,11 +57,11 @@ class IntentScoreTest {
     @Test
     fun aMovedEditIsWrongByItsTarget() {
         val results = run(cases.wrongTarget()).filterNot { it.case.family in noEdits + loneTarget }
-        assertEquals(14, results.map { it.case.family }.toSet().size)
+        assertEquals(25, results.map { it.case.family }.toSet().size)
         assertTrue("repeated-word" in results.map { it.case.family })
         results.forEach {
             assertEquals(
-                IntentScore(IntentVerdict.WRONG, IntentWrong.TARGET, IntentStage.MODEL, it.score.actual),
+                RecognitionScore(RecognitionVerdict.WRONG, RecognitionWrong.TARGET, RecognitionStage.MODEL, it.score.actual),
                 it.score,
                 it.case.request.requestId,
             )
@@ -80,7 +80,7 @@ class IntentScoreTest {
             result.score.actual
                 .flatten()
                 .single()
-        assertEquals(IntentWrong.TARGET, result.score.wrong)
+        assertEquals(RecognitionWrong.TARGET, result.score.wrong)
         assertEquals(expected.copy(target = actual.target), actual)
         assertEquals(setOf(36, 51), setOf(expected, actual).map { it.target!!.second.start }.toSet())
     }
@@ -88,7 +88,11 @@ class IntentScoreTest {
     @Test
     fun anUnknownCandidateIsDroppedAndLeavesTheCaseIncomplete() {
         run(cases.unknownId()).filterNot { it.case.family in noEdits }.forEach { result ->
-            assertEquals(IntentVerdict.INCOMPLETE to IntentStage.MODEL, result.score.verdict to result.score.stage, result.case.family)
+            assertEquals(
+                RecognitionVerdict.INCOMPLETE to RecognitionStage.MODEL,
+                result.score.verdict to result.score.stage,
+                result.case.family,
+            )
             val edits = result.explanation!!.edits.indices
             assertEquals(
                 edits.map { Dropped(it, 0, DropReason.REJECTED, RejectionReason.UNKNOWN_CANDIDATE) } +
@@ -101,7 +105,15 @@ class IntentScoreTest {
     @Test
     fun silenceIsIncompleteUnlessNothingWasToBeRead() {
         assertEquals(
-            expecting { if (it.family in noEdits) IntentVerdict.CORRECT to null else IntentVerdict.INCOMPLETE to IntentStage.MODEL },
+            expecting {
+                if (it.family in
+                    noEdits
+                ) {
+                    RecognitionVerdict.CORRECT to null
+                } else {
+                    RecognitionVerdict.INCOMPLETE to RecognitionStage.MODEL
+                }
+            },
             run(silent).verdicts(),
         )
     }
@@ -109,7 +121,7 @@ class IntentScoreTest {
     @Test
     fun aThrowingRecogniserIsAnError() {
         val results = run(failing)
-        assertEquals(expecting { IntentVerdict.ERROR to IntentStage.ERROR }, results.verdicts())
+        assertEquals(expecting { RecognitionVerdict.ERROR to RecognitionStage.ERROR }, results.verdicts())
         assertTrue(results.all { it.error == "java.lang.IllegalStateException: scripted failure" && it.explanation == null })
     }
 
@@ -119,7 +131,10 @@ class IntentScoreTest {
         val explanation = run(cases.labelled(), listOf(case)).single().explanation!!
         val strokeIds = case.groups().flatMap { it.strokes }.map(Stroke::id)
         val verified = Verified(mapOf("group0" to Unresolved(strokeIds)), listOf(Dropped(0, null, DropReason.OVERLAPPING_SPLICES)))
-        assertEquals(IntentScore(IntentVerdict.INCOMPLETE, null, IntentStage.VERIFICATION, emptyList()), case.score(explanation, verified))
+        assertEquals(
+            RecognitionScore(RecognitionVerdict.INCOMPLETE, null, RecognitionStage.VERIFICATION, emptyList()),
+            case.score(explanation, verified),
+        )
     }
 
     @Test
@@ -144,10 +159,10 @@ class IntentScoreTest {
             Recognition(listOf(RecognizedEdit(listOf(Reading("group0", operation, strokeIds.map { StrokeUse(it, StrokeRole.CONTENT) })))))
         }, listOf(case)).single().score.let { it.verdict to it.wrong }
 
-        assertEquals(IntentVerdict.WRONG to IntentWrong.TEXT, wrong(ReplaceRange(answer.operation.targetId, "Never")))
-        assertEquals(IntentVerdict.WRONG to IntentWrong.OPERATION, wrong(DeleteRange(answer.operation.targetId)))
-        assertEquals(IntentVerdict.WRONG to IntentWrong.OPERATION, wrong(WrapRange(other.id)))
-        assertEquals(IntentVerdict.WRONG to IntentWrong.EXTRA_EDIT, wrong(answer.operation, answer.strokeIds.take(1)))
+        assertEquals(RecognitionVerdict.WRONG to RecognitionWrong.TEXT, wrong(ReplaceRange(answer.operation.targetId, "Never")))
+        assertEquals(RecognitionVerdict.WRONG to RecognitionWrong.OPERATION, wrong(DeleteRange(answer.operation.targetId)))
+        assertEquals(RecognitionVerdict.WRONG to RecognitionWrong.OPERATION, wrong(WrapRange(other.id)))
+        assertEquals(RecognitionVerdict.WRONG to RecognitionWrong.EXTRA_EDIT, wrong(answer.operation, answer.strokeIds.take(1)))
     }
 
     @Test

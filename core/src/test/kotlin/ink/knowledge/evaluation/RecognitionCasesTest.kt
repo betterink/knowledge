@@ -14,21 +14,21 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-class IntentCasesTest {
-    private val cases = intentCases(7, 2)
+class RecognitionCasesTest {
+    private val cases = recognitionCases(7, 2)
 
-    private fun IntentCase.groups() = request.actions.filterIsInstance<InkGroup>()
+    private fun RecognitionCase.groups() = request.actions.filterIsInstance<InkGroup>()
 
     @Test
     fun casesAreReproducibleFromTheirSeed() {
-        assertEquals(cases, intentCases(7, 2))
-        assertNotEquals(cases.map { it.request.actions }, intentCases(8, 2).map { it.request.actions })
+        assertEquals(cases, recognitionCases(7, 2))
+        assertNotEquals(cases.map { it.request.actions }, recognitionCases(8, 2).map { it.request.actions })
     }
 
     @Test
     fun everyFamilyYieldsTheRequestedCases() {
         val counts = cases.groupingBy { it.family }.eachCount()
-        assertEquals(17, counts.size)
+        assertEquals(28, counts.size)
         assertTrue(counts.values.all { it == 2 })
         assertEquals(cases.size, cases.map { it.request.requestId }.toSet().size)
     }
@@ -79,6 +79,29 @@ class IntentCasesTest {
                     }
                 assertEquals(explanation.markdown, applySplices(case.source, splices.sortedBy { it.start }), case.family)
             }
+        }
+    }
+
+    @Test
+    fun aCircleEnclosesTheWordItMarks() {
+        cases.filter { it.family == "circle-word" }.forEach { case ->
+            val group = case.groups().single()
+            val edit = case.answer.acceptable[0].edits[0]
+            val word = group.candidates.single { it.id == edit.operation.targetId }.bounds[0]
+            val loop = group.strokes.single().samples
+            assertTrue(loop.size in 40..120)
+            assertTrue(loop.minOf { it.x } < word.x && loop.maxOf { it.x } > word.x + word.width)
+            assertTrue(loop.minOf { it.y } < word.y && loop.maxOf { it.y } > word.y + word.height)
+        }
+    }
+
+    @Test
+    fun aLateWordFollowsItsMarkAfterALongPauseInAnotherGroup() {
+        cases.filter { it.family == "late-word-groups" }.forEach { case ->
+            val (mark, aside, writing) = case.groups().map { it.strokes.flatMap(Stroke::samples) }
+            assertEquals(3, case.request.actions.size)
+            assertTrue(aside.first().elapsedMs - mark.last().elapsedMs >= 20_000)
+            assertTrue(writing.first().elapsedMs - aside.last().elapsedMs >= 20_000)
         }
     }
 

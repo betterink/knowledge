@@ -20,11 +20,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Bump when the page, a family or its jitter changes. */
-internal const val INTENT_GENERATOR_VERSION = 1
+internal const val RECOGNITION_GENERATOR_VERSION = 2
 
 private const val THROUGH = 0.57
 private const val BETWEEN = 0.75
 private const val UNDER = 0.96
+private const val CLEAR = 11.0
 private val weekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 private val times = listOf("9am", "noon", "3pm", "10:30")
 private val remarks = listOf("ask Sam", "check date", "too late")
@@ -37,6 +38,7 @@ private class Scene(
     val parts: List<List<List<Pair<Double, Double>>>>,
     val groups: List<List<Int>> = listOf(parts.indices.toList()),
     val mayAsk: Boolean = false,
+    val pauses: List<Long> = emptyList(),
     val acceptable: (List<Set<String>>) -> List<ExpectedExplanation>,
 )
 
@@ -108,7 +110,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
                 listOf(
                     explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to ids.flatten().toSet()),
                     explained(
-                        listOf(Change(day.end, day.end, "[^1]"), INTENT_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }),
+                        listOf(Change(day.end, day.end, "[^1]"), RECOGNITION_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }),
                         Footnote(day.id, text) to ids.flatten().toSet(),
                     ),
                 )
@@ -138,7 +140,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
             Scene(listOf(line(target, UNDER))) { (mark) -> listOf(explained(listOf(target.highlighted()), WrapRange(target.id) to mark)) }
         },
         "gap-writing" to {
-            val band = intentCandidates.filter { it.id.startsWith("band") }.take(2).random(this)
+            val band = recognitionCandidates.filter { it.id.startsWith("band") }.take(2).random(this)
             val area = band.bounds.single()
             val text = additions.random(this)
             Scene(listOf(handwriting(text, area.x + nextDouble(0.0, 80.0), area.y + area.height * 0.6 + jitter(4.0)))) { (writing) ->
@@ -146,10 +148,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
             }
         },
         "task-tick" to {
-            val box = intentCandidates.single { it.kind == TargetKind.TASK_BOX }
-            val area = box.bounds.single()
-            val tick = listOf(0.2 to 0.5, 0.4 to 0.8, 0.85 to 0.2).map { (x, y) -> area.x + area.width * x to area.y + area.height * y }
-            Scene(listOf(listOf(path(tick)))) { (mark) -> listOf(explained(listOf(box.becomes("[x]")), ToggleTask(box.id) to mark)) }
+            Scene(listOf(tick())) { (mark) -> listOf(explained(listOf(taskBox.becomes("[x]")), ToggleTask(taskBox.id) to mark)) }
         },
         "replace-and-highlight" to {
             val day = day()
@@ -165,24 +164,125 @@ private val families: List<Pair<String, Random.() -> Scene>> =
                 )
             }
         },
+        "circle-word" to {
+            val target = (asides.map(::word) + days).random(this)
+            Scene(listOf(circle(target))) { (mark) -> listOf(explained(listOf(target.highlighted()), WrapRange(target.id) to mark)) }
+        },
+        "circle-then-word" to {
+            val day = day()
+            val text = otherThan(day)
+            Scene(listOf(circle(day), above(day, text, CLEAR))) { (mark, writing) ->
+                listOf(explained(listOf(day.becomes(text)), ReplaceRange(day.id, text) to mark + writing))
+            }
+        },
+        "late-word" to {
+            val day = day()
+            val text = otherThan(day)
+            Scene(listOf(circle(day), tick(), above(day, text, CLEAR)), pauses = listOf(0, pause(), pause())) { (mark, tick, writing) ->
+                listOf(
+                    explained(
+                        listOf(day.becomes(text), taskBox.becomes("[x]")),
+                        ReplaceRange(day.id, text) to mark + writing,
+                        ToggleTask(taskBox.id) to tick,
+                    ),
+                )
+            }
+        },
+        "late-word-groups" to {
+            val day = day()
+            val text = otherThan(day)
+            val aside = word(asides.random(this))
+            val parts = listOf(circle(day), line(aside, UNDER), above(day, text, CLEAR))
+            Scene(parts, listOf(listOf(0), listOf(1), listOf(2)), pauses = listOf(0, pause(), pause())) { (mark, highlight, writing) ->
+                listOf(replacedBeside(day, text, mark + writing, aside, highlight))
+            }
+        },
+        "distant-word-connector" to {
+            val day = day()
+            val text = otherThan(day)
+            val writing = apart(day, text)
+            Scene(listOf(circle(day), writing, connector(writing, day))) { ids ->
+                listOf(explained(listOf(day.becomes(text)), ReplaceRange(day.id, text) to ids.flatten().toSet()))
+            }
+        },
+        "distant-word" to {
+            val day = day()
+            val text = otherThan(day)
+            Scene(listOf(circle(day), apart(day, text)), mayAsk = true) { (mark, writing) ->
+                listOf(
+                    explained(listOf(day.becomes(text)), ReplaceRange(day.id, text) to mark + writing),
+                    explained(listOf(day.highlighted()), WrapRange(day.id) to mark).copy(unresolvedStrokeIds = writing),
+                )
+            }
+        },
+        "two-marks-one-word" to {
+            val (day, other) = neighbouringDays.random(this).toList().shuffled(this)
+            val text = otherThan(day)
+            Scene(listOf(circle(day), circle(other), above(day, text, CLEAR))) { (mark, highlight, writing) ->
+                listOf(replacedBeside(day, text, mark + writing, other, highlight))
+            }
+        },
+        "two-marks-between" to {
+            val (left, right) = neighbouringDays.random(this)
+            val text = (weekdays - left.markdown - right.markdown).random(this)
+            Scene(listOf(circle(left), circle(right), between(left, right, text)), mayAsk = true) { (first, second, writing) ->
+                listOf(
+                    replacedBeside(left, text, first + writing, right, second),
+                    replacedBeside(right, text, second + writing, left, first),
+                )
+            }
+        },
+        "word-then-strike" to {
+            val day = day()
+            val text = otherThan(day)
+            Scene(listOf(above(day, text), line(day, THROUGH)), pauses = listOf(0, pause())) { (writing, mark) ->
+                listOf(explained(listOf(day.becomes(text)), ReplaceRange(day.id, text) to mark + writing))
+            }
+        },
+        "late-second-strike" to {
+            val (gone, day) = days.shuffled(this)
+            val text = otherThan(day)
+            Scene(listOf(line(gone, THROUGH), line(day, THROUGH), above(day, text)), pauses = listOf(0, pause())) { (cut, mark, writing) ->
+                listOf(
+                    explained(
+                        listOf(Change(gone.start - 1, gone.end, ""), day.becomes(text)),
+                        DeleteRange(gone.id) to cut,
+                        ReplaceRange(day.id, text) to mark + writing,
+                    ),
+                )
+            }
+        },
+        "circle-then-tick" to {
+            val target = (asides.map(::word) + days).random(this)
+            Scene(listOf(circle(target), tick()), pauses = listOf(0, pause())) { (mark, tick) ->
+                listOf(
+                    explained(
+                        listOf(target.highlighted(), taskBox.becomes("[x]")),
+                        WrapRange(target.id) to mark,
+                        ToggleTask(taskBox.id) to tick,
+                    ),
+                )
+            }
+        },
     )
 
 /** [perFamily] cases of every family, reproducible from [seed]. */
-internal fun intentCases(
+internal fun recognitionCases(
     seed: Long,
     perFamily: Int,
-): List<IntentCase> =
+): List<RecognitionCase> =
     Random(seed).let { random ->
         families.flatMap { (family, make) ->
             List(perFamily) { index ->
                 val scene = random.make()
-                val strokes = inked(scene.parts, random.nextLong(600_000))
+                val strokes = inked(scene.parts, random.nextLong(600_000), scene.pauses)
                 val groups = scene.groups.mapIndexed { group, parts -> inkGroup("group$group", parts.flatMap(strokes::get)) }
-                IntentCase(
+                RecognitionCase(
                     family,
-                    INTENT_SOURCE,
-                    ConversionRequest("$family-$index", "Intent.md", sha256(INTENT_SOURCE.encodeToByteArray()), groups),
-                    IntentAnswer(scene.acceptable(strokes.map { it.map(Stroke::id).toSet() }), scene.mayAsk),
+                    RecognitionTag.families.getValue(family),
+                    RECOGNITION_SOURCE,
+                    ConversionRequest("$family-$index", "Recognition.md", sha256(RECOGNITION_SOURCE.encodeToByteArray()), groups),
+                    RecognitionAnswer(scene.acceptable(strokes.map { it.map(Stroke::id).toSet() }), scene.mayAsk),
                 )
             }
         }
@@ -190,16 +290,21 @@ internal fun intentCases(
 
 private val days = listOf(word("Thursday"), word("Monday"), word("Friday"), word("Friday", 1))
 
+private val neighbouringDays = listOf(days[0] to days[1], days[2] to days[3])
+private val taskBox = recognitionCandidates.single { it.kind == TargetKind.TASK_BOX }
+
 private fun Random.day() = days.random(this)
+
+private fun Random.pause() = nextLong(20_000, 180_000)
 
 private fun Random.otherThan(day: TargetCandidate) = (weekdays - day.markdown).random(this)
 
 private fun word(
     text: String,
     occurrence: Int = 0,
-) = intentCandidates.filter { it.kind == TargetKind.WORD && it.markdown == text }[occurrence]
+) = recognitionCandidates.filter { it.kind == TargetKind.WORD && it.markdown == text }[occurrence]
 
-private fun gapAfter(word: TargetCandidate) = intentCandidates.single { it.kind == TargetKind.GAP && it.start == word.end }.id
+private fun gapAfter(word: TargetCandidate) = recognitionCandidates.single { it.kind == TargetKind.GAP && it.start == word.end }.id
 
 /** A line across [word] with replacement [text] above. */
 private fun Random.replacing(
@@ -213,7 +318,16 @@ private fun Random.replacing(
 }
 
 private fun unresolved(doodle: List<Pair<Double, Double>>) =
-    Scene(listOf(listOf(doodle))) { (strokes) -> listOf(ExpectedExplanation(emptyList(), strokes, INTENT_SOURCE)) }
+    Scene(listOf(listOf(doodle))) { (strokes) -> listOf(ExpectedExplanation(emptyList(), strokes, RECOGNITION_SOURCE)) }
+
+/** [word] replaced by [text] and [other] highlighted. */
+private fun replacedBeside(
+    word: TargetCandidate,
+    text: String,
+    strokes: Set<String>,
+    other: TargetCandidate,
+    highlight: Set<String>,
+) = explained(listOf(word.becomes(text), other.highlighted()), ReplaceRange(word.id, text) to strokes, WrapRange(other.id) to highlight)
 
 /** First-group edits with their strokes, and the note after [changes]. */
 private fun explained(
@@ -223,7 +337,7 @@ private fun explained(
     edits.map { (operation, strokes) -> ExpectedEdit("group0", operation, strokes) },
     emptySet(),
     changes.sortedByDescending { it.start }.fold(
-        INTENT_SOURCE,
+        RECOGNITION_SOURCE,
     ) { note, change -> note.replaceRange(change.start, change.end, change.text) },
 )
 
@@ -237,7 +351,7 @@ private fun TargetCandidate.followedBy(text: String) = Change(end, end, " $text"
 private fun afterBlock(
     target: TargetCandidate,
     vararg lines: String,
-) = (INTENT_SOURCE.indexOf('\n', target.end) + 1).let { at -> Change(at, at, "\n" + lines.joinToString("") { "$it\n" }) }
+) = (RECOGNITION_SOURCE.indexOf('\n', target.end) + 1).let { at -> Change(at, at, "\n" + lines.joinToString("") { "$it\n" }) }
 
 private fun Random.line(
     word: TargetCandidate,
@@ -248,10 +362,57 @@ private fun Random.line(
     return listOf(path(listOf(box.x - 2 + jitter(2.0) to y, box.x + box.width + 2 + jitter(2.0) to y + jitter(1.5))))
 }
 
+/** [text] above [word], raised a further [lift]. */
 private fun Random.above(
     word: TargetCandidate,
     text: String,
-) = word.bounds.single().let { handwriting(text, it.x + jitter(6.0), it.y - nextDouble(4.0, 9.0)) }
+    lift: Double = 0.0,
+) = word.bounds.single().let { handwriting(text, it.x + jitter(6.0), it.y - lift - nextDouble(4.0, 9.0)) }
+
+/** [text] above the line, between [left] and [right]. */
+private fun Random.between(
+    left: TargetCandidate,
+    right: TargetCandidate,
+    text: String,
+) = left.bounds.single().let {
+    val middle = (it.x + it.width + right.bounds.single().x) / 2
+    handwriting(text, middle - text.length * 6.5 + jitter(6.0), it.y - CLEAR - nextDouble(4.0, 9.0))
+}
+
+/** [text] right of the print, one line below [word]. */
+private fun Random.apart(
+    word: TargetCandidate,
+    text: String,
+) = word.bounds.single().let {
+    handwriting(text, COLUMN_LEFT + COLUMN_WIDTH - nextDouble(40.0, 70.0), it.y + it.height + nextDouble(60.0, 75.0))
+}
+
+/** A line from the left of [writing] to under [word]. */
+private fun Random.connector(
+    writing: List<List<Pair<Double, Double>>>,
+    word: TargetCandidate,
+) = word.bounds.single().let { box ->
+    val from = writing.flatten().minBy { it.first }
+    listOf(path(listOf(from.first - 5 to from.second, box.x + box.width * 0.75 to box.y + box.height + 3)))
+}
+
+/** A closed loop around [word] with a short overlap. */
+private fun Random.circle(word: TargetCandidate): List<List<Pair<Double, Double>>> {
+    val box = word.bounds.single()
+    val wide = box.width / 2 + nextDouble(4.0, 7.0)
+    val high = box.height / 2 + nextDouble(2.0, 4.0)
+    val from = nextDouble(2 * PI)
+    return listOf(
+        path(
+            List(75) { from + 2 * PI * it / 72 }.map { box.x + box.width / 2 + wide * cos(it) to box.y + box.height / 2 + high * sin(it) },
+        ),
+    )
+}
+
+private fun Random.tick() =
+    taskBox.bounds.single().let { area ->
+        listOf(path(listOf(0.2 to 0.5, 0.4 to 0.8, 0.85 to 0.2).map { (x, y) -> area.x + area.width * x to area.y + area.height * y }))
+    }
 
 private fun Random.star(centre: Pair<Double, Double>): List<Pair<Double, Double>> =
     nextDouble(5.0, 7.0).let { radius ->

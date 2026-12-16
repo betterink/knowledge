@@ -16,16 +16,16 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class IntentReportTest {
-    private fun run(recogniser: List<IntentCase>.() -> IntentRecogniser) =
-        intentCases(1, 2).let { cases -> runBlocking { intentRun(cases, { 0 }, cases.recogniser()) } }
+class RecognitionReportTest {
+    private fun run(recogniser: List<RecognitionCase>.() -> Recogniser) =
+        recognitionCases(1, 2).let { cases -> runBlocking { recognitionRun(cases, { 0 }, cases.recogniser()) } }
 
     @Test
-    fun theReportListsFamiliesInGenerationOrderThenTheTotalThenEveryCaseNotCorrect() {
+    fun theReportListsFamiliesThenTheTotalThenTagsThenEveryCaseNotCorrect() {
         val results = run { wrongTarget() }
         val lines = results.report().lines()
-        val table = lines.take(19)
-        val incorrect = results.filter { it.score.verdict != IntentVerdict.CORRECT }
+        val table = lines.take(30)
+        val incorrect = results.filter { it.score.verdict != RecognitionVerdict.CORRECT }
         assertEquals(results.report(), run { wrongTarget() }.report())
         assertEquals(listOf("family") + results.map { it.case.family }.distinct() + "total", table.map { it.substringBefore(' ') })
         assertEquals(1, table.map { it.substringBeforeLast("  ").length }.toSet().size)
@@ -34,14 +34,16 @@ class IntentReportTest {
             lines[0],
         )
         assertEquals(
-            "total                         34       6     0            0    28          0     0           28      88%       0      0  -",
-            lines[18],
+            "total                         56       6     0            0    50          0     0           50      92%       0      0  -",
+            lines[29],
         )
         assertEquals(
             "repeated-word-0 WRONG MODEL expected replace_range \"Friday\"@51 \"Sunday\" actual replace_range \"Friday\"@36 \"Sunday\"",
             lines.first { it.startsWith("repeated-word-0 ") },
         )
-        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(19).dropLast(1).map { it.substringBefore(' ') })
+        val tags = results.flatMap { it.case.tags() }.distinct().sorted()
+        assertEquals(tags, lines.subList(30, 30 + tags.size).map { it.substringBefore(' ') })
+        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(30 + tags.size).dropLast(1).map { it.substringBefore(' ') })
     }
 
     @Test
@@ -49,7 +51,7 @@ class IntentReportTest {
         val dropped = run { unknownId() }.report().lines()
         val asked = run { asking() }.report().lines()
         val failed = run { failing }.report().lines()
-        assertTrue(dropped[18].endsWith("  REJECTED=34 NO_READING=34"))
+        assertTrue(dropped[29].endsWith("  REJECTED=68 NO_READING=68"))
         assertEquals(
             "repeated-word-0 NEEDLESS_ASK MODEL expected replace_range \"Friday\"@51 \"Sunday\" " +
                 "actual replace_range \"Friday\"@51 \"Sunday\" / replace_range \"Friday\"@36 \"Sunday\"",
@@ -65,16 +67,20 @@ class IntentReportTest {
     fun jsonLinesHoldOneRepeatableRecordPerCase() {
         val files =
             List(2) {
-                Files.createTempFile("intent", ".jsonl").also { file -> run { unknownId() }.writeJsonLines(file) }.readLines()
+                Files.createTempFile("recognition", ".jsonl").also { file -> run { unknownId() }.writeJsonLines(file) }.readLines()
             }
         assertEquals(files[0], files[1])
-        assertEquals(34, files[0].size)
+        assertEquals(56, files[0].size)
         val line = ApiJson.parseToJsonElement(files[0].first { it.startsWith("""{"requestId":"task-tick-0",""") }).jsonObject
-        val case = intentCases(1, 2).first { it.request.requestId == "task-tick-0" }
+        val case = recognitionCases(1, 2).first { it.request.requestId == "task-tick-0" }
         assertEquals(
-            listOf("requestId", "family", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements", "answer") +
-                listOf("explanation", "dropped", "outcomes", "error"),
+            listOf("requestId", "family", "tags", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements") +
+                listOf("answer", "explanation", "dropped", "outcomes", "error"),
             line.keys.toList(),
+        )
+        assertEquals(
+            """["edits:one","groups:one","intent:clear","mark:tick","operation:toggle_task"]""",
+            line.getValue("tags").toString(),
         )
         assertEquals(
             """{"requestId":"task-tick-0","family":"task-tick","verdict":"INCOMPLETE","wrong":null,"stage":"MODEL","latencyMs":0}""",
@@ -83,7 +89,7 @@ class IntentReportTest {
         assertEquals(case.source, line.getValue("source").jsonPrimitive.content)
         assertEquals(case.request, ApiJson.decodeFromJsonElement<ConversionRequest>(line.getValue("request")))
         assertEquals(measureInk(case.groups()).toPromptText(), line.getValue("measurements").jsonPrimitive.content)
-        assertEquals(case.answer, ApiJson.decodeFromJsonElement<IntentAnswer>(line.getValue("answer")))
+        assertEquals(case.answer, ApiJson.decodeFromJsonElement<RecognitionAnswer>(line.getValue("answer")))
         assertEquals(
             """[[{"groupId":"group0","operation":{"kind":"toggle_task","targetId":"missing"},"strokes":{"s0":"CONTENT"}}]]""",
             line.getValue("explanation").toString(),

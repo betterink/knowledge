@@ -24,9 +24,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Reads every ink group of one request jointly. */
-internal typealias IntentRecogniser = suspend (groups: List<InkGroup>, source: String) -> Recognition
+internal typealias Recogniser = suspend (groups: List<InkGroup>, source: String) -> Recognition
 
-internal enum class IntentVerdict {
+internal enum class RecognitionVerdict {
     CORRECT,
     ASKED,
     NEEDLESS_ASK,
@@ -36,21 +36,21 @@ internal enum class IntentVerdict {
 }
 
 /** How the first wrong edit differs from the answer. */
-internal enum class IntentWrong {
+internal enum class RecognitionWrong {
     TARGET,
     TEXT,
     OPERATION,
     EXTRA_EDIT,
 }
 
-internal enum class IntentStage {
+internal enum class RecognitionStage {
     MODEL,
     VERIFICATION,
     ERROR,
 }
 
 /** An edit by operation type and resolved target. */
-internal data class IntentEdit(
+internal data class RecognitionEdit(
     val operation: String,
     val target: Pair<TargetKind, TextRange>?,
     val text: String?,
@@ -58,16 +58,16 @@ internal data class IntentEdit(
 )
 
 /** Each [actual] entry holds one edit's surviving readings. */
-internal data class IntentScore(
-    val verdict: IntentVerdict,
-    val wrong: IntentWrong?,
-    val stage: IntentStage?,
-    val actual: List<List<IntentEdit>>,
+internal data class RecognitionScore(
+    val verdict: RecognitionVerdict,
+    val wrong: RecognitionWrong?,
+    val stage: RecognitionStage?,
+    val actual: List<List<RecognitionEdit>>,
 )
 
-internal data class IntentResult(
-    val case: IntentCase,
-    val score: IntentScore,
+internal data class RecognitionResult(
+    val case: RecognitionCase,
+    val score: RecognitionScore,
     val latencyMs: Long,
     val explanation: Recognition?,
     val outcomes: Map<String, GroupOutcome>,
@@ -77,7 +77,7 @@ internal data class IntentResult(
 
 /** A reading as its edit and compiled splices. */
 private data class Read(
-    val edit: IntentEdit,
+    val edit: RecognitionEdit,
     val splices: List<Splice>,
 )
 
@@ -87,14 +87,14 @@ private data class Received(
     val unresolved: Set<String>,
 )
 
-internal fun IntentCase.groups() = request.actions.filterIsInstance<InkGroup>()
+internal fun RecognitionCase.groups() = request.actions.filterIsInstance<InkGroup>()
 
 /** Times [recognise] on every case and scores what survives verification. */
-internal suspend fun intentRun(
-    cases: List<IntentCase>,
+internal suspend fun recognitionRun(
+    cases: List<RecognitionCase>,
     clock: () -> Long = System::currentTimeMillis,
-    recognise: IntentRecogniser,
-): List<IntentResult> =
+    recognise: Recogniser,
+): List<RecognitionResult> =
     cases.map { case ->
         val start = clock()
         val explained = runCatching { recognise(case.groups(), case.source) }
@@ -102,12 +102,12 @@ internal suspend fun intentRun(
         explained.fold(
             { explanation ->
                 val verified = explanation.outcomes(case.groups(), case.source, case.request)
-                IntentResult(case, case.score(explanation, verified), latency, explanation, verified.outcomes, verified.dropped, null)
+                RecognitionResult(case, case.score(explanation, verified), latency, explanation, verified.outcomes, verified.dropped, null)
             },
             {
-                IntentResult(
+                RecognitionResult(
                     case,
-                    IntentScore(IntentVerdict.ERROR, null, IntentStage.ERROR, emptyList()),
+                    RecognitionScore(RecognitionVerdict.ERROR, null, RecognitionStage.ERROR, emptyList()),
                     latency,
                     null,
                     emptyMap(),
@@ -119,10 +119,10 @@ internal suspend fun intentRun(
     }
 
 /** Scores what the writer receives against the answer record. */
-internal fun IntentCase.score(
+internal fun RecognitionCase.score(
     explanation: Recognition,
     verified: Verified,
-): IntentScore {
+): RecognitionScore {
     val dropped = verified.dropped.map { it.edit to it.reading }
     val surviving =
         explanation.edits.mapIndexed { edit, explained ->
@@ -143,22 +143,22 @@ internal fun IntentCase.score(
             .flatMap { it.strokes }
             .map(StrokeUse::strokeId)
     val raw = received(explanation.edits.map { it.readings }, groups().flatMap { it.strokes }.map(Stroke::id).toSet() - read.toSet())
-    val good = setOf(IntentVerdict.CORRECT, IntentVerdict.ASKED)
+    val good = setOf(RecognitionVerdict.CORRECT, RecognitionVerdict.ASKED)
     val (verdict, wrong) = verdict(received)
     val stage =
         when {
             verdict in good -> null
-            verdict(raw).first in good -> IntentStage.VERIFICATION
-            else -> IntentStage.MODEL
+            verdict(raw).first in good -> RecognitionStage.VERIFICATION
+            else -> RecognitionStage.MODEL
         }
-    return IntentScore(verdict, wrong, stage, received.edits.map { it.map(Read::edit) })
+    return RecognitionScore(verdict, wrong, stage, received.edits.map { it.map(Read::edit) })
 }
 
 /** The edits of each acceptable recognition, in answer order. */
-internal fun IntentCase.expected(): List<List<IntentEdit>> =
+internal fun RecognitionCase.expected(): List<List<RecognitionEdit>> =
     answer.acceptable.map { explanation -> explanation.edits.map { it.operation.edit(it.groupId, it.strokeIds, groups()) } }
 
-private fun IntentCase.received(
+private fun RecognitionCase.received(
     edits: List<List<Reading>>,
     unresolved: Set<String>,
 ) = Received(
@@ -183,10 +183,10 @@ private fun Operation.edit(
     groupId: String,
     strokeIds: Set<String>,
     groups: List<InkGroup>,
-): IntentEdit {
+): RecognitionEdit {
     val fields = ApiJson.encodeToJsonElement<Operation>(this).jsonObject
     val target = groups.find { it.groupId == groupId }?.candidates?.find { it.id == targetId }
-    return IntentEdit(
+    return RecognitionEdit(
         fields.getValue("kind").jsonPrimitive.content,
         target?.let { it.kind to TextRange(it.start, it.end) },
         fields["text"]?.jsonPrimitive?.content,
@@ -195,7 +195,7 @@ private fun Operation.edit(
 }
 
 /** ERROR aside, WRONG outranks a full answer, which outranks INCOMPLETE. */
-private fun IntentCase.verdict(received: Received): Pair<IntentVerdict, IntentWrong?> {
+private fun RecognitionCase.verdict(received: Received): Pair<RecognitionVerdict, RecognitionWrong?> {
     val acceptable = answer.acceptable.zip(expected())
     val known = acceptable.flatMap { it.second }
     val wrong =
@@ -219,17 +219,17 @@ private fun IntentCase.verdict(received: Received): Pair<IntentVerdict, IntentWr
             } == true
         }
     return when {
-        wrong != null -> IntentVerdict.WRONG to wrong.differsFrom(known)
-        full && received.edits.all { it.size == 1 } -> IntentVerdict.CORRECT to null
-        full && answer.mayAsk -> IntentVerdict.ASKED to null
-        full -> IntentVerdict.NEEDLESS_ASK to null
-        partial -> IntentVerdict.INCOMPLETE to null
-        else -> IntentVerdict.WRONG to null
+        wrong != null -> RecognitionVerdict.WRONG to wrong.differsFrom(known)
+        full && received.edits.all { it.size == 1 } -> RecognitionVerdict.CORRECT to null
+        full && answer.mayAsk -> RecognitionVerdict.ASKED to null
+        full -> RecognitionVerdict.NEEDLESS_ASK to null
+        partial -> RecognitionVerdict.INCOMPLETE to null
+        else -> RecognitionVerdict.WRONG to null
     }
 }
 
 /** One distinct reading per received edit among [edits], or null. */
-private fun Received.taken(edits: List<IntentEdit>): List<Read>? =
+private fun Received.taken(edits: List<RecognitionEdit>): List<Read>? =
     this.edits
         .fold(listOf(emptyList<Read>())) { selections, readings ->
             selections.flatMap { chosen ->
@@ -237,10 +237,10 @@ private fun Received.taken(edits: List<IntentEdit>): List<Read>? =
             }
         }.firstOrNull()
 
-private fun IntentEdit.differsFrom(known: List<IntentEdit>) =
+private fun RecognitionEdit.differsFrom(known: List<RecognitionEdit>) =
     when {
-        known.any { it.operation == operation && it.text == text && it.target != target } -> IntentWrong.TARGET
-        known.any { it.operation == operation && it.target == target && it.text != text } -> IntentWrong.TEXT
-        known.any { it.operation != operation && it.strokeIds.any(strokeIds::contains) } -> IntentWrong.OPERATION
-        else -> IntentWrong.EXTRA_EDIT
+        known.any { it.operation == operation && it.text == text && it.target != target } -> RecognitionWrong.TARGET
+        known.any { it.operation == operation && it.target == target && it.text != text } -> RecognitionWrong.TEXT
+        known.any { it.operation != operation && it.strokeIds.any(strokeIds::contains) } -> RecognitionWrong.OPERATION
+        else -> RecognitionWrong.EXTRA_EDIT
     }

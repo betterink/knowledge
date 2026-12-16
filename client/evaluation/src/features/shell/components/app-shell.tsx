@@ -14,7 +14,7 @@ export const AppShell: FC<Props> = ({ sidebar, footer, children }) => (
     <Nav
       brand="Knowledge"
       brandHref="/"
-      tagline="Intent evaluation"
+      tagline="Recognition evaluation"
       items={[{ index: "01", label: "Runs", href: "/", active: true }]}
       className="site-chrome sticky top-0 z-20 h-auto min-h-(--bar-h) flex-wrap gap-6 px-5 py-2.5"
     />
