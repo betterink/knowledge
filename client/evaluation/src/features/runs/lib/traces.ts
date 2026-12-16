@@ -16,7 +16,7 @@ export const parseTrace = (text: string): Scenario[] =>
   text
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as Scenario);
+    .map((line) => ({ tags: [], ...JSON.parse(line) }) as Scenario);
 
 /** Names of the trace files, one run each; empty before the first run. */
 export const listRuns = cache(async (): Promise<string[]> => {

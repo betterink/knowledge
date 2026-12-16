@@ -1,19 +1,22 @@
+import Link from "next/link";
 import type { FC } from "react";
 
 import { VerdictTag } from "@/src/features/runs";
 import { inkGroups } from "@/src/features/runs/lib/scenario";
+import { runHref } from "@/src/features/runs/lib/tags";
 import type { Scenario } from "@/src/features/runs/types";
 import { verdictSummary } from "@/src/features/scenario/lib/verdict";
 import { counted } from "@/src/shared/lib/counted";
 import { Label } from "@/src/shared/ui";
 
 interface Props {
+  run: string;
   scenario: Scenario;
   index: number;
 }
 
 /** The scenario's name, verdict and the reason for it. */
-export const ScenarioHeader: FC<Props> = ({ scenario, index }) => {
+export const ScenarioHeader: FC<Props> = ({ run, scenario, index }) => {
   const groups = inkGroups(scenario);
   const strokes = groups.flatMap((group) => group.strokes).length;
   return (
@@ -33,6 +36,13 @@ export const ScenarioHeader: FC<Props> = ({ scenario, index }) => {
         <Label>{counted(groups.length, "ink group")}</Label>
         <Label>{counted(strokes, "stroke")}</Label>
         <Label>{scenario.latencyMs} ms</Label>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {scenario.tags.map((tag) => (
+          <Link key={tag} href={runHref(run, { tag })}>
+            <Label tone="ink">{tag.replaceAll("_", " ")}</Label>
+          </Link>
+        ))}
       </div>
     </section>
   );
