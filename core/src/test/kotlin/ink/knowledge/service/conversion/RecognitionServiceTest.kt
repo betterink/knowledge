@@ -173,7 +173,7 @@ class RecognitionServiceTest {
                         AiProperties.OpenRouter("https://openrouter.test", "key"),
                         AiProperties.Anthropic("https://anthropic.test", "key"),
                         AiProperties.SelfHosted("", ""),
-                        AiProperties.Roles(route, route, route),
+                        AiProperties.Roles(route),
                     ),
                     mapOf(AiProperties.Provider.ANTHROPIC to backend),
                 ),

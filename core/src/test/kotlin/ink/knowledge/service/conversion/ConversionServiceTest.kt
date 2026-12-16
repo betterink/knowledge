@@ -413,7 +413,7 @@ class ConversionServiceTest {
                     AiProperties.OpenRouter("", ""),
                     AiProperties.Anthropic("", "key"),
                     AiProperties.SelfHosted("", ""),
-                    AiProperties.Roles(route, route, route),
+                    AiProperties.Roles(route),
                 )
             ConversionService(
                 files,
