@@ -1,4 +1,4 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.proposal
 
 import ink.knowledge.models.conversion.AddComment
 import ink.knowledge.models.conversion.Ambiguous
@@ -29,6 +29,8 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.markdown.parser
 import ink.knowledge.util.hash.sha256
 import org.commonmark.node.Block
 import org.commonmark.node.ListBlock

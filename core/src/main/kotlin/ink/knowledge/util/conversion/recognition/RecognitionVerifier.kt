@@ -1,27 +1,30 @@
-package ink.knowledge.util.conversion
+package ink.knowledge.util.conversion.recognition
 
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
-import ink.knowledge.models.conversion.DropReason
-import ink.knowledge.models.conversion.Dropped
 import ink.knowledge.models.conversion.Explained
-import ink.knowledge.models.conversion.Explanation
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.Proposal
-import ink.knowledge.models.conversion.Reading
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.ReviewableEdit
 import ink.knowledge.models.conversion.Splice
-import ink.knowledge.models.conversion.StrokeRole
-import ink.knowledge.models.conversion.StrokeUse
 import ink.knowledge.models.conversion.Unresolved
-import ink.knowledge.models.conversion.Verified
+import ink.knowledge.models.conversion.recognition.DropReason
+import ink.knowledge.models.conversion.recognition.Dropped
+import ink.knowledge.models.conversion.recognition.Reading
+import ink.knowledge.models.conversion.recognition.Recognition
+import ink.knowledge.models.conversion.recognition.StrokeRole
+import ink.knowledge.models.conversion.recognition.StrokeUse
+import ink.knowledge.models.conversion.recognition.Verified
 import ink.knowledge.models.ink.Stroke
+import ink.knowledge.util.conversion.proposal.compile
+import ink.knowledge.util.conversion.proposal.label
+import ink.knowledge.util.conversion.proposal.proposalId
 
 /** Keeps the legal edits, in order, as one outcome per group over [source]. */
-internal fun Explanation.outcomes(
+internal fun Recognition.outcomes(
     groups: List<InkGroup>,
     source: String,
     request: ConversionRequest,

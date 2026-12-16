@@ -36,4 +36,4 @@ private fun TargetMeasurement.line() =
 
 private fun GapMeasurement.line() = "  after $previousId gap=$gapMs d=${distance.fixed()}"
 
-private fun Double.fixed() = String.format(Locale.ROOT, "%.2f", this)
+internal fun Double.fixed() = String.format(Locale.ROOT, "%.2f", this)

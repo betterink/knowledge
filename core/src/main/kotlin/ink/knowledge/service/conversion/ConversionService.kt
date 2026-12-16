@@ -18,8 +18,8 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.StoredJob
 import ink.knowledge.service.vault.FileService
-import ink.knowledge.util.conversion.compile
 import ink.knowledge.util.conversion.interpret
+import ink.knowledge.util.conversion.proposal.compile
 import ink.knowledge.util.conversion.ruleRoute
 import ink.knowledge.util.conversion.validateConversion
 import kotlinx.coroutines.channels.Channel
