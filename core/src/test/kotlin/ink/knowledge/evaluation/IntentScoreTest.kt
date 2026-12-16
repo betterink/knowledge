@@ -149,4 +149,19 @@ class IntentScoreTest {
         assertEquals(IntentVerdict.WRONG to IntentWrong.OPERATION, wrong(WrapRange(other.id)))
         assertEquals(IntentVerdict.WRONG to IntentWrong.EXTRA_EDIT, wrong(answer.operation, answer.strokeIds.take(1)))
     }
+
+    @Test
+    fun aRepeatedReadingAcrossEditsIsScoredWithoutApplyingItTwice() {
+        val case = cases.first { it.family == "replace-and-highlight" }
+        val (replace, highlight) =
+            case.answer.acceptable
+                .single()
+                .edits
+                .map { it.reading() }
+        val result =
+            run({ _, _ -> Recognition(listOf(RecognizedEdit(listOf(replace, highlight)), RecognizedEdit(listOf(replace)))) }, listOf(case))
+        assertEquals(null, result.single().error)
+    }
+
+    private fun ExpectedEdit.reading() = Reading(groupId, operation, strokeIds.map { StrokeUse(it, StrokeRole.CONTENT) })
 }

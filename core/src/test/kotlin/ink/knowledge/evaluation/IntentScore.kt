@@ -225,12 +225,14 @@ private fun IntentCase.verdict(received: Received): Pair<IntentVerdict, IntentWr
     }
 }
 
-/** One reading per received edit among [edits], or null. */
+/** One distinct reading per received edit among [edits], or null. */
 private fun Received.taken(edits: List<IntentEdit>): List<Read>? =
     this.edits
-        .map { readings -> readings.firstOrNull { it.edit in edits } }
-        .takeIf { null !in it }
-        ?.filterNotNull()
+        .fold(listOf(emptyList<Read>())) { selections, readings ->
+            selections.flatMap { chosen ->
+                readings.filter { it.edit in edits && chosen.none { taken -> taken.edit == it.edit } }.map { chosen + it }
+            }
+        }.firstOrNull()
 
 private fun IntentEdit.differsFrom(known: List<IntentEdit>) =
     when {
