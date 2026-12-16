@@ -23,7 +23,7 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch)"
 
 `launch <vault>` serves that folder instead of seeding one. The folder must contain `.obsidian/`. `stop` deletes it only when `verify.sh vault` created it.
 
-AI settings (`AI_<ROLE>_MODEL`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`) are optional and passed through from the caller's environment. Without them the server starts and AI calls fail with 503. Never read `.env` for keys.
+AI settings (`AI_<ROLE>_MODEL`, `AI_<ROLE>_PROVIDER`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `SELF_HOSTED_BASE_URL`, `SELF_HOSTED_API_KEY`) are passed through from the caller's environment. Every role must be configured, or the server exits and `launch` prints its log. Never read `.env` for keys.
 
 ## Mock vaults
 
