@@ -32,6 +32,25 @@ backend-test:
 models:
     cd core && ./gradlew generateClientModels
 
+# Score a recogniser on generated intent cases; live calls the multimodal model once per case.
+# AI settings come from the shell, else from .env; API keys otherwise from keychain service knowledge-dev.
+evaluate-intent mode="scripted" seed="1" per_family="2":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    env_value() { local v; v="$(sed -n "s/^$1=//p" .env | tr -d '\r')"; v="${v#[\"\']}"; echo "${v%[\"\']}"; }
+    if [ -f .env ]; then
+        for key in AI_MULTIMODAL_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY; do
+            value="$(env_value "$key")"
+            [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
+        done
+    fi
+    if [ {{quote(mode)}} = live ] && command -v security >/dev/null; then
+        for key in OPENROUTER_API_KEY ANTHROPIC_API_KEY; do
+            [ -n "${!key:-}" ] || ! value="$(security find-generic-password -s knowledge-dev -a "$key" -w 2>/dev/null)" || export "$key=$value"
+        done
+    fi
+    cd core && ./gradlew -q evaluateIntent --args={{quote(mode + " " + seed + " " + per_family)}}
+
 # Tablet (macOS)
 
 # Mac build and all native tests (includes format, tidy and qmllint)
