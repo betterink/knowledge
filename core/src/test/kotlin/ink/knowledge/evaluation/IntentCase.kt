@@ -2,6 +2,7 @@ package ink.knowledge.evaluation
 
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.Operation
+import kotlinx.serialization.Serializable
 
 /** A labelled request over the note [source]. */
 internal data class IntentCase(
@@ -12,12 +13,14 @@ internal data class IntentCase(
 )
 
 /** Any [acceptable] recognition is correct; [mayAsk] accepts a choice. */
+@Serializable
 internal data class IntentAnswer(
     val acceptable: List<ExpectedExplanation>,
     val mayAsk: Boolean,
 )
 
 /** Independent [edits] and the note [markdown] after them. */
+@Serializable
 internal data class ExpectedExplanation(
     val edits: List<ExpectedEdit>,
     val unresolvedStrokeIds: Set<String>,
@@ -25,6 +28,7 @@ internal data class ExpectedExplanation(
 )
 
 /** [operation] targets a candidate of group [groupId]. */
+@Serializable
 internal data class ExpectedEdit(
     val groupId: String,
     val operation: Operation,

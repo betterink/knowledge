@@ -1,6 +1,15 @@
 package ink.knowledge.evaluation
 
+import ink.knowledge.models.ApiJson
+import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.util.conversion.ink.measureInk
+import ink.knowledge.util.conversion.ink.toPromptText
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import kotlin.io.path.readLines
 import kotlin.test.Test
@@ -60,13 +69,31 @@ class IntentReportTest {
             }
         assertEquals(files[0], files[1])
         assertEquals(34, files[0].size)
+        val line = ApiJson.parseToJsonElement(files[0].first { it.startsWith("""{"requestId":"task-tick-0",""") }).jsonObject
+        val case = intentCases(1, 2).first { it.request.requestId == "task-tick-0" }
         assertEquals(
-            """{"requestId":"task-tick-0","family":"task-tick","verdict":"INCOMPLETE","stage":"MODEL","latencyMs":0,""" +
-                """"explanation":[[{"groupId":"group0","operation":{"kind":"toggle_task","targetId":"missing"},""" +
-                """"strokes":{"s0":"CONTENT"}}]],""" +
-                """"dropped":[{"edit":0,"reading":0,"reason":"REJECTED","rejection":"unknown_candidate"},""" +
-                """{"edit":0,"reading":null,"reason":"NO_READING","rejection":null}]}""",
-            files[0].first { it.contains("task-tick-0") },
+            listOf("requestId", "family", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements", "answer") +
+                listOf("explanation", "dropped", "outcomes", "error"),
+            line.keys.toList(),
         )
+        assertEquals(
+            """{"requestId":"task-tick-0","family":"task-tick","verdict":"INCOMPLETE","wrong":null,"stage":"MODEL","latencyMs":0}""",
+            JsonObject(line.filterKeys { it in listOf("requestId", "family", "verdict", "wrong", "stage", "latencyMs") }).toString(),
+        )
+        assertEquals(case.source, line.getValue("source").jsonPrimitive.content)
+        assertEquals(case.request, ApiJson.decodeFromJsonElement<ConversionRequest>(line.getValue("request")))
+        assertEquals(measureInk(case.groups()).toPromptText(), line.getValue("measurements").jsonPrimitive.content)
+        assertEquals(case.answer, ApiJson.decodeFromJsonElement<IntentAnswer>(line.getValue("answer")))
+        assertEquals(
+            """[[{"groupId":"group0","operation":{"kind":"toggle_task","targetId":"missing"},"strokes":{"s0":"CONTENT"}}]]""",
+            line.getValue("explanation").toString(),
+        )
+        assertEquals(
+            """[{"edit":0,"reading":0,"reason":"REJECTED","rejection":"unknown_candidate"},""" +
+                """{"edit":0,"reading":null,"reason":"NO_READING","rejection":null}]""",
+            line.getValue("dropped").toString(),
+        )
+        assertEquals("""{"group0":{"kind":"unresolved","strokeIds":["s0"]}}""", line.getValue("outcomes").toString())
+        assertEquals(JsonNull, line.getValue("error"))
     }
 }

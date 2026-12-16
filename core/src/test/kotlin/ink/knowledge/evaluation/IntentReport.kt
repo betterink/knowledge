@@ -1,8 +1,12 @@
 package ink.knowledge.evaluation
 
 import ink.knowledge.models.ApiJson
+import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.RejectionReason
+import ink.knowledge.util.conversion.ink.measureInk
+import ink.knowledge.util.conversion.ink.toPromptText
 import kotlinx.serialization.Serializable
 import java.nio.file.Path
 import kotlin.io.path.writeLines
@@ -24,7 +28,7 @@ internal fun List<IntentResult>.report(): String =
             }
     ).joinToString("") { "$it\n" }
 
-/** One JSON line per case in [file]. */
+/** One JSON line per case in [file]: its input, answer and reading. */
 internal fun List<IntentResult>.writeJsonLines(file: Path) {
     file.writeLines(
         map { result ->
@@ -33,12 +37,19 @@ internal fun List<IntentResult>.writeJsonLines(file: Path) {
                     result.case.request.requestId,
                     result.case.family,
                     result.score.verdict.name,
+                    result.score.wrong?.name,
                     result.score.stage?.name,
                     result.latencyMs,
+                    result.case.source,
+                    result.case.request,
+                    measureInk(result.case.groups()).toPromptText(),
+                    result.case.answer,
                     result.explanation?.edits?.map { edit ->
                         edit.readings.map { ReadingLine(it.groupId, it.operation, it.strokes.associate { (id, role) -> id to role.name }) }
                     },
                     result.dropped.map { DroppedLine(it.edit, it.reading, it.reason.name, it.rejection) },
+                    result.outcomes,
+                    result.error,
                 ),
             )
         },
@@ -84,10 +95,17 @@ private data class CaseLine(
     val requestId: String,
     val family: String,
     val verdict: String,
+    val wrong: String?,
     val stage: String?,
     val latencyMs: Long,
+    val source: String,
+    val request: ConversionRequest,
+    val measurements: String,
+    val answer: IntentAnswer,
     val explanation: List<List<ReadingLine>>?,
     val dropped: List<DroppedLine>,
+    val outcomes: Map<String, GroupOutcome>,
+    val error: String?,
 )
 
 @Serializable

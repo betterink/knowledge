@@ -2,6 +2,7 @@ package ink.knowledge.evaluation
 
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.Explained
+import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Proposal
@@ -69,6 +70,7 @@ internal data class IntentResult(
     val score: IntentScore,
     val latencyMs: Long,
     val explanation: Recognition?,
+    val outcomes: Map<String, GroupOutcome>,
     val dropped: List<Dropped>,
     val error: String?,
 )
@@ -100,7 +102,7 @@ internal suspend fun intentRun(
         explained.fold(
             { explanation ->
                 val verified = explanation.outcomes(case.groups(), case.source, case.request)
-                IntentResult(case, case.score(explanation, verified), latency, explanation, verified.dropped, null)
+                IntentResult(case, case.score(explanation, verified), latency, explanation, verified.outcomes, verified.dropped, null)
             },
             {
                 IntentResult(
@@ -108,6 +110,7 @@ internal suspend fun intentRun(
                     IntentScore(IntentVerdict.ERROR, null, IntentStage.ERROR, emptyList()),
                     latency,
                     null,
+                    emptyMap(),
                     emptyList(),
                     "$it",
                 )
