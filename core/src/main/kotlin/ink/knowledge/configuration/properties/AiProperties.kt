@@ -49,15 +49,11 @@ data class AiProperties(
 
     @Serializable
     data class Roles(
-        val ocr: Route,
-        val classification: Route,
         val multimodal: Route,
     )
 
     fun route(role: ModelRole): Route =
         when (role) {
-            ModelRole.OCR -> roles.ocr
-            ModelRole.CLASSIFICATION -> roles.classification
             ModelRole.MULTIMODAL -> roles.multimodal
         }
 
