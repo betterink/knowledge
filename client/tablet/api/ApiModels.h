@@ -13,6 +13,8 @@ enum class LinkKind { LINK, EMBED };
 enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
 enum class ProposalState { confirmed, applied, spent, stale, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
+struct PairingReceipt;
+struct PairResponse;
 struct Workspace;
 struct Folder;
 struct Attachment;
@@ -68,6 +70,9 @@ struct Stroke;
 struct PenSample;
 struct CaptureFrame;
 struct PngImage;
+struct CreatePairingRequest;
+struct PairingDevice;
+struct RedeemPairingCode;
 // Selected by the "kind" field.
 using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
 // Selected by the "kind" field.
@@ -82,6 +87,17 @@ using PropertyValue = std::variant<BoolValue, DateValue, LinkValue, ListValue, N
 using Action = std::variant<ExplicitCommand, InkGroup>;
 // Selected by the "kind" field.
 using EditCommand = std::variant<DeleteRange, MoveRange, ToggleTask>;
+
+struct PairingReceipt {
+    QString request_id{};
+    qint64 expires_at{};
+};
+
+struct PairResponse {
+    QString instance_id{};
+    QString device_id{};
+    QString token{};
+};
 
 struct Version {
     QString hash{};
@@ -410,9 +426,28 @@ struct PenSample {
     double pressure{};
 };
 
+struct PairingDevice {
+    QString name{};
+    QString info{};
+};
+
+struct CreatePairingRequest {
+    PairingDevice device{};
+};
+
+struct RedeemPairingCode {
+    QString code{};
+    PairingDevice device{};
+    std::optional<QString> request_id{};
+};
+
 QByteArray encode(const ConversionRequest &request);
+QByteArray encode(const CreatePairingRequest &request);
+QByteArray encode(const RedeemPairingCode &request);
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);
+extern template std::optional<PairingReceipt> parse<PairingReceipt>(const QByteArray &, QString *);
+extern template std::optional<PairResponse> parse<PairResponse>(const QByteArray &, QString *);
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 extern template std::optional<ProposalConfirmation> parse<ProposalConfirmation>(const QByteArray &, QString *);
@@ -421,4 +456,6 @@ extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
+extern template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
+extern template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }

@@ -7,6 +7,7 @@ import ink.knowledge.configuration.core.configureDependencies
 import ink.knowledge.configuration.core.configureRouting
 import ink.knowledge.configuration.core.configureSerialization
 import ink.knowledge.configuration.core.configureWatcher
+import ink.knowledge.configuration.core.issueAdminToken
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.exceptions.configureExceptionHandling
 import io.ktor.server.application.Application
@@ -28,18 +29,19 @@ fun main() {
         Netty,
         environment = applicationEnvironment { this.config = config },
         configure = { with(identity) { configureHttps(host, port) } },
-        module = { module(identity.instanceId, database) },
+        module = { module(identity.instanceId, database, issueAdminToken(directory)) },
     ).start(wait = true)
 }
 
 suspend fun Application.module(
     instanceId: String,
     database: DataSource,
+    adminToken: String,
 ) {
-    configureDependencies(database)
+    configureDependencies(database, instanceId)
     configureSerialization()
     configureExceptionHandling()
-    configureAuthentication()
+    configureAuthentication(adminToken)
     configureRouting(instanceId)
     configureWatcher()
     configureConversionWorker()

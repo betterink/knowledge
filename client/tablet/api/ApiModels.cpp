@@ -54,6 +54,8 @@ bool lookup(Reader &r, const QJsonValue &json, const std::map<QString, T> &value
     return true;
 }
 
+bool read(Reader &, const QJsonValue &, PairingReceipt &);
+bool read(Reader &, const QJsonValue &, PairResponse &);
 bool read(Reader &, const QJsonValue &, Workspace &);
 bool read(Reader &, const QJsonValue &, Folder &);
 bool read(Reader &, const QJsonValue &, Node &);
@@ -121,6 +123,9 @@ bool read(Reader &, const QJsonValue &, Stroke &);
 bool read(Reader &, const QJsonValue &, PenSample &);
 bool read(Reader &, const QJsonValue &, CaptureFrame &);
 bool read(Reader &, const QJsonValue &, PngImage &);
+bool read(Reader &, const QJsonValue &, CreatePairingRequest &);
+bool read(Reader &, const QJsonValue &, PairingDevice &);
+bool read(Reader &, const QJsonValue &, RedeemPairingCode &);
 template <typename T> struct IsOptional : std::false_type {};
 template <typename T> struct IsOptional<std::optional<T>> : std::true_type {};
 
@@ -162,6 +167,21 @@ template <typename Subtype, typename Sealed> bool readAs(Reader &r, const QJsonV
     if (!read(r, json, value)) return false;
     out = std::move(value);
     return true;
+}
+
+bool read(Reader &r, const QJsonValue &json, PairingReceipt &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "request_id", out.request_id)
+        && field(r, object, "expires_at", out.expires_at);
+}
+
+bool read(Reader &r, const QJsonValue &json, PairResponse &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "instance_id", out.instance_id)
+        && field(r, object, "device_id", out.device_id)
+        && field(r, object, "token", out.token);
 }
 
 bool read(Reader &r, const QJsonValue &json, Workspace &out) {
@@ -773,6 +793,27 @@ bool read(Reader &r, const QJsonValue &json, PngImage &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "pngBase64", out.pngBase64);
 }
+
+bool read(Reader &r, const QJsonValue &json, CreatePairingRequest &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "device", out.device);
+}
+
+bool read(Reader &r, const QJsonValue &json, PairingDevice &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "name", out.name)
+        && field(r, object, "info", out.info);
+}
+
+bool read(Reader &r, const QJsonValue &json, RedeemPairingCode &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "code", out.code)
+        && field(r, object, "device", out.device)
+        && field(r, object, "request_id", out.request_id);
+}
 QJsonValue write(const ConversionRequest &);
 QJsonValue write(const Action &);
 QJsonValue write(const ExplicitCommand &);
@@ -789,6 +830,9 @@ QJsonValue write(const Stroke &);
 QJsonValue write(const PenSample &);
 QJsonValue write(const CaptureFrame &);
 QJsonValue write(const PngImage &);
+QJsonValue write(const CreatePairingRequest &);
+QJsonValue write(const PairingDevice &);
+QJsonValue write(const RedeemPairingCode &);
 template <typename T> QJsonValue write(const std::optional<T> &value) {
     return value ? write(*value) : QJsonValue(QJsonValue::Null);
 }
@@ -913,8 +957,32 @@ QJsonValue write(const PngImage &value) {
         {"pngBase64", value.pngBase64},
     };
 }
+QJsonValue write(const CreatePairingRequest &value) {
+    return QJsonObject{
+        {"device", write(value.device)},
+    };
+}
+QJsonValue write(const PairingDevice &value) {
+    return QJsonObject{
+        {"name", value.name},
+        {"info", value.info},
+    };
+}
+QJsonValue write(const RedeemPairingCode &value) {
+    return QJsonObject{
+        {"code", value.code},
+        {"device", write(value.device)},
+        {"request_id", value.request_id ? QJsonValue(*value.request_id) : QJsonValue(QJsonValue::Null)},
+    };
+}
 } // namespace
 QByteArray encode(const ConversionRequest &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
+QByteArray encode(const CreatePairingRequest &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
+QByteArray encode(const RedeemPairingCode &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
 
@@ -929,6 +997,8 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
     if (error) *error = reader.error;
     return std::nullopt;
 }
+template std::optional<PairingReceipt> parse<PairingReceipt>(const QByteArray &, QString *);
+template std::optional<PairResponse> parse<PairResponse>(const QByteArray &, QString *);
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 template std::optional<ProposalConfirmation> parse<ProposalConfirmation>(const QByteArray &, QString *);
@@ -937,4 +1007,6 @@ template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QStri
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
+template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
+template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }

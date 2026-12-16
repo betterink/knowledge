@@ -5,16 +5,23 @@ import ink.knowledge.models.base.ViewEntry
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.ProposalConfirmation
+import ink.knowledge.models.device.CreatePairingRequest
+import ink.knowledge.models.device.PairResponse
+import ink.knowledge.models.device.PairingReceipt
+import ink.knowledge.models.device.RedeemPairingCode
 import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
 import ink.knowledge.models.workspace.Workspace
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 
-val requestRoots: List<KSerializer<*>> = listOf(ConversionRequest.serializer())
+val requestRoots: List<KSerializer<*>> =
+    listOf(ConversionRequest.serializer(), CreatePairingRequest.serializer(), RedeemPairingCode.serializer())
 
 val clientRoots: List<KSerializer<*>> =
     listOf(
+        PairingReceipt.serializer(),
+        PairResponse.serializer(),
         Workspace.serializer(),
         ConversionJob.serializer(),
         ProposalConfirmation.serializer(),

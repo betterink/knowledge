@@ -11,6 +11,7 @@ import ink.knowledge.service.ai.SelfHostedService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
+import ink.knowledge.service.device.PairingService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
@@ -26,7 +27,10 @@ import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-fun Application.configureDependencies(database: DataSource) {
+fun Application.configureDependencies(
+    database: DataSource,
+    instanceId: String,
+) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
@@ -38,6 +42,7 @@ fun Application.configureDependencies(database: DataSource) {
         provide<VaultProperties> { vault }
         provide<DataSource> { database }
         provide(::DeviceService)
+        provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)
         provide(::ConversionRepository)
         provide(::ConversionService)

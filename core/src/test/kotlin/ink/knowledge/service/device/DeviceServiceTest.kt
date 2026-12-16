@@ -36,10 +36,10 @@ class DeviceServiceTest {
             val first = service.register("Paper Pro", "reMarkable Paper Pro")
             val second = service.register("Spare", "reMarkable Paper Pro")
             val restarted = DeviceService(openDatabase(directory))
-            val firstDevice = assertNotNull(restarted.authenticate(first))
-            val secondDevice = assertNotNull(restarted.authenticate(second))
+            val firstDevice = assertNotNull(restarted.authenticate(first.token))
+            val secondDevice = assertNotNull(restarted.authenticate(second.token))
             assertNotEquals(firstDevice, secondDevice)
-            assertEquals(firstDevice, service.authenticate(first))
+            assertEquals(firstDevice, service.authenticate(first.token))
         }
 
     @Test
@@ -52,7 +52,7 @@ class DeviceServiceTest {
     @Test
     fun lastSeenAdvancesAtMostOncePerMinute() =
         runTest {
-            val token = service.register("Paper Pro", "reMarkable Paper Pro")
+            val token = service.register("Paper Pro", "reMarkable Paper Pro").token
             val recent = System.currentTimeMillis() - 30_000
             setLastSeen(recent)
             service.authenticate(token)
