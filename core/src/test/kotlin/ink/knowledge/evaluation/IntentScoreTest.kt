@@ -55,6 +55,18 @@ class IntentScoreTest {
     }
 
     @Test
+    fun aChoiceBetweenTwoMarksLeavesThePassedOverMarkAsInk() {
+        val case = cases.first { it.family == "two-marks-between" }
+        val readings =
+            case.answer.acceptable.takeLast(2).map { it.edits.single() }.map { edit ->
+                Reading(edit.groupId, edit.operation, edit.strokeIds.map { StrokeUse(it, StrokeRole.CONTENT) })
+            }
+        val asked = run({ _, _ -> Recognition(listOf(RecognizedEdit(readings))) }, listOf(case))
+        val one = run({ _, _ -> Recognition(listOf(RecognizedEdit(readings.take(1)))) }, listOf(case))
+        assertEquals(listOf(IntentVerdict.ASKED, IntentVerdict.CORRECT), (asked + one).map { it.score.verdict })
+    }
+
+    @Test
     fun aMovedEditIsWrongByItsTarget() {
         val results = run(cases.wrongTarget()).filterNot { it.case.family in noEdits + loneTarget }
         assertEquals(25, results.map { it.case.family }.toSet().size)

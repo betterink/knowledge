@@ -229,6 +229,14 @@ private val families: List<Pair<String, Random.() -> Scene>> =
                 listOf(
                     replacedBeside(left, text, first + writing, right, second),
                     replacedBeside(right, text, second + writing, left, first),
+                    explained(
+                        listOf(left.becomes(text)),
+                        ReplaceRange(left.id, text) to first + writing,
+                    ).copy(unresolvedStrokeIds = second),
+                    explained(
+                        listOf(right.becomes(text)),
+                        ReplaceRange(right.id, text) to second + writing,
+                    ).copy(unresolvedStrokeIds = first),
                 )
             }
         },

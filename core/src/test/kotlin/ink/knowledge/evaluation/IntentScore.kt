@@ -207,7 +207,7 @@ private fun IntentCase.verdict(received: Received): Pair<IntentVerdict, IntentWr
         acceptable.any { (explanation, edits) ->
             received.taken(edits)?.let { taken ->
                 taken.size == edits.size &&
-                    received.unresolved == explanation.unresolvedStrokeIds &&
+                    received.unresolved + received.passedOver(taken) == explanation.unresolvedStrokeIds &&
                     applySplices(source, taken.flatMap(Read::splices).sortedWith(compareBy(Splice::start, Splice::end))) ==
                     explanation.markdown
             } == true
@@ -227,6 +227,10 @@ private fun IntentCase.verdict(received: Received): Pair<IntentVerdict, IntentWr
         else -> IntentVerdict.WRONG to null
     }
 }
+
+/** Strokes only readings outside [taken] use. */
+private fun Received.passedOver(taken: List<Read>) =
+    edits.flatten().flatMap { it.edit.strokeIds } - taken.flatMap { it.edit.strokeIds }.toSet()
 
 /** One distinct reading per received edit among [edits], or null. */
 private fun Received.taken(edits: List<IntentEdit>): List<Read>? =
