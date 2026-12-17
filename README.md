@@ -45,6 +45,17 @@ python3 tools/tablet.py stop
 
 The app reads the backend URL from `KNOWLEDGE_SERVER` and stores its database at `/home/root/.local/share/knowledge/knowledge.db` on the tablet.
 
+## Recognition cases
+
+Run `just evaluate-recognition` to replay the directories in `dataset/recognition/`. Scripted mode feeds the labels through verification and scoring. Use `just evaluate-recognition scripted corpus intent:may_ask` or `just evaluate-recognition scripted corpus style:cursive` to filter. Replace `scripted` with `live` for one model call per matching case. The seeded suite remains available through `just evaluate-recognition scripted 1 2`.
+
+1. Create a scratch directory named for the case. Save a short Markdown note as UTF-8 `note.txt`. Use a single viewport with paragraphs, headings or tasks.
+2. Run `just capture-recognition <directory>`. Inspect `layout.png` and the printed candidate IDs and bounds. Coordinates start at the top left. The desktop canvas offers words, gaps after words and checkboxes.
+3. Write a JSON array of strokes for each group. Each stroke contains at least two points in `[x, y, elapsedMs, pressure]` order. Use one clock starting at zero across groups, integer milliseconds and pressure between zero and one. For example, `[[[40,93,0,0.2],[63,94,65,0.3],[92,92,130,0]]]` draws one stroke.
+4. Run `just capture-recognition <directory> <paths.json> [more-paths.json ...]`. Each file becomes a group in order. Review `preview.png` and the IDs in `request.json`.
+5. Write `expected.json` independently. See [a replacement](dataset/recognition/joined-month/expected.json) and [an ambiguous edit](dataset/recognition/halfway-line/expected.json). Account for every stroke in each reading. Include the complete resulting Markdown with its final newline when present.
+6. Copy only `note.txt`, `request.json`, `preview.png` and `expected.json` into `dataset/recognition/<case-name>/`. Run `just backend-check` to verify every reading. Run `just evaluate-recognition` and open `just evaluation` to inspect the trace.
+
 ## Backend
 
 ```sh
@@ -58,6 +69,8 @@ export AI_MULTIMODAL_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:1
 ```
 
 The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secrets/identity` relative to its working directory. Set `IDENTITY_DIR` to override it.
+
+Applied conversions write to note copies under `secrets/applied`, not the vault. Set `CONVERSION_WRITE_ROOT` to override it.
 
 ### Backend layout
 

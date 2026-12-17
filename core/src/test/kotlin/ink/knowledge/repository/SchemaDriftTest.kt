@@ -1,6 +1,8 @@
 package ink.knowledge.repository
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.repository.conversion.ApplicationTargets
+import ink.knowledge.repository.conversion.Applications
 import ink.knowledge.repository.conversion.ConversionGroups
 import ink.knowledge.repository.conversion.ConversionJobs
 import ink.knowledge.repository.device.Devices
@@ -11,7 +13,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-private val tables = arrayOf(Devices, ConversionJobs, ConversionGroups)
+private val tables = arrayOf(Devices, ConversionJobs, ConversionGroups, ApplicationTargets, Applications)
 
 class SchemaDriftTest {
     private val database = openDatabase(Files.createTempDirectory("schema-drift"))

@@ -1,6 +1,8 @@
 #include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "InlineLayout.h"
+#include "PageInkCanvas.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
@@ -8,6 +10,7 @@
 #include "WorkspaceStore.h"
 #include <QtCore/QBuffer>
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -17,6 +20,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
 #include <QtGui/QTabletEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -27,6 +31,7 @@
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickItemGrabResult>
 #include <QtQuick/QQuickWindow>
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 
@@ -317,6 +322,148 @@ static bool toastOpen(QQuickItem *screen) {
     return false;
 }
 
+namespace {
+QJsonObject bounds(const QRectF &r) {
+    return {{"x", r.x()}, {"y", r.y()}, {"width", r.width()}, {"height", r.height()}};
+}
+
+QJsonArray targets(QQuickItem *screen, QQuickItem *ink) {
+    const QString source = ink->property("source").toString();
+    QJsonArray result;
+    int index = 0, word = 0, task = 0;
+    for (const auto &value : blocks(screen)) {
+        const auto block = value.toMap();
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(markdownView(screen), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item),
+                                  Q_ARG(int, index));
+        ++index;
+        if (!item) qFatal("Block outside viewport");
+        auto *label = item->findChild<InlineLayout *>();
+        if (!label) qFatal("Expected an inline text block");
+        const auto add = [&](QString id, QString kind, int start, int end, const QJsonArray &boxes) {
+            result.append(QJsonObject{{"id", id},
+                                      {"kind", kind},
+                                      {"start", start},
+                                      {"end", end},
+                                      {"markdown", source.mid(start, end - start)},
+                                      {"blockId", block["id"].toString()},
+                                      {"bounds", boxes}});
+        };
+        int start = block["start"].toInt();
+        const int end = block["end"].toInt();
+        if (block["kind"] == "task") {
+            auto *box = label->parentItem()->childItems().first();
+            start = source.indexOf('[', start);
+            add("t" + QString::number(++task), "TASK_BOX", start, start + 3,
+                {bounds(box->mapRectToItem(ink, box->boundingRect()))});
+            start += 3;
+        }
+        while (start < end) {
+            if (!source.at(start).isLetterOrNumber()) {
+                ++start;
+                continue;
+            }
+            int stop = start + 1;
+            while (stop < end && source.at(stop).isLetterOrNumber())
+                ++stop;
+            QJsonArray boxes;
+            QRectF last;
+            for (const auto &part : label->fragments(start, stop)) {
+                last = label->mapRectToItem(ink, part.toRectF());
+                boxes.append(bounds(last));
+            }
+            if (boxes.isEmpty() || !ink->boundingRect().contains(last)) qFatal("Word outside viewport");
+            const auto suffix = QString::number(++word);
+            add("w" + suffix, "WORD", start, stop, boxes);
+            add("g" + suffix, "GAP", stop, stop, {bounds({last.right(), last.y(), 1, last.height()})});
+            start = stop;
+        }
+    }
+    return result;
+}
+
+QByteArray readInput(const QDir &dir, const QString &name) {
+    QFile file(dir.filePath(name));
+    if (!file.open(QIODevice::ReadOnly)) qFatal() << file.errorString() << name;
+    return file.readAll();
+}
+
+QString drawStroke(QQuickWindow &window, QQuickItem *ink, const QJsonArray &points) {
+    QString id;
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const auto p = points[i].toArray();
+        const QPointF at(p.at(0).toDouble(), p.at(1).toDouble());
+        if (p.size() != 4 || !p[0].isDouble() || !p[1].isDouble() || !ink->contains(at) || p[2].toInteger(-1) < 0
+            || p[3].toDouble(-1) < 0 || p[3].toDouble() > 1)
+            qFatal("Invalid point");
+        tabletSample(window, ink, at,
+                     i == 0                   ? QEvent::TabletPress
+                     : i == points.size() - 1 ? QEvent::TabletRelease
+                                              : QEvent::TabletMove,
+                     1000 + p[2].toInteger(), p[3].toDouble());
+        if (i == 0) id = ink->property("captureId").toString();
+    }
+    return id;
+}
+
+QJsonArray draw(QQuickWindow &window, QQuickItem *ink, QQuickItem *view, const QJsonArray &drawing) {
+    QJsonArray strokes;
+    QVariantList ordered;
+    const QPointF offset(view->property("contentX").toDouble(), view->property("contentY").toDouble());
+    for (const auto &stroke : drawing) {
+        const auto points = stroke.toArray();
+        if (points.size() < 2) qFatal("Stroke needs press and release");
+        const auto id = drawStroke(window, ink, points);
+        const auto records = recorded(ink);
+        const auto record = std::find_if(records.begin(), records.end(),
+                                         [&](const QVariant &entry) { return entry.toMap()["id"] == id; });
+        if (record == records.end()) qFatal("Stroke not recorded");
+        ordered.append(*record);
+        QJsonArray samples;
+        for (const auto &point : record->toMap()["points"].toList()) {
+            auto sample = QJsonObject::fromVariantMap(point.toMap());
+            sample["x"] = sample["x"].toDouble() - offset.x();
+            sample["y"] = sample["y"].toDouble() - offset.y();
+            samples.append(sample);
+        }
+        strokes.append(QJsonObject{{"id", "s" + QString::number(strokes.size() + 1)}, {"samples", samples}});
+    }
+    // Paint overlapping strokes in pen order.
+    ink->findChild<PageInkCanvas *>()->setStrokes(ordered);
+    return strokes;
+}
+
+void capture(const QDir &dir, QQuickWindow &window, QQuickItem *screen) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    auto *view = markdownView(screen);
+    if (!ink || !waitUntil([&] { return status(screen) == "shown" && !list(ink->property("blocks")).isEmpty(); }))
+        qFatal("No rendered note");
+    const auto snapshot = [&](QQuickItem *item, const QString &name) {
+        const auto frame = item->grabToImage();
+        if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) qFatal("Cannot capture frame");
+        QImage image(ink->size().toSize(), QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.drawImage(item->mapToItem(ink, QPointF()), frame->image());
+        painter.end();
+        if (!image.save(dir.filePath(name))) qFatal() << name;
+    };
+    const auto save = [&](const QString &name, const QJsonArray &data) {
+        QFile file(dir.filePath(name));
+        auto json = QJsonDocument(data).toJson(QJsonDocument::Compact);
+        if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size()) qFatal() << file.errorString();
+    };
+    const auto drawing = QJsonDocument::fromJson(readInput(dir, "draw.json"));
+    if (!drawing.isArray()) qFatal("Expected an array of strokes");
+    snapshot(screen, "page.png");
+    save("candidates.json", targets(screen, ink));
+    save("strokes.json", draw(window, ink, view, drawing.array()));
+    snapshot(ink, "ink.png");
+    snapshot(screen, "preview.png");
+}
+
+} // namespace
+
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     qInstallMessageHandler(collect);
@@ -366,6 +513,15 @@ int main(int argc, char **argv) {
         return screen;
     };
 
+    if (argc == 3 && app.arguments().at(1) == "--capture") {
+        const QDir dir(app.arguments().at(2));
+        vault.files[pagePath] = readInput(dir, "note.txt");
+        queries.setVersion({"file", pagePath}, sha256(vault.files[pagePath]));
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, pagePath);
+        capture(dir, window, screen.get());
+        return 0;
+    }
     {
         const auto screen = open(queries, pagePath);
         int before = failures;

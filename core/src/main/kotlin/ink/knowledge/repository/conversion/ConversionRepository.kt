@@ -4,16 +4,21 @@ import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.util.conversion.application.applicationIds
 import org.jetbrains.exposed.v1.core.Expression
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.QueryBuilder
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.alias
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.max
+import org.jetbrains.exposed.v1.core.stringLiteral
 import org.jetbrains.exposed.v1.core.wrapAsExpression
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.update
@@ -50,6 +55,14 @@ class ConversionRepository(
             position: Int,
             outcome: GroupOutcome,
         ): Boolean
+
+        /** The job holding the recognition, edit or proposal [id]. */
+        fun target(id: String): StoredTarget?
+
+        fun recordApplications(
+            jobId: String,
+            applications: List<StoredApplication>,
+        )
     }
 
     private object ExposedTx : Tx {
@@ -89,6 +102,7 @@ class ConversionRepository(
                     it[revision] = action.revision
                     it[ConversionGroups.outcome] = ApiJson.encodeToString<GroupOutcome>(outcome)
                 }
+                indexTargets(jobId, position, outcome)
             }
             return StoredJob(jobId, request, groups(jobId))
         }
@@ -114,9 +128,71 @@ class ConversionRepository(
             position: Int,
             outcome: GroupOutcome,
         ): Boolean =
-            ConversionGroups.update(
-                where = { (ConversionGroups.jobId eq jobId) and (ConversionGroups.position eq position) and queuedLatest() },
-            ) { it[ConversionGroups.outcome] = ApiJson.encodeToString<GroupOutcome>(outcome) } == 1
+            (
+                ConversionGroups.update(
+                    where = { (ConversionGroups.jobId eq jobId) and (ConversionGroups.position eq position) and queuedLatest() },
+                ) { it[ConversionGroups.outcome] = ApiJson.encodeToString<GroupOutcome>(outcome) } == 1
+            ).also { if (it) indexTargets(jobId, position, outcome) }
+
+        private fun indexTargets(
+            jobId: String,
+            position: Int,
+            outcome: GroupOutcome,
+        ) = outcome.applicationIds.forEach { id ->
+            ApplicationTargets.insert(
+                ConversionGroups
+                    .select(stringLiteral(id), ConversionGroups.jobId, ConversionGroups.groupId)
+                    .where { (ConversionGroups.jobId eq jobId) and (ConversionGroups.position eq position) },
+            )
+        }
+
+        override fun target(id: String): StoredTarget? =
+            ApplicationTargets
+                .join(
+                    ConversionGroups,
+                    JoinType.INNER,
+                    additionalConstraint = {
+                        (ConversionGroups.jobId eq ApplicationTargets.jobId) and (ConversionGroups.groupId eq ApplicationTargets.groupId)
+                    },
+                ).join(ConversionJobs, JoinType.INNER, ApplicationTargets.jobId, ConversionJobs.jobId)
+                .select(ApplicationTargets.jobId, ApplicationTargets.groupId, ConversionGroups.notePath, ConversionJobs.noteSource)
+                .where { ApplicationTargets.targetId eq id }
+                .singleOrNull()
+                ?.let {
+                    val jobId = it[ApplicationTargets.jobId]
+                    StoredTarget(
+                        jobId,
+                        it[ApplicationTargets.groupId],
+                        it[ConversionGroups.notePath],
+                        checkNotNull(it[ConversionJobs.noteSource]),
+                        groups(jobId),
+                        applications(jobId),
+                    )
+                }
+
+        override fun recordApplications(
+            jobId: String,
+            applications: List<StoredApplication>,
+        ) {
+            Applications.batchInsert(applications, shouldReturnGeneratedValues = false) {
+                this[Applications.editId] = it.editId
+                this[Applications.jobId] = jobId
+                this[Applications.proposalId] = it.proposalId
+                this[Applications.state] = it.state.name.lowercase()
+            }
+        }
+
+        private fun applications(jobId: String): List<StoredApplication> =
+            Applications
+                .select(Applications.editId, Applications.proposalId, Applications.state)
+                .where { Applications.jobId eq jobId }
+                .map {
+                    StoredApplication(
+                        it[Applications.editId],
+                        it[Applications.proposalId],
+                        RecordedState.valueOf(it[Applications.state].uppercase()),
+                    )
+                }
 
         private fun queuedPositions(jobId: String): List<Int> =
             ConversionGroups
@@ -195,6 +271,31 @@ internal object ConversionGroups : Table("conversion_groups") {
     }
 }
 
+internal object ApplicationTargets : Table("application_targets") {
+    val targetId = text("target_id")
+    val jobId = text("job_id")
+    val groupId = text("group_id")
+
+    override val primaryKey = PrimaryKey(targetId)
+
+    init {
+        foreignKey(jobId to ConversionGroups.jobId, groupId to ConversionGroups.groupId)
+    }
+}
+
+internal object Applications : Table("applications") {
+    val editId = text("edit_id")
+    val jobId = text("job_id").references(ConversionJobs.jobId)
+    val proposalId = text("proposal_id")
+    val state = text("state").check { it inList listOf("applied", "stale") }
+
+    override val primaryKey = PrimaryKey(editId)
+
+    init {
+        index("applications_job", false, jobId)
+    }
+}
+
 /** Insertion order of jobs. */
 private object JobOrder : Expression<Long>() {
     override fun toQueryBuilder(queryBuilder: QueryBuilder) {
@@ -223,3 +324,24 @@ data class StoredGroup(
     val outcome: GroupOutcome,
     val latestRevision: Long,
 )
+
+/** A job seen from one of its groups, with every recorded application. */
+data class StoredTarget(
+    val jobId: String,
+    val groupId: String,
+    val notePath: String,
+    val source: String,
+    val groups: List<StoredGroup>,
+    val applications: List<StoredApplication>,
+) {
+    val group = groups.single { it.groupId == groupId }
+}
+
+/** The one recorded apply outcome of an edit. */
+data class StoredApplication(
+    val editId: String,
+    val proposalId: String,
+    val state: RecordedState,
+)
+
+enum class RecordedState { APPLIED, STALE }

@@ -13,6 +13,7 @@ import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Placement
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.ReplaceRange
@@ -36,7 +37,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.reflect.KClass
 
-/** Compiles a validated command into splices over the captured note [source], or rejects it. */
+/** Compiles a validated command into a one-edit recognition over the captured note [source], or rejects it. */
 internal fun ExplicitCommand.compile(
     source: String,
     request: ConversionRequest,
@@ -52,6 +53,8 @@ internal fun ExplicitCommand.compile(
 
             is ToggleTask -> targets.getValue(edit.targetId).let { listOf(blocks.toggle(it)) }
         }
+    }.let { outcome ->
+        (outcome as? Proposal)?.let { Recognised(recognitionId(request.requestId, groupId, revision), listOf(it), emptyList()) } ?: outcome
     }
 }
 
