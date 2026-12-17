@@ -3,13 +3,6 @@ package ink.knowledge.models.conversion
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** A recognised edit for one ink group, before compilation. */
-@Serializable
-data class Interpretation(
-    val strokeIds: List<String>,
-    val operation: Operation,
-)
-
 @Serializable
 sealed interface Operation {
     val targetId: String

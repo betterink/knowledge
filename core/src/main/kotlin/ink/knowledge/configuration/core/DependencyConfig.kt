@@ -4,6 +4,7 @@ import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.device.DeviceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
@@ -23,6 +24,7 @@ import io.ktor.server.config.property
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.provide
 import io.ktor.server.plugins.di.resolve
+import org.jetbrains.exposed.v1.jdbc.Database
 import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -41,6 +43,8 @@ fun Application.configureDependencies(
     dependencies {
         provide<VaultProperties> { vault }
         provide<DataSource> { database }
+        provide<Database> { Database.connect(database) }
+        provide(::DeviceRepository)
         provide(::DeviceService)
         provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)

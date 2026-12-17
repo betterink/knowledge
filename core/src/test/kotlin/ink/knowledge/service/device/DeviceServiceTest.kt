@@ -1,7 +1,9 @@
 package ink.knowledge.service.device
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.repository.device.DeviceRepository
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,7 +15,7 @@ import kotlin.test.assertTrue
 class DeviceServiceTest {
     private val directory = Files.createTempDirectory("devices")
     private val database = openDatabase(directory)
-    private val service = DeviceService(database)
+    private val service = DeviceService(DeviceRepository(Database.connect(database)))
 
     private fun lastSeen(): Long =
         database.connection.use { connection ->
@@ -35,7 +37,7 @@ class DeviceServiceTest {
         runTest {
             val first = service.register("Paper Pro", "reMarkable Paper Pro")
             val second = service.register("Spare", "reMarkable Paper Pro")
-            val restarted = DeviceService(openDatabase(directory))
+            val restarted = DeviceService(DeviceRepository(Database.connect(openDatabase(directory))))
             val firstDevice = assertNotNull(restarted.authenticate(first.token))
             val secondDevice = assertNotNull(restarted.authenticate(second.token))
             assertNotEquals(firstDevice, secondDevice)

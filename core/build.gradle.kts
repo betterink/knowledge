@@ -35,9 +35,12 @@ dependencies {
     implementation("com.anthropic:anthropic-java:3.16.0")
     implementation("org.xerial:sqlite-jdbc:3.55.0.0")
     implementation("org.flywaydb:flyway-core:13.14.0")
+    implementation("org.jetbrains.exposed:exposed-core:1.6.2")
+    implementation("org.jetbrains.exposed:exposed-jdbc:1.6.2")
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.exposed:exposed-migration-jdbc:1.6.2")
     ktlintRuleset(project(":lint-rules"))
 }
 
@@ -49,6 +52,14 @@ tasks.register<JavaExec>("generateClientModels") {
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("ink.knowledge.codegen.CppModelGeneratorKt")
     args(clientModels.asFile.path)
+}
+
+tasks.register<JavaExec>("evaluateRecognition") {
+    group = "verification"
+    description = "Scores a recogniser on generated recognition cases; pass --args=\"<mode> <seed> <perFamily> <tags>\"."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("ink.knowledge.evaluation.RecognitionEvaluationKt")
+    jvmArgs("-Djava.awt.headless=true")
 }
 
 tasks.test {

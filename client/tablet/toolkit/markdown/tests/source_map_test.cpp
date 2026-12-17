@@ -2,6 +2,7 @@
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
 #include "MarkdownParser.h"
+#include "TestSupport.h"
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
 #include <QtCore/QElapsedTimer>
@@ -19,16 +20,12 @@
 // Checks every label's source map at 3 widths × 3 scales.
 
 static constexpr int window = 48;
-static int failures = 0;
-static qint64 labels = 0, positions = 0, probes = 0, glyphs = 0, ranges = 0, wrapSpaces = 0;
 
-static void check(bool ok, const QString &what) {
-    if (ok) return;
-    if (++failures <= 40) std::fprintf(stderr, "FAIL: %s\n", qPrintable(what));
-}
+namespace {
+qint64 labels = 0, positions = 0, probes = 0, glyphs = 0, ranges = 0, wrapSpaces = 0;
 
 // The text an inline shows.
-static QString shown(const QVariantMap &in) {
+QString shown(const QVariantMap &in) {
     const QString kind = in.value("kind").toString(), alias = in.value("alias").toString();
     if (kind == "wikilink") return alias.isEmpty() ? in.value("raw").toString() : alias;
     if (kind == "tag") return "#" + in.value("name").toString();
@@ -46,7 +43,7 @@ struct Expected {
     qsizetype before(int position) const { return position > 0 ? end[position - 1] : -1; }
 };
 
-static Expected expected(const QVariantList &inlines) {
+Expected expected(const QVariantList &inlines) {
     Expected out;
     for (const QVariant &value : inlines) {
         out.text += shown(value.toMap());
@@ -66,7 +63,7 @@ static Expected expected(const QVariantList &inlines) {
 }
 
 // Whether an atomic source slice renders as render.
-static bool produces(const QString &slice, const QString &render) {
+bool produces(const QString &slice, const QString &render) {
     if (slice.contains(render)) return true; // Escapes, unknown entities, link destinations.
     if (render == QChar(QChar::LineSeparator)) return slice.endsWith('\n') || slice.startsWith("<br");
     if (render == " ") return slice == "\n" || slice == "\r\n";
@@ -75,7 +72,7 @@ static bool produces(const QString &slice, const QString &render) {
 }
 
 // Painted extent of rendered [from, to), one rect per line.
-static QList<QRectF> extent(const QTextLayout &layout, int from, int to, QPointF origin, qreal leading) {
+QList<QRectF> extent(const QTextLayout &layout, int from, int to, QPointF origin, qreal leading) {
     QList<QRectF> rects;
     for (int index = 0; index < layout.lineCount(); ++index) {
         const QTextLine line = layout.lineAt(index);
@@ -87,39 +84,40 @@ static QList<QRectF> extent(const QTextLayout &layout, int from, int to, QPointF
     return rects;
 }
 
-static void checkLabel(InlineLayout *label, const QString &source, const QString &where) {
-    ++labels;
-    const Expected want = expected(label->property("inlines").toList());
-    const QTextLayout &layout = label->layout();
-    const QString &text = layout.text();
-    check(text == want.text && want.start.size() == text.size(), where + ": segments render the label's text");
-    if (text != want.text || want.start.size() != text.size()) return;
-    const QPointF origin(label->property("padding").toReal(), label->topPadding());
-    const qreal leading = label->property("lineHeight").toReal();
-    const auto at = [label](QPointF point) {
+// One laid-out label against the source map its inlines expect.
+struct LabelCheck {
+    InlineLayout *label;
+    const QTextLayout &layout;
+    const QString &text;
+    const Expected &want;
+    const QString &where;
+    QPointF origin;
+    qreal leading;
+    QList<int> valid; // Legal cursor positions.
+
+    auto at(QPointF point) const {
         const QVariantMap hit = label->sourceAt(point);
         return std::pair{hit.value("offset").toLongLong(), hit.value("affinity").toString()};
-    };
+    }
 
     // Every rendered unit maps to source that produces it.
-    for (int unit = 0; unit < text.size(); ++unit) {
-        const QString slice = source.mid(want.start[unit], want.end[unit] - want.start[unit]);
-        if (want.run[unit] < 0) check(slice == text.mid(unit, 1), where + QString(": unit %1 is its slice").arg(unit));
-        else if (want.run[unit] == unit) {
-            const int length = int(std::count(want.run.begin(), want.run.end(), unit));
-            check(produces(slice, text.mid(unit, length)), where + ": " + slice + " renders " + text.mid(unit, length));
+    void checkUnits(const QString &source) const {
+        for (int unit = 0; unit < text.size(); ++unit) {
+            const QString slice = source.mid(want.start[unit], want.end[unit] - want.start[unit]);
+            if (want.run[unit] < 0)
+                check(slice == text.mid(unit, 1), where + QString(": unit %1 is its slice").arg(unit));
+            else if (want.run[unit] == unit) {
+                const int length = int(std::count(want.run.begin(), want.run.end(), unit));
+                check(produces(slice, text.mid(unit, length)),
+                      where + ": " + slice + " renders " + text.mid(unit, length));
+            }
         }
     }
 
-    QList<int> valid;
-    for (int position = 0; position <= text.size(); ++position)
-        if (layout.isValidCursorPosition(position)) valid << position;
-    positions += valid.size();
-    for (int index = 0; index < layout.lineCount(); ++index) {
-        const QTextLine line = layout.lineAt(index);
+    // Quarter points of each caret gap hit the nearer caret.
+    void checkCarets(const QTextLine &line) const {
         const int start = line.textStart(), end = start + line.textLength();
         const qreal y = origin.y() + line.y() + leading / 2;
-        // Quarter points of each caret gap hit the nearer caret.
         const auto probe = [&](qreal x, int position, qsizetype offset, const QString &affinity) {
             ++probes;
             const auto [got, side] = at({origin.x() + x, y});
@@ -136,7 +134,10 @@ static void checkLabel(InlineLayout *label, const QString &source, const QString
             probe(x1 + (x2 - x1) / 4, *it, want.after(*it), "after");
             probe(x2 - (x2 - x1) / 4, *(it + 1), want.before(*(it + 1)), "before");
         }
-        // Each painted glyph lies in its hit unit's fragments.
+    }
+
+    // Centre of each glyph the line paints.
+    QList<QPointF> paintedGlyphs(const QTextLine &line) const {
         QList<QPointF> painted;
         for (const QGlyphRun &run : line.glyphRuns())
             for (qsizetype glyph = 0; glyph < run.glyphIndexes().size(); ++glyph) {
@@ -144,7 +145,12 @@ static void checkLabel(InlineLayout *label, const QString &source, const QString
                     run.rawFont().boundingRect(run.glyphIndexes()[glyph]).translated(run.positions()[glyph]);
                 if (!box.isEmpty()) painted << origin + box.center();
             }
-        glyphs += painted.size();
+        return painted;
+    }
+
+    // Each painted glyph lies in its hit unit's fragments.
+    void checkGlyphs(const QTextLine &line, const QList<QPointF> &painted) const {
+        const int start = line.textStart(), end = start + line.textLength();
         const QList<int> carets(std::lower_bound(valid.begin(), valid.end(), start),
                                 std::upper_bound(valid.begin(), valid.end(), end));
         for (const QPointF &center : painted) {
@@ -166,7 +172,11 @@ static void checkLabel(InlineLayout *label, const QString &source, const QString
                                      [center](const QVariant &rect) { return rect.toRectF().contains(center); }),
                   where + QString(": glyph at %1,%2 hit %3 %4").arg(center.x()).arg(center.y()).arg(offset).arg(side));
         }
-        // Wrap spaces paint nothing and hit their trailing run.
+    }
+
+    // Wrap spaces paint nothing and hit their trailing run.
+    void checkWrapSpaces(const QTextLine &line, const QList<QPointF> &painted) const {
+        const int index = line.lineNumber(), start = line.textStart(), end = start + line.textLength();
         int trailing = end;
         while (index + 1 < layout.lineCount() && trailing > start && text[trailing - 1] == ' ')
             --trailing;
@@ -183,25 +193,59 @@ static void checkLabel(InlineLayout *label, const QString &source, const QString
                   where + QString(": wrap space %1 on line %2").arg(unit).arg(index));
         }
     }
+
     // Ranges of up to window visible positions round-trip.
-    QList<int> visible;
-    std::copy_if(valid.begin(), valid.end(), std::back_inserter(visible), [&want](int position) {
-        return position == want.run.size() || want.run[position] < 0 || want.run[position] == position;
-    });
-    for (qsizetype from = 0; from < visible.size(); ++from)
-        for (qsizetype to = from + 1; to < visible.size() && to <= from + window; ++to) {
-            ++ranges;
-            const QVariantList got = label->fragments(want.after(visible[from]), want.before(visible[to]));
-            const QList<QRectF> rects = extent(layout, visible[from], visible[to], origin, leading);
-            bool same = got.size() == rects.size();
-            for (qsizetype rect = 0; same && rect < rects.size(); ++rect)
-                same = got[rect].toRectF() == rects[rect];
-            check(same, where + QString(": range %1-%2").arg(visible[from]).arg(visible[to]));
-        }
+    void checkRanges() const {
+        QList<int> visible;
+        std::copy_if(valid.begin(), valid.end(), std::back_inserter(visible), [this](int position) {
+            return position == want.run.size() || want.run[position] < 0 || want.run[position] == position;
+        });
+        for (qsizetype from = 0; from < visible.size(); ++from)
+            for (qsizetype to = from + 1; to < visible.size() && to <= from + window; ++to) {
+                ++ranges;
+                const QVariantList got = label->fragments(want.after(visible[from]), want.before(visible[to]));
+                const QList<QRectF> rects = extent(layout, visible[from], visible[to], origin, leading);
+                bool same = got.size() == rects.size();
+                for (qsizetype rect = 0; same && rect < rects.size(); ++rect)
+                    same = got[rect].toRectF() == rects[rect];
+                check(same, where + QString(": range %1-%2").arg(visible[from]).arg(visible[to]));
+            }
+    }
+};
+
+void checkLabel(InlineLayout *label, const QString &source, const QString &where) {
+    ++labels;
+    const Expected want = expected(label->property("inlines").toList());
+    const QTextLayout &layout = label->layout();
+    const QString &text = layout.text();
+    check(text == want.text && want.start.size() == text.size(), where + ": segments render the label's text");
+    if (text != want.text || want.start.size() != text.size()) return;
+    QList<int> valid;
+    for (int position = 0; position <= text.size(); ++position)
+        if (layout.isValidCursorPosition(position)) valid << position;
+    positions += valid.size();
+    const LabelCheck subject{label,
+                             layout,
+                             text,
+                             want,
+                             where,
+                             QPointF(label->property("padding").toReal(), label->topPadding()),
+                             label->property("lineHeight").toReal(),
+                             valid};
+    subject.checkUnits(source);
+    for (int index = 0; index < layout.lineCount(); ++index) {
+        const QTextLine line = layout.lineAt(index);
+        subject.checkCarets(line);
+        const QList<QPointF> painted = subject.paintedGlyphs(line);
+        glyphs += painted.size();
+        subject.checkGlyphs(line, painted);
+        subject.checkWrapSpaces(line, painted);
+    }
+    subject.checkRanges();
 }
 
 // Every inline list a page shows in an InlineLabel.
-static void collect(const QVariantList &blocks, QVariantList &out) {
+void collect(const QVariantList &blocks, QVariantList &out) {
     for (const QVariant &value : blocks) {
         const QVariantMap block = value.toMap();
         for (const char *key : {"inlines", "title"})
@@ -214,7 +258,7 @@ static void collect(const QVariantList &blocks, QVariantList &out) {
 }
 
 // Pairs of hostile atoms in rotating block contexts.
-static QList<std::pair<QString, QString>> adversarial() {
+QList<std::pair<QString, QString>> adversarial() {
     const QStringList atoms = {"😀",
                                "👍🏽",
                                "é",
@@ -262,6 +306,20 @@ static QList<std::pair<QString, QString>> adversarial() {
     return pages;
 }
 
+// Every Markdown page of the vault outside .obsidian and .trash.
+QList<std::pair<QString, QString>> vaultPages(const QDir &vault) {
+    QList<std::pair<QString, QString>> pages;
+    QDirIterator files(vault.path(), {"*.md"}, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QString path = files.next(), relative = vault.relativeFilePath(path);
+        QFile file(path);
+        if (!relative.startsWith(".obsidian/") && !relative.startsWith(".trash/") && file.open(QIODevice::ReadOnly))
+            pages << std::pair{relative, QString::fromUtf8(file.readAll())};
+    }
+    return pages;
+}
+} // namespace
+
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     InkDesign::install(app);
@@ -273,13 +331,7 @@ int main(int argc, char **argv) {
             std::printf("SKIP: set SOURCE_MAP_VAULT and keep a vault at %s\n", qPrintable(vault.path()));
             return 77;
         }
-        QDirIterator files(vault.path(), {"*.md"}, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-        while (files.hasNext()) {
-            const QString path = files.next(), relative = vault.relativeFilePath(path);
-            QFile file(path);
-            if (!relative.startsWith(".obsidian/") && !relative.startsWith(".trash/") && file.open(QIODevice::ReadOnly))
-                pages << std::pair{relative, QString::fromUtf8(file.readAll())};
-        }
+        pages = vaultPages(vault);
     } else {
         QFile file(FIXTURES "/reference.md");
         if (!file.open(QIODevice::ReadOnly)) return 2;

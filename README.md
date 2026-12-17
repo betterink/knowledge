@@ -15,6 +15,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
 | `client/tablet/deploy/` | SDK container, SDK candidate and on-device launcher |
+| `client/evaluation/` | Next.js client for inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
 | `core/` | Kotlin + Ktor backend (Gradle) |
 | `docs/adr/` | Architecture decision records |
 | `tools/` | Host-side build, test and deploy scripts |
@@ -25,6 +26,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 2. Docker Desktop (tablet build).
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
+5. Node 20 or later and pnpm (evaluation client).
 
 ## Tablet
 
@@ -48,9 +50,9 @@ The app reads the backend URL from `KNOWLEDGE_SERVER` and stores its database at
 ```sh
 cd core
 ./gradlew build   # compile, test, ktlint
-export AI_OCR_MODEL=... AI_CLASSIFICATION_MODEL=... AI_MULTIMODAL_MODEL=... OPENROUTER_API_KEY=...
-export AI_MULTIMODAL_PROVIDER=anthropic ANTHROPIC_API_KEY=...   # optional: route a role to Anthropic directly
-export AI_OCR_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:11434/v1   # optional: route a role to your own OpenAI-compatible server
+export AI_MULTIMODAL_MODEL=... OPENROUTER_API_KEY=...
+export AI_MULTIMODAL_PROVIDER=anthropic ANTHROPIC_API_KEY=...   # optional: call Anthropic directly
+export AI_MULTIMODAL_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:11434/v1   # optional: or call your own OpenAI-compatible server
 ./gradlew run     # https://localhost:8080/health
 ./gradlew ktlintFormat
 ```
@@ -84,7 +86,7 @@ A class built per call is a util, not a service. `models/`, `util/` and `enums/`
 The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only.
 
 1. `cp .env.example .env`
-2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_<ROLE>_MODEL` for `OCR`, `CLASSIFICATION` and `MULTIMODAL`, and optionally `AI_<ROLE>_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses. The backend starts without them, logs which are missing, and AI calls for an unconfigured role fail with 503.
+2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_MULTIMODAL_MODEL`, and optionally `AI_MULTIMODAL_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses. The backend starts without them, logs which are missing, and AI calls for an unconfigured role fail with 503.
 3. Choose the network binding. The default `BIND_ADDRESS=0.0.0.0` publishes HTTPS on **all IPv4 interfaces**, including public interfaces. Restrict access to trusted networks or set `BIND_ADDRESS` to a specific LAN address. Use `127.0.0.1` for local-only operation without discovery. Existing explicit bindings remain in effect.
 4. Run `docker compose up -d --build --wait`.
 5. Run `curl -kf https://127.0.0.1:8080/health` as a local check of the self-signed HTTPS endpoint. Substitute the configured address and port for a specific binding. The response includes `status` and `instance_id`.

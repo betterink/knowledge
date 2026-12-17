@@ -22,6 +22,7 @@ data object Superseded : GroupOutcome
 @Serializable
 @SerialName("ambiguous")
 data class Ambiguous(
+    val editId: String,
     val choices: List<Choice>,
 ) : GroupOutcome,
     ReviewableEdit
@@ -57,8 +58,9 @@ data class Unresolved(
 ) : GroupOutcome
 
 @Serializable
-@SerialName("explained")
-data class Explained(
+@SerialName("recognised")
+data class Recognised(
+    val recognitionId: String,
     val edits: List<ReviewableEdit>,
     val unresolvedStrokeIds: List<String>,
 ) : GroupOutcome

@@ -36,20 +36,15 @@ class AiServiceTest {
     }
 
     private fun properties(
-        classification: AiProperties.Provider = AiProperties.Provider.OPENROUTER,
         multimodal: AiProperties.Provider = AiProperties.Provider.ANTHROPIC,
         anthropicKey: String = "key",
-        ocrModel: String = "ocr-model",
+        model: String = "mm-model",
         selfHostedUrl: String = "",
     ) = AiProperties(
         AiProperties.OpenRouter("https://openrouter.test", "key"),
         AiProperties.Anthropic("https://anthropic.test", anthropicKey),
         AiProperties.SelfHosted(selfHostedUrl, ""),
-        AiProperties.Roles(
-            AiProperties.Route(AiProperties.Provider.OPENROUTER, ocrModel),
-            AiProperties.Route(classification, "cls-model"),
-            AiProperties.Route(multimodal, "mm-model"),
-        ),
+        AiProperties.Roles(AiProperties.Route(multimodal, model)),
     )
 
     private val prompt = Prompt(listOf(Part.Text("x")))
@@ -64,7 +59,7 @@ class AiServiceTest {
     )
 
     @Test
-    fun routesEachRoleToItsProviderAndModel() =
+    fun routesTheRoleToItsProviderAndModel() =
         runTest {
             val openRouter = FakeBackend("or")
             val anthropic = FakeBackend("an")
@@ -77,10 +72,9 @@ class AiServiceTest {
                     ),
                 )
 
-            assertEquals("or", ai.complete(ModelRole.OCR, prompt))
             assertEquals("an", ai.complete(ModelRole.MULTIMODAL, prompt))
 
-            assertEquals(listOf("ocr-model"), openRouter.calls.map { it.model })
+            assertEquals(emptyList(), openRouter.calls.map { it.model })
             assertEquals(listOf("mm-model"), anthropic.calls.map { it.model })
             assertNull(anthropic.calls.single().schema)
         }
@@ -91,13 +85,13 @@ class AiServiceTest {
             val backend = FakeBackend("""{"category":"TASK","confidence":0.9}""")
             val ai =
                 AiService(
-                    properties(classification = AiProperties.Provider.ANTHROPIC),
+                    properties(),
                     mapOf(
                         AiProperties.Provider.ANTHROPIC to backend,
                     ),
                 )
 
-            assertEquals(Label(Category.TASK, 0.9), ai.structured<Label>(ModelRole.CLASSIFICATION, prompt))
+            assertEquals(Label(Category.TASK, 0.9), ai.structured<Label>(ModelRole.MULTIMODAL, prompt))
 
             val schema = backend.calls.single().schema!!
             assertEquals("Label", schema.name)
@@ -110,8 +104,8 @@ class AiServiceTest {
     fun structuredRejectsOutputOutsideSchema() =
         runTest {
             val backend = FakeBackend("""{"category":"OTHER","confidence":1}""")
-            val ai = AiService(properties(), mapOf(AiProperties.Provider.OPENROUTER to backend))
-            val error = assertFailsWith<AiException> { ai.structured<Label>(ModelRole.CLASSIFICATION, prompt) }
+            val ai = AiService(properties(), mapOf(AiProperties.Provider.ANTHROPIC to backend))
+            val error = assertFailsWith<AiException> { ai.structured<Label>(ModelRole.MULTIMODAL, prompt) }
             assertEquals(502, error.status)
         }
 
@@ -122,17 +116,15 @@ class AiServiceTest {
             val ai = AiService(properties(anthropicKey = ""), mapOf(AiProperties.Provider.OPENROUTER to backend))
             val error = assertFailsWith<AiException> { ai.complete(ModelRole.MULTIMODAL, prompt) }
             assertEquals(503 to "AI role MULTIMODAL is not configured; set ANTHROPIC_API_KEY", error.status to error.message)
-            assertEquals("x", ai.complete(ModelRole.CLASSIFICATION, prompt))
-            assertEquals("AI_OCR_MODEL", properties(ocrModel = "").unset(ModelRole.OCR))
             assertEquals(
-                "SELF_HOSTED_BASE_URL",
-                properties(classification = AiProperties.Provider.SELF_HOSTED).unset(ModelRole.CLASSIFICATION),
+                "x",
+                AiService(
+                    properties(AiProperties.Provider.OPENROUTER),
+                    mapOf(AiProperties.Provider.OPENROUTER to backend),
+                ).complete(ModelRole.MULTIMODAL, prompt),
             )
-            assertNull(
-                properties(
-                    classification = AiProperties.Provider.SELF_HOSTED,
-                    selfHostedUrl = "http://models.test/v1",
-                ).unset(ModelRole.CLASSIFICATION),
-            )
+            assertEquals("AI_MULTIMODAL_MODEL", properties(model = "").unset(ModelRole.MULTIMODAL))
+            assertEquals("SELF_HOSTED_BASE_URL", properties(AiProperties.Provider.SELF_HOSTED).unset(ModelRole.MULTIMODAL))
+            assertNull(properties(AiProperties.Provider.SELF_HOSTED, selfHostedUrl = "http://models.test/v1").unset(ModelRole.MULTIMODAL))
         }
 }

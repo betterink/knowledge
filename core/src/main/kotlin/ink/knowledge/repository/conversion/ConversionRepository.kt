@@ -38,15 +38,14 @@ class ConversionRepository(
             source: String,
         ): StoredJob
 
-        /** The oldest queued group that is still its latest revision. */
-        fun nextQueued(): QueuedGroup?
+        /** The oldest job's queued groups that are still their latest revision. */
+        fun nextQueued(): QueuedJob?
 
         /** Records [outcome] only while the group is queued and latest; true when recorded. */
         fun record(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-            route: String?,
         ): Boolean
     }
 
@@ -92,36 +91,43 @@ class ConversionRepository(
             return StoredJob(jobId, request, groups(jobId))
         }
 
-        override fun nextQueued(): QueuedGroup? =
+        override fun nextQueued(): QueuedJob? =
+            connection
+                .execute(
+                    """
+                    SELECT queued.job_id, jobs.request, jobs.source
+                    FROM conversion_groups queued JOIN conversion_jobs jobs ON jobs.job_id = queued.job_id
+                    WHERE queued.outcome = ? AND queued.revision = ($LATEST_REVISION)
+                    ORDER BY jobs.rowid LIMIT 1
+                    """,
+                    QUEUED,
+                ) {
+                    executeQuery().use { rows ->
+                        rows.takeIf { it.next() }?.let { Triple(it.getString(1), it.getString(2), it.getString(3)) }
+                    }
+                }?.let { (jobId, request, source) -> QueuedJob(jobId, queuedPositions(jobId), ApiJson.decodeFromString(request), source) }
+
+        private fun queuedPositions(jobId: String): List<Int> =
             connection.execute(
                 """
-                SELECT queued.job_id, queued.position, jobs.request, jobs.source
-                FROM conversion_groups queued JOIN conversion_jobs jobs ON jobs.job_id = queued.job_id
-                WHERE queued.outcome = ? AND queued.revision = ($LATEST_REVISION)
-                ORDER BY jobs.rowid, queued.position LIMIT 1
+                SELECT position FROM conversion_groups queued
+                WHERE job_id = ? AND outcome = ? AND revision = ($LATEST_REVISION) ORDER BY position
                 """,
+                jobId,
                 QUEUED,
-            ) {
-                executeQuery().use { rows ->
-                    rows.takeIf { it.next() }?.let {
-                        QueuedGroup(it.getString(1), it.getInt(2), ApiJson.decodeFromString(it.getString(3)), it.getString(4))
-                    }
-                }
-            }
+            ) { executeQuery().use { rows -> generateSequence { rows.takeIf { it.next() } }.map { it.getInt(1) }.toList() } }
 
         override fun record(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-            route: String?,
         ): Boolean =
             connection.execute(
                 """
-                UPDATE conversion_groups AS queued SET outcome = ?, route = ?
+                UPDATE conversion_groups AS queued SET outcome = ?
                 WHERE job_id = ? AND position = ? AND outcome = ? AND revision = ($LATEST_REVISION)
                 """,
                 ApiJson.encodeToString<GroupOutcome>(outcome),
-                route,
                 jobId,
                 position,
                 QUEUED,
@@ -168,9 +174,9 @@ data class StoredJob(
     val groups: List<StoredGroup>,
 )
 
-data class QueuedGroup(
+data class QueuedJob(
     val jobId: String,
-    val position: Int,
+    val positions: List<Int>,
     val request: ConversionRequest,
     val source: String?,
 )

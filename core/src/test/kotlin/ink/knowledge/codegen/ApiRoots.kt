@@ -2,9 +2,9 @@ package ink.knowledge.codegen
 
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.base.ViewEntry
+import ink.knowledge.models.conversion.ApplicationReceipt
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
-import ink.knowledge.models.conversion.ProposalConfirmation
 import ink.knowledge.models.device.CreatePairingRequest
 import ink.knowledge.models.device.PairResponse
 import ink.knowledge.models.device.PairingReceipt
@@ -24,7 +24,7 @@ val clientRoots: List<KSerializer<*>> =
         PairResponse.serializer(),
         Workspace.serializer(),
         ConversionJob.serializer(),
-        ProposalConfirmation.serializer(),
+        ApplicationReceipt.serializer(),
         VaultIndex.serializer(),
         VaultChange.serializer(),
         Dataview.serializer(),

@@ -8,6 +8,28 @@ namespace {
 QString encoded(const QString &value) { return QString::fromLatin1(QUrl::toPercentEncoding(value)); }
 
 int end(const SourceRun &run) { return run.renderStart + run.renderLength; }
+
+// Character format for a text inline's marks.
+QTextCharFormat marked(const QStringList &marks, const InlineStyle &style) {
+    QTextCharFormat format;
+    if (marks.contains(u"STRONG"_s)) format.setFontWeight(QFont::Bold);
+    if (marks.contains(u"EMPHASIS"_s)) format.setFontItalic(true);
+    if (marks.contains(u"STRIKE"_s)) format.setFontStrikeOut(true);
+    if (marks.contains(u"HIGHLIGHT"_s)) format.setBackground(style.highlight);
+    return format;
+}
+
+// Appends one source run per rendered segment.
+void mapSegments(SourceMap &map, const QVariantList &segments, int at) {
+    for (const QVariant &item : segments) {
+        const QVariantMap segment = item.toMap();
+        const int length = segment.value(u"renderLength"_s).toInt();
+        if (length > 0)
+            map.runs << SourceRun{at, length, segment.value(u"start"_s).toLongLong(),
+                                  segment.value(u"end"_s).toLongLong(), segment.value(u"mode"_s) == "ATOMIC"_L1};
+        at += length;
+    }
+}
 } // namespace
 
 qsizetype SourceMap::source(int render, Affinity affinity) const {
@@ -58,11 +80,7 @@ InlineDocument InlineDocument::build(const QVariantList &inlines, const InlineSt
             shown = QChar(QChar::LineSeparator);
         } else {
             shown = in.value(u"text"_s).toString();
-            const QStringList marks = in.value(u"marks"_s).toStringList();
-            if (marks.contains(u"STRONG"_s)) format.setFontWeight(QFont::Bold);
-            if (marks.contains(u"EMPHASIS"_s)) format.setFontItalic(true);
-            if (marks.contains(u"STRIKE"_s)) format.setFontStrikeOut(true);
-            if (marks.contains(u"HIGHLIGHT"_s)) format.setBackground(style.highlight);
+            format = marked(in.value(u"marks"_s).toStringList(), style);
         }
         const int start = int(document.text.size());
         document.text += shown;
@@ -72,16 +90,7 @@ InlineDocument InlineDocument::build(const QVariantList &inlines, const InlineSt
             document.links << InlineLink{start, int(document.text.size()), href};
         }
         if (!format.isEmpty()) document.formats << QTextLayout::FormatRange{start, int(shown.size()), format};
-        int at = start;
-        for (const QVariant &item : in.value(u"segments"_s).toList()) {
-            const QVariantMap segment = item.toMap();
-            const int length = segment.value(u"renderLength"_s).toInt();
-            if (length > 0)
-                document.map.runs << SourceRun{at, length, segment.value(u"start"_s).toLongLong(),
-                                               segment.value(u"end"_s).toLongLong(),
-                                               segment.value(u"mode"_s) == "ATOMIC"_L1};
-            at += length;
-        }
+        mapSegments(document.map, in.value(u"segments"_s).toList(), start);
     }
     return document;
 }

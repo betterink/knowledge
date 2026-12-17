@@ -16,13 +16,13 @@ class ExceptionHandlerTest {
     @Test
     fun unconfiguredAiRoleRespondsWithItsStatus() =
         AppFactory.testApp {
-            application { routing { get("/ai") { throw AiException(503, "AI role OCR is not configured") } } }
+            application { routing { get("/ai") { throw AiException(503, "AI role MULTIMODAL is not configured") } } }
             val response = client.get("/ai")
             assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
             val expected =
                 buildJsonObject {
                     put("status", 503)
-                    put("message", "AI role OCR is not configured")
+                    put("message", "AI role MULTIMODAL is not configured")
                 }
             assertEquals(expected, Json.parseToJsonElement(response.bodyAsText()))
         }
