@@ -13,6 +13,7 @@ import kotlin.test.assertTrue
 
 private val mainRoot = Path("src/main/kotlin/ink/knowledge")
 private val testRoot = Path("src/test/kotlin/ink/knowledge")
+private val databaseImports = listOf("java.sql.", "javax.sql.", "org.jetbrains.exposed.")
 
 private class SourceFile(
     root: Path,
@@ -105,6 +106,15 @@ class ArchitectureTest {
                 "A @Serializable type visible outside its file lives in models/<domain>/ (config classes in configuration/properties/).",
             ) { file ->
                 !file.under("models", "configuration/properties") && file.serializables.any { !it.private }
+            },
+            Rule(
+                "database-access",
+                "Database access lives in repository/<domain>/. Move the query into a repository; " +
+                    "only repository/, configuration/core/ and Application.kt import java.sql, javax.sql or Exposed.",
+            ) { file ->
+                !file.under("repository", "configuration/core") &&
+                    file.path != "Application.kt" &&
+                    file.lines.any { line -> databaseImports.any { line.startsWith("import $it") } }
             },
             Rule("layer-imports", "models/, util/ and enums/ never import service/, controller/ or configuration/.") { file ->
                 file.under("models", "util", "enums") &&
