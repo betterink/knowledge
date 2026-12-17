@@ -4,12 +4,12 @@ import ink.knowledge.models.conversion.AddComment
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
-import ink.knowledge.models.conversion.Explained
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.InsertText
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.ReplaceRange
 import ink.knowledge.models.conversion.Unresolved
@@ -29,7 +29,9 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.proposal.editId
 import ink.knowledge.util.conversion.proposal.proposalId
+import ink.knowledge.util.conversion.proposal.recognitionId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -52,41 +54,43 @@ class RecognitionVerifierTest {
     @Test
     fun independentEditsInOneGroupBecomeProposalsWithDistinctIds() {
         val verified = verify(one.strokes("s1", "s2"), edit(replace.by("s1")), edit(highlight.by("s2" to StrokeRole.MARK)))
-        val explained = assertIs<Explained>(verified.outcomes.getValue("a"))
-        val proposals = explained.edits.map { assertIs<Proposal>(it) }
+        val recognised = assertIs<Recognised>(verified.outcomes.getValue("a"))
+        val proposals = recognised.edits.map { assertIs<Proposal>(it) }
         assertEquals(listOf(0, 1).map { proposalId("request", "a", 1, it) }, proposals.map(Proposal::proposalId))
         assertEquals(listOf(listOf("s1"), listOf("s2")), proposals.map(Proposal::strokeIds))
         assertEquals(
             listOf("Review Thursday, ship Friday.", "Review ==Thursday==, ship Monday."),
             proposals.map { applySplices(note, it.splices) },
         )
-        assertEquals(emptyList(), explained.unresolvedStrokeIds)
+        assertEquals(emptyList(), recognised.unresolvedStrokeIds)
         assertEquals(emptyList(), verified.dropped)
     }
 
     @Test
     fun alternativeReadingsOfOneEditBecomeOneChoice() {
         val verified = verify(one, edit(replace.by("s1"), AddComment("monday", "Friday").by("s1")), edit(highlight.by("s2")))
-        val explained = assertIs<Explained>(verified.outcomes.getValue("a"))
-        val ambiguous = assertIs<Ambiguous>(explained.edits.first())
+        val recognised = assertIs<Recognised>(verified.outcomes.getValue("a"))
+        val ambiguous = assertIs<Ambiguous>(recognised.edits.first())
         assertEquals(listOf("replace_range \"Monday\" \"Friday\"", "add_comment \"Monday\" \"Friday\""), ambiguous.choices.map { it.label })
         assertEquals(
             listOf(0, 1, 2).map { proposalId("request", "a", 1, it) },
-            ambiguous.choices.map { it.proposal.proposalId } + assertIs<Proposal>(explained.edits.last()).proposalId,
+            ambiguous.choices.map { it.proposal.proposalId } + assertIs<Proposal>(recognised.edits.last()).proposalId,
         )
+        assertEquals(recognitionId("request", "a", 1), recognised.recognitionId)
+        assertEquals(editId("request", "a", 1, 0), ambiguous.editId)
     }
 
     @Test
     fun strokesNoEditUsesStayUnresolved() {
-        val explained = assertIs<Explained>(verify(one, edit(replace.by("s2"))).outcomes.getValue("a"))
-        assertEquals(listOf("s1", "s3"), explained.unresolvedStrokeIds)
+        val recognised = assertIs<Recognised>(verify(one, edit(replace.by("s2"))).outcomes.getValue("a"))
+        assertEquals(listOf("s1", "s3"), recognised.unresolvedStrokeIds)
     }
 
     @Test
     fun anEditAcrossGroupsIsCarriedByItsEarliestStrokeAndMergesTheRest() {
         val joint = edit(Reading("b", replace, listOf(StrokeUse("w1", StrokeRole.CONTENT), StrokeUse("m1", StrokeRole.MARK))))
         val verified = verify(two.strokes("m1", "w1"), joint)
-        val proposal = assertIs<Proposal>(assertIs<Explained>(verified.outcomes.getValue("a")).edits.single())
+        val proposal = assertIs<Proposal>(assertIs<Recognised>(verified.outcomes.getValue("a")).edits.single())
         assertEquals(proposalId("request", "a", 1, 0), proposal.proposalId)
         assertEquals(listOf("w1", "m1"), proposal.strokeIds)
         assertEquals(Merged("a"), verified.outcomes.getValue("b"))
@@ -98,7 +102,7 @@ class RecognitionVerifierTest {
         assertEquals(Merged("b"), later.outcomes.getValue("a"))
         assertEquals(
             proposalId("request", "b", 1, 0),
-            assertIs<Proposal>(assertIs<Explained>(later.outcomes.getValue("b")).edits.single()).proposalId,
+            assertIs<Proposal>(assertIs<Recognised>(later.outcomes.getValue("b")).edits.single()).proposalId,
         )
     }
 
@@ -112,8 +116,8 @@ class RecognitionVerifierTest {
     @Test
     fun aGroupLendingSomeStrokesKeepsTheRestUnresolved() {
         val verified = verify(two, edit(replace.by("m1", "w1")))
-        assertIs<Proposal>(assertIs<Explained>(verified.outcomes.getValue("a")).edits.single())
-        assertEquals(Explained(emptyList(), listOf("w2")), verified.outcomes.getValue("b"))
+        assertIs<Proposal>(assertIs<Recognised>(verified.outcomes.getValue("a")).edits.single())
+        assertEquals(Recognised(recognitionId("request", "b", 1), emptyList(), listOf("w2")), verified.outcomes.getValue("b"))
     }
 
     @Test
@@ -147,9 +151,9 @@ class RecognitionVerifierTest {
             ),
             verified.dropped,
         )
-        val explained = assertIs<Explained>(verified.outcomes.getValue("a"))
-        assertEquals("Review Thursday, ship Friday.", applySplices(note, assertIs<Proposal>(explained.edits.single()).splices))
-        assertEquals(listOf("s2", "s3"), explained.unresolvedStrokeIds)
+        val recognised = assertIs<Recognised>(verified.outcomes.getValue("a"))
+        assertEquals("Review Thursday, ship Friday.", applySplices(note, assertIs<Proposal>(recognised.edits.single()).splices))
+        assertEquals(listOf("s2", "s3"), recognised.unresolvedStrokeIds)
     }
 
     @Test
@@ -167,7 +171,7 @@ class RecognitionVerifierTest {
             val verified = verify(one, edit(first.by("s1")), edit(second.by("s2")))
             val dropped = listOf(Dropped(1, null, DropReason.OVERLAPPING_SPLICES)).filter { overlap }
             assertEquals(dropped, verified.dropped, "$first $second")
-            assertEquals(if (overlap) 1 else 2, assertIs<Explained>(verified.outcomes.getValue("a")).edits.size, "$first $second")
+            assertEquals(if (overlap) 1 else 2, assertIs<Recognised>(verified.outcomes.getValue("a")).edits.size, "$first $second")
         }
     }
 
@@ -176,9 +180,9 @@ class RecognitionVerifierTest {
         val anchor = "s3" to StrokeRole.ANCHOR
         val verified =
             verify(one, edit(replace.by("s1" to StrokeRole.CONTENT, anchor)), edit(highlight.by("s2" to StrokeRole.MARK, anchor)))
-        val explained = assertIs<Explained>(verified.outcomes.getValue("a"))
-        assertEquals(listOf(listOf("s1", "s3"), listOf("s2", "s3")), explained.edits.map { assertIs<Proposal>(it).strokeIds })
-        assertEquals(emptyList(), explained.unresolvedStrokeIds)
+        val recognised = assertIs<Recognised>(verified.outcomes.getValue("a"))
+        assertEquals(listOf(listOf("s1", "s3"), listOf("s2", "s3")), recognised.edits.map { assertIs<Proposal>(it).strokeIds })
+        assertEquals(emptyList(), recognised.unresolvedStrokeIds)
         assertEquals(emptyList(), verified.dropped)
     }
 

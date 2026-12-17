@@ -1,7 +1,12 @@
 package ink.knowledge.service.device
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.repository.device.DeviceRepository
+import ink.knowledge.repository.device.Devices
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,29 +18,18 @@ import kotlin.test.assertTrue
 class DeviceServiceTest {
     private val directory = Files.createTempDirectory("devices")
     private val database = openDatabase(directory)
-    private val service = DeviceService(database)
+    private val service = DeviceService(DeviceRepository(database))
 
-    private fun lastSeen(): Long =
-        database.connection.use { connection ->
-            connection.createStatement().use { statement ->
-                statement.executeQuery("SELECT last_seen FROM devices").use { rows ->
-                    rows.next()
-                    rows.getLong(1)
-                }
-            }
-        }
+    private fun lastSeen(): Long = transaction(database) { Devices.selectAll().single()[Devices.lastSeen] }
 
-    private fun setLastSeen(millis: Long) =
-        database.connection.use { connection ->
-            connection.createStatement().use { it.executeUpdate("UPDATE devices SET last_seen = $millis") }
-        }
+    private fun setLastSeen(millis: Long) = transaction(database) { Devices.update { it[lastSeen] = millis } }
 
     @Test
     fun registeredTokensAuthenticateTheirOwnDeviceAfterRestart() =
         runTest {
             val first = service.register("Paper Pro", "reMarkable Paper Pro")
             val second = service.register("Spare", "reMarkable Paper Pro")
-            val restarted = DeviceService(openDatabase(directory))
+            val restarted = DeviceService(DeviceRepository(openDatabase(directory)))
             val firstDevice = assertNotNull(restarted.authenticate(first))
             val secondDevice = assertNotNull(restarted.authenticate(second))
             assertNotEquals(firstDevice, secondDevice)

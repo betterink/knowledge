@@ -13,7 +13,6 @@ import ink.knowledge.models.ai.Prompt
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
-import ink.knowledge.models.conversion.Explained
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
@@ -23,6 +22,7 @@ import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.Superseded
@@ -38,7 +38,6 @@ import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.markdown.applySplices
-import ink.knowledge.util.execute
 import ink.knowledge.util.factory.VaultFactory
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +51,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.nio.file.Files
 import java.sql.SQLException
 import kotlin.test.Test
@@ -130,7 +131,7 @@ class ConversionServiceTest {
     @Test
     fun explicitDeleteProposesRemovingOnlyTheSelectedFriday() {
         val job = service.submit(fridayDelete)
-        val proposal = assertIs<Proposal>(job.outcomes().single())
+        val proposal = job.proposal()
         assertEquals(listOf(PreviewHunk(0, listOf(week), listOf("Ship, review Friday.\n"), proposal.hunks.single().blocks)), proposal.hunks)
         assertEquals(fridayDelete.baseSourceHash, proposal.baseSourceHash)
         assertEquals(emptyList(), proposal.strokeIds)
@@ -148,9 +149,9 @@ class ConversionServiceTest {
 
     @Test
     fun repeatedRequestReturnsTheSameProposalId() {
-        val first = assertIs<Proposal>(service.submit(fridayDelete).outcomes().single())
-        val retry = assertIs<Proposal>(service.submit(fridayDelete).outcomes().single())
-        val restarted = assertIs<Proposal>(restarted().submit(fridayDelete).outcomes().single())
+        val first = service.submit(fridayDelete).proposal()
+        val retry = service.submit(fridayDelete).proposal()
+        val restarted = restarted().submit(fridayDelete).proposal()
         assertEquals(first.proposalId, retry.proposalId)
         assertEquals(first.proposalId, restarted.proposalId)
     }
@@ -158,7 +159,7 @@ class ConversionServiceTest {
     @Test
     fun jobSurvivesRestart() {
         val job = service.submit(fridayDelete)
-        assertIs<Proposal>(job.outcomes().single())
+        job.proposal()
         assertEquals(job, restarted().status(job.jobId))
     }
 
@@ -191,7 +192,7 @@ class ConversionServiceTest {
         val delete = move.copy(groupId = "delete", command = DeleteRange("heading"))
         val (rejected, proposed, queued) = service.submit(request.copy(actions = listOf(move, delete, group))).outcomes()
         assertEquals(Rejected(RejectionReason.INCOMPATIBLE_OPERATION), rejected)
-        assertIs<Proposal>(proposed)
+        assertIs<Proposal>(assertIs<Recognised>(proposed).edits.single())
         assertEquals(Queued, queued)
     }
 
@@ -334,7 +335,7 @@ class ConversionServiceTest {
             assertFalse(counting.recognizeNext())
             assertEquals(listOf(listOf("tick", "ink")), calls)
             val (ticked, untouched) = counting.status(job.jobId).outcomes()
-            assertIs<Proposal>(assertIs<Explained>(ticked).edits.single())
+            assertIs<Proposal>(assertIs<Recognised>(ticked).edits.single())
             assertEquals(Unresolved(listOf("stroke")), untouched)
             assertEquals(listOf("tick", "ink"), withTimeout(5.seconds) { completions.await() }.map { it.groupId })
         }
@@ -349,7 +350,7 @@ class ConversionServiceTest {
         assertTrue(runBlocking { joining.recognizeNext() })
         val (merged, carried) = joining.status(job.jobId).outcomes()
         assertEquals(Merged("mark"), merged)
-        val proposal = assertIs<Proposal>(assertIs<Explained>(carried).edits.single())
+        val proposal = assertIs<Proposal>(assertIs<Recognised>(carried).edits.single())
         assertEquals("Ship **Monday**, review Friday.\n", applySplices(week, proposal.splices))
         assertEquals(listOf("stroke", "late"), proposal.strokeIds)
     }
@@ -438,13 +439,13 @@ class ConversionServiceTest {
         jobId: String,
         column: String,
     ): String? =
-        openDatabase(directory).connection.use { connection ->
-            connection.execute("SELECT $column FROM conversion_groups WHERE job_id = ?", jobId) {
-                executeQuery().use { rows -> rows.takeIf { it.next() }?.getString(1) }
+        transaction(openDatabase(directory)) {
+            exec("SELECT $column FROM conversion_groups WHERE job_id = ?", listOf(TextColumnType() to jobId)) { rows ->
+                rows.takeIf { it.next() }?.getString(1)
             }
         }
 
     private fun ConversionJob.outcomes() = groups.map { it.outcome }
 
-    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Explained>(outcomes().single()).edits.single())
+    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Recognised>(outcomes().single()).edits.single())
 }

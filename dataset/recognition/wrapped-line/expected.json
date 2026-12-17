@@ -1,0 +1,45 @@
+{
+  "origin": "desktop-agent",
+  "description": "A low stroke sits between two lines and can refer to either.",
+  "declared": [
+    "MIDLINE",
+    "BETWEEN"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w3"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Observations\n\nThe ==second== delivery was delayed because the warehouse closed early on Friday afternoon.\n"
+      },
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w11"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Observations\n\nThe second delivery was delayed because the warehouse closed ==early== on Friday afternoon.\n"
+      }
+    ],
+    "mayAsk": true
+  }
+}

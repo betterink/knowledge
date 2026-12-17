@@ -1,7 +1,8 @@
-/** One line of an intent trace, as core's evaluation runner writes it. */
+/** One line of an recognition trace, as core's evaluation runner writes it. */
 export interface Scenario {
   requestId: string;
   family: string;
+  tags: string[];
   verdict: Verdict;
   wrong: "TARGET" | "TEXT" | "OPERATION" | "EXTRA_EDIT" | null;
   stage: "MODEL" | "VERIFICATION" | "ERROR" | null;
@@ -116,10 +117,10 @@ export interface Proposal {
 
 export type ReviewableEdit =
   | ({ kind: "proposed" } & Proposal)
-  | { kind: "ambiguous"; choices: { label: string; proposal: Proposal }[] };
+  | { kind: "ambiguous"; editId: string; choices: { label: string; proposal: Proposal }[] };
 
 export type GroupOutcome =
-  | { kind: "explained"; edits: ReviewableEdit[]; unresolvedStrokeIds: string[] }
+  | { kind: "recognised"; recognitionId: string; edits: ReviewableEdit[]; unresolvedStrokeIds: string[] }
   | { kind: "merged"; groupId: string }
   | { kind: "unresolved"; strokeIds: string[] }
   | { kind: "rejected"; reason: string };

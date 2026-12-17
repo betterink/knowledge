@@ -13,6 +13,7 @@ import kotlin.test.assertTrue
 
 private val mainRoot = Path("src/main/kotlin/ink/knowledge")
 private val testRoot = Path("src/test/kotlin/ink/knowledge")
+private val databaseImports = listOf("java.sql.", "javax.sql.", "org.jetbrains.exposed.")
 
 private class SourceFile(
     root: Path,
@@ -40,7 +41,25 @@ private class SourceFile(
             val target = lines.drop(i + 1).first { !it.trim().startsWith("@") }
             Declaration(target.trim(), "private " in target)
         }
+
+    /** Data, enum, sealed and value classes at any nesting depth. */
+    val dataTypes: List<Declaration> =
+        lines.mapNotNull { line ->
+            line.trim().split(" ").let { words ->
+                words.indexOf("class").takeIf { it > 0 }?.let { i ->
+                    words.take(i).takeIf { mods -> mods.any { it in dataKinds } && mods.all { it in modifiers } }?.let { mods ->
+                        Declaration(words[i + 1].takeWhile { it.isLetterOrDigit() || it == '_' }, "private" in mods)
+                    }
+                }
+            }
+        }
 }
+
+private val dataKinds = setOf("data", "enum", "sealed", "value")
+private val modifiers = dataKinds + setOf("public", "internal", "private", "protected", "abstract", "open", "inner")
+
+/** Existing violations of model-location, removed as they move. */
+private val pendingModelMoves = setOf("StoredJob", "QueuedJob", "StoredGroup", "StoredTarget", "StoredApplication", "RecordedState")
 
 private data class Declaration(
     val name: String,
@@ -101,10 +120,26 @@ class ArchitectureTest {
                 file.isService() && file.serializables.isNotEmpty()
             },
             Rule(
+                "model-location",
+                "service/ and repository/ declare no non-private data, enum, sealed or value classes. " +
+                    "Move them to models/<domain>/ (enums to enums/<domain>/), or make them private to the one file that uses them.",
+            ) { file ->
+                file.under("service", "repository") && file.dataTypes.any { !it.private && it.name !in pendingModelMoves }
+            },
+            Rule(
                 "serializable-location",
                 "A @Serializable type visible outside its file lives in models/<domain>/ (config classes in configuration/properties/).",
             ) { file ->
                 !file.under("models", "configuration/properties") && file.serializables.any { !it.private }
+            },
+            Rule(
+                "database-access",
+                "Database access lives in repository/<domain>/. Move the query into a repository; " +
+                    "only repository/, configuration/core/ and Application.kt import java.sql, javax.sql or Exposed.",
+            ) { file ->
+                !file.under("repository", "configuration/core") &&
+                    file.path != "Application.kt" &&
+                    file.lines.any { line -> databaseImports.any { line.startsWith("import $it") } }
             },
             Rule("layer-imports", "models/, util/ and enums/ never import service/, controller/ or configuration/.") { file ->
                 file.under("models", "util", "enums") &&

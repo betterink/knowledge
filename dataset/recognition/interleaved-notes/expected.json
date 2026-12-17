@@ -1,0 +1,46 @@
+{
+  "origin": "desktop-agent",
+  "description": "The writer marks a second line before finishing the first correction.",
+  "declared": [
+    "STRIKE",
+    "ABOVE",
+    "UNDERLINE",
+    "INTERLEAVED",
+    "PAUSE",
+    "MIXED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w7"
+            },
+            "strokeIds": [
+              "s2"
+            ]
+          },
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w3",
+              "text": "Sam"
+            },
+            "strokeIds": [
+              "s1",
+              "s3",
+              "s4"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Calls\n\nCall Sam today.\n\nSend notes ==tomorrow==.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

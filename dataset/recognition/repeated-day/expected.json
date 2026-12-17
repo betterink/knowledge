@@ -1,0 +1,37 @@
+{
+  "origin": "desktop-agent",
+  "description": "Only the second occurrence changes. The i is dotted last.",
+  "declared": [
+    "STRIKE",
+    "ABOVE",
+    "PRINT"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w7",
+              "text": "Fri"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Dispatch plan\n\nShip Mon and review Fri.\n\nArchive on Tuesday.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

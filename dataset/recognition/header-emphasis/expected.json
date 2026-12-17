@@ -1,0 +1,28 @@
+{
+  "origin": "desktop-agent",
+  "description": "A slanted underline inside a Markdown heading.",
+  "declared": [
+    "UNDERLINE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w2"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "## Meeting ==agenda==\n\nConfirm the room.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

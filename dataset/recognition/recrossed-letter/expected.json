@@ -1,0 +1,35 @@
+{
+  "origin": "desktop-agent",
+  "description": "A cramped number word with two crossbars on the t.",
+  "declared": [
+    "STRIKE",
+    "ABOVE",
+    "CRAMPED",
+    "RETRACED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w4",
+              "text": "ten"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3",
+              "s4"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Catering notes\n\nReserve ten seats near the window.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

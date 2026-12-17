@@ -25,19 +25,20 @@ static void check(bool ok, const QString &what) {
     ++failures;
 }
 
-static InlineDocument document(const QString &markdown) {
+namespace {
+InlineDocument document(const QString &markdown) {
     const QVariantList inlines = MarkdownParser::parse(markdown).value(0).toMap().value("inlines").toList();
     return InlineDocument::build(inlines, {mono, highlight, linkColor});
 }
 
-static QTextCharFormat formatAt(const InlineDocument &document, int position) {
+QTextCharFormat formatAt(const InlineDocument &document, int position) {
     for (const QTextLayout::FormatRange &range : document.formats)
         if (range.start <= position && position < range.start + range.length) return range.format;
     return {};
 }
 
 // Builder output against offsets counted by hand.
-static void documents() {
+void documents() {
     const auto after = Affinity::After, before = Affinity::Before;
     const InlineDocument ship = document("Ship **Friday**, review Friday.");
     check(ship.text == "Ship Friday, review Friday.", "text drops delimiters: " + ship.text);
@@ -89,6 +90,7 @@ static void documents() {
     check(bare.text == "no segments https://x.org", "a url without text shows its href: " + bare.text);
     check(bare.map.source(3, after) == -1 && bare.map.render(3, after) == 0, "inlines without segments map nowhere");
 }
+} // namespace
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
