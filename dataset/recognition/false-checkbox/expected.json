@@ -1,0 +1,19 @@
+{
+  "origin": "desktop-agent",
+  "description": "A tick beside ordinary prose has no checkbox to toggle.",
+  "declared": [
+    "TICK"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [],
+        "unresolvedStrokeIds": [
+          "s1"
+        ],
+        "markdown": "Call sheet\n\nPhone Morgan after lunch.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}
