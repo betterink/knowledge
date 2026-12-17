@@ -92,6 +92,8 @@ A service is a long-lived class that the app builds once through DI. Every servi
 3. Has a `<Name>ServiceTest`.
 4. Declares no `@Serializable` types.
 
+Services and repositories keep their data, enum, sealed and value classes private; shared ones live in `models/<domain>/` or `enums/<domain>/`.
+
 A class built per call is a util, not a service. `models/`, `util/` and `enums/` never import `service/`, `controller/` or `configuration/`.
 
 ## Self-hosting
