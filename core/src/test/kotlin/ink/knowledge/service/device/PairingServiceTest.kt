@@ -1,10 +1,10 @@
 package ink.knowledge.service.device
 
+import ink.knowledge.enums.device.Redemption
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.device.PairingDevice
 import ink.knowledge.models.device.RedeemPairingCode
-import ink.knowledge.service.device.PairingService.Redemption
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,0 +1,33 @@
+{
+  "origin": "desktop-agent",
+  "description": "Add an omitted time designation with a small caret.",
+  "declared": [
+    "GAP",
+    "CRAMPED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "insert_text",
+              "targetId": "g4",
+              "text": "pm"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3",
+              "s4"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Reminder\n\nMeet at 7 pm outside.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

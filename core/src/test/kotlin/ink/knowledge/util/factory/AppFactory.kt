@@ -11,7 +11,6 @@ import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.config.mergeWith
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
-import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -24,7 +23,7 @@ object AppFactory {
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
         val database = openDatabase(databaseDirectory)
-        val device = DeviceService(DeviceRepository(Database.connect(database))).register("Test tablet", "test")
+        val device = DeviceService(DeviceRepository(database)).register("Test tablet", "test")
         environment {
             val overrides = MapApplicationConfig("vault.root" to vault.toString(), *properties)
             config = ApplicationConfig("application.conf").mergeWith(overrides)

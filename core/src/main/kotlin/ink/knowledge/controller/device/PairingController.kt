@@ -1,11 +1,11 @@
 package ink.knowledge.controller.device
 
+import ink.knowledge.enums.device.Redemption
 import ink.knowledge.models.device.CreatePairingRequest
 import ink.knowledge.models.device.PairResponse
 import ink.knowledge.models.device.RedeemPairingCode
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
-import ink.knowledge.service.device.PairingService.Redemption
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
 import io.ktor.server.auth.authenticate

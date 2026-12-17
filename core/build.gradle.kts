@@ -56,12 +56,13 @@ tasks.register<JavaExec>("generateClientModels") {
 
 tasks.register<JavaExec>("evaluateRecognition") {
     group = "verification"
-    description = "Scores a recogniser on generated recognition cases; pass --args=\"<mode> <seed> <perFamily> <tags>\"."
+    description = "Scores recognition with <mode> (corpus | <seed> [perFamily]) [tags]."
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("ink.knowledge.evaluation.RecognitionEvaluationKt")
     jvmArgs("-Djava.awt.headless=true")
 }
 
 tasks.test {
+    inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)
 }

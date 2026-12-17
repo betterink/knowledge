@@ -1,0 +1,44 @@
+{
+  "origin": "desktop-agent",
+  "description": "A rising stroke could be an underline or a deletion.",
+  "declared": [
+    "MIDLINE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w4"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Design review\n\nKeep ==draft== copies.\n"
+      },
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "delete_range",
+              "targetId": "w4"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Design review\n\nKeep copies.\n"
+      }
+    ],
+    "mayAsk": true
+  }
+}

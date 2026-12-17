@@ -15,7 +15,7 @@ import io.ktor.server.config.ConfigLoader
 import io.ktor.server.engine.applicationEnvironment
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
-import javax.sql.DataSource
+import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.io.path.Path
 
 fun main() {
@@ -35,7 +35,7 @@ fun main() {
 
 suspend fun Application.module(
     instanceId: String,
-    database: DataSource,
+    database: Database,
     adminToken: String,
 ) {
     configureDependencies(database, instanceId)

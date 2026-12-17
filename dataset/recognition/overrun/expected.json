@@ -1,0 +1,28 @@
+{
+  "origin": "desktop-agent",
+  "description": "A long underline runs into the beginning of the next word.",
+  "declared": [
+    "UNDERLINE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w4"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Meeting notes\n\nDiscuss ==costs== before lunch.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

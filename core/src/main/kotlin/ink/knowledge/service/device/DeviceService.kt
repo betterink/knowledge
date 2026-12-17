@@ -1,6 +1,7 @@
 package ink.knowledge.service.device
 
 import ink.knowledge.models.device.DevicePrincipal
+import ink.knowledge.models.device.RegisteredDevice
 import ink.knowledge.repository.device.DeviceRepository
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -12,11 +13,6 @@ private const val LAST_SEEN_INTERVAL_MILLIS = 60_000L
 class DeviceService(
     private val repository: DeviceRepository,
 ) {
-    data class RegisteredDevice(
-        val deviceId: String,
-        val token: String,
-    )
-
     private val random = SecureRandom()
 
     /** Pairs a device and returns its token; stores only the hash. */

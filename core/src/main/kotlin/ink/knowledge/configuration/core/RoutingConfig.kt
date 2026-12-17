@@ -5,6 +5,7 @@ import ink.knowledge.controller.device.pairingController
 import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.viewsController
 import ink.knowledge.controller.workspace.workspaceController
+import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
@@ -28,6 +29,7 @@ suspend fun Application.configureRouting(instanceId: String) {
     val fileService = dependencies.resolve<FileService>()
 
     val conversions = dependencies.resolve<ConversionService>()
+    val applications = dependencies.resolve<ApplicationService>()
     val health =
         buildJsonObject {
             put("status", "ok")
@@ -39,7 +41,7 @@ suspend fun Application.configureRouting(instanceId: String) {
         get("/health") { call.respond(health) }
         pairingController(instanceId, devices, pairing)
         authenticate {
-            conversionController(conversions)
+            conversionController(conversions, applications)
             workspaceController(state, fileService)
             viewsController(state)
             eventsController(state)

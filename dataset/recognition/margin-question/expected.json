@@ -1,0 +1,38 @@
+{
+  "origin": "desktop-agent",
+  "description": "A question about tax beside the underlined estimate.",
+  "declared": [
+    "UNDERLINE",
+    "APART",
+    "MIXED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "add_comment",
+              "targetId": "w4",
+              "text": "tax?"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7",
+              "s8"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Ticket cost\n\nTotal estimate\n\n> [!comment]\n> tax?\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

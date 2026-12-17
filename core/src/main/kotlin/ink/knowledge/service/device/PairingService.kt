@@ -1,5 +1,6 @@
 package ink.knowledge.service.device
 
+import ink.knowledge.enums.device.Redemption
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.device.PairingCode
@@ -17,8 +18,6 @@ class PairingService(
     private val instanceId: String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    enum class Redemption { ACCEPTED, INVALID, LOCKED }
-
     private data class Challenge(
         val code: String,
         val approval: PendingPairing?,
