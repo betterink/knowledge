@@ -8,16 +8,13 @@ services:
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       SELF_HOSTED_BASE_URL: "${SELF_HOSTED_BASE_URL:-}"
       SELF_HOSTED_API_KEY: "${SELF_HOSTED_API_KEY:-}"
-      AI_OCR_PROVIDER: "${AI_OCR_PROVIDER:-openrouter}"
-      AI_OCR_MODEL: "${AI_OCR_MODEL:?set AI_OCR_MODEL}"
-      AI_CLASSIFICATION_PROVIDER: "${AI_CLASSIFICATION_PROVIDER:-openrouter}"
-      AI_CLASSIFICATION_MODEL: "${AI_CLASSIFICATION_MODEL:?set AI_CLASSIFICATION_MODEL}"
       AI_MULTIMODAL_PROVIDER: "${AI_MULTIMODAL_PROVIDER:-openrouter}"
       AI_MULTIMODAL_MODEL: "${AI_MULTIMODAL_MODEL:?set AI_MULTIMODAL_MODEL}"
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8080"
     volumes:
       - backend-identity:/var/lib/knowledge/identity
+      - backend-applied:/var/lib/knowledge/applied
       - type: bind
         source: "${VAULT_PATH:?set VAULT_PATH to the vault folder}"
         target: /vault
@@ -39,3 +36,4 @@ services:
 
 volumes:
   backend-identity:
+  backend-applied:

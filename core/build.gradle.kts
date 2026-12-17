@@ -18,6 +18,7 @@ dependencies {
     implementation("io.ktor:ktor-server-core")
     implementation("io.ktor:ktor-server-netty")
     implementation("io.ktor:ktor-server-content-negotiation")
+    implementation("io.ktor:ktor-server-body-limit")
     implementation("io.ktor:ktor-server-status-pages")
     implementation("io.ktor:ktor-server-di")
     implementation("io.ktor:ktor-server-sse")
@@ -34,9 +35,12 @@ dependencies {
     implementation("com.anthropic:anthropic-java:3.16.0")
     implementation("org.xerial:sqlite-jdbc:3.55.0.0")
     implementation("org.flywaydb:flyway-core:13.14.0")
+    implementation("org.jetbrains.exposed:exposed-core:1.6.2")
+    implementation("org.jetbrains.exposed:exposed-jdbc:1.6.2")
     testImplementation("io.ktor:ktor-server-test-host")
     testImplementation("io.ktor:ktor-client-mock")
     testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.exposed:exposed-migration-jdbc:1.6.2")
     ktlintRuleset(project(":lint-rules"))
 }
 
@@ -50,6 +54,15 @@ tasks.register<JavaExec>("generateClientModels") {
     args(clientModels.asFile.path)
 }
 
+tasks.register<JavaExec>("evaluateRecognition") {
+    group = "verification"
+    description = "Scores recognition with <mode> (corpus | <seed> [perFamily]) [tags]."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("ink.knowledge.evaluation.RecognitionEvaluationKt")
+    jvmArgs("-Djava.awt.headless=true")
+}
+
 tasks.test {
+    inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)
 }

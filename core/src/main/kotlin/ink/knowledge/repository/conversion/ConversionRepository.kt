@@ -1,25 +1,39 @@
 package ink.knowledge.repository.conversion
 
+import ink.knowledge.enums.conversion.RecordedState
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Queued
-import ink.knowledge.util.execute
-import java.sql.Connection
-import javax.sql.DataSource
+import ink.knowledge.models.conversion.QueuedJob
+import ink.knowledge.models.conversion.StoredApplication
+import ink.knowledge.models.conversion.StoredGroup
+import ink.knowledge.models.conversion.StoredJob
+import ink.knowledge.models.conversion.StoredTarget
+import ink.knowledge.util.conversion.application.applicationIds
+import org.jetbrains.exposed.v1.core.Expression
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.Op
+import org.jetbrains.exposed.v1.core.QueryBuilder
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.alias
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.max
+import org.jetbrains.exposed.v1.core.stringLiteral
+import org.jetbrains.exposed.v1.core.wrapAsExpression
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.update
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction as exposedTransaction
 
 class ConversionRepository(
-    private val database: DataSource,
+    private val database: Database,
 ) {
-    fun <T> transaction(block: Tx.() -> T): T =
-        database.connection.use { connection ->
-            connection
-                .apply { autoCommit = false }
-                .runCatching { JdbcTx(this).block() }
-                .onSuccess { connection.commit() }
-                .onFailure { connection.rollback() }
-                .getOrThrow()
-        }
+    fun <T> transaction(block: Tx.() -> T): T = exposedTransaction(database) { ExposedTx.block() }
 
     interface Tx {
         fun jobByRequestId(requestId: String): StoredJob?
@@ -38,31 +52,39 @@ class ConversionRepository(
             source: String,
         ): StoredJob
 
-        /** The oldest queued group that is still its latest revision. */
-        fun nextQueued(): QueuedGroup?
+        /** The oldest job's queued groups that are still their latest revision. */
+        fun nextQueued(): QueuedJob?
 
         /** Records [outcome] only while the group is queued and latest; true when recorded. */
         fun record(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-            route: String?,
         ): Boolean
+
+        /** The job holding the recognition, edit or proposal [id]. */
+        fun target(id: String): StoredTarget?
+
+        fun recordApplications(
+            jobId: String,
+            applications: List<StoredApplication>,
+        )
     }
 
-    private class JdbcTx(
-        private val connection: Connection,
-    ) : Tx {
-        override fun jobByRequestId(requestId: String) = job("SELECT job_id, request FROM conversion_jobs WHERE request_id = ?", requestId)
+    private object ExposedTx : Tx {
+        override fun jobByRequestId(requestId: String) = job { ConversionJobs.requestId eq requestId }
 
-        override fun jobById(jobId: String) = job("SELECT job_id, request FROM conversion_jobs WHERE job_id = ?", jobId)
+        override fun jobById(jobId: String) = job { ConversionJobs.jobId eq jobId }
 
         override fun latestRevision(
             notePath: String,
             groupId: String,
         ): Long? =
-            connection.execute("SELECT MAX(revision) FROM conversion_groups WHERE note_path = ? AND group_id = ?", notePath, groupId) {
-                executeQuery().use { rows -> if (rows.next()) rows.getLong(1).takeUnless { rows.wasNull() } else null }
+            ConversionGroups.revision.max().let { max ->
+                ConversionGroups
+                    .select(max)
+                    .where { (ConversionGroups.notePath eq notePath) and (ConversionGroups.groupId eq groupId) }
+                    .single()[max]
             }
 
         override fun insert(
@@ -71,119 +93,220 @@ class ConversionRepository(
             outcomes: List<GroupOutcome>,
             source: String,
         ): StoredJob {
-            connection.execute(
-                "INSERT INTO conversion_jobs (job_id, request_id, request, source) VALUES (?, ?, ?, ?)",
-                jobId,
-                request.requestId,
-                ApiJson.encodeToString(request),
-                source,
-            ) { executeUpdate() }
+            ConversionJobs.insert {
+                it[ConversionJobs.jobId] = jobId
+                it[requestId] = request.requestId
+                it[ConversionJobs.request] = ApiJson.encodeToString(request)
+                it[ConversionJobs.noteSource] = source
+            }
             request.actions.zip(outcomes).forEachIndexed { position, (action, outcome) ->
-                connection.execute(
-                    "INSERT INTO conversion_groups (job_id, position, note_path, group_id, revision, outcome) VALUES (?, ?, ?, ?, ?, ?)",
-                    jobId,
-                    position,
-                    request.notePath,
-                    action.groupId,
-                    action.revision,
-                    ApiJson.encodeToString<GroupOutcome>(outcome),
-                ) { executeUpdate() }
+                ConversionGroups.insert {
+                    it[ConversionGroups.jobId] = jobId
+                    it[ConversionGroups.position] = position
+                    it[notePath] = request.notePath
+                    it[groupId] = action.groupId
+                    it[revision] = action.revision
+                    it[ConversionGroups.outcome] = ApiJson.encodeToString<GroupOutcome>(outcome)
+                }
+                indexTargets(jobId, position, outcome)
             }
             return StoredJob(jobId, request, groups(jobId))
         }
 
-        override fun nextQueued(): QueuedGroup? =
-            connection.execute(
-                """
-                SELECT queued.job_id, queued.position, jobs.request, jobs.source
-                FROM conversion_groups queued JOIN conversion_jobs jobs ON jobs.job_id = queued.job_id
-                WHERE queued.outcome = ? AND queued.revision = ($LATEST_REVISION)
-                ORDER BY jobs.rowid, queued.position LIMIT 1
-                """,
-                QUEUED,
-            ) {
-                executeQuery().use { rows ->
-                    rows.takeIf { it.next() }?.let {
-                        QueuedGroup(it.getString(1), it.getInt(2), ApiJson.decodeFromString(it.getString(3)), it.getString(4))
-                    }
+        override fun nextQueued(): QueuedJob? =
+            (ConversionGroups innerJoin ConversionJobs)
+                .select(ConversionJobs.jobId, ConversionJobs.request, ConversionJobs.noteSource)
+                .where { queuedLatest() }
+                .orderBy(JobOrder)
+                .limit(1)
+                .singleOrNull()
+                ?.let {
+                    QueuedJob(
+                        it[ConversionJobs.jobId],
+                        queuedPositions(it[ConversionJobs.jobId]),
+                        ApiJson.decodeFromString(it[ConversionJobs.request]),
+                        it[ConversionJobs.noteSource],
+                    )
                 }
-            }
 
         override fun record(
             jobId: String,
             position: Int,
             outcome: GroupOutcome,
-            route: String?,
         ): Boolean =
-            connection.execute(
-                """
-                UPDATE conversion_groups AS queued SET outcome = ?, route = ?
-                WHERE job_id = ? AND position = ? AND outcome = ? AND revision = ($LATEST_REVISION)
-                """,
-                ApiJson.encodeToString<GroupOutcome>(outcome),
-                route,
-                jobId,
-                position,
-                QUEUED,
-            ) { executeUpdate() == 1 }
+            (
+                ConversionGroups.update(
+                    where = { (ConversionGroups.jobId eq jobId) and (ConversionGroups.position eq position) and queuedLatest() },
+                ) { it[ConversionGroups.outcome] = ApiJson.encodeToString<GroupOutcome>(outcome) } == 1
+            ).also { if (it) indexTargets(jobId, position, outcome) }
 
-        private fun job(
-            sql: String,
-            key: String,
-        ): StoredJob? =
-            connection
-                .execute(sql, key) {
-                    executeQuery().use { rows -> if (rows.next()) rows.getString(1) to rows.getString(2) else null }
-                }?.let { (jobId, request) -> StoredJob(jobId, ApiJson.decodeFromString<ConversionRequest>(request), groups(jobId)) }
+        private fun indexTargets(
+            jobId: String,
+            position: Int,
+            outcome: GroupOutcome,
+        ) = outcome.applicationIds.forEach { id ->
+            ApplicationTargets.insert(
+                ConversionGroups
+                    .select(stringLiteral(id), ConversionGroups.jobId, ConversionGroups.groupId)
+                    .where { (ConversionGroups.jobId eq jobId) and (ConversionGroups.position eq position) },
+            )
+        }
+
+        override fun target(id: String): StoredTarget? =
+            ApplicationTargets
+                .join(
+                    ConversionGroups,
+                    JoinType.INNER,
+                    additionalConstraint = {
+                        (ConversionGroups.jobId eq ApplicationTargets.jobId) and (ConversionGroups.groupId eq ApplicationTargets.groupId)
+                    },
+                ).join(ConversionJobs, JoinType.INNER, ApplicationTargets.jobId, ConversionJobs.jobId)
+                .select(ApplicationTargets.jobId, ApplicationTargets.groupId, ConversionGroups.notePath, ConversionJobs.noteSource)
+                .where { ApplicationTargets.targetId eq id }
+                .singleOrNull()
+                ?.let {
+                    val jobId = it[ApplicationTargets.jobId]
+                    StoredTarget(
+                        jobId,
+                        it[ApplicationTargets.groupId],
+                        it[ConversionGroups.notePath],
+                        checkNotNull(it[ConversionJobs.noteSource]),
+                        groups(jobId),
+                        applications(jobId),
+                    )
+                }
+
+        override fun recordApplications(
+            jobId: String,
+            applications: List<StoredApplication>,
+        ) {
+            Applications.batchInsert(applications, shouldReturnGeneratedValues = false) {
+                this[Applications.editId] = it.editId
+                this[Applications.jobId] = jobId
+                this[Applications.proposalId] = it.proposalId
+                this[Applications.state] = it.state.name.lowercase()
+            }
+        }
+
+        private fun applications(jobId: String): List<StoredApplication> =
+            Applications
+                .select(Applications.editId, Applications.proposalId, Applications.state)
+                .where { Applications.jobId eq jobId }
+                .map {
+                    StoredApplication(
+                        it[Applications.editId],
+                        it[Applications.proposalId],
+                        RecordedState.valueOf(it[Applications.state].uppercase()),
+                    )
+                }
+
+        private fun queuedPositions(jobId: String): List<Int> =
+            ConversionGroups
+                .select(ConversionGroups.position)
+                .where { (ConversionGroups.jobId eq jobId) and queuedLatest() }
+                .orderBy(ConversionGroups.position)
+                .map { it[ConversionGroups.position] }
+
+        private fun job(condition: () -> Op<Boolean>): StoredJob? =
+            ConversionJobs
+                .select(ConversionJobs.jobId, ConversionJobs.request)
+                .where(condition)
+                .singleOrNull()
+                ?.let {
+                    StoredJob(
+                        it[ConversionJobs.jobId],
+                        ApiJson.decodeFromString<ConversionRequest>(it[ConversionJobs.request]),
+                        groups(it[ConversionJobs.jobId]),
+                    )
+                }
 
         private fun groups(jobId: String): List<StoredGroup> =
-            connection.execute(
-                """
-                SELECT group_id, revision, outcome, (
-                    SELECT MAX(latest.revision) FROM conversion_groups latest
-                    WHERE latest.note_path = queued.note_path AND latest.group_id = queued.group_id
+            latestRevision().let { latest ->
+                ConversionGroups
+                    .select(ConversionGroups.groupId, ConversionGroups.revision, ConversionGroups.outcome, latest)
+                    .where { ConversionGroups.jobId eq jobId }
+                    .orderBy(ConversionGroups.position)
+                    .map {
+                        StoredGroup(
+                            it[ConversionGroups.groupId],
+                            it[ConversionGroups.revision],
+                            ApiJson.decodeFromString<GroupOutcome>(it[ConversionGroups.outcome]),
+                            checkNotNull(it[latest]),
+                        )
+                    }
+            }
+
+        private fun queuedLatest(): Op<Boolean> = (ConversionGroups.outcome eq QUEUED) and (ConversionGroups.revision eq latestRevision())
+
+        /** The newest revision of the outer row's group. */
+        private fun latestRevision(): Expression<Long?> =
+            ConversionGroups.alias("latest").let { latest ->
+                wrapAsExpression(
+                    latest
+                        .select(latest[ConversionGroups.revision].max())
+                        .where {
+                            (latest[ConversionGroups.notePath] eq ConversionGroups.notePath) and
+                                (latest[ConversionGroups.groupId] eq ConversionGroups.groupId)
+                        },
                 )
-                FROM conversion_groups queued WHERE job_id = ? ORDER BY position
-                """,
-                jobId,
-            ) {
-                executeQuery().use { rows ->
-                    generateSequence { rows.takeIf { it.next() } }
-                        .map {
-                            StoredGroup(
-                                it.getString(1),
-                                it.getLong(2),
-                                ApiJson.decodeFromString<GroupOutcome>(it.getString(3)),
-                                it.getLong(4),
-                            )
-                        }.toList()
-                }
             }
     }
 }
 
-data class StoredJob(
-    val jobId: String,
-    val request: ConversionRequest,
-    val groups: List<StoredGroup>,
-)
+internal object ConversionJobs : Table("conversion_jobs") {
+    val jobId = text("job_id")
+    val requestId = text("request_id")
+    val request = text("request")
+    val noteSource = text("source").nullable()
 
-data class QueuedGroup(
-    val jobId: String,
-    val position: Int,
-    val request: ConversionRequest,
-    val source: String?,
-)
+    override val primaryKey = PrimaryKey(jobId)
+}
+
+internal object ConversionGroups : Table("conversion_groups") {
+    val jobId = text("job_id").references(ConversionJobs.jobId)
+    val position = integer("position")
+    val notePath = text("note_path")
+    val groupId = text("group_id")
+    val revision = long("revision")
+    val outcome = text("outcome")
+
+    override val primaryKey = PrimaryKey(jobId, groupId)
+
+    init {
+        index("conversion_groups_revision", false, notePath, groupId, revision)
+    }
+}
+
+internal object ApplicationTargets : Table("application_targets") {
+    val targetId = text("target_id")
+    val jobId = text("job_id")
+    val groupId = text("group_id")
+
+    override val primaryKey = PrimaryKey(targetId)
+
+    init {
+        foreignKey(jobId to ConversionGroups.jobId, groupId to ConversionGroups.groupId)
+    }
+}
+
+internal object Applications : Table("applications") {
+    val editId = text("edit_id")
+    val jobId = text("job_id").references(ConversionJobs.jobId)
+    val proposalId = text("proposal_id")
+    val state = text("state").check { it inList listOf("applied", "stale") }
+
+    override val primaryKey = PrimaryKey(editId)
+
+    init {
+        index("applications_job", false, jobId)
+    }
+}
+
+/** Insertion order of jobs. */
+private object JobOrder : Expression<Long>() {
+    override fun toQueryBuilder(queryBuilder: QueryBuilder) {
+        queryBuilder.append("conversion_jobs.rowid")
+    }
+}
 
 private val QUEUED = ApiJson.encodeToString<GroupOutcome>(Queued)
-
-private const val LATEST_REVISION =
-    "SELECT MAX(latest.revision) FROM conversion_groups latest " +
-        "WHERE latest.note_path = queued.note_path AND latest.group_id = queued.group_id"
-
-data class StoredGroup(
-    val groupId: String,
-    val revision: Long,
-    val outcome: GroupOutcome,
-    val latestRevision: Long,
-)

@@ -1,9 +1,15 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.configuration.properties.AiProperties
+import ink.knowledge.exceptions.AiException
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.ApiJson
+import ink.knowledge.models.ai.AiBackend
+import ink.knowledge.models.ai.OutputSchema
+import ink.knowledge.models.ai.Part
+import ink.knowledge.models.ai.Prompt
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
@@ -11,13 +17,14 @@ import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
-import ink.knowledge.models.conversion.Route
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.geometry.ContentRect
@@ -28,10 +35,9 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.markdown.applySplices
-import ink.knowledge.util.conversion.ruleRoute
-import ink.knowledge.util.execute
 import ink.knowledge.util.factory.VaultFactory
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +51,10 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.nio.file.Files
+import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -65,7 +74,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val service = ConversionService(files, ConversionRepository(openDatabase(directory)))
+    private val service = answering()
     private val group =
         InkGroup(
             groupId = "ink",
@@ -83,6 +92,8 @@ class ConversionServiceTest {
             strokes = listOf(Stroke("s1", listOf(13 to 19, 18 to 25, 27 to 13).map { (x, y) -> PenSample(x * 1.0, y * 1.0, 0, 1.0) })),
         )
     private val tickRequest = ConversionRequest("tick", "Todo.md", files.version("Todo.md").hash, listOf(tick))
+    private val none = """{"edits":[]}"""
+    private val toggle = reading("toggle_task", "tick", "box", "", "s1" to "MARK")
 
     @Test
     fun concurrentRetriesReturnOnePollableJob() =
@@ -120,7 +131,7 @@ class ConversionServiceTest {
     @Test
     fun explicitDeleteProposesRemovingOnlyTheSelectedFriday() {
         val job = service.submit(fridayDelete)
-        val proposal = assertIs<Proposal>(job.outcomes().single())
+        val proposal = job.proposal()
         assertEquals(listOf(PreviewHunk(0, listOf(week), listOf("Ship, review Friday.\n"), proposal.hunks.single().blocks)), proposal.hunks)
         assertEquals(fridayDelete.baseSourceHash, proposal.baseSourceHash)
         assertEquals(emptyList(), proposal.strokeIds)
@@ -138,9 +149,9 @@ class ConversionServiceTest {
 
     @Test
     fun repeatedRequestReturnsTheSameProposalId() {
-        val first = assertIs<Proposal>(service.submit(fridayDelete).outcomes().single())
-        val retry = assertIs<Proposal>(service.submit(fridayDelete).outcomes().single())
-        val restarted = assertIs<Proposal>(restarted().submit(fridayDelete).outcomes().single())
+        val first = service.submit(fridayDelete).proposal()
+        val retry = service.submit(fridayDelete).proposal()
+        val restarted = restarted().submit(fridayDelete).proposal()
         assertEquals(first.proposalId, retry.proposalId)
         assertEquals(first.proposalId, restarted.proposalId)
     }
@@ -148,7 +159,7 @@ class ConversionServiceTest {
     @Test
     fun jobSurvivesRestart() {
         val job = service.submit(fridayDelete)
-        assertIs<Proposal>(job.outcomes().single())
+        job.proposal()
         assertEquals(job, restarted().status(job.jobId))
     }
 
@@ -181,46 +192,43 @@ class ConversionServiceTest {
         val delete = move.copy(groupId = "delete", command = DeleteRange("heading"))
         val (rejected, proposed, queued) = service.submit(request.copy(actions = listOf(move, delete, group))).outcomes()
         assertEquals(Rejected(RejectionReason.INCOMPATIBLE_OPERATION), rejected)
-        assertIs<Proposal>(proposed)
+        assertIs<Proposal>(assertIs<Recognised>(proposed).edits.single())
         assertEquals(Queued, queued)
     }
 
     @Test
-    fun queuedTickIsRecordedOnceAsAToggleProposalWithItsRoute() {
+    fun queuedTickIsRecordedOnceAsAToggleProposal() {
         val job = service.submit(tickRequest)
         assertEquals(listOf(Queued), job.outcomes())
-        assertTrue(runBlocking { service.routeNext() })
-        val proposal = assertIs<Proposal>(service.status(job.jobId).outcomes().single())
+        assertTrue(runBlocking { service.recognizeNext() })
+        val proposal = service.status(job.jobId).proposal()
         assertEquals("- [x] Buy milk\n", applySplices(todo, proposal.splices))
         assertEquals(listOf("s1"), proposal.strokeIds)
-        assertFalse(runBlocking { service.routeNext() })
+        assertFalse(runBlocking { service.recognizeNext() })
         assertEquals(service.status(job.jobId), restarted().status(job.jobId))
-        assertEquals("rule", stored(job.jobId, "route"))
     }
 
     @Test
-    fun inkNoRouteAnswersIsUnresolvedWithItsStrokes() {
+    fun inkTheModelLeavesAloneIsUnresolvedWithItsStrokes() {
         val job = service.submit(request)
-        assertTrue(runBlocking { service.routeNext() })
+        assertTrue(runBlocking { service.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("stroke"))), service.status(job.jobId).outcomes())
-        assertEquals(null, stored(job.jobId, "route"))
+        assertFailsWith<SQLException> { stored(job.jobId, "route") }
     }
 
     @Test
-    fun groupSupersededWhileQueuedIsNeverRouted() {
-        val calls = mutableListOf<Long>()
+    fun groupSupersededWhileQueuedIsNeverRecognized() {
+        val calls = mutableListOf<List<String>>()
         val counting =
-            withRoutes(
-                Route("count") {
-                    calls += it.revision
-                    emptyList()
-                },
-            )
+            answering {
+                calls += it
+                none
+            }
         val original = counting.submit(request)
         counting.submit(request.copy(requestId = "newer", actions = listOf(group.copy(revision = 2))))
-        assertTrue(runBlocking { counting.routeNext() })
-        assertFalse(runBlocking { counting.routeNext() })
-        assertEquals(listOf(2L), calls)
+        assertTrue(runBlocking { counting.recognizeNext() })
+        assertFalse(runBlocking { counting.recognizeNext() })
+        assertEquals(listOf(listOf("ink")), calls)
         assertEquals(listOf(Superseded), counting.status(original.jobId).outcomes())
     }
 
@@ -228,76 +236,141 @@ class ConversionServiceTest {
     fun resultForARevisionSupersededDuringRecognitionIsNotRecorded() {
         val other = restarted()
         val newer = request.copy(requestId = "newer", actions = listOf(group.copy(revision = 2)))
+        val calls = mutableListOf<List<String>>()
         val racing =
-            withRoutes(
-                Route("racing") {
-                    if (it.revision == 1L) other.submit(newer)
-                    emptyList()
-                },
-            )
+            answering {
+                if (calls.isEmpty()) other.submit(newer)
+                calls += it
+                none
+            }
         val original = racing.submit(request)
-        assertTrue(runBlocking { racing.routeNext() })
+        assertTrue(runBlocking { racing.recognizeNext() })
         assertEquals(ApiJson.encodeToString<GroupOutcome>(Queued), stored(original.jobId, "outcome"))
         assertEquals(listOf(Superseded), racing.status(original.jobId).outcomes())
-        assertTrue(runBlocking { racing.routeNext() })
-        assertFalse(runBlocking { racing.routeNext() })
+        assertTrue(runBlocking { racing.recognizeNext() })
+        assertFalse(runBlocking { racing.recognizeNext() })
     }
 
     @Test
-    fun queuedGroupIsRoutedAfterRestart() {
+    fun queuedGroupIsRecognizedAfterRestart() {
         val job = service.submit(tickRequest)
-        assertTrue(runBlocking { restarted().routeNext() })
-        assertIs<Proposal>(service.status(job.jobId).outcomes().single())
+        assertTrue(runBlocking { restarted().recognizeNext() })
+        service.status(job.jobId).proposal()
     }
 
     @Test
-    fun routedGroupCompilesAgainstTheSubmittedSource() {
+    fun recognizedGroupCompilesAgainstTheSubmittedSource() {
         val job = service.submit(tickRequest)
         Files.writeString(root.resolve("Todo.md"), "changed\n")
-        assertTrue(runBlocking { service.routeNext() })
-        val proposal = assertIs<Proposal>(service.status(job.jobId).outcomes().single())
+        assertTrue(runBlocking { service.recognizeNext() })
+        val proposal = service.status(job.jobId).proposal()
         assertEquals(tickRequest.baseSourceHash, proposal.baseSourceHash)
         assertEquals(listOf(todo), proposal.hunks.single().before)
     }
 
     @Test
-    fun failingRouteLeavesItsGroupUnresolvedAndLaterGroupsRouted() {
-        val failing = withRoutes(Route("failing") { if (it.groupId == "ink") error("route failed") else emptyList() }, ruleRoute)
+    fun failingRecognitionLeavesItsGroupsUnresolvedAndLaterJobsRecognized() {
+        val failing = answering { if ("ink" in it) error("recognition failed") else toggle }
         val broken = failing.submit(request)
         val ticked = failing.submit(tickRequest)
-        assertTrue(runBlocking { failing.routeNext() })
-        assertTrue(runBlocking { failing.routeNext() })
+        assertTrue(runBlocking { failing.recognizeNext() })
+        assertTrue(runBlocking { failing.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("stroke"))), failing.status(broken.jobId).outcomes())
-        assertIs<Proposal>(failing.status(ticked.jobId).outcomes().single())
+        failing.status(ticked.jobId).proposal()
     }
 
     @Test
-    fun routeTimeoutLeavesItsGroupUnresolvedAndTheWorkerRunning() =
+    fun recognitionTimeoutLeavesItsGroupsUnresolvedAndTheWorkerRunning() =
         runBlocking {
-            val slowRoute =
-                Route("slow") {
-                    if (it.groupId == "ink") withTimeout(1.milliseconds) { delay(1.seconds) }
-                    emptyList()
+            val timingOut =
+                answering {
+                    if ("ink" in it) withTimeout(1.milliseconds) { delay(1.seconds) }
+                    toggle
                 }
-            val timingOut = withRoutes(slowRoute, ruleRoute)
             val worker = launch(Dispatchers.IO) { timingOut.run() }
             val completions = async(start = CoroutineStart.UNDISPATCHED) { timingOut.completions.take(2).toList() }
             val slow = timingOut.submit(request)
             val ticked = timingOut.submit(tickRequest)
             assertEquals(listOf(slow.jobId, ticked.jobId), withTimeout(5.seconds) { completions.await() }.map { it.jobId })
             assertEquals(listOf(Unresolved(listOf("stroke"))), timingOut.status(slow.jobId).outcomes())
-            assertIs<Proposal>(timingOut.status(ticked.jobId).outcomes().single())
+            timingOut.status(ticked.jobId).proposal()
             worker.cancelAndJoin()
         }
 
     @Test
-    fun runningWorkerRoutesSubmissionsAndPublishesCompletions() =
+    fun recogniserExceptionsLeaveTheirGroupsUnresolvedAndTheWorkerRunning() =
+        runBlocking {
+            val refusing =
+                answering {
+                    when {
+                        "ink" in it -> throw AiException(502, "Model refused")
+                        "late" in it -> "not json"
+                        else -> toggle
+                    }
+                }
+            val worker = launch(Dispatchers.IO) { refusing.run() }
+            val completions = async(start = CoroutineStart.UNDISPATCHED) { refusing.completions.take(3).toList() }
+            val refused = refusing.submit(request)
+            val malformed = refusing.submit(request.copy(requestId = "late", actions = listOf(group.copy(groupId = "late"))))
+            val ticked = refusing.submit(tickRequest)
+            assertEquals(listOf("ink", "late", "tick"), withTimeout(5.seconds) { completions.await() }.map { it.groupId })
+            assertEquals(listOf(Unresolved(listOf("stroke"))), refusing.status(refused.jobId).outcomes())
+            assertEquals(listOf(Unresolved(listOf("stroke"))), refusing.status(malformed.jobId).outcomes())
+            refusing.status(ticked.jobId).proposal()
+            worker.cancelAndJoin()
+        }
+
+    @Test
+    fun inkGroupsOfOneRequestReachTheModelInOneCall() =
+        runBlocking {
+            val calls = mutableListOf<List<String>>()
+            val counting =
+                answering {
+                    calls += it
+                    toggle
+                }
+            val completions = async(start = CoroutineStart.UNDISPATCHED) { counting.completions.take(2).toList() }
+            val job = counting.submit(tickRequest.copy(actions = listOf(tick, group)))
+            assertTrue(counting.recognizeNext())
+            assertFalse(counting.recognizeNext())
+            assertEquals(listOf(listOf("tick", "ink")), calls)
+            val (ticked, untouched) = counting.status(job.jobId).outcomes()
+            assertIs<Proposal>(assertIs<Recognised>(ticked).edits.single())
+            assertEquals(Unresolved(listOf("stroke")), untouched)
+            assertEquals(listOf("tick", "ink"), withTimeout(5.seconds) { completions.await() }.map { it.groupId })
+        }
+
+    @Test
+    fun crossGroupEditIsAProposalOnItsCarrierAndMergedOnTheOther() {
+        val friday = fridayDelete.actions.single().candidates
+        val mark = group.copy(groupId = "mark", candidates = friday)
+        val words = group.copy(groupId = "words", strokes = listOf(Stroke("late", listOf(PenSample(0.0, 0.0, 9, 0.5)))))
+        val joining = answering { reading("replace_range", "mark", "friday", "Monday", "stroke" to "MARK", "late" to "CONTENT") }
+        val job = joining.submit(fridayDelete.copy(requestId = "joint", actions = listOf(words, mark)))
+        assertTrue(runBlocking { joining.recognizeNext() })
+        val (merged, carried) = joining.status(job.jobId).outcomes()
+        assertEquals(Merged("mark"), merged)
+        val proposal = assertIs<Proposal>(assertIs<Recognised>(carried).edits.single())
+        assertEquals("Ship **Monday**, review Friday.\n", applySplices(week, proposal.splices))
+        assertEquals(listOf("stroke", "late"), proposal.strokeIds)
+    }
+
+    @Test
+    fun invalidModelAnswerIsUnresolvedWithNoProposal() {
+        val inventing = answering { reading("toggle_task", "tick", "missing", "", "s1" to "MARK") }
+        val job = inventing.submit(tickRequest)
+        assertTrue(runBlocking { inventing.recognizeNext() })
+        assertEquals(listOf(Unresolved(listOf("s1"))), inventing.status(job.jobId).outcomes())
+    }
+
+    @Test
+    fun runningWorkerRecognizesSubmissionsAndPublishesCompletions() =
         runBlocking {
             val worker = launch(Dispatchers.IO) { service.run() }
             val completion = async(start = CoroutineStart.UNDISPATCHED) { service.completions.first() }
             val job = service.submit(tickRequest)
             assertEquals(GroupCompletion(job.jobId, "tick", 1), withTimeout(5.seconds) { completion.await() })
-            assertIs<Proposal>(service.status(job.jobId).outcomes().single())
+            service.status(job.jobId).proposal()
             worker.cancelAndJoin()
         }
 
@@ -317,19 +390,62 @@ class ConversionServiceTest {
             )
         }
 
-    private fun restarted() = ConversionService(files, ConversionRepository(openDatabase(directory)))
+    private fun restarted() = answering()
 
-    private fun withRoutes(vararg routes: Route) = ConversionService(files, ConversionRepository(openDatabase(directory)), routes.toList())
+    /** A service whose model answers [reply] to the group IDs of each call. */
+    private fun answering(reply: suspend (List<String>) -> String = { if ("tick" in it) toggle else none }) =
+        AiProperties.Route(AiProperties.Provider.ANTHROPIC, "model").let { route ->
+            val backend =
+                object : AiBackend {
+                    override suspend fun complete(
+                        model: String,
+                        prompt: Prompt,
+                        schema: OutputSchema?,
+                    ) = reply(
+                        prompt.user
+                            .mapNotNull { (it as? Part.Text)?.text }
+                            .filter { it.startsWith("Group ") }
+                            .map { it.lines().first().removePrefix("Group ") },
+                    )
+                }
+            val properties =
+                AiProperties(
+                    AiProperties.OpenRouter("", ""),
+                    AiProperties.Anthropic("", "key"),
+                    AiProperties.SelfHosted("", ""),
+                    AiProperties.Roles(route),
+                )
+            ConversionService(
+                files,
+                ConversionRepository(openDatabase(directory)),
+                RecognitionService(AiService(properties, mapOf(AiProperties.Provider.ANTHROPIC to backend))),
+            )
+        }
+
+    /** A model answer of one edit with one reading. */
+    private fun reading(
+        operation: String,
+        groupId: String,
+        targetId: String,
+        text: String,
+        vararg strokes: Pair<String, String>,
+    ): String {
+        val used = strokes.joinToString(",") { (id, role) -> """{"strokeId":"$id","role":"$role"}""" }
+        val fields = """"operation":"$operation","groupId":"$groupId","targetId":"$targetId","text":"$text","strokes":[$used]"""
+        return """{"edits":[{"readings":[{$fields}]}]}"""
+    }
 
     private fun stored(
         jobId: String,
         column: String,
     ): String? =
-        openDatabase(directory).connection.use { connection ->
-            connection.execute("SELECT $column FROM conversion_groups WHERE job_id = ?", jobId) {
-                executeQuery().use { rows -> rows.takeIf { it.next() }?.getString(1) }
+        transaction(openDatabase(directory)) {
+            exec("SELECT $column FROM conversion_groups WHERE job_id = ?", listOf(TextColumnType() to jobId)) { rows ->
+                rows.takeIf { it.next() }?.getString(1)
             }
         }
 
     private fun ConversionJob.outcomes() = groups.map { it.outcome }
+
+    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Recognised>(outcomes().single()).edits.single())
 }

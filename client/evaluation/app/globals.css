@@ -1,0 +1,89 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+@import "../src/shared/ui/styles.css";
+
+/* Sidebar, nav and footer chrome: one step deeper than the sheet with a faint dot grid. */
+.site-chrome {
+  background-color: #f1f0eb;
+  background-image: radial-gradient(
+    rgba(20, 20, 18, 0.1) 0.6px,
+    transparent 0.7px
+  );
+  background-size: 12px 12px;
+}
+
+/* Ink ticks where a sidebar panel rule meets the sidebar edges. */
+.side-panel::before,
+.side-panel::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  z-index: 4;
+  width: 12px;
+  height: 1px;
+  background: var(--color-ink);
+}
+.side-panel::before {
+  left: 0;
+}
+.side-panel::after {
+  right: 0;
+}
+.side-panel:last-child::before,
+.side-panel:last-child::after {
+  display: none;
+}
+
+/* Ink page drawing: printed note, candidates, targets and pen strokes. */
+.ink-page__print {
+  fill: var(--color-ink);
+  font: 22px Arial, Helvetica, sans-serif;
+}
+.ink-page__task {
+  fill: none;
+  stroke: var(--color-ink);
+}
+.ink-page__candidate {
+  fill: transparent;
+  stroke: var(--color-ink-3);
+  stroke-width: 0.6;
+  stroke-dasharray: 2 2;
+}
+.ink-page__candidate:hover {
+  stroke: var(--color-ink);
+  stroke-dasharray: none;
+}
+.ink-page__crop {
+  fill: none;
+  stroke: var(--color-border);
+  stroke-width: 0.8;
+  stroke-dasharray: 8 4;
+}
+.ink-page__target {
+  fill: rgb(29 59 255 / 0.07);
+  stroke: var(--color-cobalt);
+  stroke-width: 1.2;
+}
+.ink-page__expected {
+  fill: none;
+  stroke: var(--color-live);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 3;
+}
+.ink-page__stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ink-page__hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 9;
+}
+.ink-page__id {
+  font: 8px var(--font-mono);
+  fill: var(--color-ink);
+  paint-order: stroke;
+  stroke: var(--color-canvas);
+  stroke-width: 2.5px;
+}

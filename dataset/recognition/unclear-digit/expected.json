@@ -1,0 +1,50 @@
+{
+  "origin": "desktop-agent",
+  "description": "A short top bar leaves the number open to two readings.",
+  "declared": [
+    "STRIKE",
+    "ABOVE",
+    "PRINT"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w4",
+              "text": "1"
+            },
+            "strokeIds": [
+              "s1",
+              "s2"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Departure\n\nUse gate 1.\n"
+      },
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w4",
+              "text": "7"
+            },
+            "strokeIds": [
+              "s1",
+              "s2"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Departure\n\nUse gate 7.\n"
+      }
+    ],
+    "mayAsk": true
+  }
+}

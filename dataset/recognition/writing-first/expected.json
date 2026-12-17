@@ -1,0 +1,35 @@
+{
+  "origin": "desktop-agent",
+  "description": "The writer adds the strike after a long pause.",
+  "declared": [
+    "STRIKE",
+    "ABOVE",
+    "PAUSE",
+    "WRITING_FIRST",
+    "MIXED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w6",
+              "text": "Wed"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Schedule\n\nMove the session to Wed.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

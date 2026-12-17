@@ -1,6 +1,7 @@
 package ink.knowledge.controller.conversion
 
 import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -14,7 +15,10 @@ import io.ktor.server.routing.route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-fun Route.conversionController(service: ConversionService) {
+fun Route.conversionController(
+    service: ConversionService,
+    applications: ApplicationService,
+) {
     val path = "/v1/conversions"
     route(path) {
         post {
@@ -27,6 +31,10 @@ fun Route.conversionController(service: ConversionService) {
         get("/{jobId}") {
             call.response.header(HttpHeaders.CacheControl, "no-store")
             call.respond(withContext(Dispatchers.IO) { service.status(call.parameters["jobId"].orEmpty()) })
+        }
+
+        post("/applications/{id}") {
+            call.respond(withContext(Dispatchers.IO) { applications.apply(call.parameters["id"].orEmpty()) })
         }
     }
 }

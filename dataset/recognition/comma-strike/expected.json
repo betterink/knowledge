@@ -1,0 +1,28 @@
+{
+  "origin": "desktop-agent",
+  "description": "The strike comes close to the comma. Keep the punctuation.",
+  "declared": [
+    "STRIKE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "delete_range",
+              "targetId": "w5"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Guest list\n\nInvite Pat, call Kim.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

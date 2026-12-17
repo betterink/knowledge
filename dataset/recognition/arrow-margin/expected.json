@@ -1,0 +1,39 @@
+{
+  "origin": "desktop-agent",
+  "description": "An arrow links a distant word to the circled time.",
+  "declared": [
+    "CIRCLE",
+    "APART",
+    "CONNECTOR",
+    "PAUSE",
+    "CRAMPED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w5",
+              "text": "noon"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Daily plan\n\nLunch at noon with the team.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

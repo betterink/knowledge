@@ -2,6 +2,7 @@ package ink.knowledge.util.factory
 
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.module
+import ink.knowledge.repository.device.DeviceRepository
 import ink.knowledge.service.device.DeviceService
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.bearerAuth
@@ -22,7 +23,7 @@ object AppFactory {
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
         val database = openDatabase(databaseDirectory)
-        val device = DeviceService(database).register("Test tablet", "test")
+        val device = DeviceService(DeviceRepository(database)).register("Test tablet", "test")
         environment {
             val overrides = MapApplicationConfig("vault.root" to vault.toString(), *properties)
             config = ApplicationConfig("application.conf").mergeWith(overrides)

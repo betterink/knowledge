@@ -3,20 +3,24 @@
 #include <QtNetwork/QSslConfiguration>
 #include <memory>
 
-static const char *const identityMismatchError = "Server certificate does not match the paired instance";
-static const char *const plainTokenError = "The device token is only sent over HTTPS";
+namespace {
 
-static QString fingerprint(const QNetworkReply *reply) {
+const char *const identityMismatchError = "Server certificate does not match the paired instance";
+const char *const plainTokenError = "The device token is only sent over HTTPS";
+
+QString fingerprint(const QNetworkReply *reply) {
     return QString::fromLatin1(reply->sslConfiguration().peerCertificate().digest(QCryptographicHash::Sha256).toHex());
 }
 
 // With no trusted CA, every full handshake reports sslErrors.
-static QNetworkRequest untrusting(QNetworkRequest request) {
+QNetworkRequest untrusting(QNetworkRequest request) {
     QSslConfiguration configuration = request.sslConfiguration();
     configuration.setCaCertificates({});
     request.setSslConfiguration(configuration);
     return request;
 }
+
+} // namespace
 
 HttpClient::HttpClient(const QUrl &baseUrl, int timeoutMs, const QString &instanceId, const QByteArray &token)
     : m_baseUrl(baseUrl), m_instanceId(instanceId), m_token(token) {
