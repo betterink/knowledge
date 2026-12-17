@@ -31,6 +31,7 @@ QVariantList InkStore::strokes() const {
         QJsonObject capture = stroke.capture;
         capture["id"] = id.uuid.toString(QUuid::WithoutBraces);
         capture["groupId"] = stroke.groupId.uuid.toString(QUuid::WithoutBraces);
+        capture["sourceHash"] = stroke.drawnOn;
         QJsonArray anchors = stroke.capture["anchors"].toArray();
         for (size_t i = 0; i < stroke.anchors.size(); ++i)
             if (stroke.anchors[i]) anchors[qsizetype(i)] = toJson(*stroke.anchors[i]);
@@ -53,6 +54,19 @@ void InkStore::erase(const QStringList &strokeIds) {
     for (const QString &id : strokeIds)
         erase.strokeIds.insert(StrokeId{QUuid::fromString(id)});
     dispatch(erase);
+}
+
+void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &splices) {
+    Rebase rebase{from, to, {}};
+    for (const QJsonValue &value : splices) {
+        const QJsonObject splice = value.toObject();
+        rebase.splices.push_back({splice["start"].toInt(), splice["end"].toInt(), splice["length"].toInt()});
+    }
+    dispatch(rebase);
+}
+
+void InkStore::markStale(const QString &groupId, const QString &reason) {
+    dispatch(MarkStale{GroupId{QUuid::fromString(groupId)}, reason});
 }
 
 void InkStore::dispatch(const InkAction &action) {

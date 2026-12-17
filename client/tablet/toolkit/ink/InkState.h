@@ -192,6 +192,20 @@ struct Receipt {
     StrokeIds acknowledgedStrokeIds;
     bool sourceLoaded = true;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt>;
+// source[start, end) replaced by length UTF-16 units.
+struct Splice {
+    qsizetype start, end, length;
+};
+// Splices apply in order, each to the previous result.
+struct Rebase {
+    QString from, to;
+    std::vector<Splice> splices;
+};
+struct MarkStale {
+    GroupId groupId;
+    QString reason;
+};
+using InkAction =
+    std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt, Rebase, MarkStale>;
 
 InkState reduce(InkState ink, const InkAction &action);

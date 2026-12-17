@@ -8,9 +8,11 @@ const StrokeId A = id<StrokeId>("a"), B = id<StrokeId>("b"), C = id<StrokeId>("c
 const SubmissionId S = id<SubmissionId>("s");
 const ResultId R = id<ResultId>("r");
 const ProposalId P = id<ProposalId>("p");
+using Slots = std::vector<std::optional<Anchor>>;
 
-static Draw draw(const char *name, GroupId group = G, const QString &source = "s1", bool localOnly = false) {
-    return {{id<StrokeId>(name), group, source, {}}, localOnly};
+static Draw draw(const char *name, GroupId group = G, const QString &source = "s1", bool localOnly = false,
+                 const Slots &anchors = {}) {
+    return {{id<StrokeId>(name), group, source, {}, anchors}, localOnly};
 }
 
 // Reduces and checks that repeating the action changes nothing.
@@ -108,13 +110,71 @@ static void localOnly() {
     check(in<LocalOnly>(ink) && reduce(ink, Queue{G, 2, S}) == ink, "base-cell ink is LocalOnly and never queued");
 }
 
+namespace {
+
+constexpr auto Before = TextAnchor::Affinity::Before, After = TextAnchor::Affinity::After;
+const std::vector<Splice> replacement{{3, 7, 1}};
+
+std::optional<Anchor> text(qsizetype offset, TextAnchor::Affinity affinity = After) {
+    return TextAnchor{offset, affinity, 1, 2};
+}
+
+std::optional<Anchor> margin(qsizetype lineOffset) { return MarginAnchor{lineOffset, -3, 4}; }
+
+// Stroke a's anchors after a rebase from s1 to s2.
+Slots rebased(const Slots &anchors, const std::vector<Splice> &splices = replacement) {
+    return apply(apply({}, draw("a", G, "s1", false, anchors)), Rebase{"s1", "s2", splices}).strokes.at(A).anchors;
+}
+
+void rebasing() {
+    check(rebased({text(2)}) == Slots{text(2)}, "an offset before a splice is unchanged");
+    check(rebased({text(9)}) == Slots{text(6)}, "an offset after a splice shifts by its change in length");
+    check(rebased({margin(9)}) == Slots{margin(6)}, "margin anchors rebase like text anchors");
+    check(rebased({text(3, After), text(7, Before)}) == Slots{text(3, After), text(4, Before)},
+          "a replacement's edges stay with the text outside it");
+    check(rebased({text(5, Before), text(5, After), margin(5)}, {{5, 5, 2}})
+              == Slots{text(5, Before), text(7, After), margin(7)},
+          "an insertion at an anchor keeps Before in place and moves After and margins past it");
+    check(rebased({text(4)}, {{0, 0, 2}, {5, 6, 0}}) == Slots{text(5)}, "each splice applies to the previous result");
+    check(rebased({std::nullopt, text(9)}) == Slots{std::nullopt, text(6)}, "unanchored slots survive a rebase");
+
+    const GroupId other = id<GroupId>("other"), base = id<GroupId>("base");
+    InkState ink =
+        apply(apply({}, draw("a", G, "s1", false, {text(2), text(5)})), draw("b", other, "s0", false, {text(5)}));
+    ink = apply(apply(ink, draw("e", base, "s1", true, {text(5)})), Queue{G, 1, S});
+    check(reduce(ink, Rebase{"unknown", "s2", replacement}) == ink, "a rebase from an unknown source is a no-op");
+    const InkState next = apply(ink, Rebase{"s1", "s2", replacement});
+    check(next.strokes.at(A).drawnOn == "s2" && next.strokes.at(A).anchors == Slots{text(2), text(3)},
+          "a rebased stroke names the new source and a removed anchor moves to the splice start");
+    check(next.groups.at(G).phase == Phase(Stale{"anchored text deleted"}) && next.outbox.empty(),
+          "an anchor inside removed text stales its queued group and leaves the outbox");
+    check(next.strokes.at(B) == ink.strokes.at(B) && in<Drafting>(next, other),
+          "ink drawn on another source is untouched");
+    check(in<LocalOnly>(next, base), "removing LocalOnly ink's text keeps it LocalOnly");
+}
+
+void markingStale() {
+    const InkState ink = apply(apply({}, draw("a")), Queue{G, 1, S});
+    const InkState marked = apply(ink, MarkStale{G, "layout split the stroke"});
+    check(marked.groups.at(G).phase == Phase(Stale{"layout split the stroke"}) && marked.outbox.empty(),
+          "marking a queued group Stale records the reason and leaves the outbox");
+    check(reduce(ink, MarkStale{id<GroupId>("unknown"), "x"}) == ink, "marking an unknown group Stale is a no-op");
+    const InkState local = apply({}, draw("a", G, "s1", true));
+    check(reduce(local, MarkStale{G, "x"}) == local, "marking LocalOnly ink Stale keeps it LocalOnly");
+}
+
+} // namespace
+
 int main() {
     drawing();
     erasing();
     results();
     receipts();
     localOnly();
+    rebasing();
+    markingStale();
     if (failures) return 1;
-    qInfo() << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, local-only ink";
+    qInfo() << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, local-only ink,"
+            << "rebases, stale marks";
     return 0;
 }

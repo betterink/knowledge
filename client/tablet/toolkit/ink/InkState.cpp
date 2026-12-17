@@ -28,6 +28,11 @@ void edit(InkState &ink, Change &change) {
         setPhase(ink, change, Drafting{});
 }
 
+// LocalOnly ink never goes Stale.
+void stale(InkState &ink, Change &change, const QString &reason) {
+    if (!std::holds_alternative<LocalOnly>(change.phase)) setPhase(ink, change, Stale{reason});
+}
+
 void removeStrokes(InkState &ink, const StrokeIds &ids) {
     std::set<GroupId> touched;
     for (const StrokeId &id : ids) {
@@ -125,11 +130,48 @@ void apply(InkState &ink, const Receipt &receipt) {
     }
     removeStrokes(ink, retired);
     if (receipt.sourceLoaded) return;
-    for (const auto &entry : ink.strokes) {
-        Change &change = ink.groups.at(entry.second.groupId);
-        if (sources.count(entry.second.drawnOn) && !std::holds_alternative<LocalOnly>(change.phase))
-            setPhase(ink, change, Stale{QStringLiteral("source replaced")});
+    for (const auto &entry : ink.strokes)
+        if (sources.count(entry.second.drawnOn))
+            stale(ink, ink.groups.at(entry.second.groupId), QStringLiteral("source replaced"));
+}
+
+// Moves offset through splices; true when one removed its text.
+bool moveOffset(qsizetype &offset, TextAnchor::Affinity affinity, const std::vector<Splice> &splices) {
+    bool removed = false;
+    for (const Splice &splice : splices) {
+        if (offset > splice.start && offset < splice.end) {
+            removed = true;
+            offset = splice.start;
+        } else if (offset >= splice.end && (offset > splice.start || affinity == TextAnchor::Affinity::After)) {
+            offset += splice.length - (splice.end - splice.start);
+        }
     }
+    return removed;
+}
+
+void apply(InkState &ink, const Rebase &rebase) {
+    std::set<GroupId> removed;
+    for (auto &entry : ink.strokes) {
+        InkStroke &stroke = entry.second;
+        if (stroke.drawnOn != rebase.from) continue;
+        stroke.drawnOn = rebase.to;
+        for (std::optional<Anchor> &anchor : stroke.anchors) {
+            auto *text = anchor ? std::get_if<TextAnchor>(&*anchor) : nullptr;
+            auto *margin = anchor ? std::get_if<MarginAnchor>(&*anchor) : nullptr;
+            // A line start keeps the text after it.
+            const bool lost =
+                text ? moveOffset(text->offset, text->affinity, rebase.splices)
+                     : margin && moveOffset(margin->lineOffset, TextAnchor::Affinity::After, rebase.splices);
+            if (lost) removed.insert(stroke.groupId);
+        }
+    }
+    for (const GroupId &group : removed)
+        stale(ink, ink.groups.at(group), QStringLiteral("anchored text deleted"));
+}
+
+void apply(InkState &ink, const MarkStale &mark) {
+    if (const auto group = ink.groups.find(mark.groupId); group != ink.groups.end())
+        stale(ink, group->second, mark.reason);
 }
 
 } // namespace

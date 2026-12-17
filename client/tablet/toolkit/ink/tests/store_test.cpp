@@ -50,6 +50,17 @@ constexpr auto source = R"qml(
                 if (JSON.stringify(find(strokeId).anchors) !== JSON.stringify(typed)
                         || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
                     return "typed and legacy anchors should round-trip unchanged"
+                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }])
+                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }])
+                const moved = find(strokeId)
+                if (notifications !== 6 || moved.sourceHash !== "s2" || moved.anchors[0].offset !== 7
+                        || moved.anchors[1].lineOffset !== 3
+                        || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
+                    return "rebasing should move typed anchors to the new source once and keep legacy anchors"
+                ink.markStale(groupId, "layout split the stroke")
+                ink.markStale(groupId, "layout split the stroke")
+                if (notifications !== 7)
+                    return "marking a group Stale should notify once"
                 return ""
             }
         }

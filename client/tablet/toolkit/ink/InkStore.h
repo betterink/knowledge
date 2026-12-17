@@ -17,6 +17,8 @@ public:
     Q_INVOKABLE void startClock(qint64 ms) { dispatch(StartClock{ms}); }
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId);
     Q_INVOKABLE void erase(const QStringList &strokeIds);
+    Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices);
+    Q_INVOKABLE void markStale(const QString &groupId, const QString &reason);
 signals:
     void changed();
 private:
