@@ -11,9 +11,9 @@ interface Props {
 
 const described = (outcome: GroupOutcome): string => {
   switch (outcome.kind) {
-    case "explained":
+    case "recognised":
       return [
-        `explained: ${outcome.edits.map((edit) => (edit.kind === "ambiguous" ? `a choice of ${edit.choices.length}` : "one proposal")).join(", ")}`,
+        `recognised: ${outcome.edits.map((edit) => (edit.kind === "ambiguous" ? `a choice of ${edit.choices.length}` : "one proposal")).join(", ")}`,
         ...(outcome.unresolvedStrokeIds.length
           ? [`unresolved ${strokeRuns(outcome.unresolvedStrokeIds)}`]
           : []),

@@ -11,7 +11,7 @@ namespace api {
 enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
 enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
-enum class ProposalState { confirmed, applied, spent, stale, superseded };
+enum class ProposalState { pending, confirmed, applied, spent, stale, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
 struct Workspace;
 struct Folder;
@@ -36,13 +36,14 @@ struct Proposed;
 struct Splice;
 struct PreviewHunk;
 struct SourceBlock;
-struct Explained;
 struct Merged;
 struct Queued;
+struct Recognised;
 struct Rejected;
 struct Superseded;
 struct Unresolved;
-struct ProposalConfirmation;
+struct ApplicationReceipt;
+struct ProposalApplication;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -73,7 +74,7 @@ using Node = std::variant<Attachment, Base, Diagram, Folder, Page>;
 // Selected by the "kind" field.
 using AttachmentMetadata = std::variant<Animation, Document, Image, Plain, Unreadable, Video>;
 // Selected by the "kind" field.
-using GroupOutcome = std::variant<Ambiguous, Explained, Merged, Proposed, Queued, Rejected, Superseded, Unresolved>;
+using GroupOutcome = std::variant<Ambiguous, Merged, Proposed, Queued, Recognised, Rejected, Superseded, Unresolved>;
 // Selected by the "kind" field.
 using ReviewableEdit = std::variant<Ambiguous, Proposed>;
 // Selected by the "kind" field.
@@ -190,12 +191,8 @@ struct ConversionJob {
 };
 
 struct Ambiguous {
+    QString editId{};
     std::vector<Choice> choices{};
-};
-
-struct Explained {
-    std::vector<ReviewableEdit> edits{};
-    std::vector<QString> unresolvedStrokeIds{};
 };
 
 struct Merged {
@@ -212,6 +209,12 @@ struct Proposed {
 };
 
 struct Queued {
+};
+
+struct Recognised {
+    QString recognitionId{};
+    std::vector<ReviewableEdit> edits{};
+    std::vector<QString> unresolvedStrokeIds{};
 };
 
 struct Rejected {
@@ -255,7 +258,12 @@ struct SourceBlock {
     int end{};
 };
 
-struct ProposalConfirmation {
+struct ApplicationReceipt {
+    QString applicationId{};
+    std::vector<ProposalApplication> proposals{};
+};
+
+struct ProposalApplication {
     QString proposalId{};
     ProposalState state{};
     std::vector<QString> retiredStrokeIds{};
@@ -415,7 +423,7 @@ QByteArray encode(const ConversionRequest &request);
 template <typename T> std::optional<T> parse(const QByteArray &json, QString *error = nullptr);
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
-extern template std::optional<ProposalConfirmation> parse<ProposalConfirmation>(const QByteArray &, QString *);
+extern template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);

@@ -10,13 +10,13 @@ class GroupOutcomeTest {
         """"proposalId":"p1","baseSourceHash":"base","strokeIds":["s1"],"splices":[{"start":0,"end":1,"text":"A"}],""" +
             """"resultHash":"result","hunks":[]"""
     private val proposed = """{"kind":"proposed",$proposalFields}"""
-    private val ambiguous = """{"kind":"ambiguous","choices":[{"label":"A","proposal":{$proposalFields}}]}"""
+    private val ambiguous = """{"kind":"ambiguous","editId":"e1","choices":[{"label":"A","proposal":{$proposalFields}}]}"""
 
     @Test
-    fun roundTripsExplainedWithProposalAndChoice() {
+    fun roundTripsRecognisedWithProposalAndChoice() {
         assertRoundTrip(
-            """{"kind":"explained","edits":[$proposed,$ambiguous],"unresolvedStrokeIds":["s9"]}""",
-            Explained(listOf(proposal, Ambiguous(listOf(Choice("A", proposal)))), listOf("s9")),
+            """{"kind":"recognised","recognitionId":"r1","edits":[$proposed,$ambiguous],"unresolvedStrokeIds":["s9"]}""",
+            Recognised("r1", listOf(proposal, Ambiguous("e1", listOf(Choice("A", proposal)))), listOf("s9")),
         )
     }
 
@@ -28,7 +28,7 @@ class GroupOutcomeTest {
     @Test
     fun keepsProposalAndChoiceWireFormatAsOutcomes() {
         assertRoundTrip(proposed, proposal)
-        assertRoundTrip(ambiguous, Ambiguous(listOf(Choice("A", proposal))))
+        assertRoundTrip(ambiguous, Ambiguous("e1", listOf(Choice("A", proposal))))
     }
 
     private fun assertRoundTrip(

@@ -12,7 +12,7 @@ interface Props {
 /** Every proposal the writer is shown, as a change to the note. */
 export const WriterReceives: FC<Props> = ({ scenario }) => {
   const edits = Object.values(scenario.outcomes).flatMap((outcome) =>
-    outcome.kind === "explained" ? outcome.edits : [],
+    outcome.kind === "recognised" ? outcome.edits : [],
   );
   if (edits.length === 0)
     return (
@@ -24,7 +24,7 @@ export const WriterReceives: FC<Props> = ({ scenario }) => {
     <EditBox
       key={at}
       title={`Edit ${at + 1}`}
-      note={edit.kind === "ambiguous" ? "writer must choose" : "one proposal to confirm"}
+      note={edit.kind === "ambiguous" ? "writer must choose" : "one proposal to apply"}
     >
       {(edit.kind === "ambiguous"
         ? edit.choices
