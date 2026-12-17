@@ -14,6 +14,7 @@ services:
       - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8080"
     volumes:
       - backend-identity:/var/lib/knowledge/identity
+      - backend-applied:/var/lib/knowledge/applied
       - type: bind
         source: "${VAULT_PATH:?set VAULT_PATH to the vault folder}"
         target: /vault
@@ -35,3 +36,4 @@ services:
 
 volumes:
   backend-identity:
+  backend-applied:
