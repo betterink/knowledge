@@ -92,7 +92,7 @@ std::pair<int, Affinity> InlineLayout::caretAt(const QTextLine &line, qreal x) c
             && (distance(next) < distance(position)
                 || (distance(next) == distance(position) && x >= line.cursorToX(next))))
             position = next;
-    const bool before = position == end || (position != start && x < line.cursorToX(position));
+    const bool before = (position == end && position > 0) || (position != start && x < line.cursorToX(position));
     return {position, before ? Affinity::Before : Affinity::After};
 }
 

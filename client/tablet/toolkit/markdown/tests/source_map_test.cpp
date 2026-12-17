@@ -430,7 +430,8 @@ int main(int argc, char **argv) {
     } else {
         QFile file(FIXTURES "/reference.md");
         if (!file.open(QIODevice::ReadOnly)) return 2;
-        pages << std::pair{QString("reference.md"), QString::fromUtf8(file.readAll())} << adversarial();
+        pages << std::pair{QString("reference.md"), QString::fromUtf8(file.readAll())} << adversarial()
+              << std::pair{QString("leading breaks"), QString("<br>foo\n\n\\\nfoo")};
     }
 
     QQmlEngine engine;
