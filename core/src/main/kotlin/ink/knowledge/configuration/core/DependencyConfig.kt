@@ -24,11 +24,10 @@ import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.provide
 import io.ktor.server.plugins.di.resolve
 import org.jetbrains.exposed.v1.jdbc.Database
-import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-fun Application.configureDependencies(database: DataSource) {
+fun Application.configureDependencies(database: Database) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
@@ -38,8 +37,7 @@ fun Application.configureDependencies(database: DataSource) {
         ?.let { log.warn("AI roles not configured, calls return 503: ${it.joinToString()}") }
     dependencies {
         provide<VaultProperties> { vault }
-        provide<DataSource> { database }
-        provide<Database> { Database.connect(database) }
+        provide<Database> { database }
         provide(::DeviceRepository)
         provide(::DeviceService)
         provide(::FileService)

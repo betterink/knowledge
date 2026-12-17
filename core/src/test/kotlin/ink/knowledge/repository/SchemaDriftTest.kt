@@ -1,8 +1,9 @@
 package ink.knowledge.repository
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.repository.conversion.ConversionGroups
+import ink.knowledge.repository.conversion.ConversionJobs
 import ink.knowledge.repository.device.Devices
-import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
@@ -10,13 +11,10 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-private val tables = arrayOf(Devices)
-
-/** Moved onto Exposed later in ENG-114. */
-private val unmapped = setOf("conversion_jobs", "conversion_groups")
+private val tables = arrayOf(Devices, ConversionJobs, ConversionGroups)
 
 class SchemaDriftTest {
-    private val database = Database.connect(openDatabase(Files.createTempDirectory("schema-drift")))
+    private val database = openDatabase(Files.createTempDirectory("schema-drift"))
 
     @Test
     fun tableObjectsMatchFlywaySchema() =
@@ -33,7 +31,7 @@ class SchemaDriftTest {
         transaction(database) {
             val missing =
                 SchemaUtils.listTables().map { it.substringAfterLast('.') }.toSet() - "flyway_schema_history" -
-                    unmapped - tables.map { it.tableName }.toSet()
+                    tables.map { it.tableName }.toSet()
             assertEquals(emptySet(), missing, "Map each table in a repository and list it in SchemaDriftTest")
         }
 }

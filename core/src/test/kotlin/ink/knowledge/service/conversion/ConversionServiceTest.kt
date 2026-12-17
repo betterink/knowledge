@@ -38,7 +38,6 @@ import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.markdown.applySplices
-import ink.knowledge.util.execute
 import ink.knowledge.util.factory.VaultFactory
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +51,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.nio.file.Files
 import java.sql.SQLException
 import kotlin.test.Test
@@ -438,9 +439,9 @@ class ConversionServiceTest {
         jobId: String,
         column: String,
     ): String? =
-        openDatabase(directory).connection.use { connection ->
-            connection.execute("SELECT $column FROM conversion_groups WHERE job_id = ?", jobId) {
-                executeQuery().use { rows -> rows.takeIf { it.next() }?.getString(1) }
+        transaction(openDatabase(directory)) {
+            exec("SELECT $column FROM conversion_groups WHERE job_id = ?", listOf(TextColumnType() to jobId)) { rows ->
+                rows.takeIf { it.next() }?.getString(1)
             }
         }
 
