@@ -32,6 +32,13 @@ backend-test:
 models:
     cd core && ./gradlew generateClientModels
 
+# Render a note and optional pen paths through the desktop canvas.
+[positional-arguments]
+capture-recognition directory *paths:
+    cmake -S client/tablet -B {{mac_build}} -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+    cmake --build {{mac_build}} --target page-screen-test --parallel
+    python3 tools/capture_recognition.py "$@"
+
 # Score a recogniser on generated recognition cases; live calls the multimodal model once per case.
 # AI settings come from the shell, else from .env; API keys otherwise from keychain service knowledge-dev.
 evaluate-recognition mode="scripted" seed="1" per_family="2" *tags:
