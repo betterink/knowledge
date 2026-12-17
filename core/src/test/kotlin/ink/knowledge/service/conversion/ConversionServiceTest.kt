@@ -13,7 +13,6 @@ import ink.knowledge.models.ai.Prompt
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
-import ink.knowledge.models.conversion.Explained
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
@@ -23,6 +22,7 @@ import ink.knowledge.models.conversion.MoveRange
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.Superseded
@@ -334,7 +334,7 @@ class ConversionServiceTest {
             assertFalse(counting.recognizeNext())
             assertEquals(listOf(listOf("tick", "ink")), calls)
             val (ticked, untouched) = counting.status(job.jobId).outcomes()
-            assertIs<Proposal>(assertIs<Explained>(ticked).edits.single())
+            assertIs<Proposal>(assertIs<Recognised>(ticked).edits.single())
             assertEquals(Unresolved(listOf("stroke")), untouched)
             assertEquals(listOf("tick", "ink"), withTimeout(5.seconds) { completions.await() }.map { it.groupId })
         }
@@ -349,7 +349,7 @@ class ConversionServiceTest {
         assertTrue(runBlocking { joining.recognizeNext() })
         val (merged, carried) = joining.status(job.jobId).outcomes()
         assertEquals(Merged("mark"), merged)
-        val proposal = assertIs<Proposal>(assertIs<Explained>(carried).edits.single())
+        val proposal = assertIs<Proposal>(assertIs<Recognised>(carried).edits.single())
         assertEquals("Ship **Monday**, review Friday.\n", applySplices(week, proposal.splices))
         assertEquals(listOf("stroke", "late"), proposal.strokeIds)
     }
@@ -446,5 +446,5 @@ class ConversionServiceTest {
 
     private fun ConversionJob.outcomes() = groups.map { it.outcome }
 
-    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Explained>(outcomes().single()).edits.single())
+    private fun ConversionJob.proposal() = assertIs<Proposal>(assertIs<Recognised>(outcomes().single()).edits.single())
 }

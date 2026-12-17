@@ -117,10 +117,10 @@ export interface Proposal {
 
 export type ReviewableEdit =
   | ({ kind: "proposed" } & Proposal)
-  | { kind: "ambiguous"; choices: { label: string; proposal: Proposal }[] };
+  | { kind: "ambiguous"; editId: string; choices: { label: string; proposal: Proposal }[] };
 
 export type GroupOutcome =
-  | { kind: "explained"; edits: ReviewableEdit[]; unresolvedStrokeIds: string[] }
+  | { kind: "recognised"; recognitionId: string; edits: ReviewableEdit[]; unresolvedStrokeIds: string[] }
   | { kind: "merged"; groupId: string }
   | { kind: "unresolved"; strokeIds: string[] }
   | { kind: "rejected"; reason: string };

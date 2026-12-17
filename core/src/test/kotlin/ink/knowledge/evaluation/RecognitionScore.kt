@@ -1,11 +1,11 @@
 package ink.knowledge.evaluation
 
 import ink.knowledge.models.ApiJson
-import ink.knowledge.models.conversion.Explained
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.TextRange
 import ink.knowledge.models.conversion.Unresolved
@@ -132,7 +132,7 @@ internal fun RecognitionCase.score(
         verified.outcomes.values.flatMap {
             when (it) {
                 is Unresolved -> it.strokeIds
-                is Explained -> it.unresolvedStrokeIds
+                is Recognised -> it.unresolvedStrokeIds
                 else -> emptyList()
             }
         }

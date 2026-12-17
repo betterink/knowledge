@@ -3,10 +3,10 @@ package ink.knowledge.util.conversion.recognition
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
-import ink.knowledge.models.conversion.Explained
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.ReviewableEdit
 import ink.knowledge.models.conversion.Splice
@@ -20,8 +20,10 @@ import ink.knowledge.models.conversion.recognition.StrokeUse
 import ink.knowledge.models.conversion.recognition.Verified
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.util.conversion.proposal.compile
+import ink.knowledge.util.conversion.proposal.editId
 import ink.knowledge.util.conversion.proposal.label
 import ink.knowledge.util.conversion.proposal.proposalId
+import ink.knowledge.util.conversion.proposal.recognitionId
 
 /** Keeps the legal edits, in order, as one outcome per group over [source]. */
 internal fun Recognition.outcomes(
@@ -53,9 +55,10 @@ internal fun Recognition.outcomes(
             val ids = group.strokes.map(Stroke::id)
             val unresolved = ids.filterNot(used::contains)
             val carried = pass.accepted.filter { it.carrier.groupId == group.groupId }
+            val recognition = recognitionId(request.requestId, group.groupId, group.revision)
             group.groupId to
                 when {
-                    carried.isNotEmpty() -> Explained(carried.map(Accepted::edit), unresolved)
+                    carried.isNotEmpty() -> Recognised(recognition, carried.map(Accepted::edit), unresolved)
                     unresolved.size == ids.size -> Unresolved(ids)
                     unresolved.isEmpty() ->
                         Merged(
@@ -63,7 +66,7 @@ internal fun Recognition.outcomes(
                                 .first { it.strokeIds.any(ids::contains) }
                                 .carrier.groupId,
                         )
-                    else -> Explained(emptyList(), unresolved)
+                    else -> Recognised(recognition, emptyList(), unresolved)
                 }
         },
         pass.dropped,
@@ -105,9 +108,11 @@ private fun Pass.accept(
             .filter { (stroke, _) -> stroke.id in used }
             .minBy { (stroke, _) -> stroke.samples.firstOrNull()?.elapsedMs ?: Long.MAX_VALUE }
             .second
-    val first = accepted.filter { it.carrier.groupId == carrier.groupId }.sumOf { it.choices.size }
+    val carried = accepted.filter { it.carrier.groupId == carrier.groupId }
+    val first = carried.sumOf { it.choices.size }
     return Accepted(
         carrier,
+        editId(request.requestId, carrier.groupId, carrier.revision, carried.size),
         choices.mapIndexed { index, choice ->
             val id = proposalId(request.requestId, carrier.groupId, carrier.revision, first + index)
             choice.copy(proposal = choice.proposal.copy(proposalId = id))
@@ -129,12 +134,13 @@ private data class Checked(
 /** A surviving edit, carried by the group of its earliest stroke. */
 private data class Accepted(
     val carrier: InkGroup,
+    val editId: String,
     val choices: List<Choice>,
     val consumed: Set<String>,
 ) {
     val strokeIds = choices.flatMap { it.proposal.strokeIds }
     val splices = choices.flatMap { it.proposal.splices }
-    val edit: ReviewableEdit = choices.singleOrNull()?.proposal ?: Ambiguous(choices)
+    val edit: ReviewableEdit = choices.singleOrNull()?.proposal ?: Ambiguous(editId, choices)
 }
 
 private data class Pass(
