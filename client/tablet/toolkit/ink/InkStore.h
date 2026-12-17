@@ -1,5 +1,6 @@
 #pragma once
 #include "InkState.h"
+#include <QtCore/QJsonArray>
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
 #include <QtQml/qqmlregistration.h>
