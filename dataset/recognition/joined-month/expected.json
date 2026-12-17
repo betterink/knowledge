@@ -1,0 +1,32 @@
+{
+  "origin": "desktop-agent",
+  "description": "Joined cursive with a long descender above a sloping strike.",
+  "declared": [
+    "STRIKE",
+    "ABOVE",
+    "CURSIVE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w7",
+              "text": "May"
+            },
+            "strokeIds": [
+              "s1",
+              "s2"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Workshop dates\n\nBook the hall in May.\n\nCall Alex before noon.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

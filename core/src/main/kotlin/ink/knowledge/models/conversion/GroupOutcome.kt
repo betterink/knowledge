@@ -7,14 +7,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface GroupOutcome
 
-/** Proposals a confirm can name; siblings share one group. */
-val GroupOutcome.proposals: List<Proposal>
-    get() =
-        when (this) {
-            is Proposal -> listOf(this)
-            is Ambiguous -> choices.map(Choice::proposal)
-            Queued, Superseded, is Rejected, is Unresolved -> emptyList()
-        }
+/** An edit a writer reviews: one proposal or a choice. */
+@Serializable
+sealed interface ReviewableEdit
 
 @Serializable
 @SerialName("queued")
@@ -27,8 +22,10 @@ data object Superseded : GroupOutcome
 @Serializable
 @SerialName("ambiguous")
 data class Ambiguous(
+    val editId: String,
     val choices: List<Choice>,
-) : GroupOutcome
+) : GroupOutcome,
+    ReviewableEdit
 
 @Serializable
 data class Choice(
@@ -58,4 +55,19 @@ enum class RejectionReason {
 @SerialName("unresolved")
 data class Unresolved(
     val strokeIds: List<String>,
+) : GroupOutcome
+
+@Serializable
+@SerialName("recognised")
+data class Recognised(
+    val recognitionId: String,
+    val edits: List<ReviewableEdit>,
+    val unresolvedStrokeIds: List<String>,
+) : GroupOutcome
+
+/** Names the group carrying an edit these strokes joined. */
+@Serializable
+@SerialName("merged")
+data class Merged(
+    val groupId: String,
 ) : GroupOutcome

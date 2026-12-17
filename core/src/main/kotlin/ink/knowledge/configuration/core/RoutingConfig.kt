@@ -4,6 +4,7 @@ import ink.knowledge.controller.conversion.conversionController
 import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.viewsController
 import ink.knowledge.controller.workspace.workspaceController
+import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
@@ -23,6 +24,7 @@ suspend fun Application.configureRouting(instanceId: String) {
     val fileService = dependencies.resolve<FileService>()
 
     val conversions = dependencies.resolve<ConversionService>()
+    val applications = dependencies.resolve<ApplicationService>()
     val health =
         buildJsonObject {
             put("status", "ok")
@@ -33,7 +35,7 @@ suspend fun Application.configureRouting(instanceId: String) {
     routing {
         get("/health") { call.respond(health) }
         authenticate {
-            conversionController(conversions)
+            conversionController(conversions, applications)
             workspaceController(state, fileService)
             viewsController(state)
             eventsController(state)

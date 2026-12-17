@@ -1,0 +1,33 @@
+{
+  "origin": "desktop-agent",
+  "description": "A name corrected with a scribble and joined letters.",
+  "declared": [
+    "SCRIBBLE",
+    "ABOVE",
+    "MIXED"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "replace_range",
+              "targetId": "w4",
+              "text": "Sam"
+            },
+            "strokeIds": [
+              "s1",
+              "s2",
+              "s3"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Call list\n\nAsk Sam about the invoice.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

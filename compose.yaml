@@ -6,14 +6,12 @@ services:
     environment:
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      AI_OCR_PROVIDER: "${AI_OCR_PROVIDER:-openrouter}"
-      AI_OCR_MODEL: "${AI_OCR_MODEL:?set AI_OCR_MODEL}"
-      AI_CLASSIFICATION_PROVIDER: "${AI_CLASSIFICATION_PROVIDER:-openrouter}"
-      AI_CLASSIFICATION_MODEL: "${AI_CLASSIFICATION_MODEL:?set AI_CLASSIFICATION_MODEL}"
+      SELF_HOSTED_BASE_URL: "${SELF_HOSTED_BASE_URL:-}"
+      SELF_HOSTED_API_KEY: "${SELF_HOSTED_API_KEY:-}"
       AI_MULTIMODAL_PROVIDER: "${AI_MULTIMODAL_PROVIDER:-openrouter}"
       AI_MULTIMODAL_MODEL: "${AI_MULTIMODAL_MODEL:?set AI_MULTIMODAL_MODEL}"
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8080"
     volumes:
       - backend-identity:/var/lib/knowledge/identity
       - backend-applied:/var/lib/knowledge/applied
@@ -24,6 +22,17 @@ services:
         bind:
           selinux: z
           create_host_path: false
+
+  discovery:
+    build: ./tools/discovery
+    network_mode: host
+    restart: unless-stopped
+    depends_on: [backend]
+    cap_drop: [ALL]
+    environment:
+      BIND_ADDRESS: "${BIND_ADDRESS:-0.0.0.0}"
+      PORT: "${PORT:-8080}"
+      DISPLAY_NAME: "${DISPLAY_NAME:-Knowledge}"
 
 volumes:
   backend-identity:

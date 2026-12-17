@@ -1,4 +1,5 @@
 #include "HttpClient.h"
+#include "TestSupport.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QEventLoop>
 #include <QtCore/QTimer>
@@ -10,11 +11,13 @@
 #include <QtNetwork/QTcpSocket>
 #include <memory>
 
-// openssl x509 -noout -fingerprint -sha256 -in <name>.test.crt, lowercased without colons.
-static const QString genuineId = "5c9f7bf04b351a1f6749d58bdb9f5af6b08aa16f8cdbdc18ba33c01f67040fe6";
-static const QString impostorId = "8ebb3ad181689fab5a8befe5c2c2e3d42270634b981d3c74ed98d70b086611b0";
+namespace {
 
-static QByteArray fixture(const QString &name) {
+// openssl x509 -noout -fingerprint -sha256 -in <name>.test.crt, lowercased without colons.
+const QString genuineId = "5c9f7bf04b351a1f6749d58bdb9f5af6b08aa16f8cdbdc18ba33c01f67040fe6";
+const QString impostorId = "8ebb3ad181689fab5a8befe5c2c2e3d42270634b981d3c74ed98d70b086611b0";
+
+QByteArray fixture(const QString &name) {
     QFile file(QString(NETWORK_FIXTURES "/") + name);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
@@ -47,7 +50,7 @@ struct TlsServer {
 
 // Answers /api/ok with JSON, /api/truncated with a short body, /api/events with an event stream split
 // mid-line, others with 404; never answers /api/slow.
-static void serve(QTcpServer &server) {
+void serve(QTcpServer &server) {
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&server] {
         QTcpSocket *socket = server.nextPendingConnection();
         QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket] {
@@ -73,7 +76,7 @@ static void serve(QTcpServer &server) {
     });
 }
 
-static HttpResponse fetch(HttpClient &client, const QString &path) {
+HttpResponse fetch(HttpClient &client, const QString &path) {
     QEventLoop loop;
     HttpResponse result;
     client.get(path, &loop, [&](const HttpResponse &response) {
@@ -89,7 +92,7 @@ struct Streamed {
     QString error;
 };
 
-static Streamed listen(HttpClient &client, const QString &path) {
+Streamed listen(HttpClient &client, const QString &path) {
     QEventLoop loop;
     Streamed result;
     client.stream(
@@ -103,7 +106,7 @@ static Streamed listen(HttpClient &client, const QString &path) {
 }
 
 // Probes, then gives any bytes the probe wrote time to reach the server.
-static IdentityProbe identify(HttpClient &client) {
+IdentityProbe identify(HttpClient &client) {
     QEventLoop loop;
     IdentityProbe result;
     client.probe(&loop, [&](const IdentityProbe &probe) {
@@ -114,6 +117,108 @@ static IdentityProbe identify(HttpClient &client) {
     return result;
 }
 
+void responses(HttpClient &client) {
+    const HttpResponse ok = fetch(client, "ok");
+    check(ok.ok() && ok.status == 200 && ok.body == "{\"a\":true}\n",
+          QString("a 2xx response carries its body: %1 %2").arg(QString::number(ok.status), ok.error));
+    const HttpResponse missing = fetch(client, "missing");
+    check(!missing.ok() && missing.status == 404 && missing.error.isEmpty(),
+          "an HTTP error status is no transfer error");
+    const HttpResponse slow = fetch(client, "slow");
+    check(!slow.ok() && slow.status == 0 && !slow.error.isEmpty(), "an unanswered request times out");
+    const HttpResponse truncated = fetch(client, "truncated");
+    check(!truncated.ok() && truncated.status == 200 && !truncated.error.isEmpty(),
+          QString("a truncated body is an error: %1 %2 %3")
+              .arg(QString::number(truncated.status), truncated.error, QString::fromUtf8(truncated.body)));
+}
+
+void streams(HttpClient &client) {
+    const Streamed events = listen(client, "events");
+    const QStringList types{"ready", "message", "change"};
+    const QByteArrayList data{"7", "a\nb", "{}"};
+    bool matches = events.error.isEmpty() && events.events.size() == 3;
+    for (qsizetype i = 0; matches && i < 3; ++i)
+        matches = events.events[i].type == types[i] && events.events[i].data == data[i];
+    QStringList received;
+    for (const ServerEvent &event : events.events)
+        received << event.type + " " + QString::fromUtf8(event.data);
+    check(matches,
+          QString("an event stream split mid-line arrives whole: %1 [%2]").arg(events.error, received.join(", ")));
+    const Streamed missingStream = listen(client, "missing");
+    check(missingStream.error == "HTTP 404" && missingStream.events.isEmpty(),
+          "an error status ends the stream without events");
+}
+
+void refusedConnection() {
+    QTcpServer closed;
+    closed.listen(QHostAddress::LocalHost);
+    const quint16 port = closed.serverPort();
+    closed.close();
+    HttpClient offline(QUrl(QString("http://127.0.0.1:%1/").arg(port)));
+    const HttpResponse refused = fetch(offline, "ok");
+    check(!refused.ok() && refused.status == 0 && !refused.error.isEmpty(), "a refused connection is an error");
+}
+
+// A destroyed context cancels the request and never receives the callback.
+void cancelledContext(HttpClient &client) {
+    bool called = false;
+    auto context = std::make_unique<QObject>();
+    client.get("slow", context.get(), [&](const HttpResponse &) { called = true; });
+    context.reset();
+    QEventLoop wait;
+    QTimer::singleShot(500, &wait, &QEventLoop::quit);
+    wait.exec();
+    check(!called, "a destroyed context never receives the callback");
+}
+
+// The impostor's certificate is CA-trusted, as a public certificate would be; pinning still rejects it.
+void pinning() {
+    QSslConfiguration trusting = QSslConfiguration::defaultConfiguration();
+    trusting.addCaCertificate(QSslCertificate(fixture("impostor.test.crt")));
+    QSslConfiguration::setDefaultConfiguration(trusting);
+    TlsServer genuine("genuine"), impostor("impostor");
+    HttpClient paired(genuine.url(), 1000, genuineId, "device-token");
+    const HttpResponse pinned = fetch(paired, "ok");
+    check(pinned.ok() && !pinned.identityMismatch
+              && genuine.received.contains("\r\nAuthorization: Bearer device-token\r\n"),
+          QString("the pinned server receives the token: %1 %2 %3")
+              .arg(QString::number(pinned.status), pinned.error, QString::fromUtf8(genuine.received)));
+    HttpClient spoofed(impostor.url(), 1000, genuineId, "device-token");
+    const HttpResponse rejected = fetch(spoofed, "ok");
+    check(!rejected.ok() && rejected.identityMismatch && rejected.status == 0 && !rejected.error.isEmpty(),
+          "a CA-trusted impostor is rejected as a mismatch");
+    check(!listen(spoofed, "events").error.isEmpty() && impostor.received.isEmpty(),
+          "a stream to the impostor fails before sending anything");
+
+    genuine.received.clear();
+    const IdentityProbe genuineProbe = identify(paired);
+    check(genuineProbe.instanceId == genuineId && genuineProbe.error.isEmpty() && genuine.received.isEmpty(),
+          QString("a probe reports the paired identity and sends nothing: %1 %2 %3")
+              .arg(genuineProbe.instanceId, genuineProbe.error, QString::fromUtf8(genuine.received)));
+    check(identify(spoofed).instanceId == impostorId && impostor.received.isEmpty(),
+          "a probe reports the impostor's identity and sends nothing");
+
+    // An earlier match must not let a later handshake at the same address skip the check.
+    genuine.present("impostor");
+    const HttpResponse swapped = fetch(paired, "ok");
+    check(swapped.identityMismatch && genuine.received.isEmpty(),
+          QString("a swapped identity is rejected unsent: %1 %2 %3")
+              .arg(QString::number(swapped.status), swapped.error, QString::fromUtf8(genuine.received)));
+}
+
+void tokenOverHttp() {
+    QTcpServer plain;
+    plain.listen(QHostAddress::LocalHost);
+    HttpClient unencrypted(QUrl(QString("http://127.0.0.1:%1/").arg(plain.serverPort())), 300, genuineId,
+                           "device-token");
+    const HttpResponse plainToken = fetch(unencrypted, "ok");
+    check(!plainToken.ok() && !plainToken.error.isEmpty() && !listen(unencrypted, "events").error.isEmpty()
+              && !plain.hasPendingConnections(),
+          "the token is refused over HTTP before connecting");
+}
+
+} // namespace
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QTcpServer server;
@@ -122,95 +227,13 @@ int main(int argc, char **argv) {
     const QUrl base(QString("http://127.0.0.1:%1/api/").arg(server.serverPort()));
     HttpClient client(base, 300);
 
-    const HttpResponse ok = fetch(client, "ok");
-    if (!ok.ok() || ok.status != 200 || ok.body != "{\"a\":true}\n") {
-        qWarning() << ok.status << ok.error;
-        return 2;
-    }
-    const HttpResponse missing = fetch(client, "missing");
-    if (missing.ok() || missing.status != 404 || !missing.error.isEmpty()) return 3;
-    const HttpResponse slow = fetch(client, "slow");
-    if (slow.ok() || slow.status != 0 || slow.error.isEmpty()) return 4;
-    const HttpResponse truncated = fetch(client, "truncated");
-    if (truncated.ok() || truncated.status != 200 || truncated.error.isEmpty()) {
-        qWarning() << truncated.status << truncated.error << truncated.body;
-        return 7;
-    }
-
-    const Streamed events = listen(client, "events");
-    const QStringList types{"ready", "message", "change"};
-    const QByteArrayList data{"7", "a\nb", "{}"};
-    bool matches = events.error.isEmpty() && events.events.size() == 3;
-    for (qsizetype i = 0; matches && i < 3; ++i)
-        matches = events.events[i].type == types[i] && events.events[i].data == data[i];
-    if (!matches) {
-        qWarning() << events.error << events.events.size();
-        for (const ServerEvent &event : events.events)
-            qWarning() << event.type << event.data;
-        return 8;
-    }
-    const Streamed missingStream = listen(client, "missing");
-    if (missingStream.error != "HTTP 404" || !missingStream.events.isEmpty()) return 9;
-
-    QTcpServer closed;
-    closed.listen(QHostAddress::LocalHost);
-    const quint16 port = closed.serverPort();
-    closed.close();
-    HttpClient offline(QUrl(QString("http://127.0.0.1:%1/").arg(port)));
-    const HttpResponse refused = fetch(offline, "ok");
-    if (refused.ok() || refused.status != 0 || refused.error.isEmpty()) return 5;
-
-    // A destroyed context cancels the request and never receives the callback.
-    bool called = false;
-    auto context = std::make_unique<QObject>();
-    client.get("slow", context.get(), [&](const HttpResponse &) { called = true; });
-    context.reset();
-    QEventLoop wait;
-    QTimer::singleShot(500, &wait, &QEventLoop::quit);
-    wait.exec();
-    if (called) return 6;
-
-    // The impostor's certificate is CA-trusted, as a public certificate would be; pinning still rejects it.
-    QSslConfiguration trusting = QSslConfiguration::defaultConfiguration();
-    trusting.addCaCertificate(QSslCertificate(fixture("impostor.test.crt")));
-    QSslConfiguration::setDefaultConfiguration(trusting);
-    TlsServer genuine("genuine"), impostor("impostor");
-    HttpClient paired(genuine.url(), 1000, genuineId, "device-token");
-    const HttpResponse pinned = fetch(paired, "ok");
-    if (!pinned.ok() || pinned.identityMismatch
-        || !genuine.received.contains("\r\nAuthorization: Bearer device-token\r\n")) {
-        qWarning() << pinned.status << pinned.error << genuine.received;
-        return 10;
-    }
-    HttpClient spoofed(impostor.url(), 1000, genuineId, "device-token");
-    const HttpResponse rejected = fetch(spoofed, "ok");
-    if (rejected.ok() || !rejected.identityMismatch || rejected.status != 0 || rejected.error.isEmpty()) return 11;
-    if (listen(spoofed, "events").error.isEmpty() || !impostor.received.isEmpty()) return 12;
-
-    genuine.received.clear();
-    const IdentityProbe genuineProbe = identify(paired);
-    if (genuineProbe.instanceId != genuineId || !genuineProbe.error.isEmpty() || !genuine.received.isEmpty()) {
-        qWarning() << genuineProbe.instanceId << genuineProbe.error << genuine.received;
-        return 13;
-    }
-    if (identify(spoofed).instanceId != impostorId || !impostor.received.isEmpty()) return 14;
-
-    // An earlier match must not let a later handshake at the same address skip the check.
-    genuine.present("impostor");
-    const HttpResponse swapped = fetch(paired, "ok");
-    if (!swapped.identityMismatch || !genuine.received.isEmpty()) {
-        qWarning() << swapped.status << swapped.error << genuine.received;
-        return 15;
-    }
-
-    QTcpServer plain;
-    plain.listen(QHostAddress::LocalHost);
-    HttpClient unencrypted(QUrl(QString("http://127.0.0.1:%1/").arg(plain.serverPort())), 300, genuineId,
-                           "device-token");
-    const HttpResponse plainToken = fetch(unencrypted, "ok");
-    if (plainToken.ok() || plainToken.error.isEmpty() || listen(unencrypted, "events").error.isEmpty()
-        || plain.hasPendingConnections())
-        return 16;
+    responses(client);
+    streams(client);
+    refusedConnection();
+    cancelledContext(client);
+    pinning();
+    tokenOverHttp();
+    if (failures) return 1;
     qInfo() << "PASS: 2xx body, HTTP error status, timeout, truncated body, event stream split mid-line,"
                " stream error status, refused connection, cancelled context, pinned token, CA-trusted impostor"
                " rejected unsent, probe sends nothing, identity swap rejected, token refused over HTTP";

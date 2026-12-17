@@ -82,12 +82,16 @@ bool read(Reader &, const QJsonValue &, Proposed &);
 bool read(Reader &, const QJsonValue &, Splice &);
 bool read(Reader &, const QJsonValue &, PreviewHunk &);
 bool read(Reader &, const QJsonValue &, SourceBlock &);
+bool read(Reader &, const QJsonValue &, Merged &);
 bool read(Reader &, const QJsonValue &, Queued &);
+bool read(Reader &, const QJsonValue &, Recognised &);
+bool read(Reader &, const QJsonValue &, ReviewableEdit &);
 bool read(Reader &, const QJsonValue &, Rejected &);
 bool read(Reader &, const QJsonValue &, RejectionReason &);
 bool read(Reader &, const QJsonValue &, Superseded &);
 bool read(Reader &, const QJsonValue &, Unresolved &);
-bool read(Reader &, const QJsonValue &, ProposalConfirmation &);
+bool read(Reader &, const QJsonValue &, ApplicationReceipt &);
+bool read(Reader &, const QJsonValue &, ProposalApplication &);
 bool read(Reader &, const QJsonValue &, ProposalState &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
@@ -374,8 +378,10 @@ bool read(Reader &r, const QJsonValue &json, GroupOutcome &out) {
     using Read = bool (*)(Reader &, const QJsonValue &, GroupOutcome &);
     static const std::map<QString, Read> kinds{
         {"ambiguous", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Ambiguous>(r, json, out); }},
+        {"merged", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Merged>(r, json, out); }},
         {"proposed", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Proposed>(r, json, out); }},
         {"queued", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Queued>(r, json, out); }},
+        {"recognised", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Recognised>(r, json, out); }},
         {"rejected", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Rejected>(r, json, out); }},
         {"superseded", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Superseded>(r, json, out); }},
         {"unresolved", [](Reader &r, const QJsonValue &json, GroupOutcome &out) { return readAs<Unresolved>(r, json, out); }},
@@ -391,7 +397,8 @@ bool read(Reader &r, const QJsonValue &json, GroupOutcome &out) {
 bool read(Reader &r, const QJsonValue &json, Ambiguous &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
-    return field(r, object, "choices", out.choices);
+    return field(r, object, "editId", out.editId)
+        && field(r, object, "choices", out.choices);
 }
 
 bool read(Reader &r, const QJsonValue &json, Choice &out) {
@@ -437,8 +444,36 @@ bool read(Reader &r, const QJsonValue &json, SourceBlock &out) {
         && field(r, object, "end", out.end);
 }
 
+bool read(Reader &r, const QJsonValue &json, Merged &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "groupId", out.groupId);
+}
+
 bool read(Reader &r, const QJsonValue &json, Queued &) {
     return json.isObject() || r.fail("expected object");
+}
+
+bool read(Reader &r, const QJsonValue &json, Recognised &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "recognitionId", out.recognitionId)
+        && field(r, object, "edits", out.edits)
+        && field(r, object, "unresolvedStrokeIds", out.unresolvedStrokeIds);
+}
+
+bool read(Reader &r, const QJsonValue &json, ReviewableEdit &out) {
+    using Read = bool (*)(Reader &, const QJsonValue &, ReviewableEdit &);
+    static const std::map<QString, Read> kinds{
+        {"ambiguous", [](Reader &r, const QJsonValue &json, ReviewableEdit &out) { return readAs<Ambiguous>(r, json, out); }},
+        {"proposed", [](Reader &r, const QJsonValue &json, ReviewableEdit &out) { return readAs<Proposed>(r, json, out); }},
+    };
+    if (!json.isObject()) return r.fail("expected object");
+    Read reader = nullptr;
+    r.path.append(".kind");
+    if (!lookup(r, json.toObject().value("kind"), kinds, reader)) return false;
+    r.path.removeLast();
+    return reader(r, json, out);
 }
 
 bool read(Reader &r, const QJsonValue &json, Rejected &out) {
@@ -466,7 +501,14 @@ bool read(Reader &r, const QJsonValue &json, Unresolved &out) {
     return field(r, object, "strokeIds", out.strokeIds);
 }
 
-bool read(Reader &r, const QJsonValue &json, ProposalConfirmation &out) {
+bool read(Reader &r, const QJsonValue &json, ApplicationReceipt &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "applicationId", out.applicationId)
+        && field(r, object, "proposals", out.proposals);
+}
+
+bool read(Reader &r, const QJsonValue &json, ProposalApplication &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
     return field(r, object, "proposalId", out.proposalId)
@@ -476,6 +518,7 @@ bool read(Reader &r, const QJsonValue &json, ProposalConfirmation &out) {
 
 bool read(Reader &r, const QJsonValue &json, ProposalState &out) {
     static const std::map<QString, ProposalState> values{
+        {"pending", ProposalState::pending},
         {"confirmed", ProposalState::confirmed},
         {"applied", ProposalState::applied},
         {"spent", ProposalState::spent},
@@ -899,7 +942,7 @@ template <typename T> std::optional<T> parse(const QByteArray &json, QString *er
 }
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
-template std::optional<ProposalConfirmation> parse<ProposalConfirmation>(const QByteArray &, QString *);
+template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);

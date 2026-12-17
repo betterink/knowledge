@@ -32,6 +32,45 @@ backend-test:
 models:
     cd core && ./gradlew generateClientModels
 
+# Render a note and optional pen paths through the desktop canvas.
+[positional-arguments]
+capture-recognition directory *paths:
+    cmake -S client/tablet -B {{mac_build}} -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+    cmake --build {{mac_build}} --target page-screen-test --parallel
+    python3 tools/capture_recognition.py "$@"
+
+# Score a corpus or generated cases. Live makes one model call per case.
+# AI settings come from the shell, else from .env; API keys otherwise from keychain service knowledge-dev.
+evaluate-recognition mode="scripted" source="corpus" *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    env_value() { local v; v="$(sed -n "s/^$1=//p" .env | tr -d '\r')"; v="${v#[\"\']}"; echo "${v%[\"\']}"; }
+    if [ -f .env ]; then
+        for key in AI_MULTIMODAL_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY; do
+            value="$(env_value "$key")"
+            [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
+        done
+    fi
+    if [ {{quote(mode)}} = live ] && command -v security >/dev/null; then
+        for key in OPENROUTER_API_KEY ANTHROPIC_API_KEY; do
+            [ -n "${!key:-}" ] || ! value="$(security find-generic-password -s knowledge-dev -a "$key" -w 2>/dev/null)" || export "$key=$value"
+        done
+    fi
+    cd core && ./gradlew -q evaluateRecognition --args={{quote(trim(mode + " " + source + " " + args))}}
+
+# Evaluation client
+
+evaluation-install:
+    cd client/evaluation && pnpm install --frozen-lockfile
+
+# Open the evaluation client on http://localhost:3000
+evaluation:
+    cd client/evaluation && pnpm dev
+
+# Lint, typecheck, test and build the evaluation client
+evaluation-check:
+    cd client/evaluation && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+
 # Tablet (macOS)
 
 # Mac build and all native tests (includes format, tidy and qmllint)
@@ -53,7 +92,7 @@ demo vault="":
     vault={{quote(vault)}}
     if [ -f .env ]; then
         [ -n "$vault" ] || vault="$(env_value VAULT_PATH)"
-        for key in AI_{OCR,CLASSIFICATION,MULTIMODAL}_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY; do
+        for key in AI_MULTIMODAL_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY SELF_HOSTED_BASE_URL SELF_HOSTED_API_KEY; do
             value="$(env_value "$key")"
             [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
         done

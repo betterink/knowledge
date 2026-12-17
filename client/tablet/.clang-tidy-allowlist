@@ -108,13 +108,9 @@ toolkit/markdown/tests/blocks_test.cpp misc-use-anonymous-namespace text
 toolkit/markdown/tests/blocks_test.cpp misc-use-anonymous-namespace warnings
 toolkit/markdown/tests/blocks_test.cpp readability-function-size main
 toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace check
-toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace code
-toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace expect
 toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace expectLink
 toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace failures
-toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace fragments
 toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace text
-toolkit/markdown/tests/inline_text_test.cpp misc-use-anonymous-namespace wikilink
 toolkit/markdown/tests/parser_test.cpp misc-use-anonymous-namespace blockKinds
 toolkit/markdown/tests/parser_test.cpp misc-use-anonymous-namespace check
 toolkit/markdown/tests/parser_test.cpp misc-use-anonymous-namespace consistent
@@ -148,10 +144,6 @@ toolkit/media/tests/media_test.cpp misc-use-internal-linkage Requests
 toolkit/media/tests/media_test.cpp readability-function-cognitive-complexity main
 toolkit/media/tests/media_test.cpp readability-function-size main
 toolkit/network/HttpClient.cpp readability-function-cognitive-complexity stream
-toolkit/network/tests/network_test.cpp misc-use-anonymous-namespace fetch
-toolkit/network/tests/network_test.cpp misc-use-anonymous-namespace listen
-toolkit/network/tests/network_test.cpp misc-use-anonymous-namespace serve
-toolkit/network/tests/network_test.cpp misc-use-internal-linkage Streamed
 toolkit/query/QueryClient.cpp misc-use-anonymous-namespace idOf
 toolkit/query/QueryClient.cpp misc-use-anonymous-namespace versionOf
 toolkit/query/tests/query_test.cpp misc-use-anonymous-namespace define

@@ -1,0 +1,31 @@
+{
+  "origin": "desktop-agent",
+  "description": "An accidental pen tap follows a deliberate underline.",
+  "declared": [
+    "UNDERLINE",
+    "DOODLE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w4"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [
+          "s2"
+        ],
+        "markdown": "Weekend trip\n\nBring ==water== and snacks.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

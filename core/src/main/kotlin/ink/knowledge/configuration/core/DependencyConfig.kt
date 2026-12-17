@@ -5,10 +5,14 @@ import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.device.DeviceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
+import ink.knowledge.service.ai.SelfHostedService
+import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
+import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
@@ -21,11 +25,11 @@ import io.ktor.server.config.property
 import io.ktor.server.plugins.di.dependencies
 import io.ktor.server.plugins.di.provide
 import io.ktor.server.plugins.di.resolve
-import javax.sql.DataSource
+import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-fun Application.configureDependencies(database: DataSource) {
+fun Application.configureDependencies(database: Database) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
@@ -37,14 +41,18 @@ fun Application.configureDependencies(database: DataSource) {
     dependencies {
         provide<VaultProperties> { vault }
         provide<ConversionProperties> { conversion }
-        provide<DataSource> { database }
+        provide<Database> { database }
+        provide(::DeviceRepository)
         provide(::DeviceService)
         provide(::FileService)
         provide(::ConversionRepository)
+        provide(::ApplicationService)
         provide(::ConversionService)
+        provide(::RecognitionService)
         provide(::WorkspaceService)
         provide<OpenRouterService> { OpenRouterService(ai.openrouter, CIO.create { requestTimeout = 120_000 }) }
         provide<AnthropicService> { AnthropicService(ai.anthropic) }
+        provide<SelfHostedService> { SelfHostedService(ai.selfhosted, CIO.create { requestTimeout = 120_000 }) }
         provide<AiService> {
             AiService(
                 ai,
@@ -52,6 +60,7 @@ fun Application.configureDependencies(database: DataSource) {
                     when (it) {
                         AiProperties.Provider.OPENROUTER -> resolve<OpenRouterService>()
                         AiProperties.Provider.ANTHROPIC -> resolve<AnthropicService>()
+                        AiProperties.Provider.SELF_HOSTED -> resolve<SelfHostedService>()
                     }
                 },
             )

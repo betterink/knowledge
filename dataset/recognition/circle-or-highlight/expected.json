@@ -1,0 +1,28 @@
+{
+  "origin": "desktop-agent",
+  "description": "An open loop marks one word for emphasis.",
+  "declared": [
+    "CIRCLE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w3"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Equipment\n\nPack ==spare== batteries.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}
