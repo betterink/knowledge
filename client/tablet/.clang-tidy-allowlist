@@ -148,10 +148,6 @@ toolkit/media/tests/media_test.cpp misc-use-internal-linkage Requests
 toolkit/media/tests/media_test.cpp readability-function-cognitive-complexity main
 toolkit/media/tests/media_test.cpp readability-function-size main
 toolkit/network/HttpClient.cpp readability-function-cognitive-complexity stream
-toolkit/network/tests/network_test.cpp misc-use-anonymous-namespace fetch
-toolkit/network/tests/network_test.cpp misc-use-anonymous-namespace listen
-toolkit/network/tests/network_test.cpp misc-use-anonymous-namespace serve
-toolkit/network/tests/network_test.cpp misc-use-internal-linkage Streamed
 toolkit/query/QueryClient.cpp misc-use-anonymous-namespace idOf
 toolkit/query/QueryClient.cpp misc-use-anonymous-namespace versionOf
 toolkit/query/tests/query_test.cpp misc-use-anonymous-namespace define
