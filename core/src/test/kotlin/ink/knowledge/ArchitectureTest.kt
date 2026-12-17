@@ -58,9 +58,6 @@ private class SourceFile(
 private val dataKinds = setOf("data", "enum", "sealed", "value")
 private val modifiers = dataKinds + setOf("public", "internal", "private", "protected", "abstract", "open", "inner")
 
-/** Existing violations of model-location, removed as they move. */
-private val pendingModelMoves = setOf("StoredJob", "QueuedJob", "StoredGroup", "StoredTarget", "StoredApplication", "RecordedState")
-
 private data class Declaration(
     val name: String,
     val private: Boolean,
@@ -124,7 +121,7 @@ class ArchitectureTest {
                 "service/ and repository/ declare no non-private data, enum, sealed or value classes. " +
                     "Move them to models/<domain>/ (enums to enums/<domain>/), or make them private to the one file that uses them.",
             ) { file ->
-                file.under("service", "repository") && file.dataTypes.any { !it.private && it.name !in pendingModelMoves }
+                file.under("service", "repository") && file.dataTypes.any { !it.private }
             },
             Rule(
                 "serializable-location",

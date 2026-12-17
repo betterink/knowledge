@@ -1,14 +1,14 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.properties.ConversionProperties
+import ink.knowledge.enums.conversion.RecordedState
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ApplicationReceipt
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
+import ink.knowledge.models.conversion.StoredApplication
+import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.RecordedState
-import ink.knowledge.repository.conversion.StoredApplication
-import ink.knowledge.repository.conversion.StoredTarget
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.application.Leaf
 import ink.knowledge.util.conversion.application.leaves
