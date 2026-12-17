@@ -22,7 +22,16 @@
 static constexpr int window = 48;
 
 namespace {
-qint64 labels = 0, positions = 0, probes = 0, glyphs = 0, ranges = 0, wrapSpaces = 0;
+qint64 labels = 0, positions = 0, probes = 0, glyphs = 0, ranges = 0, wrapSpaces = 0, roundTrips = 0, wraps = 0,
+       wrappedFridays = 0, flatFridays = 0;
+
+// A point's caret point maps back to itself, and its offset unless inAtom.
+bool mapsBack(const InlineLayout *label, QPointF point, bool inAtom) {
+    const std::optional<SourcePosition> hit = label->positionAt(point);
+    const std::optional<QPointF> caret = hit ? label->caretPoint(*hit) : std::nullopt;
+    const std::optional<SourcePosition> back = caret ? label->positionAt(*caret) : std::nullopt;
+    return back && (inAtom || back->offset == hit->offset) && label->caretPoint(*back) == caret;
+}
 
 // The text an inline shows.
 QString shown(const QVariantMap &in) {
@@ -211,6 +220,72 @@ struct LabelCheck {
                 check(same, where + QString(": range %1-%2").arg(visible[from]).arg(visible[to]));
             }
     }
+
+    // Each caret's offset and caret point map back to themselves.
+    void checkCaretPoints(const QTextLine &line) const {
+        const int start = line.textStart(), end = start + line.textLength();
+        for (auto it = std::lower_bound(valid.begin(), valid.end(), start); it != valid.end() && *it <= end; ++it) {
+            ++roundTrips;
+            const bool inAtom = *it < text.size() && want.run[*it] >= 0 && want.run[*it] != *it;
+            check(mapsBack(label, {origin.x() + line.cursorToX(*it), origin.y() + line.y() + leading / 2}, inAtom),
+                  where + QString(": caret %1 does not map back").arg(*it));
+        }
+    }
+
+    // A soft wrap's offsets sit on either line by affinity.
+    void checkWrap(const QTextLine &line) const {
+        const int boundary = line.textStart() + line.textLength();
+        if (line.lineNumber() + 1 == layout.lineCount() || text[boundary - 1] == QChar::LineSeparator
+            || (want.run[boundary] >= 0 && want.run[boundary] != boundary))
+            return;
+        ++wraps;
+        const QTextLine next = layout.lineAt(line.lineNumber() + 1);
+        check(label->caretPoint({want.before(boundary), Affinity::Before})
+                      == QPointF(origin.x() + line.cursorToX(boundary), origin.y() + line.y())
+                  && label->caretPoint({want.after(boundary), Affinity::After})
+                         == QPointF(origin.x() + next.cursorToX(boundary), origin.y() + next.y()),
+              where + QString(": wrap at %1 after line %2").arg(boundary).arg(line.lineNumber()));
+    }
+
+    // Points on, beside, above and below a line report it.
+    void checkLine(const QTextLine &line) const {
+        if (text.isEmpty()) return;
+        const int start = line.textStart();
+        const qsizetype first = start < text.size() ? want.after(start) : want.before(start);
+        const QRectF natural = line.naturalTextRect().translated(origin);
+        const QRectF rect(natural.left(), natural.top(), natural.width(), leading);
+        const auto reports = [&](QPointF point, bool onText) {
+            const std::optional<LineHit> hit = label->lineAt(point);
+            return hit && hit->onText == onText && hit->line.start == first && hit->line.rect == rect;
+        };
+        const qreal middle = rect.center().y();
+        const bool last = line.lineNumber() + 1 == layout.lineCount();
+        const bool split = start < text.size() && want.run[start] >= 0 && want.run[start] != start;
+        const std::optional<PaintedLine> holder = label->lineContaining(first);
+        check(reports({natural.center().x(), middle}, natural.width() > 0) && reports({origin.x() - 1, middle}, false)
+                  && reports({natural.right() + 1, middle}, false)
+                  && (line.lineNumber() > 0 || reports({natural.center().x(), origin.y() - 1}, false))
+                  && (!last || reports({natural.center().x(), rect.bottom() + 1}, false))
+                  && (split || (holder && holder->start == first && holder->rect == rect)),
+              where + QString(": line %1").arg(line.lineNumber()));
+    }
+
+    // Offsets outside the label's source have no caret or line.
+    void checkSpan() const {
+        const std::optional<SourceSpan> span = label->span();
+        if (text.isEmpty()) {
+            check(!span && !label->lineAt(origin) && !label->positionAt(origin),
+                  where + ": an empty label has no span, line or position");
+            return;
+        }
+        const qsizetype start = *std::min_element(want.start.begin(), want.start.end()),
+                        end = *std::max_element(want.end.begin(), want.end.end());
+        check(span && span->start == start && span->end == end && label->caretPoint({start, Affinity::Before})
+                  && label->caretPoint({end, Affinity::After}) && !label->caretPoint({start - 1, Affinity::After})
+                  && !label->caretPoint({end + 1, Affinity::Before}) && !label->lineContaining(start - 1)
+                  && !label->lineContaining(end + 1),
+              where + QString(": span %1-%2").arg(start).arg(end));
+    }
 };
 
 void checkLabel(InlineLayout *label, const QString &source, const QString &where) {
@@ -240,8 +315,28 @@ void checkLabel(InlineLayout *label, const QString &source, const QString &where
         glyphs += painted.size();
         subject.checkGlyphs(line, painted);
         subject.checkWrapSpaces(line, painted);
+        subject.checkCaretPoints(line);
+        subject.checkWrap(line);
+        subject.checkLine(line);
     }
     subject.checkRanges();
+    subject.checkSpan();
+}
+
+// Both Fridays hit their own offsets and round-trip.
+void checkFridays(InlineLayout *label, const QString &where) {
+    const QString source = "Ship **Friday**, review Friday.";
+    label->setProperty("inlines", MarkdownParser::parse(source).value(0).toMap().value("inlines"));
+    checkLabel(label, source, where);
+    ++(label->layout().lineCount() > 1 ? wrappedFridays : flatFridays);
+    for (const qsizetype start : {source.indexOf("Friday"), source.lastIndexOf("Friday")}) {
+        const QRectF word = label->fragments(start, start + 6).value(0).toRectF();
+        const std::optional<SourcePosition> hit = label->positionAt(word.center());
+        check(hit && hit->offset >= start && hit->offset <= start + 6
+                  && label->caretPoint({start, Affinity::After}) == word.topLeft()
+                  && mapsBack(label, word.center(), false),
+              where + QString(": Friday at %1").arg(start));
+    }
 }
 
 // Every inline list a page shows in an InlineLabel.
@@ -358,6 +453,7 @@ int main(int argc, char **argv) {
         tokens->setProperty("scale", scale);
         for (const qreal width : {552.0, 260.0, 90.0}) {
             label->setWidth(width);
+            checkFridays(label, QString("Fridays at width %1, scale %2").arg(width).arg(scale));
             for (const auto &[name, source] : pages) {
                 QVariantList lists;
                 collect(MarkdownParser::parse(source), lists);
@@ -368,9 +464,11 @@ int main(int argc, char **argv) {
             }
         }
     }
+    check(wrappedFridays > 0 && flatFridays > 0, "Fridays both wrap and fit at some width");
     std::printf("%s: %lld pages, %lld labels; %lld legal cursor positions, %lld caret probes, %lld painted glyphs, "
-                "%lld ranges, %lld wrap spaces; %d failures in %.1f s\n",
+                "%lld ranges, %lld wrap spaces, %lld caret round trips, %lld wraps, Fridays wrapped at %lld of %lld "
+                "sizes; %d failures in %.1f s\n",
                 failures ? "FAIL" : "PASS", qint64(pages.size()), labels, positions, probes, glyphs, ranges, wrapSpaces,
-                failures, timer.elapsed() / 1000.0);
+                roundTrips, wraps, wrappedFridays, wrappedFridays + flatFridays, failures, timer.elapsed() / 1000.0);
     return failures ? 1 : 0;
 }
