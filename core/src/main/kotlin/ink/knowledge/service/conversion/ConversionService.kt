@@ -10,11 +10,11 @@ import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.StoredJob
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.proposal.compile
 import ink.knowledge.util.conversion.recognition.outcomes

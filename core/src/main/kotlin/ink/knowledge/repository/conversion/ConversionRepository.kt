@@ -1,9 +1,15 @@
 package ink.knowledge.repository.conversion
 
+import ink.knowledge.enums.conversion.RecordedState
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.QueuedJob
+import ink.knowledge.models.conversion.StoredApplication
+import ink.knowledge.models.conversion.StoredGroup
+import ink.knowledge.models.conversion.StoredJob
+import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.util.conversion.application.applicationIds
 import ink.knowledge.util.execute
 import java.sql.Connection
@@ -233,49 +239,8 @@ class ConversionRepository(
     }
 }
 
-data class StoredJob(
-    val jobId: String,
-    val request: ConversionRequest,
-    val groups: List<StoredGroup>,
-)
-
-data class QueuedJob(
-    val jobId: String,
-    val positions: List<Int>,
-    val request: ConversionRequest,
-    val source: String?,
-)
-
 private val QUEUED = ApiJson.encodeToString<GroupOutcome>(Queued)
 
 private const val LATEST_REVISION =
     "SELECT MAX(latest.revision) FROM conversion_groups latest " +
         "WHERE latest.note_path = queued.note_path AND latest.group_id = queued.group_id"
-
-data class StoredGroup(
-    val groupId: String,
-    val revision: Long,
-    val outcome: GroupOutcome,
-    val latestRevision: Long,
-)
-
-/** A job seen from one of its groups, with every recorded application. */
-data class StoredTarget(
-    val jobId: String,
-    val groupId: String,
-    val notePath: String,
-    val source: String,
-    val groups: List<StoredGroup>,
-    val applications: List<StoredApplication>,
-) {
-    val group = groups.single { it.groupId == groupId }
-}
-
-/** The one recorded apply outcome of an edit. */
-data class StoredApplication(
-    val editId: String,
-    val proposalId: String,
-    val state: RecordedState,
-)
-
-enum class RecordedState { APPLIED, STALE }
