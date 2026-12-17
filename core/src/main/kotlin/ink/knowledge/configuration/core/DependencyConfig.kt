@@ -1,6 +1,7 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.configuration.properties.AiProperties
+import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conversion.ConversionRepository
@@ -9,6 +10,7 @@ import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.ai.SelfHostedService
+import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
@@ -32,18 +34,21 @@ fun Application.configureDependencies(database: DataSource) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
+    val conversion = property<ConversionProperties>("conversion")
     ModelRole.entries
         .mapNotNull { role -> ai.unset(role)?.let { "$role ($it)" } }
         .takeIf { it.isNotEmpty() }
         ?.let { log.warn("AI roles not configured, calls return 503: ${it.joinToString()}") }
     dependencies {
         provide<VaultProperties> { vault }
+        provide<ConversionProperties> { conversion }
         provide<DataSource> { database }
         provide<Database> { Database.connect(database) }
         provide(::DeviceRepository)
         provide(::DeviceService)
         provide(::FileService)
         provide(::ConversionRepository)
+        provide(::ApplicationService)
         provide(::ConversionService)
         provide(::RecognitionService)
         provide(::WorkspaceService)
