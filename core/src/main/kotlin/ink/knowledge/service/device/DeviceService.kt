@@ -1,6 +1,7 @@
 package ink.knowledge.service.device
 
 import ink.knowledge.models.device.DevicePrincipal
+import ink.knowledge.models.device.RegisteredDevice
 import ink.knowledge.repository.device.DeviceRepository
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -18,9 +19,12 @@ class DeviceService(
     suspend fun register(
         displayName: String,
         deviceInfo: String,
-    ): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes)).also { token ->
-            repository.insert(UUID.randomUUID().toString(), displayName, deviceInfo, hash(token), System.currentTimeMillis())
+    ): RegisteredDevice =
+        RegisteredDevice(
+            UUID.randomUUID().toString(),
+            Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes)),
+        ).also { device ->
+            repository.insert(device.deviceId, displayName, deviceInfo, hash(device.token), System.currentTimeMillis())
         }
 
     /** The device holding [token]; refreshes last_seen at most once a minute. */

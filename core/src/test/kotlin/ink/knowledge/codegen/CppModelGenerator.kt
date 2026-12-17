@@ -218,7 +218,13 @@ class CppModelGenerator(
                     if (type in variants) appendLine("        {\"$discriminator\", \"${type.serialName}\"},")
                     (0 until type.elementsCount).forEach { i ->
                         val field = type.getElementName(i)
-                        val value = if (type.getElementDescriptor(i).kind is PrimitiveKind) "value.$field" else "write(value.$field)"
+                        val member = type.getElementDescriptor(i)
+                        val value =
+                            when {
+                                member.kind !is PrimitiveKind -> "write(value.$field)"
+                                member.isNullable -> "value.$field ? QJsonValue(*value.$field) : QJsonValue(QJsonValue::Null)"
+                                else -> "value.$field"
+                            }
                         appendLine("        {\"$field\", $value},")
                     }
                     appendLine("    };")

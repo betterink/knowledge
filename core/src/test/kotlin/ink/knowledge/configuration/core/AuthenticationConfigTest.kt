@@ -30,7 +30,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-private val publicEndpoints = setOf(HttpMethod.Get to "/health")
+private val publicEndpoints = setOf(HttpMethod.Get to "/health", HttpMethod.Post to "/pair", HttpMethod.Post to "/pair/request")
 
 /** Method and concrete path for a route, with every parameter set to `x`. */
 private fun RoutingNode.endpoint(): Pair<HttpMethod, String> {
@@ -52,7 +52,7 @@ private fun RoutingNode.endpoint(): Pair<HttpMethod, String> {
 
 class AuthenticationConfigTest {
     @Test
-    fun everyRouteExceptHealthRejectsRequestsWithoutToken() =
+    fun everyRouteExceptHealthAndPairingRejectsRequestsWithoutToken() =
         AppFactory.testApp {
             startApplication()
             val protected =

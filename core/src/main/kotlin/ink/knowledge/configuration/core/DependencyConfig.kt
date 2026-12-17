@@ -14,6 +14,7 @@ import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
+import ink.knowledge.service.device.PairingService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
@@ -29,7 +30,10 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-fun Application.configureDependencies(database: Database) {
+fun Application.configureDependencies(
+    database: Database,
+    instanceId: String,
+) {
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
@@ -44,6 +48,7 @@ fun Application.configureDependencies(database: Database) {
         provide<Database> { database }
         provide(::DeviceRepository)
         provide(::DeviceService)
+        provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)
         provide(::ConversionRepository)
         provide(::ApplicationService)

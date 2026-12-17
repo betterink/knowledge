@@ -23,13 +23,13 @@ object AppFactory {
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
         val database = openDatabase(databaseDirectory)
-        val token = DeviceService(DeviceRepository(database)).register("Test tablet", "test")
+        val device = DeviceService(DeviceRepository(database)).register("Test tablet", "test")
         environment {
             val overrides = MapApplicationConfig("vault.root" to vault.toString(), *properties)
             config = ApplicationConfig("application.conf").mergeWith(overrides)
         }
-        application { module("test-instance", database) }
-        client = createClient { defaultRequest { bearerAuth(token) } }
+        application { module("test-instance", database, "test-admin") }
+        client = createClient { defaultRequest { bearerAuth(device.token) } }
         block()
     }
 }

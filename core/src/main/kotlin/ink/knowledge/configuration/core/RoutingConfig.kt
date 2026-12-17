@@ -1,11 +1,14 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.controller.conversion.conversionController
+import ink.knowledge.controller.device.pairingController
 import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.viewsController
 import ink.knowledge.controller.workspace.workspaceController
 import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
+import ink.knowledge.service.device.DeviceService
+import ink.knowledge.service.device.PairingService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.VaultStateService
 import io.ktor.server.application.Application
@@ -20,6 +23,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 suspend fun Application.configureRouting(instanceId: String) {
+    val pairing = dependencies.resolve<PairingService>()
+    val devices = dependencies.resolve<DeviceService>()
     val state = dependencies.resolve<VaultStateService>()
     val fileService = dependencies.resolve<FileService>()
 
@@ -34,6 +39,7 @@ suspend fun Application.configureRouting(instanceId: String) {
     install(SSE)
     routing {
         get("/health") { call.respond(health) }
+        pairingController(instanceId, devices, pairing)
         authenticate {
             conversionController(conversions, applications)
             workspaceController(state, fileService)
