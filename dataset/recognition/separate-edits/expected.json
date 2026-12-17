@@ -1,0 +1,40 @@
+{
+  "origin": "desktop-agent",
+  "description": "Independent edits in two paragraphs separated by a pause.",
+  "declared": [
+    "STRIKE",
+    "UNDERLINE",
+    "PAUSE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "delete_range",
+              "targetId": "w4"
+            },
+            "strokeIds": [
+              "s1"
+            ]
+          },
+          {
+            "groupId": "g2",
+            "operation": {
+              "kind": "wrap_range",
+              "targetId": "w7"
+            },
+            "strokeIds": [
+              "s2"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Packing list\n\nBring socks.\n\nRemember ==sunscreen==.\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}

@@ -11,6 +11,7 @@ internal data class RecognitionCase(
     val source: String,
     val request: ConversionRequest,
     val answer: RecognitionAnswer,
+    val origin: String? = null,
 )
 
 /** Any [acceptable] recognition is correct; [mayAsk] accepts a choice. */

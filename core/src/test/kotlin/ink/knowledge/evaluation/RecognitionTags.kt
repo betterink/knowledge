@@ -4,6 +4,12 @@ package ink.knowledge.evaluation
 internal enum class RecognitionTag(
     val facet: String,
 ) {
+    CURSIVE("style"),
+    PRINT("style"),
+    MIXED("style"),
+    CRAMPED("style"),
+    SHAKY("style"),
+    RETRACED("style"),
     UNDERLINE("mark"),
     STRIKE("mark"),
     MIDLINE("mark"),
@@ -64,6 +70,7 @@ internal enum class RecognitionTag(
 internal fun RecognitionCase.tags(): List<String> =
     (
         declared.map { "${it.facet}:${it.name.lowercase()}" } +
+            listOfNotNull(origin?.let { "origin:$it" }) +
             expected().flatten().map { "operation:${it.operation}" } +
             "groups:${if (groups().size > 1) "several" else "one"}" +
             "intent:${if (answer.mayAsk) "may_ask" else "clear"}" +

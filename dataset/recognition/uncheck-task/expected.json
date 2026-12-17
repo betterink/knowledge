@@ -1,0 +1,29 @@
+{
+  "origin": "desktop-agent",
+  "description": "Cross out a completed checkbox to reopen it.",
+  "declared": [
+    "STRIKE"
+  ],
+  "answer": {
+    "acceptable": [
+      {
+        "edits": [
+          {
+            "groupId": "g1",
+            "operation": {
+              "kind": "toggle_task",
+              "targetId": "t1"
+            },
+            "strokeIds": [
+              "s1",
+              "s2"
+            ]
+          }
+        ],
+        "unresolvedStrokeIds": [],
+        "markdown": "Launch list\n\n- [ ] Confirm venue\n"
+      }
+    ],
+    "mayAsk": false
+  }
+}
