@@ -63,7 +63,7 @@ class RecognitionScoreTest {
             }
         val asked = run({ _, _ -> Recognition(listOf(RecognizedEdit(readings))) }, listOf(case))
         val one = run({ _, _ -> Recognition(listOf(RecognizedEdit(readings.take(1)))) }, listOf(case))
-        assertEquals(listOf(IntentVerdict.ASKED, IntentVerdict.CORRECT), (asked + one).map { it.score.verdict })
+        assertEquals(listOf(RecognitionVerdict.ASKED, RecognitionVerdict.CORRECT), (asked + one).map { it.score.verdict })
     }
 
     @Test
