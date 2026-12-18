@@ -65,10 +65,18 @@ constexpr auto source = R"qml(
                     if (notifications !== 6 || find(strokeId).sourceHash !== "s2")
                         return "invalid splices should dispatch nothing: " + JSON.stringify(splices)
                 }
+                if ("stale" in find(strokeId))
+                    return "ink that is not stale should report no reason"
                 ink.markLayoutSplit(groupId)
                 ink.markLayoutSplit(groupId)
-                if (notifications !== 7)
-                    return "marking a layout split should notify once"
+                if (notifications !== 7 || find(strokeId).stale !== "layoutSplit")
+                    return "marking a layout split should notify once and report the reason"
+                const localId = "9a3c1e57-2d4b-4c6f-8e1a-3b5d7f9a1c2e"
+                const localGroup = "4e6a8c0e-1f3b-4d5f-9a7c-2e4f6a8c0e1b"
+                ink.draw(Object.assign({}, capture, { id: localId }), localGroup, true)
+                ink.markLayoutSplit(localGroup)
+                if (notifications !== 8 || "stale" in find(localId))
+                    return "local-only ink should be drawn and never go stale"
                 return ""
             }
         }
