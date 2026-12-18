@@ -5,6 +5,29 @@
 #include <QtQuick/QQuickItem>
 #include <optional>
 
+// A UTF-16 source offset and the unit it belongs to.
+struct SourcePosition {
+    qsizetype offset;
+    Affinity affinity;
+};
+
+// UTF-16 source offsets [start, end).
+struct SourceSpan {
+    qsizetype start, end;
+};
+
+// One painted line, in label coordinates.
+struct PaintedLine {
+    qsizetype start; // Source offset where the line starts.
+    QRectF rect;     // Natural text extent over the line's height.
+};
+
+// A point's nearest line, and whether it is on text.
+struct LineHit {
+    PaintedLine line;
+    bool onText;
+};
+
 // Inlines in one QTextLayout that paints and hit-tests.
 class InlineLayout : public QQuickItem {
     Q_OBJECT
@@ -27,6 +50,16 @@ public:
     qreal bottomPadding() const { return m_bottomPadding.value_or(m_padding); }
     void setBottomPadding(qreal value);
     const QTextLayout &layout() const { return m_layout; }
+    // Source the label shows; none when it shows nothing.
+    std::optional<SourceSpan> span() const;
+    // Nearest line to point; none without span().
+    std::optional<LineHit> lineAt(QPointF point) const;
+    // Source position of the caret nearest point; none without span().
+    std::optional<SourcePosition> positionAt(QPointF point) const;
+    // Caret x and its line's top; none outside span().
+    std::optional<QPointF> caretPoint(SourcePosition position) const;
+    // Line showing the unit at offset; none outside span().
+    std::optional<PaintedLine> lineContaining(qsizetype offset) const;
     // Source offset nearest point, with the side of its glyph.
     Q_INVOKABLE QVariantMap sourceAt(QPointF point) const;
     // One rect per line of the source range [start, end).
@@ -49,8 +82,15 @@ protected:
 private:
     void rebuild();
     void relayout();
+    // Last legal caret position on line.
+    int caretEnd(const QTextLine &line) const;
     // Nearest legal caret to x, and x's side of it.
     std::pair<int, Affinity> caretAt(const QTextLine &line, qreal x) const;
+    // Line whose band holds y, else the nearest.
+    QTextLine lineNear(qreal y) const;
+    // Line with a caret at render; Before takes the earlier.
+    QTextLine lineShowing(int render, Affinity affinity) const;
+    PaintedLine painted(const QTextLine &line) const;
     QString hrefAt(QPointF point) const;
     QVariantList m_inlines;
     QFont m_font;
