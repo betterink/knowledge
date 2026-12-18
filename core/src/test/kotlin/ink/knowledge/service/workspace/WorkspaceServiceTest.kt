@@ -27,7 +27,7 @@ class WorkspaceServiceTest {
 
     private fun load(root: Path): Workspace {
         val fileService = FileService(VaultFactory.properties(root))
-        return WorkspaceService(fileService).load(fileService.index())
+        return WorkspaceService(fileService).load(fileService.scan().index)
     }
 
     private fun node(path: String): Node = flatten(workspace.root).single { it.path == path }

@@ -1,20 +1,39 @@
 package ink.knowledge.service.vault
 
+import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.models.workspace.node.Folder
 import ink.knowledge.models.workspace.node.Page
-import ink.knowledge.service.workspace.WorkspaceService
+import ink.knowledge.repository.vault.FileIdentityRepository
 import ink.knowledge.util.factory.VaultFactory
+import java.nio.file.CopyOption
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption.COPY_ATTRIBUTES
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.FileTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class VaultStateServiceTest {
     private val root = VaultFactory.create()
-    private val state = FileService(VaultFactory.properties(root)).let { VaultStateService(it, WorkspaceService(it)) }
+    private val database = Files.createTempDirectory("database")
+    private val state = VaultFactory.state(root, database)
+
+    private fun id(path: String) =
+        state.snapshot.value.identities
+            .getValue(path)
+            .id
+
+    private fun stored() = FileIdentityRepository(openDatabase(database)).load()
+
+    private fun move(
+        from: String,
+        to: String,
+        vararg options: CopyOption,
+    ) = Files.move(root.resolve(from), root.resolve(to), *options)
 
     @Test
     fun unchangedVaultPublishesNothing() {
@@ -77,6 +96,80 @@ class VaultStateServiceTest {
     fun excludedChangesPublishNothing() {
         write(".obsidian/workspace.json", "{}")
         assertNull(state.reconcile())
+    }
+
+    @Test
+    fun startupStoresADistinctIdForEveryFile() {
+        val identities = state.snapshot.value.identities
+        assertEquals(state.snapshot.value.index.files.keys, identities.keys)
+        assertEquals(
+            identities.size,
+            identities.values
+                .map { it.id }
+                .toSet()
+                .size,
+        )
+        assertEquals(identities, stored())
+    }
+
+    @Test
+    fun moveKeepsTheId() {
+        val id = id("A/Same.md")
+        move("A/Same.md", "B/Moved.md")
+        state.reconcile()
+        assertEquals(id, id("B/Moved.md"))
+    }
+
+    @Test
+    fun moveAndEditKeepsTheId() {
+        val id = id("A/Same.md")
+        move("A/Same.md", "Empty/Same.md")
+        write("Empty/Same.md", "edited")
+        state.reconcile()
+        assertEquals(id, id("Empty/Same.md"))
+    }
+
+    @Test
+    fun deleteAndRecreateKeepsTheId() {
+        val id = id("A/Same.md")
+        Files.delete(root.resolve("A/Same.md"))
+        write("A/Same.md", "recreated")
+        state.reconcile()
+        assertEquals(id, id("A/Same.md"))
+    }
+
+    @Test
+    fun moveAndEditWhileStoppedKeepsTheId() {
+        val id = id("A/Same.md")
+        move("A/Same.md", "Empty/Same.md")
+        write("Empty/Same.md", "edited while stopped")
+        val restarted = VaultFactory.state(root, database)
+        assertEquals(
+            id,
+            restarted.snapshot.value.identities
+                .getValue("Empty/Same.md")
+                .id,
+        )
+    }
+
+    @Test
+    fun deletedFileRowIsGone() {
+        val id = id("A/Same.md")
+        Files.delete(root.resolve("A/Same.md"))
+        state.reconcile()
+        assertFalse(stored().values.any { it.id == id })
+        assertEquals(state.snapshot.value.identities, stored())
+    }
+
+    @Test
+    fun replacedFileWithTheSameVersionStoresItsNewKey() {
+        val before = stored().getValue("A/Same.md")
+        Files.copy(root.resolve("A/Same.md"), root.resolve("A/Same.tmp"), COPY_ATTRIBUTES)
+        move("A/Same.tmp", "A/Same.md", REPLACE_EXISTING)
+        assertNull(state.reconcile())
+        val after = stored().getValue("A/Same.md")
+        assertEquals(before.id, after.id)
+        assertNotEquals(before.fileKey, after.fileKey)
     }
 
     private fun write(
