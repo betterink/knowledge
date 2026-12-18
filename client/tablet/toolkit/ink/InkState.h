@@ -22,13 +22,40 @@ using ResultId = Id<struct ResultTag>;
 using SubmissionId = Id<struct SubmissionTag>;
 using StrokeIds = std::set<StrokeId>;
 
+// A UTF-16 caret in the full source, plus displacement.
+struct TextAnchor {
+    // Which neighbouring character the caret belongs to.
+    enum class Affinity { Before, After };
+    qsizetype offset;
+    Affinity affinity;
+    qreal dx, dy;
+    friend bool operator==(const TextAnchor &a, const TextAnchor &b) {
+        return a.offset == b.offset && a.affinity == b.affinity && a.dx == b.dx && a.dy == b.dy;
+    }
+};
+// A painted line's start offset, plus displacement.
+struct MarginAnchor {
+    qsizetype lineOffset;
+    qreal dx, dy;
+    friend bool operator==(const MarginAnchor &a, const MarginAnchor &b) {
+        return a.lineOffset == b.lineOffset && a.dx == b.dx && a.dy == b.dy;
+    }
+};
+using Anchor = std::variant<TextAnchor, MarginAnchor>;
+
 struct InkStroke {
     StrokeId id;
     GroupId groupId;
+    // The source revision the ink was captured on.
     QString drawnOn;
     QJsonObject capture;
+    // anchors[i] places sample i when present.
+    std::vector<std::optional<Anchor>> anchors;
+    // The source revision the anchors refer to.
+    QString placedOn = drawnOn;
     friend bool operator==(const InkStroke &a, const InkStroke &b) {
-        return a.id == b.id && a.groupId == b.groupId && a.drawnOn == b.drawnOn && a.capture == b.capture;
+        return a.id == b.id && a.groupId == b.groupId && a.drawnOn == b.drawnOn && a.capture == b.capture
+               && a.anchors == b.anchors && a.placedOn == b.placedOn;
     }
 };
 
@@ -75,7 +102,8 @@ struct Unresolved {
     friend bool operator==(Unresolved, Unresolved) { return true; }
 };
 struct Stale {
-    QString reason;
+    enum class Reason { TextDeleted, TextRewritten, LayoutSplit, SourceReplaced };
+    Reason reason;
     friend bool operator==(const Stale &a, const Stale &b) { return a.reason == b.reason; }
 };
 struct LocalOnly {
@@ -168,6 +196,22 @@ struct Receipt {
     StrokeIds acknowledgedStrokeIds;
     bool sourceLoaded = true;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt>;
+// source[start, end) replaced by length UTF-16 units.
+struct Splice {
+    qsizetype start, end, length;
+};
+// Sorted, disjoint splices in from-source coordinates.
+struct Rebase {
+    QString from, to;
+    std::vector<Splice> splices;
+    // Proposals whose application these splices include.
+    std::set<ProposalId> applied;
+};
+struct MarkStale {
+    GroupId groupId;
+    Stale::Reason reason;
+};
+using InkAction =
+    std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt, Rebase, MarkStale>;
 
 InkState reduce(InkState ink, const InkAction &action);
