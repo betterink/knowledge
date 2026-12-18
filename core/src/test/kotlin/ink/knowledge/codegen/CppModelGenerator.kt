@@ -192,6 +192,7 @@ class CppModelGenerator(
     private fun StringBuilder.requestWriters() {
         val variants = requestTypes.values.filter { it.kind == PolymorphicKind.SEALED }.flatMap(::subtypes)
         requestTypes.keys.forEach { appendLine("QJsonValue write(const $it &);") }
+        appendLine("QJsonValue write(const QString &value) { return value; }")
         appendLine("template <typename T> QJsonValue write(const std::optional<T> &value) {")
         appendLine("    return value ? write(*value) : QJsonValue(QJsonValue::Null);")
         appendLine("}")

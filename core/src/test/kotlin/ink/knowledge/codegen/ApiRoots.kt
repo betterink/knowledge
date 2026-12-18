@@ -3,8 +3,12 @@ package ink.knowledge.codegen
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.base.ViewEntry
 import ink.knowledge.models.conversion.ApplicationReceipt
+import ink.knowledge.models.conversion.ConflictResolution
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.MergeConflict
+import ink.knowledge.models.conversion.SourceRequest
+import ink.knowledge.models.conversion.SourceResponse
 import ink.knowledge.models.device.CreatePairingRequest
 import ink.knowledge.models.device.PairResponse
 import ink.knowledge.models.device.PairingReceipt
@@ -16,7 +20,13 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 
 val requestRoots: List<KSerializer<*>> =
-    listOf(ConversionRequest.serializer(), CreatePairingRequest.serializer(), RedeemPairingCode.serializer())
+    listOf(
+        ConversionRequest.serializer(),
+        SourceRequest.serializer(),
+        ConflictResolution.serializer(),
+        CreatePairingRequest.serializer(),
+        RedeemPairingCode.serializer(),
+    )
 
 val clientRoots: List<KSerializer<*>> =
     listOf(
@@ -25,6 +35,8 @@ val clientRoots: List<KSerializer<*>> =
         Workspace.serializer(),
         ConversionJob.serializer(),
         ApplicationReceipt.serializer(),
+        SourceResponse.serializer(),
+        MergeConflict.serializer(),
         VaultIndex.serializer(),
         VaultChange.serializer(),
         Dataview.serializer(),
