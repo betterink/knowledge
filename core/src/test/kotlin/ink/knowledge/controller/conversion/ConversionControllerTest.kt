@@ -15,6 +15,26 @@ import kotlin.test.assertEquals
 
 class ConversionControllerTest {
     @Test
+    fun snapshotRequiresAnAllowedMarkdownNote() =
+        AppFactory.testApp {
+            suspend fun fetch(path: String) =
+                client.post("/v1/conversions/source") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"notePath":"$path","fromSourceHashes":["old","old"]}""")
+                }
+            assertEquals(HttpStatusCode.BadRequest, fetch(".obsidian/Hidden.md").status)
+            assertEquals(HttpStatusCode.BadRequest, fetch("Notes.base").status)
+            assertEquals(HttpStatusCode.NotFound, fetch("missing.md").status)
+            val response = fetch("A/Same.md")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(
+                """{"source":"a","sourceHash":"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",""" +
+                    """"transformations":[],"unavailableHashes":["old"],"openConflictIds":[]}""",
+                response.bodyAsText(),
+            )
+        }
+
+    @Test
     fun malformedRequestIsBadRequest() =
         AppFactory.testApp {
             listOf("{", """{"requestId":"r1"}""").forEach { body ->

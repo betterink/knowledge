@@ -93,6 +93,7 @@ class ConversionRepository(
             outcomes: List<GroupOutcome>,
             source: String,
         ): StoredJob {
+            retainSource(request.notePath, request.baseSourceHash, source)
             ConversionJobs.insert {
                 it[ConversionJobs.jobId] = jobId
                 it[requestId] = request.requestId

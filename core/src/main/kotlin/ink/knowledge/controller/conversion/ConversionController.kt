@@ -1,6 +1,7 @@
 package ink.knowledge.controller.conversion
 
 import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.SourceRequest
 import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import io.ktor.http.HttpHeaders
@@ -26,6 +27,12 @@ fun Route.conversionController(
             val job = withContext(Dispatchers.IO) { service.submit(request) }
             call.response.header(HttpHeaders.Location, "$path/${job.jobId}")
             call.respond(HttpStatusCode.Accepted, job)
+        }
+
+        post("/source") {
+            val request = call.receive<SourceRequest>()
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(withContext(Dispatchers.IO) { service.source(request) })
         }
 
         get("/{jobId}") {
