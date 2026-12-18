@@ -1,7 +1,6 @@
 #include "InkGeometry.h"
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace {
 
@@ -51,19 +50,6 @@ bool insidePolygon(QPointF point, const QList<QPointF> &polygon) {
     return inside;
 }
 
-std::optional<Anchor> anchor(QPointF point, const QList<Block> &blocks) {
-    std::optional<Anchor> closest;
-    qreal distance = std::numeric_limits<qreal>::infinity();
-    for (const Block &block : blocks) {
-        const qreal gap = std::max({block.rect.top() - point.y(), point.y() - block.rect.bottom(), 0.0});
-        if (gap < distance) {
-            closest = Anchor{block.id, point - block.rect.topLeft()};
-            distance = gap;
-        }
-    }
-    return closest;
-}
-
 bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius) {
     const qreal radiusSquared = radius * radius;
     for (qsizetype i = 0; i < eraser.size(); ++i) {
@@ -82,26 +68,8 @@ bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius
     return false;
 }
 
-QList<QList<InkPoint>> strokePaths(const Stroke &stroke, const QHash<QString, QRectF> &bounds) {
-    QList<QList<InkPoint>> paths;
-    bool open = false;
-    for (qsizetype i = 0; i < stroke.points.size(); ++i) {
-        const std::optional<Anchor> anchor = stroke.anchors.value(i);
-        const auto rect = anchor ? bounds.find(anchor->id) : bounds.end();
-        if (anchor && rect == bounds.end()) {
-            open = false;
-            continue;
-        }
-        if (!open) paths.emplaceBack();
-        open = true;
-        const InkPoint &point = stroke.points[i];
-        paths.last().append(anchor ? InkPoint{rect->topLeft() + anchor->offset, point.pressure} : point);
-    }
-    return paths;
-}
-
-std::optional<::Anchor> anchorSample(QPointF point, const std::optional<::Anchor> &previous, const ProbeAt &probeAt,
-                                     const Place &place) {
+std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
+                                   const Place &place) {
     const std::optional<Probe> probe = probeAt(point);
     if (!probe) return std::nullopt;
     if (const auto *text = std::get_if<TextHit>(&*probe)) {

@@ -17,7 +17,8 @@ Item {
     property string captureId
     property var selection: []
     readonly property int tool: workarea.tool
-    readonly property string layout: [view.width, view.leftMargin, view.rightMargin, view.topMargin, Tokens.scale].join("/")
+    // True from pen-down to pen-up.
+    readonly property bool drawing: input.drawingActive
     readonly property var blocks: {
         const blocks = []
         for (const child of view.contentItem.children) {
@@ -30,16 +31,13 @@ Item {
         }
         return blocks
     }
-    readonly property var strokes: inkStore.strokes.filter(stroke => stroke.sourceHash === ink.sourceHash
-                                                          && stroke.layout === ink.layout)
+    readonly property var strokes: inkStore.strokes.filter(stroke => stroke.sourceHash === ink.sourceHash)
 
     function resetOverlay() {
         input.cancelCapture()
         ink.selection = []
     }
 
-    onBlocksChanged: input.cancelCapture()
-    onLayoutChanged: ink.resetOverlay()
     onSourceHashChanged: ink.resetOverlay()
     onToolChanged: ink.resetOverlay()
     onPathChanged: ink.resetOverlay()
@@ -58,18 +56,11 @@ Item {
                 id: ink.captureId,
                 path: ink.path,
                 sourceHash: ink.sourceHash,
-                layout: ink.layout,
                 points: canvas.samples(),
                 blocks: canvas.targets(false),
                 anchors: canvas.sampleAnchors()
-            }, Uuid.create())
+            }, Uuid.create(), canvas.touches("baseEmbed"))
         }
-    }
-
-    Connections {
-        target: ink.view
-        function onContentXChanged() { input.cancelCapture() }
-        function onContentYChanged() { input.cancelCapture() }
     }
 
     PageInkCanvas {
@@ -77,6 +68,7 @@ Item {
         anchors.fill: parent
         blocks: ink.blocks
         strokes: ink.strokes
+        content: ink.view.contentItem
         selection: ink.selection
         offset: Qt.point(ink.view.contentX, ink.view.contentY)
         source: ink.source
@@ -85,6 +77,7 @@ Item {
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
+        onLayoutSplit: groupId => ink.inkStore.markLayoutSplit(groupId)
     }
 
     PageStrokeSurface {

@@ -1,9 +1,29 @@
 #include "PageInkCanvas.h"
+#include "InkStore.h"
+#include "InlineLayout.h"
 #include <QtGui/QPainter>
 #include <algorithm>
-#include <iterator>
+#include <cmath>
 
 namespace {
+
+// Largest change in a placed segment that still joins it, in dp.
+constexpr qreal splitTolerance = 8;
+
+// A visible label and its origin in content coordinates.
+struct Label {
+    const InlineLayout *layout;
+    QPointF origin;
+    SourceSpan span;
+};
+
+// A laid-out block, its source start and its labels.
+struct Slot {
+    QRectF rect;
+    qsizetype start; // Set only without labels.
+    QList<Label> labels;
+};
+using Page = QList<Slot>;
 
 QPointF toPoint(const QVariantMap &map) { return {map.value("x").toDouble(), map.value("y").toDouble()}; }
 
@@ -15,25 +35,96 @@ QVariantMap fromRect(const QRectF &rect) {
     return {{"x", rect.x()}, {"y", rect.y()}, {"width", rect.width()}, {"height", rect.height()}};
 }
 
-geometry::Stroke toStroke(const QVariant &value) {
-    const QVariantMap map = value.toMap();
-    geometry::Stroke stroke{map.value("id").toString(), {}, {}};
-    for (const QVariant &point : map.value("points").toList())
-        stroke.points.append({toPoint(point.toMap()), point.toMap().value("pressure").toDouble()});
-    for (const QVariant &anchor : map.value("anchors").toList()) {
-        const QVariantMap at = anchor.toMap();
-        stroke.anchors.append(at.isEmpty() ? std::nullopt
-                                           : std::optional(geometry::Anchor{at.value("id").toString(), toPoint(at)}));
+// A recorded stroke's points with their anchors.
+QList<geometry::Sample> toSamples(const QVariantMap &stroke) {
+    const QVariantList points = stroke.value("points").toList(), anchors = stroke.value("anchors").toList();
+    QList<geometry::Sample> samples;
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const QVariantMap point = points[i].toMap();
+        samples.append({{toPoint(point), point.value("pressure").toDouble()},
+                        toAnchor(QJsonObject::fromVariantMap(anchors.value(i).toMap()))});
     }
-    return stroke;
+    return samples;
 }
 
-QList<QPointF> positions(const QList<geometry::InkPoint> &points) {
+QList<QPointF> positions(const QList<geometry::InkPoint> &path) {
     QList<QPointF> result;
-    result.reserve(points.size());
-    for (const geometry::InkPoint &point : points)
+    result.reserve(path.size());
+    for (const geometry::InkPoint &point : path)
         result.append(point.at);
     return result;
+}
+
+void addLabels(const QQuickItem *item, const QQuickItem *content, QList<Label> &labels) {
+    for (QQuickItem *child : item->childItems()) {
+        if (!child->isVisible()) continue;
+        const auto *label = qobject_cast<const InlineLayout *>(child);
+        if (const auto span = label ? label->span() : std::nullopt)
+            labels.append({label, label->mapToItem(content, QPointF()), *span});
+        addLabels(child, content, labels);
+    }
+}
+
+// The block slots content lays out now, with their labels.
+Page laidOut(const QQuickItem *content) {
+    Page page;
+    for (QQuickItem *child : content ? content->childItems() : QList<QQuickItem *>()) {
+        if (child->metaObject()->indexOfProperty("block") < 0 || child->height() <= 0) continue;
+        Slot slot{QRectF(child->position(), child->size()), 0, {}};
+        addLabels(child, content, slot.labels);
+        if (slot.labels.isEmpty()) slot.start = child->property("block").toMap().value("start").toLongLong();
+        page.append(slot);
+    }
+    return page;
+}
+
+qreal distance(const QRectF &rect, QPointF point) {
+    return std::hypot(std::max({rect.left() - point.x(), point.x() - rect.right(), 0.0}),
+                      std::max({rect.top() - point.y(), point.y() - rect.bottom(), 0.0}));
+}
+
+// In the vertically nearest slot: text, its nearest line, or the slot itself.
+std::optional<geometry::Probe> probe(const Page &page, QPointF point) {
+    const auto gap = [point](const Slot &slot) {
+        return std::max({slot.rect.top() - point.y(), point.y() - slot.rect.bottom(), 0.0});
+    };
+    const auto slot =
+        std::min_element(page.begin(), page.end(), [&](const Slot &a, const Slot &b) { return gap(a) < gap(b); });
+    if (slot == page.end()) return std::nullopt;
+    if (slot->labels.isEmpty()) return geometry::MarginHit{slot->start, slot->rect.topLeft()};
+    const auto apart = [point](const Label &label) { return distance({label.origin, label.layout->size()}, point); };
+    const Label &label = *std::min_element(slot->labels.begin(), slot->labels.end(),
+                                           [&](const Label &a, const Label &b) { return apart(a) < apart(b); });
+    const QPointF local = point - label.origin;
+    const LineHit hit = *label.layout->lineAt(local);
+    if (!hit.onText) return geometry::MarginHit{hit.line.start, label.origin + hit.line.rect.topLeft()};
+    const SourcePosition at = *label.layout->positionAt(local);
+    const auto affinity = at.affinity == Affinity::Before ? TextAnchor::Affinity::Before : TextAnchor::Affinity::After;
+    return geometry::TextHit{at.offset, affinity, label.origin + *label.layout->caretPoint(at)};
+}
+
+// A text anchor's caret, else its line's or slot's top-left.
+std::optional<QPointF> place(const Page &page, const Anchor &anchor) {
+    const auto *text = std::get_if<TextAnchor>(&anchor);
+    const qsizetype offset = text ? text->offset : std::get<MarginAnchor>(anchor).lineOffset;
+    for (const Slot &slot : page) {
+        if (!text && slot.labels.isEmpty() && slot.start == offset) return slot.rect.topLeft();
+        for (const Label &label : slot.labels) {
+            if (offset < label.span.start || offset > label.span.end) continue;
+            if (!text) return label.origin + label.layout->lineContaining(offset)->rect.topLeft();
+            const auto affinity = text->affinity == TextAnchor::Affinity::Before ? Affinity::Before : Affinity::After;
+            return label.origin + *label.layout->caretPoint({offset, affinity});
+        }
+    }
+    return std::nullopt;
+}
+
+geometry::Place placeIn(const Page &page) {
+    return [&page](const Anchor &anchor) { return place(page, anchor); };
+}
+
+geometry::PlacedStroke placed(const QList<geometry::Sample> &samples, const Page &page, qreal unit) {
+    return geometry::placeStroke(samples, placeIn(page), splitTolerance * unit);
 }
 
 // One segment per sample, as wide as its pressure; a lone press draws a dot.
@@ -52,20 +143,18 @@ void drawPath(QPainter *painter, const QList<geometry::InkPoint> &points, const 
 
 PageInkCanvas::PageInkCanvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
-    connect(this, &PageInkCanvas::changed, this, [this] { update(); });
-    connect(this, &PageInkCanvas::samplesChanged, this, [this] { update(); });
+    connect(this, &PageInkCanvas::changed, this, &QQuickItem::polish);
+    connect(this, &PageInkCanvas::samplesChanged, this, &QQuickItem::polish);
 }
 
 void PageInkCanvas::setBlocks(const QVariantList &blocks) {
     m_blockValues = blocks;
     m_blocks.clear();
-    m_anchorBlocks.clear();
     m_bounds.clear();
     for (const QVariant &value : blocks) {
         const QVariantMap map = value.toMap();
         const geometry::Block block{map.value("id").toString(), toRect(map)};
         m_blocks.append({block, map.value("kind").toString(), map.value("start").toInt(), map.value("end").toInt()});
-        m_anchorBlocks.append(block);
         m_bounds.insert(block.id, block.rect);
     }
     emit changed();
@@ -74,12 +163,24 @@ void PageInkCanvas::setBlocks(const QVariantList &blocks) {
 void PageInkCanvas::setStrokes(const QVariantList &strokes) {
     m_strokeValues = strokes;
     m_strokes.clear();
-    std::transform(strokes.begin(), strokes.end(), std::back_inserter(m_strokes), toStroke);
+    for (const QVariant &value : strokes) {
+        const QVariantMap map = value.toMap();
+        m_strokes.append({map.value("id").toString(), map.value("groupId").toString(), toSamples(map)});
+    }
+    emit changed();
+}
+
+void PageInkCanvas::setContent(QQuickItem *content) {
+    if (m_content == content) return;
+    m_content = content;
     emit changed();
 }
 
 void PageInkCanvas::addSample(QPointF point, qreal pressure, qreal elapsedMs) {
-    m_samples.append({point, pressure});
+    const Page page = laidOut(m_content);
+    const std::optional<Anchor> previous = m_samples.isEmpty() ? std::nullopt : m_samples.last().anchor;
+    const geometry::ProbeAt probeAt = [&page](QPointF at) { return probe(page, at); };
+    m_samples.append({{point, pressure}, geometry::anchorSample(point, previous, probeAt, placeIn(page))});
     m_elapsed.append(elapsedMs);
     emit samplesChanged();
 }
@@ -91,14 +192,19 @@ void PageInkCanvas::clearSamples() {
     emit samplesChanged();
 }
 
-QList<QPointF> PageInkCanvas::samplePoints() const { return positions(m_samples); }
+QList<QPointF> PageInkCanvas::samplePoints() const {
+    QList<QPointF> points;
+    for (const QList<geometry::InkPoint> &path : placed(m_samples, laidOut(m_content), m_unit).paths)
+        points += positions(path);
+    return points;
+}
 
 QVariantList PageInkCanvas::samples() const {
     QVariantList result;
     for (qsizetype i = 0; i < m_samples.size(); ++i)
-        result.append(QVariantMap{{"x", m_samples[i].at.x()},
-                                  {"y", m_samples[i].at.y()},
-                                  {"pressure", m_samples[i].pressure},
+        result.append(QVariantMap{{"x", m_samples[i].point.at.x()},
+                                  {"y", m_samples[i].point.at.y()},
+                                  {"pressure", m_samples[i].point.pressure},
                                   {"elapsedMs", m_elapsed[i]}});
     return result;
 }
@@ -133,9 +239,10 @@ QVariantList PageInkCanvas::targets(bool selecting) const {
 
 QStringList PageInkCanvas::erased(qreal radius) const {
     const QList<QPointF> eraser = samplePoints();
+    const Page page = laidOut(m_content);
     QStringList ids;
-    for (const geometry::Stroke &stroke : m_strokes) {
-        const auto paths = geometry::strokePaths(stroke, m_bounds);
+    for (const PageStroke &stroke : m_strokes) {
+        const auto paths = placed(stroke.samples, page, m_unit).paths;
         if (std::any_of(paths.begin(), paths.end(), [&](const QList<geometry::InkPoint> &path) {
                 return geometry::hits(eraser, positions(path), radius);
             }))
@@ -146,13 +253,32 @@ QStringList PageInkCanvas::erased(qreal radius) const {
 
 QVariantList PageInkCanvas::sampleAnchors() const {
     QVariantList result;
-    for (const geometry::InkPoint &sample : m_samples) {
-        const auto found = geometry::anchor(sample.at, m_anchorBlocks);
-        result.append(found
-                          ? QVariant(QVariantMap{{"id", found->id}, {"x", found->offset.x()}, {"y", found->offset.y()}})
-                          : QVariant::fromValue(nullptr));
-    }
+    for (const geometry::Sample &sample : m_samples)
+        result.append(sample.anchor ? QVariant(toJson(*sample.anchor).toVariantMap()) : QVariant::fromValue(nullptr));
     return result;
+}
+
+bool PageInkCanvas::touches(const QString &kind) const {
+    const QList<QPointF> points = samplePoints();
+    return std::any_of(m_blocks.begin(), m_blocks.end(), [&](const PageBlock &each) {
+        return each.kind == kind
+               && std::any_of(points.begin(), points.end(), [&](QPointF p) { return each.block.rect.contains(p); });
+    });
+}
+
+void PageInkCanvas::updatePolish() {
+    const Page page = laidOut(m_content);
+    QStringList split;
+    m_paths.clear();
+    for (const PageStroke &stroke : m_strokes) {
+        const geometry::PlacedStroke placement = placed(stroke.samples, page, m_unit);
+        m_paths.append(placement.paths);
+        if (placement.split) split.append(stroke.groupId);
+    }
+    m_samplePaths = placed(m_samples, page, m_unit).paths;
+    update();
+    for (const QString &groupId : split)
+        emit layoutSplit(groupId);
 }
 
 void PageInkCanvas::paint(QPainter *painter) {
@@ -164,8 +290,9 @@ void PageInkCanvas::paint(QPainter *painter) {
         const auto rect = m_bounds.constFind(target.toMap().value("id").toString());
         if (rect != m_bounds.constEnd()) painter->fillRect(*rect, highlight);
     }
-    for (const geometry::Stroke &stroke : m_strokes)
-        for (const auto &path : geometry::strokePaths(stroke, m_bounds))
-            drawPath(painter, path, m_inkColor, m_unit, false);
-    if (m_showSamples) drawPath(painter, m_samples, m_selecting ? m_lassoColor : m_inkColor, m_unit, m_selecting);
+    for (const auto &path : m_paths)
+        drawPath(painter, path, m_inkColor, m_unit, false);
+    if (!m_showSamples) return;
+    for (const auto &path : m_samplePaths)
+        drawPath(painter, path, m_selecting ? m_lassoColor : m_inkColor, m_unit, m_selecting);
 }
