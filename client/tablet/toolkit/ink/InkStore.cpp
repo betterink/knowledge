@@ -1,8 +1,5 @@
 #include "InkStore.h"
 
-namespace {
-
-// Legacy block anchors and nulls parse as unanchored.
 std::optional<Anchor> toAnchor(const QJsonObject &json) {
     const qreal dx = json["dx"].toDouble(), dy = json["dy"].toDouble();
     const auto affinity =
@@ -22,6 +19,8 @@ QJsonObject toJson(const Anchor &anchor) {
     const auto &margin = std::get<MarginAnchor>(anchor);
     return {{"kind", "margin"}, {"lineOffset", qint64(margin.lineOffset)}, {"dx", margin.dx}, {"dy", margin.dy}};
 }
+
+namespace {
 
 QString toName(Stale::Reason reason) {
     switch (reason) {
