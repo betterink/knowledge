@@ -15,7 +15,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
 | `client/tablet/deploy/` | SDK container, SDK candidate and on-device launcher |
-| `client/evaluation/` | Next.js client for inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
+| `client/workspace/` | Next.js workspace client for inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
 | `core/` | Kotlin + Ktor backend (Gradle) |
 | `docs/adr/` | Architecture decision records |
 | `tools/` | Host-side build, test and deploy scripts |
@@ -26,7 +26,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 2. Docker Desktop (tablet build).
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
-5. Node 20 or later and pnpm (evaluation client).
+5. Node 20 or later and pnpm (workspace client).
 
 ## Tablet
 
@@ -54,7 +54,7 @@ Run `just evaluate-recognition` to replay the directories in `dataset/recognitio
 3. Write a JSON array of strokes for each group. Each stroke contains at least two points in `[x, y, elapsedMs, pressure]` order. Use one clock starting at zero across groups, integer milliseconds and pressure between zero and one. For example, `[[[40,93,0,0.2],[63,94,65,0.3],[92,92,130,0]]]` draws one stroke.
 4. Run `just capture-recognition <directory> <paths.json> [more-paths.json ...]`. Each file becomes a group in order. Review `preview.png` and the IDs in `request.json`.
 5. Write `expected.json` independently. See [a replacement](dataset/recognition/joined-month/expected.json) and [an ambiguous edit](dataset/recognition/halfway-line/expected.json). Account for every stroke in each reading. Include the complete resulting Markdown with its final newline when present.
-6. Copy only `note.txt`, `request.json`, `preview.png` and `expected.json` into `dataset/recognition/<case-name>/`. Run `just backend-check` to verify every reading. Run `just evaluate-recognition` and open `just evaluation` to inspect the trace.
+6. Copy only `note.txt`, `request.json`, `preview.png` and `expected.json` into `dataset/recognition/<case-name>/`. Run `just backend-check` to verify every reading. Run `just evaluate-recognition` and open `just workspace` to inspect the trace.
 
 ## Backend
 
