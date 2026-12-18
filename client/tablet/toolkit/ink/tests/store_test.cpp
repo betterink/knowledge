@@ -7,11 +7,9 @@
 
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 
-int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
-    QQmlEngine engine;
-    QQmlComponent component(&engine);
-    component.setData(R"qml(
+namespace {
+
+constexpr auto source = R"qml(
         import QtQml
         import Ink.Strokes
 
@@ -21,6 +19,9 @@ int main(int argc, char **argv) {
             readonly property string strokeId: "0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69"
             readonly property string groupId: "7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6"
             readonly property var capture: ({ id: strokeId, sourceHash: "s1", points: [{ x: 1, y: 2, pressure: 0.5 }] })
+            readonly property var legacy: [{ id: "block-1", x: 3, y: 4 }, null]
+            readonly property var typed: [{ affinity: "before", dx: 1.5, dy: -2, kind: "text", offset: 4 },
+                                          { dx: -30, dy: 6, kind: "margin", lineOffset: 0 }, null]
             property InkStore ink: InkStore {
                 onChanged: test.notifications++
             }
@@ -42,11 +43,44 @@ int main(int argc, char **argv) {
                 ink.erase([strokeId])
                 if (ink.strokes.length !== 0 || notifications !== 3)
                     return "erasing should remove the stroke and notify once"
+                const legacyId = "5c2a9e41-7b3d-4f60-8e1a-2d4c6b8f0a13"
+                const find = id => ink.strokes.find(stroke => stroke.id === id)
+                ink.draw(Object.assign({}, capture, { anchors: typed }), groupId)
+                ink.draw(Object.assign({}, capture, { id: legacyId, anchors: legacy }), groupId)
+                if (JSON.stringify(find(strokeId).anchors) !== JSON.stringify(typed)
+                        || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
+                    return "typed and legacy anchors should round-trip unchanged"
+                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }], [])
+                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }], [])
+                const moved = find(strokeId)
+                if (notifications !== 6 || moved.sourceHash !== "s2" || moved.drawnOn !== "s1"
+                        || moved.anchors[0].offset !== 7 || moved.anchors[1].lineOffset !== 3
+                        || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
+                    return "rebasing should place typed anchors on the new source once and keep legacy anchors"
+                for (const splices of [[{ start: -1, end: 0, length: 0 }], [{ start: 2, end: 1, length: 0 }],
+                                       [{ start: 0, end: 0, length: -1 }],
+                                       [{ start: 0, end: 4, length: 0 }, { start: 2, end: 5, length: 0 }],
+                                       [{ start: 5, end: 5, length: 1 }, { start: 0, end: 0, length: 1 }]]) {
+                    ink.rebase("s2", "s3", splices, [])
+                    if (notifications !== 6 || find(strokeId).sourceHash !== "s2")
+                        return "invalid splices should dispatch nothing: " + JSON.stringify(splices)
+                }
+                ink.markLayoutSplit(groupId)
+                ink.markLayoutSplit(groupId)
+                if (notifications !== 7)
+                    return "marking a layout split should notify once"
                 return ""
             }
         }
-    )qml",
-                      QUrl(QStringLiteral("qrc:/InkStoreTest.qml")));
+    )qml";
+
+} // namespace
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(source, QUrl(QStringLiteral("qrc:/InkStoreTest.qml")));
     const std::unique_ptr<QObject> root(component.create());
     if (!root) {
         qCritical().noquote() << component.errorString();

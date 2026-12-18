@@ -8,9 +8,11 @@ const StrokeId A = id<StrokeId>("a"), B = id<StrokeId>("b"), C = id<StrokeId>("c
 const SubmissionId S = id<SubmissionId>("s");
 const ResultId R = id<ResultId>("r");
 const ProposalId P = id<ProposalId>("p");
+using Slots = std::vector<std::optional<Anchor>>;
 
-static Draw draw(const char *name, GroupId group = G, const QString &source = "s1", bool localOnly = false) {
-    return {{id<StrokeId>(name), group, source, {}}, localOnly};
+static Draw draw(const char *name, GroupId group = G, const QString &source = "s1", bool localOnly = false,
+                 const Slots &anchors = {}) {
+    return {{id<StrokeId>(name), group, source, {}, anchors}, localOnly};
 }
 
 // Reduces and checks that repeating the action changes nothing.
@@ -28,8 +30,8 @@ template <class Phase> static bool in(const InkState &ink, GroupId group = G) {
 static int revision(const InkState &ink) { return ink.groups.at(G).revision; }
 
 // Strokes a and b in group G, sent at revision 2.
-static InkState sentAB() {
-    InkState ink = apply(apply({}, draw("a")), draw("b"));
+static InkState sentAB(const Slots &anchors = {}) {
+    InkState ink = apply(apply({}, draw("a", G, "s1", false, anchors)), draw("b", G, "s1", false, anchors));
     ink = apply(ink, Queue{G, 2, S});
     check(in<Queued>(ink) && ink.outbox.size() == 1, "queueing adds one submission");
     ink = apply(ink, MarkSent{S});
@@ -38,8 +40,8 @@ static InkState sentAB() {
 }
 
 // Group G proposed over a and b, then confirmed.
-static InkState committingAB() {
-    return apply(apply(sentAB(), DeliverResult{G, 2, R, Proposed{P, {A, B}}, {}, {}}), Confirm{G, 2, P});
+static InkState committingAB(const Slots &anchors = {}) {
+    return apply(apply(sentAB(anchors), DeliverResult{G, 2, R, Proposed{P, {A, B}}, {}, {}}), Confirm{G, 2, P});
 }
 
 static void drawing() {
@@ -108,13 +110,154 @@ static void localOnly() {
     check(in<LocalOnly>(ink) && reduce(ink, Queue{G, 2, S}) == ink, "base-cell ink is LocalOnly and never queued");
 }
 
+namespace {
+
+constexpr auto Before = TextAnchor::Affinity::Before, After = TextAnchor::Affinity::After;
+const std::vector<Splice> replacement{{3, 7, 1}};
+
+std::optional<Anchor> text(qsizetype offset, TextAnchor::Affinity affinity = After) {
+    return TextAnchor{offset, affinity, 1, 2};
+}
+
+std::optional<Anchor> margin(qsizetype lineOffset) { return MarginAnchor{lineOffset, -3, 4}; }
+
+const Phase deleted{Stale{Stale::Reason::TextDeleted}}, rewritten{Stale{Stale::Reason::TextRewritten}};
+
+// Group G holding stroke a, rebased from s1 to s2.
+InkState rebaseA(const Slots &anchors, const std::vector<Splice> &splices = replacement) {
+    return apply(apply({}, draw("a", G, "s1", false, anchors)), Rebase{"s1", "s2", splices});
+}
+
+Slots rebased(const Slots &anchors, const std::vector<Splice> &splices = replacement) {
+    return rebaseA(anchors, splices).strokes.at(A).anchors;
+}
+
+void rebasing() {
+    check(rebased({text(2)}) == Slots{text(2)}, "an offset before a splice is unchanged");
+    check(rebased({text(9)}) == Slots{text(6)}, "an offset after a splice shifts by its change in length");
+    check(rebased({margin(9)}) == Slots{margin(6)}, "margin anchors rebase like text anchors");
+    check(rebased({text(3, Before), text(7, After)}) == Slots{text(3, Before), text(4, After)},
+          "a replacement's outer edges stay with the text outside it");
+    check(rebased({text(5, Before), text(5, After), margin(5)}, {{5, 5, 2}})
+              == Slots{text(5, Before), text(7, After), margin(7)},
+          "an insertion at an anchor keeps Before in place and moves After and margins past it");
+    check(rebased({text(4), text(9)}, {{0, 0, 2}, {5, 6, 0}}) == Slots{text(6), text(10)},
+          "every splice uses original-source offsets");
+    check(rebased({text(5, Before), text(5)}, {{5, 5, 2}, {5, 5, 3}}) == Slots{text(5, Before), text(10)},
+          "inserts at one offset add their lengths");
+    check(rebased({std::nullopt, text(9)}) == Slots{std::nullopt, text(6)}, "unanchored slots survive a rebase");
+
+    const InkState word = rebaseA({text(5), text(6, Before)}, {{5, 6, 0}});
+    check(word.strokes.at(A).anchors == Slots{text(5), text(5, Before)} && word.groups.at(G).phase == deleted,
+          "deleting a one-character word loses both its edge anchors");
+    check(rebaseA({text(3), text(7, Before)}).groups.at(G).phase == rewritten,
+          "a replacement's inner edges sit on rewritten text");
+    check(rebaseA({text(1), text(5)}, {{0, 2, 0}, {4, 6, 1}}).groups.at(G).phase == rewritten,
+          "a group losing deleted and rewritten text is TextRewritten");
+
+    const InkState queued = apply(apply({}, draw("a", G, "s1", false, {text(20)})), Queue{G, 1, S});
+    const InkState distant = apply(queued, Rebase{"s1", "s2", {{2, 4, 0}, {50, 60, 5}}});
+    check(distant.strokes.at(A).anchors == Slots{text(18)} && distant.groups == queued.groups
+              && distant.outbox == queued.outbox,
+          "ink between two distant edits keeps its phase and moves by the first edit only");
+
+    const GroupId other = id<GroupId>("other"), base = id<GroupId>("base");
+    InkState ink =
+        apply(apply({}, draw("a", G, "s1", false, {text(2), text(5)})), draw("b", other, "s0", false, {text(5)}));
+    ink = apply(apply(ink, draw("e", base, "s1", true, {text(5)})), Queue{G, 1, S});
+    check(reduce(ink, Rebase{"unknown", "s2", replacement}) == ink, "a rebase from an unknown source is a no-op");
+    check(reduce(ink, Rebase{"s1", "s1", replacement}) == ink, "a rebase onto its own source is a no-op");
+    const InkState next = apply(ink, Rebase{"s1", "s2", replacement});
+    check(next.strokes.at(A).placedOn == "s2" && next.strokes.at(A).anchors == Slots{text(2), text(3)},
+          "a rebased stroke names the new source and a removed anchor moves to the splice start");
+    check(next.groups.at(G).phase == rewritten && next.outbox.empty(),
+          "an anchor inside rewritten text stales its queued group and leaves the outbox");
+    check(next.strokes.at(B) == ink.strokes.at(B) && in<Drafting>(next, other),
+          "ink drawn on another source is untouched");
+    check(in<LocalOnly>(next, base), "removing LocalOnly ink's text keeps it LocalOnly");
+}
+
+// Ink on s1 and on s2 carried to s3.
+void revisions() {
+    const GroupId other = id<GroupId>("other");
+    const InkState ink =
+        apply(apply({}, draw("a", G, "s1", false, {text(20)})), draw("b", other, "s2", false, {text(20)}));
+    const Rebase ab{"s1", "s2", {{0, 0, 3}}}, bc{"s2", "s3", {{0, 5, 0}}}, ac{"s1", "s3", {{0, 2, 0}}};
+    const InkState chained = apply(apply(ink, ab), bc);
+    check(chained.strokes.at(A).anchors == Slots{text(18)} && chained.strokes.at(B).anchors == Slots{text(15)},
+          "A to B then B to C carries ink on A and on B to C");
+    check(chained.strokes.at(A).drawnOn == "s1" && chained.strokes.at(A).placedOn == "s3",
+          "two rebases keep the revision the ink was drawn on");
+    check(reduce(chained, ab) == chained, "a duplicate transformation is a no-op");
+    check(apply(ink, bc).strokes.at(A) == ink.strokes.at(A), "a transformation from another revision skips ink");
+    check(apply(apply(ink, ac), bc) == chained && apply(apply(ink, bc), ac) == chained,
+          "A to C and B to C reach C in either order");
+}
+
+// Group G committing proposal P while other ink stays queued.
+void applications() {
+    const GroupId other = id<GroupId>("other");
+    const StrokeId D = id<StrokeId>("d");
+    InkState ink = apply(committingAB({text(10)}), draw("d", other, "s1", false, {text(30)}));
+    ink = apply(ink, Queue{other, 1, id<SubmissionId>("other")});
+    const std::vector<Splice> edit{{8, 14, 3}};
+    const Rebase applied{"s1", "s2", edit, {P}};
+
+    const InkState rebasedFirst = apply(ink, applied);
+    check(in<Committing>(rebasedFirst) && in<Queued>(rebasedFirst, other),
+          "a rebase naming the applied proposal stales neither its strokes nor other ink");
+    const InkState receiptFirst = apply(ink, Receipt{P, {A, B}});
+    const InkState done = apply(rebasedFirst, Receipt{P, {A, B}});
+    check(in<Queued>(receiptFirst, other) && done == apply(receiptFirst, applied) && done.strokes.size() == 1
+              && done.strokes.at(D).anchors == Slots{text(27)} && in<Queued>(done, other),
+          "a receipt and its rebase reach one state in either order");
+
+    const InkState partial = apply(rebasedFirst, Receipt{P, {A}});
+    check(partial == apply(apply(ink, Receipt{P, {A}}), applied) && in<Drafting>(partial) && partial.strokes.count(B),
+          "a partial receipt keeps the unretired stroke in either order");
+    check(reduce(partial, Receipt{P, {A, B}}) == partial, "a repeated receipt retires nothing more");
+    const GroupId later = id<GroupId>("later");
+    const InkState unloaded = apply(apply(rebasedFirst, draw("f", later)), Receipt{P, {A, B}, false});
+    check(in<Stale>(unloaded, other) && in<Drafting>(unloaded, later), "an unloaded source stales ink placed on it");
+
+    check(apply(ink, Rebase{"s1", "s2", edit}).groups.at(G).phase == rewritten,
+          "an external edit to the same text stales a committing group");
+    check(apply(ink, Rebase{"s1", "s2", edit, {id<ProposalId>("unknown")}}).groups.at(G).phase == rewritten,
+          "an applied proposal with no confirmation is ignored");
+    const InkState some =
+        apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A}}, {}, {}}), Confirm{G, 2, P});
+    check(apply(some, applied).groups.at(G).phase == rewritten,
+          "a stroke the confirmation does not cover still stales its group");
+    const InkState proposed = apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A, B}}, {}, {}});
+    check(apply(proposed, Rebase{"s1", "s2", {{8, 14, 0}}}).groups.at(G).phase == deleted,
+          "an external deletion stales a pending proposal");
+}
+
+void markingStale() {
+    const Stale::Reason split = Stale::Reason::LayoutSplit;
+    const InkState ink = apply(apply({}, draw("a")), Queue{G, 1, S});
+    const InkState marked = apply(ink, MarkStale{G, split});
+    check(marked.groups.at(G).phase == Phase(Stale{split}) && marked.outbox.empty(),
+          "marking a queued group Stale records the reason and leaves the outbox");
+    check(reduce(ink, MarkStale{id<GroupId>("unknown"), split}) == ink, "marking an unknown group Stale is a no-op");
+    const InkState local = apply({}, draw("a", G, "s1", true));
+    check(reduce(local, MarkStale{G, split}) == local, "marking LocalOnly ink Stale keeps it LocalOnly");
+}
+
+} // namespace
+
 int main() {
     drawing();
     erasing();
     results();
     receipts();
     localOnly();
+    rebasing();
+    revisions();
+    applications();
+    markingStale();
     if (failures) return 1;
-    qInfo() << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, local-only ink";
+    qInfo() << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, local-only ink,"
+            << "rebases, revisions, applications, stale marks";
     return 0;
 }
