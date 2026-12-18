@@ -23,6 +23,16 @@ QJsonObject toJson(const Anchor &anchor) {
     return {{"kind", "margin"}, {"lineOffset", qint64(margin.lineOffset)}, {"dx", margin.dx}, {"dy", margin.dy}};
 }
 
+QString toName(Stale::Reason reason) {
+    switch (reason) {
+    case Stale::Reason::TextDeleted: return "textDeleted";
+    case Stale::Reason::TextRewritten: return "textRewritten";
+    case Stale::Reason::LayoutSplit: return "layoutSplit";
+    case Stale::Reason::SourceReplaced: return "sourceReplaced";
+    }
+    Q_UNREACHABLE_RETURN(QString());
+}
+
 } // namespace
 
 QVariantList InkStore::strokes() const {
@@ -37,17 +47,20 @@ QVariantList InkStore::strokes() const {
         for (size_t i = 0; i < stroke.anchors.size(); ++i)
             if (stroke.anchors[i]) anchors[qsizetype(i)] = toJson(*stroke.anchors[i]);
         if (!stroke.anchors.empty()) capture["anchors"] = anchors;
+        if (const auto *stale = std::get_if<Stale>(&m_ink.groups.at(stroke.groupId).phase))
+            capture["stale"] = toName(stale->reason);
         strokes << capture.toVariantMap();
     }
     return strokes;
 }
 
-void InkStore::draw(const QJsonObject &capture, const QString &groupId) {
+void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool localOnly) {
     const StrokeId id{QUuid::fromString(capture["id"].toString())};
     std::vector<std::optional<Anchor>> anchors;
     for (const QJsonValue &anchor : capture["anchors"].toArray())
         anchors.push_back(toAnchor(anchor.toObject()));
-    dispatch(Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors}});
+    dispatch(
+        Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors}, localOnly});
 }
 
 void InkStore::erase(const QStringList &strokeIds) {
