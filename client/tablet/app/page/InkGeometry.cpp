@@ -1,5 +1,6 @@
 #include "InkGeometry.h"
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace {
@@ -21,6 +22,17 @@ bool intersects(QPointF a, QPointF b, QPointF c, QPointF d) {
     const qreal t = (ac.x() * cd.y() - ac.y() * cd.x()) / cross;
     const qreal u = (ac.x() * ab.y() - ac.y() * ab.x()) / cross;
     return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
+
+// Where a sample draws now; none if not laid out.
+std::optional<QPointF> placed(const geometry::Sample &sample, const geometry::Place &place) {
+    if (!sample.anchor) return sample.point.at;
+    const std::optional<QPointF> reference = place(*sample.anchor);
+    const QPointF displacement =
+        std::visit([](const auto &anchor) { return QPointF(anchor.dx, anchor.dy); }, *sample.anchor);
+    return reference ? std::optional(*reference + displacement) : std::nullopt;
 }
 
 } // namespace
@@ -86,6 +98,42 @@ QList<QList<InkPoint>> strokePaths(const Stroke &stroke, const QHash<QString, QR
         paths.last().append(anchor ? InkPoint{rect->topLeft() + anchor->offset, point.pressure} : point);
     }
     return paths;
+}
+
+std::optional<::Anchor> anchorSample(QPointF point, const std::optional<::Anchor> &previous, const ProbeAt &probeAt,
+                                     const Place &place) {
+    const std::optional<Probe> probe = probeAt(point);
+    if (!probe) return std::nullopt;
+    if (const auto *text = std::get_if<TextHit>(&*probe)) {
+        const QPointF displacement = point - text->caret;
+        return TextAnchor{text->offset, text->affinity, displacement.x(), displacement.y()};
+    }
+    const auto *run = previous ? std::get_if<MarginAnchor>(&*previous) : nullptr;
+    const std::optional<QPointF> runOrigin = run ? place(*run) : std::nullopt;
+    const MarginHit line = runOrigin ? MarginHit{run->lineOffset, *runOrigin} : std::get<MarginHit>(*probe);
+    const QPointF displacement = point - line.lineOrigin;
+    return MarginAnchor{line.lineStart, displacement.x(), displacement.y()};
+}
+
+PlacedStroke placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance) {
+    PlacedStroke stroke;
+    bool open = false;
+    for (qsizetype i = 0; i < samples.size(); ++i) {
+        const std::optional<QPointF> at = placed(samples[i], place);
+        if (!at) {
+            open = false;
+            continue;
+        }
+        const bool connected =
+            open
+            && length(*at - stroke.paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at))
+                   <= tolerance;
+        stroke.split = stroke.split || (open && !connected);
+        if (!connected) stroke.paths.emplaceBack();
+        open = true;
+        stroke.paths.last().append({*at, samples[i].point.pressure});
+    }
+    return stroke;
 }
 
 } // namespace geometry
