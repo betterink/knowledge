@@ -46,13 +46,16 @@ using Anchor = std::variant<TextAnchor, MarginAnchor>;
 struct InkStroke {
     StrokeId id;
     GroupId groupId;
+    // The source revision the ink was captured on.
     QString drawnOn;
     QJsonObject capture;
     // anchors[i] places sample i when present.
     std::vector<std::optional<Anchor>> anchors;
+    // The source revision the anchors refer to.
+    QString placedOn = drawnOn;
     friend bool operator==(const InkStroke &a, const InkStroke &b) {
         return a.id == b.id && a.groupId == b.groupId && a.drawnOn == b.drawnOn && a.capture == b.capture
-               && a.anchors == b.anchors;
+               && a.anchors == b.anchors && a.placedOn == b.placedOn;
     }
 };
 
@@ -99,7 +102,8 @@ struct Unresolved {
     friend bool operator==(Unresolved, Unresolved) { return true; }
 };
 struct Stale {
-    QString reason;
+    enum class Reason { TextDeleted, TextRewritten, LayoutSplit, SourceReplaced };
+    Reason reason;
     friend bool operator==(const Stale &a, const Stale &b) { return a.reason == b.reason; }
 };
 struct LocalOnly {
@@ -196,14 +200,16 @@ struct Receipt {
 struct Splice {
     qsizetype start, end, length;
 };
-// Splices apply in order, each to the previous result.
+// Sorted, disjoint splices in from-source coordinates.
 struct Rebase {
     QString from, to;
     std::vector<Splice> splices;
+    // Proposals whose application these splices include.
+    std::set<ProposalId> applied;
 };
 struct MarkStale {
     GroupId groupId;
-    QString reason;
+    Stale::Reason reason;
 };
 using InkAction =
     std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt, Rebase, MarkStale>;

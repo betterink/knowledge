@@ -31,7 +31,8 @@ QVariantList InkStore::strokes() const {
         QJsonObject capture = stroke.capture;
         capture["id"] = id.uuid.toString(QUuid::WithoutBraces);
         capture["groupId"] = stroke.groupId.uuid.toString(QUuid::WithoutBraces);
-        capture["sourceHash"] = stroke.drawnOn;
+        capture["sourceHash"] = stroke.placedOn;
+        capture["drawnOn"] = stroke.drawnOn;
         QJsonArray anchors = stroke.capture["anchors"].toArray();
         for (size_t i = 0; i < stroke.anchors.size(); ++i)
             if (stroke.anchors[i]) anchors[qsizetype(i)] = toJson(*stroke.anchors[i]);
@@ -56,17 +57,24 @@ void InkStore::erase(const QStringList &strokeIds) {
     dispatch(erase);
 }
 
-void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &splices) {
-    Rebase rebase{from, to, {}};
+// Drops transformations whose splices are unsorted, overlapping or negative.
+void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &splices, const QStringList &applied) {
+    Rebase rebase{from, to, {}, {}};
+    qsizetype end = 0;
     for (const QJsonValue &value : splices) {
-        const QJsonObject splice = value.toObject();
-        rebase.splices.push_back({splice["start"].toInt(), splice["end"].toInt(), splice["length"].toInt()});
+        const QJsonObject json = value.toObject();
+        const Splice splice{json["start"].toInt(), json["end"].toInt(), json["length"].toInt()};
+        if (splice.start < end || splice.end < splice.start || splice.length < 0) return;
+        end = splice.end;
+        rebase.splices.push_back(splice);
     }
+    for (const QString &id : applied)
+        rebase.applied.insert(ProposalId{QUuid::fromString(id)});
     dispatch(rebase);
 }
 
-void InkStore::markStale(const QString &groupId, const QString &reason) {
-    dispatch(MarkStale{GroupId{QUuid::fromString(groupId)}, reason});
+void InkStore::markLayoutSplit(const QString &groupId) {
+    dispatch(MarkStale{GroupId{QUuid::fromString(groupId)}, Stale::Reason::LayoutSplit});
 }
 
 void InkStore::dispatch(const InkAction &action) {

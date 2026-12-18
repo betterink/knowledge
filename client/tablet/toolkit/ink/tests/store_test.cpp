@@ -50,17 +50,25 @@ constexpr auto source = R"qml(
                 if (JSON.stringify(find(strokeId).anchors) !== JSON.stringify(typed)
                         || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
                     return "typed and legacy anchors should round-trip unchanged"
-                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }])
-                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }])
+                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }], [])
+                ink.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }], [])
                 const moved = find(strokeId)
-                if (notifications !== 6 || moved.sourceHash !== "s2" || moved.anchors[0].offset !== 7
-                        || moved.anchors[1].lineOffset !== 3
+                if (notifications !== 6 || moved.sourceHash !== "s2" || moved.drawnOn !== "s1"
+                        || moved.anchors[0].offset !== 7 || moved.anchors[1].lineOffset !== 3
                         || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
-                    return "rebasing should move typed anchors to the new source once and keep legacy anchors"
-                ink.markStale(groupId, "layout split the stroke")
-                ink.markStale(groupId, "layout split the stroke")
+                    return "rebasing should place typed anchors on the new source once and keep legacy anchors"
+                for (const splices of [[{ start: -1, end: 0, length: 0 }], [{ start: 2, end: 1, length: 0 }],
+                                       [{ start: 0, end: 0, length: -1 }],
+                                       [{ start: 0, end: 4, length: 0 }, { start: 2, end: 5, length: 0 }],
+                                       [{ start: 5, end: 5, length: 1 }, { start: 0, end: 0, length: 1 }]]) {
+                    ink.rebase("s2", "s3", splices, [])
+                    if (notifications !== 6 || find(strokeId).sourceHash !== "s2")
+                        return "invalid splices should dispatch nothing: " + JSON.stringify(splices)
+                }
+                ink.markLayoutSplit(groupId)
+                ink.markLayoutSplit(groupId)
                 if (notifications !== 7)
-                    return "marking a group Stale should notify once"
+                    return "marking a layout split should notify once"
                 return ""
             }
         }
