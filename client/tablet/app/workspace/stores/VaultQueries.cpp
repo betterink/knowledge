@@ -12,21 +12,6 @@ const QStringList VaultQueries::migrations{
     "DROP TABLE response",
 };
 
-void VaultQueries::defineFiles(QueryClient &client) {
-    client.define("file",
-                  {[](const QStringList &key) {
-                       return "v1/files/" + QString::fromLatin1(QUrl::toPercentEncoding(key.value(1), "/"));
-                   },
-                   [](const QByteArray &body, QString *) {
-                       const QString source = QString::fromUtf8(body);
-                       return QVariantMap{
-                           {"source", source},
-                           {"hash", QString(QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex())},
-                           {"blocks", MarkdownParser::parse(source)},
-                       };
-                   }});
-}
-
 namespace {
 
 QStringList toList(const std::vector<QString> &values) { return {values.begin(), values.end()}; }
@@ -151,14 +136,10 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
     QObject::connect(&events, &VaultEvents::changed, &client,
                      [&client, workspaceDelay, everything](const std::optional<api::VaultChange> &change) {
                          if (!change) return everything();
-                         for (const auto &[path, version] : change->upserted) {
-                             client.setVersion({"file", path}, version.hash);
+                         for (const auto &[path, version] : change->upserted)
                              client.setVersion({"source", path}, version.hash);
-                         }
-                         for (const QString &path : change->removed) {
-                             client.invalidate({"file", path});
+                         for (const QString &path : change->removed)
                              client.invalidate({"source", path});
-                         }
                          for (const auto &[id, hash] : change->views)
                              client.setVersion({"view", id}, hash);
                          for (const QString &id : change->removedViews)

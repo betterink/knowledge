@@ -10,6 +10,7 @@ Window {
     id: window
     required property WorkspaceStore workspaceStore
     required property QueryClient queryClient
+    required property FileInkStates inkStates
     required property string server
     required property bool fullscreen
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
@@ -44,7 +45,6 @@ Window {
         property: "scale"
         value: Math.max(0.65, Math.min(surface.width, surface.height) / 900)
     }
-    FileInkStates { id: inkStates }
     WorkareaState {
         id: panels
         landscape: surface.landscape
@@ -102,7 +102,7 @@ Window {
                         store: window.workspaceStore
                         client: window.queryClient
                         workarea: panels
-                        fileInkStates: inkStates
+                        fileInkStates: window.inkStates
                         server: window.server
                         onPageOpened: node => window.openFile(node)
                         onFolderOpened: path => window.openFolder(path)

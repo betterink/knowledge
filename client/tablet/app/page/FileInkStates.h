@@ -13,6 +13,11 @@ public:
         if (!state) state = new InkStore(this);
         return state;
     }
+    // Revisions a new source must be reached from.
+    QStringList outstanding(const QString &path) const {
+        const InkStore *state = m_files.value(path);
+        return state ? state->outstanding() : QStringList();
+    }
 
 private:
     QHash<QString, InkStore *> m_files;

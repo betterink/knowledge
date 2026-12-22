@@ -1,6 +1,7 @@
 #include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "InkStore.h"
 #include "InlineLayout.h"
 #include "PageInkCanvas.h"
 #include "TestSupport.h"
@@ -42,7 +43,7 @@ Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 static const QString pagePath = "Notes/My Page.md";
-static const QByteArray pageRequest = "/v1/files/Notes/My%20Page.md";
+static const QByteArray pageRequest = "source Notes/My Page.md";
 static const QByteArray page = "# Title\n\nFirst paragraph links [[Other]] and [[Missing]].\n\n![[image.png]]\n";
 static const QByteArray edited = page + "\nAdded paragraph.\n";
 static const QByteArray other = "# Other\n\nOther text.\n";
@@ -58,7 +59,7 @@ static const QByteArray longPage = [] {
     return body;
 }();
 static const QString boardPath = "Notes/Board.md";
-static const QByteArray boardRequest = "/v1/files/Notes/Board.md";
+static const QByteArray boardRequest = "source Notes/Board.md";
 static const QString viewId = "c0ffee";
 static const QByteArray viewRequest = "/v1/views/c0ffee";
 
@@ -132,6 +133,8 @@ struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
     QHash<QString, QJsonObject> views;
+    QHash<QString, QJsonArray> steps; // Each note's transformations, oldest first.
+    QStringList origins;              // The revisions the last source request named.
     QHash<QByteArray, int> requests;
     QList<QTcpSocket *> streams;
     bool holdViews = false;
@@ -144,8 +147,13 @@ struct FakeVault {
         server.listen(QHostAddress::LocalHost);
         QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
             QTcpSocket *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
-                const QByteArray path = socket->readAll().split(' ').value(1);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, request = QByteArray()]() mutable {
+                request += socket->readAll();
+                if (request.startsWith("POST ")) {
+                    if (request.endsWith("}")) answerSource(socket, request.mid(request.indexOf("\r\n\r\n") + 4));
+                    return;
+                }
+                const QByteArray path = request.split(' ').value(1);
                 if (path == "/v1/events") {
                     streams.append(socket);
                     socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
@@ -158,6 +166,37 @@ struct FakeVault {
                 else answer(socket, path);
             });
         });
+    }
+    void answerSource(QTcpSocket *socket, const QByteArray &json) {
+        const QJsonObject request = QJsonDocument::fromJson(json).object();
+        const QString path = request["notePath"].toString();
+        const QByteArray note = files.value(path);
+        const QString hash = sha256(note);
+        ++requests["source " + path.toUtf8()];
+        origins.clear();
+        for (const QJsonValue &origin : request["fromSourceHashes"].toArray())
+            origins << origin.toString();
+        // The part of the chain that the named revisions need.
+        QJsonArray needed;
+        QStringList reached;
+        for (const QJsonValue &step : steps.value(path)) {
+            if (needed.isEmpty() && !origins.contains(step["fromSourceHash"].toString())) continue;
+            needed << step;
+            reached << step["fromSourceHash"].toString();
+        }
+        QJsonArray unavailable;
+        for (const QString &origin : origins)
+            if (origin != hash && !reached.contains(origin)) unavailable << origin;
+        const QByteArray body = QJsonDocument(QJsonObject{{"source", QString::fromUtf8(note)},
+                                                          {"sourceHash", hash},
+                                                          {"transformations", needed},
+                                                          {"unavailableHashes", unavailable},
+                                                          {"openConflictIds", QJsonArray()}})
+                                    .toJson(QJsonDocument::Compact);
+        socket->write((files.contains(path) ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found")
+                      + QByteArray("\r\nContent-Length: ") + QByteArray::number(body.size())
+                      + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
     }
     void answer(QTcpSocket *socket, const QByteArray &path) {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
@@ -190,6 +229,9 @@ struct FakeVault {
         return QJsonDocument(entries).toJson(QJsonDocument::Compact);
     }
     QUrl url() const { return QUrl(QString("http://127.0.0.1:%1/").arg(server.serverPort())); }
+    void sourceChanged(const QString &path) const {
+        streams.last()->write("event: source\r\ndata: " + path.toUtf8() + "\r\n\r\n");
+    }
     void change(int revision, const QJsonObject &upserted, const QJsonArray &removed = {},
                 const QJsonObject &changedViews = {}, const QJsonArray &removedViews = {}) {
         const QByteArray data = QJsonDocument(QJsonObject{{"revision", revision},
@@ -536,6 +578,166 @@ void capture(const QDir &dir, QQuickWindow &window, QQuickItem *screen) {
     snapshot(screen, "preview.png");
 }
 
+QJsonObject transformation(const QByteArray &from, const QByteArray &to, int start, int end, int length) {
+    return {{"fromSourceHash", sha256(from)},
+            {"toSourceHash", sha256(to)},
+            {"splices", QJsonArray{QJsonObject{{"start", start}, {"end", end}, {"length", length}}}},
+            {"appliedProposalIds", QJsonArray()}};
+}
+
+// Ink on Notes/Moved.md while its source changes.
+struct MovedInk {
+    static inline const QString path = "Notes/Moved.md";
+    static inline const QByteArray prose =
+        "Turning the tablet narrows the column, so each line of this paragraph breaks at another "
+        "word and its later words travel to other lines and places, among them zephyr near its end.\n";
+    static inline const QByteArray above = "A paragraph from the desktop.\n\n";
+    FakeVault &vault;
+    QueryClient &queries;
+    QQuickWindow &window;
+    QQuickItem *screen;
+    QQuickItem *ink = nullptr;
+    InkStore *store = nullptr;
+    // Serves body, reached from the last revision by steps, and announces it.
+    void edit(const QByteArray &body, const QList<QJsonObject> &steps = {}) const {
+        vault.files[path] = body;
+        for (const QJsonObject &step : steps)
+            vault.steps[path] << step;
+        queries.setVersion({"source", path}, sha256(body));
+    }
+    bool shown(const QByteArray &body) const {
+        return waitUntil([&] { return ink->property("sourceHash") == sha256(body); });
+    }
+    // Waits until block's label draws the word at start, and returns where.
+    QRectF word(int block, qsizetype start, qsizetype end) const {
+        InlineLayout *label = nullptr;
+        waitUntil([&] {
+            label = labelAt(screen, block);
+            return label && label->span() && label->span()->start <= start && label->span()->end >= end
+                   && label->width() == screen->property("textWidth").toReal();
+        });
+        return label ? wordIn(label, ink, start, end) : QRectF();
+    }
+    QVariantMap strike(const QRectF &over) const {
+        return penStroke(window, ink,
+                         along({over.left() + 2, over.center().y()}, {over.right() - 2, over.center().y()}));
+    }
+    QVariantMap now(const QVariantMap &stroke) const { return record(ink, stroke["id"].toString()); }
+    bool drawnAt(QPointF point) const {
+        return waitUntil([&] { return alphaAt(ink, point) > 0; });
+    }
+    bool says(const QString &text) const {
+        return waitUntil([&] { return shows(screen, text); });
+    }
+};
+
+void movedByEdits(const MovedInk &moved) {
+    const int before = failures;
+    const QByteArray &first = MovedInk::prose;
+    const QByteArray second = MovedInk::above + first;
+    const auto z = qsizetype(first.indexOf("zephyr"));
+    const int shift = int(MovedInk::above.size());
+    const QRectF from = moved.word(0, z, z + 6);
+    const QVariantMap strike = moved.strike(from), two = moved.strike(moved.word(0, z - 5, z + 6));
+    check(onText(strike, z, z + 6) && !two.isEmpty(), "two strokes are drawn on the first revision");
+
+    int dispatches = 0;
+    const auto counting = QObject::connect(moved.store, &InkStore::changed, [&dispatches] { ++dispatches; });
+    const int requests = moved.vault.requests["source " + MovedInk::path.toUtf8()];
+    moved.edit(second, {transformation(first, second, 0, 0, shift)});
+    check(moved.shown(second), "the desktop edit is shown");
+    const QRectF to = moved.word(1, z + shift, z + shift + 6);
+    check(to.top() > from.bottom() && moved.drawnAt(to.center()) && alphaAt(moved.ink, from.center()) == 0
+              && onText(moved.now(strike), z + shift, z + shift + 6),
+          "ink stays on its word when a paragraph is added above it");
+    check(!waitUntil([&] { return moved.now(strike).contains("stale") || moved.now(two).contains("stale"); }, 400),
+          "ink that kept its text does not go Stale");
+    check(dispatches == 1 && moved.vault.requests["source " + MovedInk::path.toUtf8()] == requests + 1
+              && moved.vault.origins == QStringList{sha256(first)},
+          "one request names the shown revision and one dispatch moves all its ink");
+    moved.queries.invalidate({"source", MovedInk::path});
+    check(!waitUntil([&] { return dispatches > 1; }, 400) && onText(moved.now(strike), z + shift, z + shift + 6),
+          "a repeated answer moves nothing");
+    QObject::disconnect(counting);
+    pass(before, "ink moves once with its text when the source changes");
+}
+
+void movedAfterPenUp(const MovedInk &moved, QQuickItem *hidden) {
+    const int before = failures;
+    const QByteArray second = MovedInk::above + MovedInk::prose, third = "One. " + second, fourth = "Two. " + third;
+    const auto z = qsizetype(second.indexOf("zephyr"));
+    const qsizetype kept = recorded(moved.ink).size();
+    const QRectF over = moved.word(1, z, z + 6);
+    const auto points = along({over.left() + 2, over.center().y()}, {over.right() - 2, over.center().y()});
+    const QStringList ids = strokeIds(moved.ink);
+    for (qsizetype i = 0; i + 1 < points.size(); ++i)
+        tabletSample(moved.window, moved.ink, points[i], i == 0 ? QEvent::TabletPress : QEvent::TabletMove, 5000 + i,
+                     0.5);
+    const auto answered = [&](const QByteArray &body) {
+        const Query query(&moved.queries, {"source", MovedInk::path});
+        return waitUntil([&] { return query.data().toMap()["hash"] == sha256(body); });
+    };
+    moved.edit(third, {transformation(second, third, 0, 0, 5)});
+    const bool held = answered(third);
+    moved.edit(fourth, {transformation(third, fourth, 0, 0, 5)});
+    check(held && answered(fourth) && moved.vault.origins.contains(sha256(second)),
+          "the revision under the pen is still named after a newer one arrives");
+    check(!waitUntil([&] { return moved.ink->property("sourceHash") != sha256(second); }, 300)
+              && list(moved.ink->property("strokes")).size() == kept,
+          "neither the page nor its ink moves while the pen is down, on screen or on a hidden page");
+    tabletSample(moved.window, moved.ink, points.last(), QEvent::TabletRelease, 5000 + points.size(), 0.0);
+    const QVariantMap stroke = added(moved.ink, ids);
+    check(moved.shown(fourth) && stroke["drawnOn"] == sha256(second) && stroke["sourceHash"] == sha256(fourth)
+              && stroke["points"].toList().size() == points.size() && onText(stroke, z + 10, z + 16),
+          "a stroke finished over two newer revisions is moved through both");
+    check(moved.drawnAt(moved.word(1, z + 10, z + 16).center()), "it is drawn on its word");
+    hidden->setVisible(true);
+    check(waitUntil([&] { return blocks(hidden).size() == 2; })
+              && hidden->findChild<QQuickItem *>("pageInk")->property("sourceHash") == sha256(fourth)
+              && onText(moved.now(stroke), z + 10, z + 16),
+          "a page shown again draws the newest revision and moves nothing twice");
+    hidden->setVisible(false);
+    pass(before, "ink waits for the pen to lift, then follows every revision it missed");
+}
+
+void unplaced(const MovedInk &moved) {
+    const int before = failures;
+    const QByteArray fourth = "Two. One. " + MovedInk::above + MovedInk::prose, fifth = "Three. " + fourth;
+    const auto z = qsizetype(fifth.indexOf("zephyr"));
+    const qsizetype count = recorded(moved.ink).size();
+    const QString label = QString("[%1] STROKES NOT PLACED").arg(count, 2, 10, QChar('0'));
+    moved.edit(fifth);
+    check(moved.shown(fifth) && moved.says(label) && recorded(moved.ink).size() == count
+              && list(moved.ink->property("strokes")).isEmpty(),
+          "ink whose revision cannot be reached is kept, counted and not drawn");
+    const QVariantMap placed = moved.strike(moved.word(1, z, z + 6));
+    check(moved.says(label) && !placed.isEmpty(), "new ink is placed and not counted");
+    moved.vault.steps[MovedInk::path] << transformation(fourth, fifth, 0, 0, 7);
+    moved.vault.sourceChanged(MovedInk::path);
+    check(waitUntil([&] { return !shows(moved.screen, label); }) && moved.vault.origins.contains(sha256(fourth))
+              && qsizetype(list(moved.ink->property("strokes")).size()) == count + 1,
+          "unplaced ink is placed once its revision can be reached");
+    pass(before, "ink that cannot be placed is counted until it can be");
+}
+
+void revertedSource(const MovedInk &moved) {
+    const int before = failures;
+    const QByteArray fifth = "Three. Two. One. " + MovedInk::above + MovedInk::prose;
+    const auto z = int(fifth.indexOf("zephyr"));
+    const QByteArray without = QByteArray(fifth).remove(z, 7);
+    const QVariantMap strike = moved.strike(moved.word(1, z, z + 6));
+    // Both changes land before the page asks again.
+    moved.vault.steps[MovedInk::path] = {transformation(fifth, without, z, z + 7, 0),
+                                         transformation(without, fifth, z, z, 7)};
+    const int requests = moved.vault.requests["source " + MovedInk::path.toUtf8()];
+    moved.vault.sourceChanged(MovedInk::path);
+    check(waitUntil([&] { return moved.vault.requests["source " + MovedInk::path.toUtf8()] == requests + 1; })
+              && !waitUntil([&] { return moved.now(strike).contains("stale"); }, 400)
+              && onText(moved.now(strike), z, z + 6),
+          "ink already on the final revision is left alone when the text was removed and restored");
+    pass(before, "a change that was undone leaves ink in place");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -554,8 +756,11 @@ int main(int argc, char **argv) {
     vault.files = {{pagePath, page}, {"Notes/Other.md", other}, {longPath, longPage}};
     HttpClient http(vault.url());
     VaultEvents events(&http);
+    FileInkStates fileInkStates, shellInkStates;
     QueryClient queries(&http, *db, 32 << 20, 10);
-    VaultQueries::defineFiles(queries);
+    VaultQueries::defineSources(queries, [&](const QString &path) {
+        return fileInkStates.outstanding(path) + shellInkStates.outstanding(path);
+    });
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
     WorkspaceStore store(queries);
@@ -564,7 +769,6 @@ int main(int argc, char **argv) {
 
     QQmlEngine engine;
     WorkareaState workarea;
-    FileInkStates fileInkStates;
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -590,7 +794,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && app.arguments().at(1) == "--capture") {
         const QDir dir(app.arguments().at(2));
         vault.files[pagePath] = readInput(dir, "note.txt");
-        queries.setVersion({"file", pagePath}, sha256(vault.files[pagePath]));
+        queries.setVersion({"source", pagePath}, sha256(vault.files[pagePath]));
         workarea.setTool(WorkareaState::Tool::Pen);
         const auto screen = open(queries, pagePath);
         capture(dir, window, screen.get());
@@ -634,7 +838,7 @@ int main(int argc, char **argv) {
         HttpClient unreachable(QUrl(QString("http://127.0.0.1:%1/").arg(closed.serverPort())));
         closed.close();
         QueryClient offline(&unreachable, *db, 32 << 20, 10);
-        VaultQueries::defineFiles(offline);
+        VaultQueries::defineSources(offline, [](const QString &) { return QStringList(); });
         const auto saved = open(offline, pagePath);
         check(waitUntil([&] { return status(saved.get()) == "saved"; }), "an unreachable server shows the saved copy");
         check(blocks(saved.get()).size() == 4 && shows(saved.get(), "OFFLINE · SAVED COPY"),
@@ -797,12 +1001,13 @@ int main(int argc, char **argv) {
     {
         int before = failures;
         vault.files[pagePath] = page;
-        queries.setVersion({"file", pagePath}, sha256(page));
+        queries.setVersion({"source", pagePath}, sha256(page));
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"inkStates", QVariant::fromValue(&shellInkStates)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false}}));
         if (!main) qFatal() << component.errors();
@@ -1134,11 +1339,11 @@ int main(int argc, char **argv) {
               "My Page keeps its ink after its history entries are evicted");
 
         vault.files[pagePath] = edited;
-        queries.setVersion({"file", pagePath}, sha256(edited));
+        queries.setVersion({"source", pagePath}, sha256(edited));
         check(waitUntil([&] { return inkAlpha() == 0; }) && inkStrokes() == originalInk,
               "a different source revision hides ink and keeps its records");
         vault.files[pagePath] = ::page;
-        queries.setVersion({"file", pagePath}, sha256(::page));
+        queries.setVersion({"source", pagePath}, sha256(::page));
         check(waitUntil([&] { return inkAlpha() > 0; }), "restoring the original revision reveals its ink");
 
         check(press("Long") && at(longPath) && press("My Page") && at(pagePath) && press("Eraser")
@@ -1168,7 +1373,7 @@ int main(int argc, char **argv) {
                 if (item->metaObject()->indexOfProperty("headings") >= 0) return item;
             return nullptr;
         };
-        const QByteArray longRequest = "/v1/files/Notes/Long.md";
+        const QByteArray longRequest = "source Notes/Long.md";
         const int longFetches = vault.requests[longRequest];
         check(press("Long") && at(longPath) && press("Files") && press("Context panel")
                   && shows(root, "No comments on this page."),
@@ -1250,7 +1455,7 @@ int main(int argc, char **argv) {
         vault.holdImage = true;
         const QByteArray withImage = edited + "\nSecond paragraph.\n";
         vault.files[pagePath] = withImage;
-        queries.setVersion({"file", pagePath}, sha256(withImage));
+        queries.setVersion({"source", pagePath}, sha256(withImage));
         const auto screen = open(queries, pagePath);
         auto *view = markdownView(screen.get());
         auto *ink = screen->findChild<QQuickItem *>("pageInk");
@@ -1529,13 +1734,16 @@ int main(int argc, char **argv) {
             const QStringList ids = strokeIds(ink);
             for (qsizetype i = 0; i + 1 < points.size(); ++i)
                 tabletSample(window, ink, points[i], i == 0 ? QEvent::TabletPress : QEvent::TabletMove, 4000 + i, 0.5);
-            const int requests = vault.requests["/v1/files/Notes/Held.md"];
+            const int requests = vault.requests["source Notes/Held.md"];
             vault.files[heldPath] = later;
-            queries.setVersion({"file", heldPath}, sha256(later));
-            check(waitUntil([&] { return vault.requests["/v1/files/Notes/Held.md"] == requests + 1; })
+            queries.setVersion({"source", heldPath}, sha256(later));
+            check(waitUntil([&] { return vault.requests["source Notes/Held.md"] == requests + 1; })
                       && !waitUntil([&] { return blocks(screen.get()).size() != 1; }, 600)
                       && ink->property("sourceHash") == sha256(first),
                   "a newer revision waits while the pen is down");
+            vault.sourceChanged(heldPath);
+            check(waitUntil([&] { return vault.origins == QStringList{sha256(later), sha256(first)}; }),
+                  "the revision under a page's first stroke is still named");
             tabletSample(window, ink, points.last(), QEvent::TabletRelease, 4000 + points.size(), 0.0);
             const QVariantMap stroke = added(ink, ids);
             check(stroke.value("sourceHash") == sha256(first) && stroke.value("drawnOn") == sha256(first)
@@ -1546,6 +1754,23 @@ int main(int argc, char **argv) {
                   "the newer revision is shown once the pen lifts");
         }
         pass(before, "a revision that arrives mid-stroke is applied after release without losing the stroke");
+    }
+    {
+        vault.files[MovedInk::path] = MovedInk::prose;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto hidden = open(queries, MovedInk::path);
+        hidden->setVisible(false);
+        const auto screen = open(queries, MovedInk::path);
+        MovedInk moved{vault, queries, window, screen.get()};
+        moved.ink = screen->findChild<QQuickItem *>("pageInk");
+        check(moved.ink && waitUntil([&] { return status(screen.get()) == "shown"; }), "the moving page is shown");
+        if (moved.ink) {
+            moved.store = moved.ink->property("inkStore").value<InkStore *>();
+            movedByEdits(moved);
+            movedAfterPenUp(moved, hidden.get());
+            unplaced(moved);
+            revertedSource(moved);
+        }
     }
     return failures ? 1 : 0;
 }

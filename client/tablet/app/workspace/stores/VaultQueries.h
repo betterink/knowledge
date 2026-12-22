@@ -7,8 +7,6 @@
 namespace VaultQueries {
 // The app database schema; append only.
 extern const QStringList migrations;
-// {"file", path}: source, body hash and parsed blocks.
-void defineFiles(QueryClient &client);
 // {"source", path}: a note's source, hash and blocks, the transformations [{from, to, splices: [{start, end,
 // length}], applied}] that reach it, unavailable revisions and open conflict IDs. Each request names the revision
 // held and those outstanding returns for the path.

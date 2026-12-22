@@ -27,11 +27,8 @@ Rectangle {
     }
     // The file drawn; a newer revision waits for the pen to lift.
     property var file: query.data
-    Binding on file {
-        when: !pageInk.drawing
-        value: query.data
-        restoreMode: Binding.RestoreNone
-    }
+    // Strokes on a revision this one cannot be reached from.
+    readonly property int unplaced: pageInk.inkStore.strokes.length - pageInk.strokes.length
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
@@ -44,6 +41,17 @@ Rectangle {
     signal pageOpened(var node)
     signal folderOpened(string path)
 
+    // Moves the ink onto the newest revision and shows it.
+    function adopt() {
+        const next = query.data
+        if (!next || !screen.visible || pageInk.drawing) return
+        // Ink already on the newest revision stays there.
+        next.transformations.filter(step => step.from !== next.hash)
+            .forEach(step => pageInk.inkStore.rebase(step.from, step.to, step.splices, step.applied))
+        // Assigning the same file does not redraw it.
+        screen.file = screen.file?.hash === next.hash ? screen.file : next
+        pageInk.inkStore.shown = next.hash
+    }
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
         const destination = raw.split("|")[0].replace(/\\$/, "")
@@ -76,10 +84,13 @@ Rectangle {
     }
 
     color: Tokens.paper
+    Component.onCompleted: screen.adopt()
+    onVisibleChanged: screen.adopt()
     Query {
         id: query
         client: screen.client
-        key: ["file", screen.path]
+        key: ["source", screen.path]
+        onDataChanged: screen.adopt()
     }
     Item {
         id: header
@@ -101,7 +112,10 @@ Rectangle {
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
-            text: screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
+            text: [
+                markdown.visible && screen.unplaced ? "[" + String(screen.unplaced).padStart(2, "0") + "] STROKES NOT PLACED" : "",
+                screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
+            ].filter(Boolean).join(" · ")
         }
         IconButton {
             id: contextButton
@@ -167,6 +181,7 @@ Rectangle {
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
+        onDrawingChanged: screen.adopt()
     }
     Component {
         id: baseEmbed
