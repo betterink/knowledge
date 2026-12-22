@@ -108,7 +108,7 @@ Flickable {
                 source: review.conflict?.current ?? ""
             }
             Excerpt {
-                label: "From this tablet"
+                label: "Not in the note"
                 source: review.conflict?.proposed ?? ""
             }
         }
@@ -154,7 +154,7 @@ Flickable {
             }
             Decision {
                 visible: !review.editing
-                text: "Apply mine"
+                text: "Use other text"
                 onClicked: review.decide(ConflictStore.Choice.ApplyMine, "")
             }
             Decision {

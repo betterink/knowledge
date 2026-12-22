@@ -126,10 +126,10 @@ struct Panel {
 
 void postpone(Panel &panel) {
     check(panel.shows("Changes, 3") && panel.press("Changes, 3") && panel.shows("Meet on Tuesday."),
-          "the Changes tab counts open conflicts and lists each tablet edit");
+          "the Changes tab counts open conflicts and lists the text not in the note");
     check(panel.press("Meet on Tuesday.") && panel.shows("Meet on Monday.\n") && panel.shows("Meet on Friday.\n")
-              && panel.shows("Meet on Tuesday.\n"),
-          "a conflict shows the text before, in the note and from the tablet");
+              && panel.shows("Not in the note") && panel.shows("Meet on Tuesday.\n"),
+          "a conflict shows the text before, in the note and not in the note");
     check(panel.press("Postpone") && panel.shows("Call Ana.") && panel.shows("Changes, 3")
               && panel.server.decisions.isEmpty(),
           "postponing returns to the list and decides nothing");
@@ -139,14 +139,14 @@ void changedNote(Panel &panel) {
     panel.press("Meet on Tuesday.");
     check(panel.shows("Keep current"), "the conflict opens again");
     panel.server.conflicts["c1"] = comparison("c1", "Meet on Sunday.\n", "Meet on Tuesday.\n");
-    check(panel.press("Apply mine") && panel.shows("The note changed. Compare again.")
+    check(panel.press("Use other text") && panel.shows("The note changed. Compare again.")
               && panel.shows("Meet on Sunday.\n") && !panel.showing("Meet on Friday.\n") && panel.decided(1),
           "a note changed since review shows the new comparison instead of applying");
-    check(panel.press("Apply mine") && panel.shows("Changes, 2") && panel.decided(2)
+    check(panel.press("Use other text") && panel.shows("Changes, 2") && panel.decided(2)
               && panel.server.decisions[1]["choice"] == "apply_mine"
               && panel.server.decisions[1]["reviewedHash"] == "hash of Meet on Sunday.\n"
               && panel.server.decisions[1]["requestId"] != panel.server.decisions[0]["requestId"],
-          "deciding again applies the tablet edit against the new comparison and closes the conflict");
+          "deciding again applies the other text against the new comparison and closes the conflict");
 }
 
 void edit(Panel &panel) {
