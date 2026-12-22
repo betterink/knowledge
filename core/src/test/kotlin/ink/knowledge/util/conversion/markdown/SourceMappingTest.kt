@@ -42,8 +42,14 @@ class SourceMappingTest {
     }
 
     @Test
+    fun wordsSharedByUnrelatedLinesClaimNoOrigin() {
+        val before = "- call the bank about mom\n"
+        assertEquals(listOf(Splice(0, before.length, "- buy a present for mom\n")), sourceSplices(before, "- buy a present for mom\n"))
+    }
+
+    @Test
     fun surrogatePairsAndLineEndingsStayWhole() {
-        assertEquals(listOf(Splice(2, 4, "😁")), sourceSplices("a 😀 b\r\nend", "a 😁 b\r\nend"))
+        assertEquals(listOf(Splice(4, 6, "😁")), sourceSplices("say 😀 now\r\nend", "say 😁 now\r\nend"))
         assertEquals(listOf(Splice(3, 3, "\r\nmore")), sourceSplices("end", "end\r\nmore"))
     }
 
