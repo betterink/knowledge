@@ -7,7 +7,7 @@ const GroupId G = id<GroupId>("g");
 const StrokeId A = id<StrokeId>("a"), B = id<StrokeId>("b"), C = id<StrokeId>("c");
 const SubmissionId S = id<SubmissionId>("s");
 const ResultId R = id<ResultId>("r");
-const ProposalId P = id<ProposalId>("p");
+const ProposalId P{"p"};
 using Slots = std::vector<std::optional<Anchor>>;
 
 static Draw draw(const char *name, GroupId group = G, const QString &source = "s1", bool localOnly = false,
@@ -81,7 +81,7 @@ static void results() {
     check(reduce(choosing, Choose{G, id<ResultId>("other"), "list"}) == choosing,
           "a choice for another result is ignored");
     check(in<Compiling>(apply(choosing, Choose{G, R, "list"})), "a choice for the current result compiles");
-    check(reduce(ink, Confirm{G, 2, id<ProposalId>("other")}) == ink, "confirming another proposal is ignored");
+    check(reduce(ink, Confirm{G, 2, ProposalId{"other"}}) == ink, "confirming another proposal is ignored");
     check(reduce(ink, Confirm{G, 1, P}) == ink, "confirming another revision is ignored");
     check(in<Committing>(apply(ink, Confirm{G, 2, P})), "confirming the current proposal commits");
 }
@@ -222,8 +222,16 @@ void applications() {
 
     check(apply(ink, Rebase{"s1", "s2", edit}).groups.at(G).phase == rewritten,
           "an external edit to the same text stales a committing group");
-    check(apply(ink, Rebase{"s1", "s2", edit, {id<ProposalId>("unknown")}}).groups.at(G).phase == rewritten,
+    check(apply(ink, Rebase{"s1", "s2", edit, {ProposalId{"unknown"}}}).groups.at(G).phase == rewritten,
           "an applied proposal with no confirmation is ignored");
+    // Core names proposals by SHA-256, which is no UUID.
+    const auto named = [](char digit) { return ProposalId{QString(64, digit)}; };
+    const InkState hashed =
+        apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{named('a'), {A, B}}, {}, {}}),
+              Confirm{G, 2, named('a')});
+    check(apply(hashed, Rebase{"s1", "s2", edit, {named('b')}}).groups.at(G).phase == rewritten
+              && in<Committing>(apply(hashed, Rebase{"s1", "s2", edit, {named('a')}})),
+          "proposals named by different hashes stay apart");
     const InkState some =
         apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A}}, {}, {}}), Confirm{G, 2, P});
     check(apply(some, applied).groups.at(G).phase == rewritten,

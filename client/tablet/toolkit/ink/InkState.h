@@ -17,10 +17,17 @@ template <class Tag> struct Id {
 };
 using StrokeId = Id<struct StrokeTag>;
 using GroupId = Id<struct GroupTag>;
-using ProposalId = Id<struct ProposalTag>;
 using ResultId = Id<struct ResultTag>;
 using SubmissionId = Id<struct SubmissionTag>;
 using StrokeIds = std::set<StrokeId>;
+
+// Core's name for a proposal, compared as text.
+struct ProposalId {
+    QString text;
+    friend bool operator==(const ProposalId &a, const ProposalId &b) { return a.text == b.text; }
+    friend bool operator!=(const ProposalId &a, const ProposalId &b) { return a.text != b.text; }
+    friend bool operator<(const ProposalId &a, const ProposalId &b) { return a.text < b.text; }
+};
 
 // A UTF-16 caret in the full source, plus displacement.
 struct TextAnchor {
