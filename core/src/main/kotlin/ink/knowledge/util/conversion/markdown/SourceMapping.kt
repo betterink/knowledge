@@ -16,11 +16,16 @@ internal fun sourceSplices(
     return lines.splices().flatMap { it.refined(before) }.takeIf { applySplices(before, it) == after }
 }
 
-/** Narrows a line edit to the words that changed. */
-private fun Splice.refined(source: String): List<Splice> =
-    Alignment(source.substring(start, end).words(), text.words())
-        .splices()
-        .map { Splice(start + it.start, start + it.end, it.text) }
+/** Narrows a line edit to the words that changed while most of the line survives. */
+private fun Splice.refined(source: String): List<Splice> {
+    val before = source.substring(start, end)
+    val changes = Alignment(before.words(), text.words()).splices()
+    val kept = before.marks() - changes.sumOf { before.substring(it.start, it.end).marks() }
+    if (kept * 2 <= minOf(before.marks(), text.marks())) return listOf(this)
+    return changes.map { Splice(start + it.start, start + it.end, it.text) }
+}
+
+private fun String.marks() = count { !it.isWhitespace() }
 
 /** Equal tokens of two texts, keeping only pairs no other alignment explains. */
 private class Alignment(
