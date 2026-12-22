@@ -77,7 +77,6 @@ Item {
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
-        onLayoutSplit: groupId => ink.inkStore.markLayoutSplit(groupId)
     }
 
     PageStrokeSurface {

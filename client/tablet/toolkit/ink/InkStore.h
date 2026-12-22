@@ -23,7 +23,6 @@ public:
     Q_INVOKABLE void erase(const QStringList &strokeIds);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
-    Q_INVOKABLE void markLayoutSplit(const QString &groupId);
 signals:
     void changed();
 private:
