@@ -41,6 +41,7 @@ import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -431,6 +432,21 @@ class ConversionServiceTest {
         assertFailsWith<ConflictException> { service.submit(fridayDelete.copy(notePath = "Todo.md")) }
         Files.move(root.resolve("Week.md"), root.resolve("Moved.md"))
         assertFailsWith<NotFoundException> { service.submit(fridayDelete) }
+    }
+
+    @Test
+    fun invalidUtf8IsRejectedAndNeverRetained() {
+        val bytes = byteArrayOf('['.code.toByte(), 0xE9.toByte())
+        val hash = sha256(bytes)
+        Files.write(root.resolve("Todo.md"), bytes)
+        assertFailsWith<IllegalArgumentException> { service.source(SourceRequest("Todo.md", emptyList())) }
+        assertFailsWith<IllegalArgumentException> {
+            service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
+        }
+        ConversionRepository(openDatabase(directory)).transaction {
+            assertEquals(null, retainedSource("Todo.md", hash))
+            assertEquals(null, jobByRequestId(request.requestId))
+        }
     }
 
     @Test
