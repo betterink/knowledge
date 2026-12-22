@@ -35,7 +35,8 @@ class PublicationServiceTest {
         assertEquals(PUBLISHED, service.publish(path, id, old, candidate))
         val restarted = service(helper)
         assertContentEquals(old, restarted.slot(id))
-        assertEquals(UNCHANGED, restarted.publish(path, id, candidate, old))
+        assertEquals(UNCERTAIN, restarted.publish(path, id, candidate, old))
+        assertEquals(UNCERTAIN, restarted.publish(path, id, old, candidate))
         assertContentEquals(candidate, files.read(path))
         assertContentEquals(old, restarted.slot(id))
     }
@@ -101,6 +102,7 @@ class PublicationServiceTest {
         Files.setPosixFilePermissions(note, PosixFilePermissions.fromString("rw-r--r--"))
         Files.createDirectory(files.root.resolve(STAGE))
         assertEquals(UNCHANGED, service.publish(path, id, old, candidate))
+        assertNull(service.slot(id))
         assertContentEquals(old, files.read(path))
     }
 
@@ -108,10 +110,56 @@ class PublicationServiceTest {
     fun slotFolderCannotPointOutsideTheVault() {
         val outside = Files.createTempDirectory("outside")
         Files.createSymbolicLink(files.root.resolve(STAGE), outside)
-        assertEquals(UNCHANGED, service.publish(path, id, old, candidate))
-        assertFalse(Files.exists(outside.resolve(id)))
+        assertEquals(UNCERTAIN, service.publish(path, id, old, candidate))
+        assertEquals(0, outside.toFile().list()?.size)
+        assertFailsWith<IllegalStateException> { service.slot(id) }
+        assertContentEquals(old, files.read(path))
+    }
+
+    @Test
+    fun partialStagingNeverReachesTheSlotAndCanRetry() {
+        val truncated = scripted("head -c 3 | \"$helper\" \"$@\"")
+        assertEquals(UNCHANGED, truncated.publish(path, id, old, candidate))
+        assertNull(truncated.slot(id))
+        assertContentEquals(old, files.read(path))
+        assertEquals(PUBLISHED, service.publish(path, id, old, candidate))
+    }
+
+    @Test
+    fun aStagedSlotIsNeverOverwritten() {
+        val staged = scripted("mkdir -m 700 $STAGE\ncat > \"$STAGE/$2\"\nexit 1")
+        assertEquals(UNCHANGED, staged.publish(path, id, old, candidate))
+        assertEquals(UNCERTAIN, service.publish(path, id, old, "other".encodeToByteArray()))
+        assertContentEquals(candidate, service.slot(id))
+        assertContentEquals(old, files.read(path))
+    }
+
+    @Test
+    fun aHelperThatCannotStartIsUncertain() {
+        assertEquals(UNCERTAIN, service("/missing/helper").publish(path, id, old, candidate))
         assertNull(service.slot(id))
         assertContentEquals(old, files.read(path))
+    }
+
+    @Test
+    fun aRefusalAfterAnExchangeIsUncertain() {
+        val misreported = scripted("\"$helper\" \"$@\"\nexit 1")
+        assertEquals(UNCERTAIN, misreported.publish(path, id, old, candidate))
+        assertContentEquals(old, misreported.slot(id))
+    }
+
+    @Test
+    fun interruptionStillWaitsForTheExchange() {
+        Thread.currentThread().interrupt()
+        val outcome = service.publish(path, id, old, candidate)
+        assertTrue(Thread.interrupted())
+        assertEquals(PUBLISHED, outcome)
+    }
+
+    @Test
+    fun identicalBytesAreNeverExchanged() {
+        assertEquals(UNCHANGED, service.publish(path, id, old, old))
+        assertNull(service.slot(id))
     }
 
     @Test

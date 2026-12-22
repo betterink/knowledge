@@ -40,7 +40,7 @@ static int install(int dir, const char *slot, int parent, const char *name, int 
 }
 
 // Arguments: note, slot, size and optional companion name.
-// Exits 1 before anything is installed, 2 after.
+// Exits 1 when nothing was installed, 2 when durability is unknown.
 int main(int argc, char **argv) {
     if (argc < 4 || argc > 5 || strchr(argv[2], '/') || (argc == 5 && strchr(argv[4], '/'))) return 1;
     char *path = argv[1], *slot = argv[2], *part;
@@ -57,9 +57,11 @@ int main(int argc, char **argv) {
     if (note < 0 || fstat(note, &original) || !S_ISREG(original.st_mode) || original.st_nlink != 1) return 1;
 
     int dir = stage();
-    int file = openat(dir, slot, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY, 0600);
+    char partial[] = "partial-XXXXXX";
+    int file = dir < 0 || fchdir(dir) ? -1 : mkstemp(partial);
     if (file < 0 || fchown(file, original.st_uid, original.st_gid) || fchmod(file, original.st_mode & 0777)) return 1;
-    if (write_source(file, strtoul(argv[3], NULL, 10)) || close(file) || fsync(dir)) return 1;
+    if (write_source(file, strtoul(argv[3], NULL, 10)) || close(file)) return 1;
+    if (install(dir, partial, dir, slot, 0) || fsync(dir)) return 1;
 
     if (fstatat(parent, part, &latest, AT_SYMLINK_NOFOLLOW) ||
         latest.st_dev != original.st_dev || latest.st_ino != original.st_ino) return 1;
