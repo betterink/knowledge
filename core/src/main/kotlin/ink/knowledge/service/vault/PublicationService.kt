@@ -7,7 +7,9 @@ import ink.knowledge.enums.vault.PublicationOutcome
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
 /** Exchanges vault notes, keeping the displaced bytes in a private slot. */
@@ -29,20 +31,29 @@ class PublicationService(
     ): PublicationOutcome {
         if (!enabled) return PublicationOutcome.UNCHANGED
         val slot = uuid(attemptId)
-        if (!Files.readAllBytes(note(path)).contentEquals(expected)) return PublicationOutcome.UNCHANGED
-        return when (install(candidate, path, slot)) {
-            REFUSED -> PublicationOutcome.UNCHANGED
-            INSTALLED -> if (verified(path, slot, expected, candidate)) PublicationOutcome.PUBLISHED else PublicationOutcome.UNCERTAIN
-            else -> PublicationOutcome.UNCERTAIN
-        }
+        if (!holds(slot, null)) return PublicationOutcome.UNCERTAIN
+        val current = Files.readAllBytes(note(path))
+        val eligible = current.contentEquals(expected) && !expected.contentEquals(candidate)
+        val confirmed =
+            when (if (eligible) install(candidate, path, slot) else REFUSED) {
+                REFUSED -> PublicationOutcome.UNCHANGED.takeIf { holds(slot, null) || holds(slot, candidate) }
+                INSTALLED -> PublicationOutcome.PUBLISHED.takeIf { holds(slot, expected) && live(path, candidate) }
+                else -> null
+            }
+        return confirmed ?: PublicationOutcome.UNCERTAIN
     }
 
-    /** Staged candidate before the exchange, displaced note after it. */
+    /** Null before staging, then the candidate, then the displaced note. */
     fun slot(attemptId: String): ByteArray? {
         val stage = files.root.resolve(STAGE)
         val slot = stage.resolve(uuid(attemptId))
-        if (!Files.isDirectory(stage, NOFOLLOW_LINKS) || !Files.isRegularFile(slot, NOFOLLOW_LINKS)) return null
-        return Files.newInputStream(slot, NOFOLLOW_LINKS).use { it.readBytes() }
+        return try {
+            check(Files.readAttributes(stage, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory)
+            check(Files.readAttributes(slot, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isRegularFile)
+            Files.newInputStream(slot, NOFOLLOW_LINKS).use { it.readBytes() }
+        } catch (_: NoSuchFileException) {
+            null
+        }
     }
 
     /** Creates a note beside [path], never replacing an existing file. */
@@ -57,12 +68,16 @@ class PublicationService(
         return install(content, path, slot, "$stem.conflict-${uuid(conflictId)}.md") == INSTALLED
     }
 
-    private fun verified(
-        path: String,
+    /** An unreadable slot never matches. */
+    private fun holds(
         slot: String,
-        expected: ByteArray,
-        candidate: ByteArray,
-    ): Boolean = runCatching { expected.contentEquals(slot(slot)) && candidate.contentEquals(files.read(path)) }.getOrDefault(false)
+        bytes: ByteArray?,
+    ): Boolean = runCatching { slot(slot).contentEquals(bytes) }.getOrDefault(false)
+
+    private fun live(
+        path: String,
+        bytes: ByteArray,
+    ): Boolean = runCatching { files.read(path).contentEquals(bytes) }.getOrDefault(false)
 
     private fun uuid(value: String): String = UUID.fromString(value).toString().also { require(it == value) }
 
@@ -80,21 +95,25 @@ class PublicationService(
         slot: String,
         vararg companion: String,
     ): Int {
+        val command = ProcessBuilder(helper, path, slot, bytes.size.toString(), *companion).directory(files.root.toFile())
         val process =
-            ProcessBuilder(helper, path, slot, bytes.size.toString(), *companion)
-                .directory(files.root.toFile())
-                .start()
+            try {
+                command.start()
+            } catch (_: IOException) {
+                return NOT_STARTED
+            }
         try {
             process.outputStream.use { it.write(bytes) }
         } catch (_: IOException) {
             // The helper exited early, so its code decides
         }
-        return process.waitFor()
+        return process.onExit().join().exitValue()
     }
 
     private companion object {
         const val STAGE = ".knowledge-publication"
         const val INSTALLED = 0
         const val REFUSED = 1
+        const val NOT_STARTED = -1
     }
 }
