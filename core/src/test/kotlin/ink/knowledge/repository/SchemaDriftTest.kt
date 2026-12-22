@@ -10,6 +10,7 @@ import ink.knowledge.repository.conversion.EditReceipts
 import ink.knowledge.repository.conversion.NoteSources
 import ink.knowledge.repository.conversion.PublicationEdits
 import ink.knowledge.repository.conversion.Publications
+import ink.knowledge.repository.conversion.SourceRevisions
 import ink.knowledge.repository.device.Devices
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -30,6 +31,7 @@ private val tables =
         PublicationEdits,
         Conflicts,
         EditReceipts,
+        SourceRevisions,
     )
 
 class SchemaDriftTest {

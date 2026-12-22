@@ -2,6 +2,7 @@ package ink.knowledge.util.conversion.application
 
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.util.conversion.markdown.applySplices
+import ink.knowledge.util.conversion.markdown.sourceSplices
 
 /** Where selected edits land on the live note. */
 internal data class ApplicationPlan(
@@ -41,6 +42,21 @@ internal fun planApplication(
         }
     }
 
+/** Edits [applied] made to [expected], placed through every earlier change to [captured]. */
+internal fun publishedSplices(
+    captured: String,
+    published: List<Leaf>,
+    applied: List<Leaf>,
+    expected: String,
+    candidate: String,
+): List<Splice>? {
+    val earlier = published.filterNot { it.overlaps(applied) }
+    val external = sourceSplices(captured.with(earlier), expected)
+    val placed = applied.splices.map { edit -> external?.let { edit.after(earlier.splices)?.after(it) } }
+    return placed.filterNotNull().takeIf { it.size == placed.size && applySplices(expected, it) == candidate }
+        ?: sourceSplices(expected, candidate)
+}
+
 /** Whether [live] already holds every change from [expected] to [external]. */
 internal fun alreadyHolds(
     expected: String,
@@ -62,5 +78,13 @@ private fun Leaf.dependsOn(other: Leaf): Boolean =
 private fun Leaf.overlaps(others: List<Leaf>): Boolean =
     others.any { other -> proposal.splices.any { a -> other.proposal.splices.any { b -> a.start < b.end && b.start < a.end } } }
 
-private fun String.with(leaves: List<Leaf>): String =
-    applySplices(this, leaves.flatMap { it.proposal.splices }.sortedWith(compareBy(Splice::start, Splice::end)))
+private fun String.with(leaves: List<Leaf>): String = applySplices(this, leaves.splices)
+
+private val List<Leaf>.splices get() = flatMap { it.proposal.splices }.sortedWith(compareBy(Splice::start, Splice::end))
+
+/** This splice once [edits] are in place; null when they touch the same text. */
+private fun Splice.after(edits: List<Splice>): Splice? {
+    val (before, rest) = edits.partition { it.end <= start }
+    val shift = before.sumOf { it.text.length - (it.end - it.start) }
+    return copy(start = start + shift, end = end + shift).takeIf { rest.none { it.start < end } }
+}
