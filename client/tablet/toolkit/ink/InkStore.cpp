@@ -1,8 +1,5 @@
 #include "InkStore.h"
 
-namespace {
-
-// Legacy block anchors and nulls parse as unanchored.
 std::optional<Anchor> toAnchor(const QJsonObject &json) {
     const qreal dx = json["dx"].toDouble(), dy = json["dy"].toDouble();
     const auto affinity =
@@ -23,6 +20,17 @@ QJsonObject toJson(const Anchor &anchor) {
     return {{"kind", "margin"}, {"lineOffset", qint64(margin.lineOffset)}, {"dx", margin.dx}, {"dy", margin.dy}};
 }
 
+namespace {
+
+QString toName(Stale::Reason reason) {
+    switch (reason) {
+    case Stale::Reason::TextDeleted: return "textDeleted";
+    case Stale::Reason::TextRewritten: return "textRewritten";
+    case Stale::Reason::SourceReplaced: return "sourceReplaced";
+    }
+    Q_UNREACHABLE_RETURN(QString());
+}
+
 } // namespace
 
 QVariantList InkStore::strokes() const {
@@ -37,17 +45,20 @@ QVariantList InkStore::strokes() const {
         for (size_t i = 0; i < stroke.anchors.size(); ++i)
             if (stroke.anchors[i]) anchors[qsizetype(i)] = toJson(*stroke.anchors[i]);
         if (!stroke.anchors.empty()) capture["anchors"] = anchors;
+        if (const auto *stale = std::get_if<Stale>(&m_ink.groups.at(stroke.groupId).phase))
+            capture["stale"] = toName(stale->reason);
         strokes << capture.toVariantMap();
     }
     return strokes;
 }
 
-void InkStore::draw(const QJsonObject &capture, const QString &groupId) {
+void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool localOnly) {
     const StrokeId id{QUuid::fromString(capture["id"].toString())};
     std::vector<std::optional<Anchor>> anchors;
     for (const QJsonValue &anchor : capture["anchors"].toArray())
         anchors.push_back(toAnchor(anchor.toObject()));
-    dispatch(Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors}});
+    dispatch(
+        Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors}, localOnly});
 }
 
 void InkStore::erase(const QStringList &strokeIds) {
@@ -57,13 +68,15 @@ void InkStore::erase(const QStringList &strokeIds) {
     dispatch(erase);
 }
 
-// Drops transformations whose splices are unsorted, overlapping or negative.
+// Drops malformed transformations, including a changed hash without splices.
 void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &splices, const QStringList &applied) {
+    if (from.isEmpty() || to.isEmpty() || (splices.isEmpty() && from != to)) return;
     Rebase rebase{from, to, {}, {}};
     qsizetype end = 0;
     for (const QJsonValue &value : splices) {
         const QJsonObject json = value.toObject();
-        const Splice splice{json["start"].toInt(), json["end"].toInt(), json["length"].toInt()};
+        // Missing, fractional or non-numeric fields read as -1.
+        const Splice splice{json["start"].toInteger(-1), json["end"].toInteger(-1), json["length"].toInteger(-1)};
         if (splice.start < end || splice.end < splice.start || splice.length < 0) return;
         end = splice.end;
         rebase.splices.push_back(splice);
@@ -71,10 +84,6 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
     for (const QString &id : applied)
         rebase.applied.insert(ProposalId{QUuid::fromString(id)});
     dispatch(rebase);
-}
-
-void InkStore::markLayoutSplit(const QString &groupId) {
-    dispatch(MarkStale{GroupId{QUuid::fromString(groupId)}, Stale::Reason::LayoutSplit});
 }
 
 void InkStore::dispatch(const InkAction &action) {

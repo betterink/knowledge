@@ -102,7 +102,7 @@ struct Unresolved {
     friend bool operator==(Unresolved, Unresolved) { return true; }
 };
 struct Stale {
-    enum class Reason { TextDeleted, TextRewritten, LayoutSplit, SourceReplaced };
+    enum class Reason { TextDeleted, TextRewritten, SourceReplaced };
     Reason reason;
     friend bool operator==(const Stale &a, const Stale &b) { return a.reason == b.reason; }
 };
@@ -207,11 +207,7 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-struct MarkStale {
-    GroupId groupId;
-    Stale::Reason reason;
-};
 using InkAction =
-    std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt, Rebase, MarkStale>;
+    std::variant<Draw, Erase, StartClock, Queue, MarkSent, DeliverResult, Choose, Confirm, Receipt, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);
