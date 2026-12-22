@@ -26,7 +26,6 @@ QString toName(Stale::Reason reason) {
     switch (reason) {
     case Stale::Reason::TextDeleted: return "textDeleted";
     case Stale::Reason::TextRewritten: return "textRewritten";
-    case Stale::Reason::LayoutSplit: return "layoutSplit";
     case Stale::Reason::SourceReplaced: return "sourceReplaced";
     }
     Q_UNREACHABLE_RETURN(QString());
@@ -83,10 +82,6 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
     for (const QString &id : applied)
         rebase.applied.insert(ProposalId{QUuid::fromString(id)});
     dispatch(rebase);
-}
-
-void InkStore::markLayoutSplit(const QString &groupId) {
-    dispatch(MarkStale{GroupId{QUuid::fromString(groupId)}, Stale::Reason::LayoutSplit});
 }
 
 void InkStore::dispatch(const InkAction &action) {

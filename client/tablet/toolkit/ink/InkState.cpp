@@ -183,11 +183,6 @@ void apply(InkState &ink, const Rebase &rebase) {
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
 }
 
-void apply(InkState &ink, const MarkStale &mark) {
-    if (const auto group = ink.groups.find(mark.groupId); group != ink.groups.end())
-        stale(ink, group->second, mark.reason);
-}
-
 } // namespace
 
 InkState reduce(InkState ink, const InkAction &action) {

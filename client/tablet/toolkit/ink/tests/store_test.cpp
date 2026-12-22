@@ -67,15 +67,14 @@ constexpr auto source = R"qml(
                 }
                 if ("stale" in find(strokeId))
                     return "ink that is not stale should report no reason"
-                ink.markLayoutSplit(groupId)
-                ink.markLayoutSplit(groupId)
-                if (notifications !== 7 || find(strokeId).stale !== "layoutSplit")
-                    return "marking a layout split should notify once and report the reason"
                 const localId = "9a3c1e57-2d4b-4c6f-8e1a-3b5d7f9a1c2e"
                 const localGroup = "4e6a8c0e-1f3b-4d5f-9a7c-2e4f6a8c0e1b"
-                ink.draw(Object.assign({}, capture, { id: localId }), localGroup, true)
-                ink.markLayoutSplit(localGroup)
-                if (notifications !== 8 || "stale" in find(localId))
+                ink.draw(Object.assign({}, capture, { id: localId, sourceHash: "s2", anchors: typed }), localGroup, true)
+                ink.rebase("s2", "s3", [{ start: 0, end: 8, length: 0 }], [])
+                ink.rebase("s2", "s3", [{ start: 0, end: 8, length: 0 }], [])
+                if (notifications !== 8 || find(strokeId).stale !== "textDeleted")
+                    return "deleting the text under ink should notify once and report the reason"
+                if (!find(localId) || "stale" in find(localId))
                     return "local-only ink should be drawn and never go stale"
                 return ""
             }

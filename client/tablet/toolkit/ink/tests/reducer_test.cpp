@@ -233,17 +233,6 @@ void applications() {
           "an external deletion stales a pending proposal");
 }
 
-void markingStale() {
-    const Stale::Reason split = Stale::Reason::LayoutSplit;
-    const InkState ink = apply(apply({}, draw("a")), Queue{G, 1, S});
-    const InkState marked = apply(ink, MarkStale{G, split});
-    check(marked.groups.at(G).phase == Phase(Stale{split}) && marked.outbox.empty(),
-          "marking a queued group Stale records the reason and leaves the outbox");
-    check(reduce(ink, MarkStale{id<GroupId>("unknown"), split}) == ink, "marking an unknown group Stale is a no-op");
-    const InkState local = apply({}, draw("a", G, "s1", true));
-    check(reduce(local, MarkStale{G, split}) == local, "marking LocalOnly ink Stale keeps it LocalOnly");
-}
-
 } // namespace
 
 int main() {
@@ -255,9 +244,8 @@ int main() {
     rebasing();
     revisions();
     applications();
-    markingStale();
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, local-only ink,"
-            << "rebases, revisions, applications, stale marks";
+            << "rebases, revisions, applications";
     return 0;
 }
