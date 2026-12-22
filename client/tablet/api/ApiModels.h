@@ -101,6 +101,7 @@ struct PairResponse {
 };
 
 struct Version {
+    QString id{};
     QString hash{};
     qint64 size{};
     qint64 modified{};

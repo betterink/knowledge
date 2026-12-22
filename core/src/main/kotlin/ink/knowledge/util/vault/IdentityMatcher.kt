@@ -9,7 +9,7 @@ internal fun matchIdentities(
     previous: Map<String, FileIdentity>,
     scan: VaultScan,
 ): Map<String, FileIdentity> {
-    val files = scan.index.files
+    val files = scan.files
     val vanished = previous - files.keys
     val added = files.keys - previous.keys
     val byKey =

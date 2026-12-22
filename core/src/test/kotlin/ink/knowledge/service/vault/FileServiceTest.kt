@@ -17,8 +17,8 @@ class FileServiceTest {
         Files.writeString(outside.resolve("secret.md"), "secret")
         Files.createSymbolicLink(root.resolve("Leak.md"), outside.resolve("secret.md"))
         Files.createSymbolicLink(root.resolve("Linked"), outside)
-        val index = FileService(VaultFactory.properties(root)).scan().index
-        assertEquals(listOf("A", "B", "Empty", "Projects"), index.folders)
+        val scan = FileService(VaultFactory.properties(root)).scan()
+        assertEquals(listOf("A", "B", "Empty", "Projects"), scan.folders)
         assertEquals(
             listOf(
                 "A/Other.md",
@@ -36,13 +36,13 @@ class FileServiceTest {
                 "Projects/Write.md",
                 "Projects/image.png",
             ),
-            index.files.keys.toList(),
+            scan.files.keys.toList(),
         )
     }
 
     @Test
     fun indexVersionsMatchVersion() {
-        val files = service.scan().index.files
+        val files = service.scan().files
         assertEquals("ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb", files.getValue("A/Same.md").hash)
         files.forEach { (path, version) -> assertEquals(service.version(path), version) }
     }
