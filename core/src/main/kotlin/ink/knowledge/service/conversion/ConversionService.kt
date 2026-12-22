@@ -20,6 +20,7 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.retainSource
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.util.conversion.decodeNote
 import ink.knowledge.util.conversion.proposal.compile
 import ink.knowledge.util.conversion.recognition.outcomes
 import ink.knowledge.util.conversion.validateConversion
@@ -53,7 +54,7 @@ class ConversionService(
         require(FileFormat.of(path) == FileFormat.MARKDOWN) { "Conversion source must be a Markdown note: $path" }
         val bytes = files.read(path)
         val hash = sha256(bytes)
-        val source = bytes.decodeToString(throwOnInvalidSequence = true)
+        val source = bytes.decodeNote(path)
         repository.transaction { retainSource(path, hash, source) }
         return SourceResponse(
             source,
