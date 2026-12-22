@@ -92,7 +92,7 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
         rebase.splices.push_back(splice);
     }
     for (const QString &id : applied)
-        rebase.applied.insert(ProposalId{QUuid::fromString(id)});
+        rebase.applied.insert(ProposalId{id});
     dispatch(rebase);
 }
 
