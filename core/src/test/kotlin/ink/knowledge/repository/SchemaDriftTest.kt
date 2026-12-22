@@ -3,9 +3,13 @@ package ink.knowledge.repository
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.repository.conversion.ApplicationTargets
 import ink.knowledge.repository.conversion.Applications
+import ink.knowledge.repository.conversion.Conflicts
 import ink.knowledge.repository.conversion.ConversionGroups
 import ink.knowledge.repository.conversion.ConversionJobs
+import ink.knowledge.repository.conversion.EditReceipts
 import ink.knowledge.repository.conversion.NoteSources
+import ink.knowledge.repository.conversion.PublicationEdits
+import ink.knowledge.repository.conversion.Publications
 import ink.knowledge.repository.device.Devices
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -14,7 +18,19 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-private val tables = arrayOf(Devices, ConversionJobs, ConversionGroups, ApplicationTargets, Applications, NoteSources)
+private val tables =
+    arrayOf(
+        Devices,
+        ConversionJobs,
+        ConversionGroups,
+        ApplicationTargets,
+        Applications,
+        NoteSources,
+        Publications,
+        PublicationEdits,
+        Conflicts,
+        EditReceipts,
+    )
 
 class SchemaDriftTest {
     private val database = openDatabase(Files.createTempDirectory("schema-drift"))
