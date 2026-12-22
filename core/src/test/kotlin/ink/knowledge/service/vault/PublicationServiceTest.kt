@@ -19,8 +19,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PublicationServiceTest {
-    private val shipped = VaultFactory.properties()
-    private val vault = shipped.copy(excluded = shipped.excluded + STAGE)
+    private val vault = VaultFactory.properties()
     private val files = FileService(vault)
     private val helper = System.getProperty("publicationHelper")
     private val service = service(helper)
@@ -55,7 +54,7 @@ class PublicationServiceTest {
 
     @Test
     fun staysDisabledWithoutAHelperOrAnExcludedSlotFolder() {
-        val visible = PublicationService(files, shipped.copy(excluded = shipped.excluded - STAGE), ConversionProperties(helper))
+        val visible = PublicationService(files, vault.copy(excluded = vault.excluded - STAGE), ConversionProperties(helper))
         listOf(service(""), visible).forEach {
             assertFalse(it.enabled)
             assertEquals(UNCHANGED, it.publish(path, id, old, candidate))
