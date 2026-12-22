@@ -54,6 +54,13 @@ class ConversionValidationTest {
     }
 
     @Test
+    fun acceptsRetainedSourcesOfNotesThatAreNoLongerUtf8() {
+        val request = request(word, property)
+        assertEquals(notes, validateConversion(request, ::retained) { byteArrayOf(0xE9.toByte()) })
+        assertFailsWith<IllegalArgumentException> { validateConversion(request) { byteArrayOf(0xE9.toByte()) } }
+    }
+
+    @Test
     fun checksCurrentAccessOfEveryRetainedNote() {
         notes.keys.forEach { denied ->
             assertFailsWith<NotFoundException> {
