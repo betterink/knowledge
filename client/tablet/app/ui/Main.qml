@@ -10,6 +10,7 @@ Window {
     id: window
     required property WorkspaceStore workspaceStore
     required property QueryClient queryClient
+    required property ConflictStore conflictStore
     required property string server
     required property bool fullscreen
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
@@ -69,6 +70,8 @@ Window {
             anchors.fill: parent
             visible: window.noteOpen
             workspace: workspaceScreen
+            client: window.queryClient
+            conflictStore: window.conflictStore
             path: window.page?.path ?? ""
             blocks: window.page?.blocks ?? []
             workarea: panels

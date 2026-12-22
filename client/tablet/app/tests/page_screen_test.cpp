@@ -1,3 +1,4 @@
+#include "ConflictStore.h"
 #include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
@@ -142,8 +143,13 @@ struct FakeVault {
         server.listen(QHostAddress::LocalHost);
         QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
             QTcpSocket *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
-                const QByteArray path = socket->readAll().split(' ').value(1);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, request = QByteArray()]() mutable {
+                request += socket->readAll();
+                if (request.startsWith("POST ")) {
+                    if (request.endsWith("}")) answerSource(socket, request);
+                    return;
+                }
+                const QByteArray path = request.split(' ').value(1);
                 if (path == "/v1/events") {
                     streams.append(socket);
                     socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
@@ -156,6 +162,19 @@ struct FakeVault {
                 else answer(socket, path);
             });
         });
+    }
+    void answerSource(QTcpSocket *socket, const QByteArray &request) const {
+        const QByteArray json = request.mid(request.indexOf("\r\n\r\n") + 4);
+        const QByteArray note = files.value(QJsonDocument::fromJson(json)["notePath"].toString());
+        const QByteArray body = QJsonDocument(QJsonObject{{"source", QString::fromUtf8(note)},
+                                                          {"sourceHash", sha256(note)},
+                                                          {"transformations", QJsonArray()},
+                                                          {"unavailableHashes", QJsonArray()},
+                                                          {"openConflictIds", QJsonArray()}})
+                                    .toJson(QJsonDocument::Compact);
+        socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size())
+                      + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
     }
     void answer(QTcpSocket *socket, const QByteArray &path) {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
@@ -482,9 +501,11 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
+    VaultQueries::defineSources(queries, [](const QString &) { return QStringList(); });
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
     WorkspaceStore store(queries);
+    ConflictStore conflictStore(&http, queries);
     // Skip the startup and ready workspace fetches.
     if (!waitUntil([&] { return vault.requests["/v1/workspace"] == 2 && store.property("name") == "vault"; })) return 3;
 
@@ -729,6 +750,7 @@ int main(int argc, char **argv) {
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false}}));
         if (!main) qFatal() << component.errors();
@@ -1102,7 +1124,7 @@ int main(int argc, char **argv) {
         check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
                   && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
               "the tabs count no comments, backlinks or changes, one linked page and two headings");
-        check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
+        check(vault.requests[longRequest] == longFetches, "the panel does not refetch the page");
         vault.files[longPath] = longPage + "\n## Added\n";
         vault.change(12, {{longPath, version(vault.files[longPath])}});
         check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,

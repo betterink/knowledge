@@ -44,3 +44,8 @@ add_executable(conflict-store-test conflict_store_test.cpp ../workspace/stores/C
 target_include_directories(conflict-store-test PRIVATE ../workspace/stores)
 target_link_libraries(conflict-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
 add_test(NAME conflict-store COMMAND conflict-store-test)
+
+add_executable(conflict-review-test conflict_review_test.cpp)
+target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conflict-review COMMAND conflict-review-test)
+set_tests_properties(conflict-review PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
