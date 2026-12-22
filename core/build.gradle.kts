@@ -32,6 +32,7 @@ dependencies {
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("org.commonmark:commonmark:0.33.0")
     implementation("org.commonmark:commonmark-ext-task-list-items:0.33.0")
+    implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
     implementation("com.anthropic:anthropic-java:3.16.0")
     implementation("org.xerial:sqlite-jdbc:3.55.0.0")
     implementation("org.flywaydb:flyway-core:13.14.0")
