@@ -35,7 +35,7 @@ internal fun validateConversion(
             sources.getOrPut(path) {
                 val bytes = read(path)
                 retained(path, expectedHash)?.let { CapturedSource(expectedHash, it) }
-                    ?: CapturedSource(sha256(bytes), bytes.decodeToString())
+                    ?: CapturedSource(sha256(bytes), bytes.decodeNote(path))
             }
         if (!captured.hash.equals(expectedHash, ignoreCase = true)) {
             throw ConflictException("Source changed since capture: $path")
@@ -65,6 +65,13 @@ internal fun validateConversion(
     }
     return sources.mapValues { (_, source) -> source.markdown }
 }
+
+internal fun ByteArray.decodeNote(path: String): String =
+    try {
+        decodeToString(throwOnInvalidSequence = true)
+    } catch (e: CharacterCodingException) {
+        throw IllegalArgumentException("Note is not valid UTF-8: $path", e)
+    }
 
 private data class CapturedSource(
     val hash: String,
