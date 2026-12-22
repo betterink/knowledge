@@ -27,6 +27,7 @@ import ink.knowledge.util.conversion.application.alreadyHolds
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.leavesUnder
 import ink.knowledge.util.conversion.application.planApplication
+import ink.knowledge.util.conversion.decodeNote
 import ink.knowledge.util.hash.sha256
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -74,6 +75,7 @@ class ApplicationService(
         if (selected.isEmpty() || target.superseded || !publisher.enabled || attempts == 0) return
 
         val current = files.read(target.notePath)
+        val expected = current.decodeNote(target.notePath)
         val landed = recorded.filter { it.landed }.map { it.edit }
         val published = target.groups.flatMap { it.outcome.leaves }.filter { it.selected() in landed }
         val plan = planApplication(target.source, published, selected, current)
@@ -84,7 +86,7 @@ class ApplicationService(
                 UUID.randomUUID().toString(),
                 target.jobId,
                 target.notePath,
-                current.decodeToString(),
+                expected,
                 plan.source,
                 plan.applied.map { it.selected() },
             )
