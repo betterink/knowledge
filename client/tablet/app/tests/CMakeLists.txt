@@ -37,3 +37,10 @@ add_executable(vault-queries-test vault_queries_test.cpp ../workspace/stores/Vau
 target_include_directories(vault-queries-test PRIVATE ../workspace/stores)
 target_link_libraries(vault-queries-test PRIVATE rm::query rm::markdown rm::api rm::testing)
 add_test(NAME vault-queries COMMAND vault-queries-test)
+
+add_executable(conflict-store-test conflict_store_test.cpp ../workspace/stores/ConflictStore.cpp
+               ../workspace/stores/ConflictStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
+               ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h)
+target_include_directories(conflict-store-test PRIVATE ../workspace/stores)
+target_link_libraries(conflict-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
+add_test(NAME conflict-store COMMAND conflict-store-test)

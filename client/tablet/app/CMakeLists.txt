@@ -12,6 +12,7 @@ qt_add_qml_module(knowledge-app
         ${PROJECT_BINARY_DIR}/toolkit/query ${PROJECT_BINARY_DIR}/toolkit/ink
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
+        workspace/stores/ConflictStore.cpp workspace/stores/ConflictStore.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         page/PageStrokeSurface.h page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp page/InkGeometry.h
         page/PageInkCanvas.cpp page/PageInkCanvas.h
