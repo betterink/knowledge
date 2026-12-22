@@ -57,6 +57,7 @@ class ApplicationRacesTest {
                 assertSettled()
                 assertEquals(DESKTOP, texts("SELECT proposed FROM conflicts").single())
                 assertEquals(receipt, restarted().apply("ship"))
+                assertEquals(listOf("$TASKS[]", "$DESKTOP[]", "$TICKED[\"ship\"]"), revisions())
             }
         }
 
@@ -69,6 +70,7 @@ class ApplicationRacesTest {
                 assertEquals(DESKTOP, Files.readString(note))
                 assertEquals(receipt, restarted().apply("ship"))
                 assertEquals(1, runs())
+                assertEquals(PUBLISHED, revisions())
             }
         }
 
@@ -83,6 +85,7 @@ class ApplicationRacesTest {
                     assertEquals(step == AFTER, outcome.isSuccess)
                     if (step == BEFORE) assertIs<NotFoundException>(outcome.exceptionOrNull())
                     assertEquals(outcome.getOrNull(), runCatching { restarted().apply("ship") }.getOrNull())
+                    assertEquals(if (step == AFTER) PUBLISHED else emptyList(), revisions())
                 }
             }
         }
@@ -114,6 +117,7 @@ class ApplicationRacesTest {
                     .state,
             )
             assertEquals(TICKED, Files.readString(note))
+            assertEquals(PUBLISHED, revisions())
         }
 
     @Test
@@ -129,6 +133,7 @@ class ApplicationRacesTest {
             assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT), receipt.proposals.map { it.state })
             assertEquals(candidate, Files.readString(note))
             assertEquals(receipt, restarted().apply("all"))
+            assertEquals(listOf("$desktop[]", "$candidate[\"ship\"]"), revisions())
         }
 
     @Test
@@ -139,6 +144,8 @@ class ApplicationRacesTest {
             applications.apply("test")
             assertEquals(TASKS.replace("[ ] test", "[x] test"), Files.readString(note))
             assertEquals(first, restarted().apply("ship"))
+            val retested = TASKS.replace("[ ] test", "[x] test")
+            assertEquals(PUBLISHED + listOf("$TASKS[]", "$retested[\"test\"]"), revisions())
         }
 
     @Test
@@ -146,6 +153,7 @@ class ApplicationRacesTest {
         Race().run {
             val receipts = racing(BEFORE, { List(8) { async { applications.apply("ship") } }.map { it.finished() } }) {}
             assertEquals(1, receipts.distinct().size)
+            assertEquals(PUBLISHED, revisions())
             assertEquals(1, runs())
         }
 
@@ -181,7 +189,10 @@ class ApplicationRacesTest {
             val conflict = disputed()
             val decision = decision(ResolutionChoice.APPLY_MINE)
             val receipt = racing(BEFORE, { applications.resolve(conflict, decision) }) { IN_PLACE(note) }
-            assertSettled(TASKS.replace("test", "verify"), DESKTOP)
+            val live = TASKS.replace("test", "verify")
+            assertSettled(live, DESKTOP)
+            val resolved = live.replace("[ ] verify", "[x] test")
+            assertEquals(listOf("$live[]", "$DESKTOP[]", "$resolved[\"test\"]"), revisions())
             assertEquals(listOf(DESKTOP), texts("SELECT proposed FROM conflicts WHERE state = 'open'"))
             assertEquals(receipt, restarted().resolve(conflict, decision))
         }
@@ -261,6 +272,7 @@ class ApplicationRacesTest {
         const val TASKS = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
         const val TICKED = "- [x] ship\n- [ ] test\n- [ ] deploy\n"
         const val DESKTOP = "- [ ] sail\n- [ ] test\n- [ ] deploy\n- [ ] desktop\n"
+        val PUBLISHED = listOf("$TASKS[]", "$TICKED[\"ship\"]")
         const val STAGE = ".knowledge-publication"
         const val BEFORE = "before"
         const val AFTER = "after"
@@ -347,6 +359,9 @@ class ApplicationRacesTest {
             restarted().recover()
             assertEquals(before, runs())
             assertEquals(live, note.takeIf(Files::exists)?.let(Files::readString))
+            val settled = revisions()
+            restarted().recover()
+            assertEquals(settled, revisions())
             val stored = Files.walk(root).use { paths -> paths.filter(Files::isRegularFile).toList() }.map(Files::readString)
             val recorded =
                 listOf("SELECT expected FROM publications", "SELECT candidate FROM publications") +
@@ -359,6 +374,10 @@ class ApplicationRacesTest {
                 val rows = connection.createStatement().executeQuery(query)
                 generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
             }
+
+        /** Each source revision in order, followed by its proposal IDs. */
+        fun revisions() =
+            texts("SELECT source || applied_proposal_ids FROM source_revisions NATURAL JOIN note_sources ORDER BY revision_id")
 
         fun attempt(
             candidate: String,
