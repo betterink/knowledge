@@ -19,8 +19,8 @@ import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.MoveRange
-import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.OffsetSplice
+import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
