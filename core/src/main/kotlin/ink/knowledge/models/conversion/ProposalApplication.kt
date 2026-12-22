@@ -1,5 +1,8 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
 package ink.knowledge.models.conversion
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -25,6 +28,12 @@ enum class ProposalState {
     @SerialName("stale")
     STALE,
 
+    @SerialName("conflict")
+    CONFLICT,
+
+    @SerialName("dismissed")
+    DISMISSED,
+
     @SerialName("superseded")
     SUPERSEDED,
 }
@@ -36,11 +45,20 @@ data class ProposalApplication(
     val state: ProposalState,
     /** The proposal's strokes when [state] is applied, else empty. */
     val retiredStrokeIds: List<String>,
-)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val conflictId: String? = null,
+) {
+    init {
+        require((state == ProposalState.CONFLICT) == (conflictId != null))
+        require(state == ProposalState.APPLIED || retiredStrokeIds.isEmpty())
+    }
+}
 
 /** Durable receipt of applying a recognition, an edit or a proposal by ID. */
 @Serializable
 data class ApplicationReceipt(
     val applicationId: String,
     val proposals: List<ProposalApplication>,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val resultingSourceHash: String? = null,
 )
