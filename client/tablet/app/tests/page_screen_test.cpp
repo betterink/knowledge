@@ -64,7 +64,7 @@ static int warnings = 0;
 
 // Counts QML and test warnings, skipping Qt's own categories.
 static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
-    if (type >= QtWarningMsg && !QByteArray(context.category).startsWith("qt.")) ++warnings;
+    if ((type == QtWarningMsg || type == QtCriticalMsg) && !QByteArray(context.category).startsWith("qt.")) ++warnings;
     std::fprintf(stderr, "%s\n", qPrintable(message));
 }
 
