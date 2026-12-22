@@ -18,9 +18,12 @@ import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conversion.observeSource
 import ink.knowledge.repository.conversion.openConflictIds
+import ink.knowledge.repository.conversion.preparedPublications
 import ink.knowledge.repository.conversion.retainSource
 import ink.knowledge.repository.conversion.retainedSource
+import ink.knowledge.repository.conversion.transformations
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.decodeNote
 import ink.knowledge.util.conversion.proposal.compile
@@ -54,21 +57,24 @@ class ConversionService(
     fun source(request: SourceRequest): SourceResponse {
         val path = request.notePath
         require(FileFormat.of(path) == FileFormat.MARKDOWN) { "Conversion source must be a Markdown note: $path" }
-        val bytes = files.read(path)
-        val hash = sha256(bytes)
-        val source = bytes.decodeNote(path)
-        val conflicts =
-            repository.transaction {
-                retainSource(path, hash, source)
-                openConflictIds(path)
-            }
-        return SourceResponse(
-            source,
-            hash,
-            transformations = emptyList(),
-            unavailableHashes = request.fromSourceHashes.distinct().filterNot { it == hash },
-            openConflictIds = conflicts,
-        )
+        val origins = request.fromSourceHashes.toSet()
+        return repository.transaction {
+            // The query takes the write lock, so no exchange can start
+            val unsettled = preparedPublications().find { it.notePath == path }
+            val bytes = files.read(path)
+            val hash = sha256(bytes)
+            val source = bytes.decodeNote(path)
+            retainSource(path, hash, source)
+            if (unsettled == null || unsettled.expected == source) observeSource(path, source)
+            val transformations = transformations(path, origins, hash)
+            SourceResponse(
+                source,
+                hash,
+                transformations,
+                unavailableHashes = (origins - hash - transformations.map { it.fromSourceHash }.toSet()).toList(),
+                openConflictIds = openConflictIds(path),
+            )
+        }
     }
 
     fun submit(request: ConversionRequest): ConversionJob {
