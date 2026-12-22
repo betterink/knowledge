@@ -27,6 +27,46 @@ void VaultQueries::defineFiles(QueryClient &client) {
                    }});
 }
 
+namespace {
+
+QStringList toList(const std::vector<QString> &values) { return {values.begin(), values.end()}; }
+
+QVariantMap toSource(const api::SourceResponse &response) {
+    QVariantList transformations;
+    for (const api::SourceTransformation &step : response.transformations) {
+        QVariantList splices;
+        for (const api::OffsetSplice &splice : step.splices)
+            splices << QVariantMap{{"start", splice.start}, {"end", splice.end}, {"length", splice.length}};
+        transformations << QVariantMap{{"from", step.fromSourceHash},
+                                       {"to", step.toSourceHash},
+                                       {"splices", splices},
+                                       {"applied", toList(step.appliedProposalIds)}};
+    }
+    return {{"source", response.source},
+            {"hash", response.sourceHash},
+            {"blocks", MarkdownParser::parse(response.source)},
+            {"transformations", transformations},
+            {"unavailable", toList(response.unavailableHashes)},
+            {"conflicts", toList(response.openConflictIds)}};
+}
+
+} // namespace
+
+void VaultQueries::defineSources(QueryClient &client, std::function<QStringList(const QString &path)> outstanding) {
+    client.define("source", {[](const QStringList &) { return QString("v1/conversions/source"); },
+                             [](const QByteArray &body, QString *error) {
+                                 const auto response = api::parse<api::SourceResponse>(body, error);
+                                 return response ? QVariant(toSource(*response)) : QVariant();
+                             },
+                             [outstanding](const QStringList &key, const QVariant &held) {
+                                 QStringList hashes = outstanding(key.value(1));
+                                 if (held.isValid()) hashes.prepend(held.toMap().value("hash").toString());
+                                 hashes.removeDuplicates();
+                                 return api::encode(api::SourceRequest{key.value(1), {hashes.begin(), hashes.end()}});
+                             },
+                             [](const QVariant &data) { return data.toMap().value("hash").toString(); }});
+}
+
 static QString text(const api::PropertyValue &value);
 static QString text(const api::TextValue &value) { return value.value; }
 static QString text(const api::NumberValue &value) {
@@ -106,13 +146,19 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
         client.invalidate({});
     };
     QObject::connect(&events, &VaultEvents::ready, &client, everything);
+    QObject::connect(&events, &VaultEvents::sourceChanged, &client,
+                     [&client](const QString &path) { client.invalidate({"source", path}); });
     QObject::connect(&events, &VaultEvents::changed, &client,
                      [&client, workspaceDelay, everything](const std::optional<api::VaultChange> &change) {
                          if (!change) return everything();
-                         for (const auto &[path, version] : change->upserted)
+                         for (const auto &[path, version] : change->upserted) {
                              client.setVersion({"file", path}, version.hash);
-                         for (const QString &path : change->removed)
+                             client.setVersion({"source", path}, version.hash);
+                         }
+                         for (const QString &path : change->removed) {
                              client.invalidate({"file", path});
+                             client.invalidate({"source", path});
+                         }
                          for (const auto &[id, hash] : change->views)
                              client.setVersion({"view", id}, hash);
                          for (const QString &id : change->removedViews)
