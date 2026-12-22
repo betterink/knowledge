@@ -89,10 +89,10 @@ int main() {
          "root.children[0].version: missing"},
         {with(R"({"kind":"base","path":1})"), "root.children[0].path: expected string"},
         {with(
-             R"({"kind":"base","path":"x","name":"x","parent":null,"format":"WAV","version":{"hash":"h","size":1,"modified":2}})"),
+             R"({"kind":"base","path":"x","name":"x","parent":null,"format":"WAV","version":{"id":"i","hash":"h","size":1,"modified":2}})"),
          R"(root.children[0].format: unknown value "WAV")"},
         {with(
-             R"({"kind":"base","path":"x","name":"x","parent":null,"format":"BASE","version":{"hash":"h","size":1.5,"modified":2}})"),
+             R"({"kind":"base","path":"x","name":"x","parent":null,"format":"BASE","version":{"id":"i","hash":"h","size":1.5,"modified":2}})"),
          "root.children[0].version.size: expected integer"},
         {"{", "$: unterminated object"},
     };
@@ -102,7 +102,7 @@ int main() {
             return 7;
         }
     if (failure(with(
-            R"({"kind":"base","path":"x","name":"x","parent":null,"format":"BASE","version":{"hash":"h","size":1,"modified":2}})"))
+            R"({"kind":"base","path":"x","name":"x","parent":null,"format":"BASE","version":{"id":"i","hash":"h","size":1,"modified":2}})"))
         != "parsed")
         return 8;
     const QByteArray conversion = fixture("conversion.json");
@@ -112,7 +112,7 @@ int main() {
         return 9;
     }
     const auto media = parse<Workspace>(with(
-        R"({"kind":"attachment","path":"a.gif","name":"a","parent":"","format":"IMAGE_GIF","version":{"hash":"h","size":1,"modified":2},"metadata":{"kind":"animation","width":20,"height":10,"frames":3}})"));
+        R"({"kind":"attachment","path":"a.gif","name":"a","parent":"","format":"IMAGE_GIF","version":{"id":"i","hash":"h","size":1,"modified":2},"metadata":{"kind":"animation","width":20,"height":10,"frames":3}})"));
     const auto *gif = media ? std::get_if<Attachment>(&media->root.children[0]) : nullptr;
     const auto *animation = gif ? std::get_if<Animation>(&gif->metadata) : nullptr;
     if (!animation || animation->width != 20 || animation->height != 10 || animation->frames != 3) return 10;

@@ -83,7 +83,7 @@ static QJsonObject file(const QString &kind, const QString &path, const QString 
             {"name", path.section('/', -1).section('.', 0, 0)},
             {"parent", "Notes"},
             {"format", format},
-            {"version", QJsonObject{{"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
+            {"version", QJsonObject{{"id", path}, {"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
 }
 
 static QJsonObject markdownPage(const QString &path, const QByteArray &body, const QJsonArray &links) {
@@ -202,8 +202,8 @@ struct FakeVault {
     }
 };
 
-static QJsonObject version(const QByteArray &body) {
-    return {{"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}};
+static QJsonObject version(const QString &path, const QByteArray &body) {
+    return {{"id", path}, {"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}};
 }
 
 static QJsonObject value(const QString &kind, const QJsonValue &value) { return {{"kind", kind}, {"value", value}}; }
@@ -533,8 +533,8 @@ int main(int argc, char **argv) {
         pass(before, "opening a page shows loading, then fetches it once and draws its blocks");
 
         before = failures;
-        vault.change(1, {{pagePath, version(page)}});
-        vault.change(2, {{"Notes/Elsewhere.md", version("other")}});
+        vault.change(1, {{pagePath, version(pagePath, page)}});
+        vault.change(2, {{"Notes/Elsewhere.md", version("Notes/Elsewhere.md", "other")}});
         check(!waitUntil([&] { return vault.requests[pageRequest] > 1; }, 600),
               "the same hash or another path refetches");
         pass(before, "a change with the same hash or another path makes no request");
@@ -542,7 +542,7 @@ int main(int argc, char **argv) {
         before = failures;
         const QString firstId = blocks(screen.get()).value(0).toMap().value("id").toString();
         vault.files[pagePath] = edited;
-        vault.change(3, {{pagePath, version(edited)}});
+        vault.change(3, {{pagePath, version(pagePath, edited)}});
         check(waitUntil([&] { return blocks(screen.get()).size() == 4; }), "a new hash redraws the page");
         const QVariantMap added = blocks(screen.get()).value(3).toMap();
         check(added.value("kind") == "paragraph"
@@ -1104,7 +1104,7 @@ int main(int argc, char **argv) {
               "the tabs count no comments, backlinks or changes, one linked page and two headings");
         check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
         vault.files[longPath] = longPage + "\n## Added\n";
-        vault.change(12, {{longPath, version(vault.files[longPath])}});
+        vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
         check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,
               "an edit refetches the page once and the outline follows it");
         longLinks.append(link("My Page", pagePath));

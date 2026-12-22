@@ -1,9 +1,8 @@
 package ink.knowledge.util.vault
 
 import ink.knowledge.models.vault.FileIdentity
-import ink.knowledge.models.vault.VaultIndex
+import ink.knowledge.models.vault.ScannedFile
 import ink.knowledge.models.vault.VaultScan
-import ink.knowledge.models.vault.Version
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -12,7 +11,8 @@ class IdentityMatcherTest {
     /** Path -> (file key, hash). */
     private fun scan(vararg files: Pair<String, Pair<String?, String>>) =
         VaultScan(
-            VaultIndex(emptyList(), files.associate { (path, file) -> path to Version(file.second, 1, 1) }),
+            emptyList(),
+            files.associate { (path, file) -> path to ScannedFile(file.second, 1, 1) },
             files.mapNotNull { (path, file) -> file.first?.let { path to it } }.toMap(),
         )
 

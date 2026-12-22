@@ -1,6 +1,10 @@
 package ink.knowledge.service.vault
 
 import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.models.vault.Version
+import ink.knowledge.models.workspace.node.Attachment
+import ink.knowledge.models.workspace.node.Base
+import ink.knowledge.models.workspace.node.Diagram
 import ink.knowledge.models.workspace.node.Folder
 import ink.knowledge.models.workspace.node.Page
 import ink.knowledge.repository.vault.FileIdentityRepository
@@ -28,6 +32,18 @@ class VaultStateServiceTest {
             .id
 
     private fun stored() = FileIdentityRepository(openDatabase(database)).load()
+
+    private fun versions(folder: Folder): Map<String, Version> =
+        folder.children
+            .flatMap { node ->
+                when (node) {
+                    is Folder -> versions(node).toList()
+                    is Page -> listOf(node.path to node.version)
+                    is Diagram -> listOf(node.path to node.version)
+                    is Base -> listOf(node.path to node.version)
+                    is Attachment -> listOf(node.path to node.version)
+                }
+            }.toMap()
 
     private fun move(
         from: String,
@@ -113,11 +129,20 @@ class VaultStateServiceTest {
     }
 
     @Test
+    fun indexAndWorkspaceCarryEachFilesId() {
+        val snapshot = state.snapshot.value
+        assertEquals(snapshot.identities.mapValues { it.value.id }, snapshot.index.files.mapValues { it.value.id })
+        assertEquals(snapshot.index.files, versions(snapshot.workspace.root))
+    }
+
+    @Test
     fun moveKeepsTheId() {
         val id = id("A/Same.md")
         move("A/Same.md", "B/Moved.md")
-        state.reconcile()
+        val change = state.reconcile()!!
         assertEquals(id, id("B/Moved.md"))
+        assertEquals(id, change.upserted.getValue("B/Moved.md").id)
+        assertEquals(listOf("A/Same.md"), change.removed)
     }
 
     @Test
