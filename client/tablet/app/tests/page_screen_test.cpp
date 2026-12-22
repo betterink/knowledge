@@ -1425,6 +1425,8 @@ int main(int argc, char **argv) {
             check(onText(strike, z, z + 6) && !tear.isEmpty() && !gesture.isEmpty()
                       && margin.value("anchors").toList().size() == loop.size(),
                   "the strike, tear, two-line gesture and margin loop are recorded in landscape");
+            const QVariantList drawn = recorded(ink);
+            const QList<QPointF> tearPoints = along(center(paragraph, aStart, aEnd), center(paragraph, bStart, bEnd));
             const auto stale = [&](const QVariantMap &stroke) {
                 return record(ink, stroke.value("id").toString()).value("stale").toString();
             };
@@ -1436,9 +1438,9 @@ int main(int argc, char **argv) {
                       && stale(strike).isEmpty(),
                   "ink written on a word stays on that word after the page turns");
             const QPointF aNow = center(paragraph, aStart, aEnd), bNow = center(paragraph, bStart, bEnd);
-            check(waitUntil([&] { return stale(tear) == "layoutSplit"; }) && alphaAt(ink, aNow) > 0
-                      && alphaAt(ink, bNow) > 0 && alphaAt(ink, (aNow + bNow) / 2) == 0,
-                  "a strike a new wrap tears draws both halves, no segment across the gap, and goes Stale");
+            check(waitUntil([&] { return alphaAt(ink, aNow) > 0 && alphaAt(ink, bNow) > 0; })
+                      && alphaAt(ink, (aNow + bNow) / 2) == 0 && stale(tear).isEmpty() && recorded(ink) == drawn,
+                  "a strike a new wrap tears draws both halves, no segment across the gap, and keeps its group");
             const QRectF upperNow = wordIn(pair, ink, one, one + 3), lowerNow = wordIn(pair, ink, two, two + 3);
             check(stale(gesture).isEmpty()
                       && alphaAt(ink, {upperNow.left() + 5, (upperNow.center().y() + lowerNow.center().y()) / 2}) > 0,
@@ -1448,12 +1450,33 @@ int main(int argc, char **argv) {
                       && std::all_of(loop.begin(), loop.end(),
                                      [&](QPointF point) { return alphaAt(ink, point + moved) > 0; }),
                   "a margin loop keeps its exact shape after the page turns");
+            const bool back = turn(landscape);
+            const QPointF rejoined = center(paragraph, aStart, aEnd) - tearPoints.first();
+            const QPointF gap = (tearPoints.first() + tearPoints.last()) / 2 + rejoined;
+            check(back && waitUntil([&] { return alphaAt(ink, gap) > 0; })
+                      && std::all_of(tearPoints.begin(), tearPoints.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point + rejoined) > 0; })
+                      && recorded(ink) == drawn,
+                  "turning back draws the torn strike whole again and leaves its group unchanged");
+            turn(portrait);
             auto *tokens = engine.singletonInstance<QObject *>("Ink.Design", "Tokens");
             tokens->setProperty("scale", 1.25);
             const bool scaled = turn(portrait);
-            check(scaled
-                      && !waitUntil([&] { return !(stale(strike) + stale(gesture) + stale(margin)).isEmpty(); }, 600),
-                  "a scale change splits none of the strike, the two-line gesture or the margin loop");
+            const QRectF zephyrScaled = wordIn(paragraph, ink, z, z + 6);
+            const QRectF upperScaled = wordIn(pair, ink, one, one + 3), lowerScaled = wordIn(pair, ink, two, two + 3);
+            // Ink keeps its unscaled offset from each line.
+            const QList<QPointF> wholeAtScale = {{zephyrScaled.center().x(), zephyrScaled.top() + zephyr.height() / 2},
+                                                 {across, upperScaled.top() + upper.height() / 2},
+                                                 {across, (upperScaled.top() + upper.height() + lowerScaled.top()) / 2},
+                                                 {across, lowerScaled.top() + lower.height() / 2}};
+            const QPointF scaledShift = lineOrigin() - originBefore;
+            check(scaled && waitUntil([&] { return alphaAt(ink, wholeAtScale.first()) > 0; })
+                      && std::all_of(wholeAtScale.begin(), wholeAtScale.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point) > 0; })
+                      && std::all_of(loop.begin(), loop.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point + scaledShift) > 0; })
+                      && recorded(ink) == drawn,
+                  "a scale change draws the strike, two-line gesture and margin loop whole and keeps their groups");
             tokens->setProperty("scale", 1.0);
             turn(portrait);
             const qsizetype kept = recorded(ink).size();
@@ -1464,7 +1487,7 @@ int main(int argc, char **argv) {
                       && waitUntil([&] { return alphaAt(ink, erase) == 0; }),
                   "the eraser removes the strike where it is drawn now and nothing else");
         }
-        pass(before, "ink follows its text when the page turns; torn strokes go Stale, margin loops keep their shape");
+        pass(before, "ink follows its text when the page turns; torn strokes rejoin, and layout never stales a group");
     }
     {
         const int before = failures;
@@ -1485,10 +1508,12 @@ int main(int argc, char **argv) {
             const auto local = penStroke(window, ink, along(table - QPointF(20, 0), table + QPointF(20, 0)));
             const auto shared = penStroke(window, ink, along(title.topLeft(), title.bottomRight()));
             auto *store = ink->property("inkStore").value<QObject *>();
-            for (const QVariantMap &stroke : {local, shared})
-                QMetaObject::invokeMethod(store, "markLayoutSplit", Q_ARG(QString, stroke.value("groupId").toString()));
+            const QJsonArray deleteAll{
+                QJsonObject{{"start", 0}, {"end", ink->property("source").toString().size()}, {"length", 0}}};
+            QMetaObject::invokeMethod(store, "rebase", Q_ARG(QString, ink->property("sourceHash").toString()),
+                                      Q_ARG(QString, "emptied"), Q_ARG(QJsonArray, deleteAll), Q_ARG(QStringList, {}));
             check(!local.isEmpty() && !record(ink, local.value("id").toString()).contains("stale")
-                      && record(ink, shared.value("id").toString()).value("stale") == "layoutSplit",
+                      && record(ink, shared.value("id").toString()).value("stale") == "textDeleted",
                   "ink over the Base embed is local-only, so it never goes Stale, while ink over text does");
         }
         pass(before, "ink drawn over a Base block is local-only");

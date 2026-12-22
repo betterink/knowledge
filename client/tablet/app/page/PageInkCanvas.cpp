@@ -165,7 +165,7 @@ void PageInkCanvas::setStrokes(const QVariantList &strokes) {
     m_strokes.clear();
     for (const QVariant &value : strokes) {
         const QVariantMap map = value.toMap();
-        m_strokes.append({map.value("id").toString(), map.value("groupId").toString(), toSamples(map)});
+        m_strokes.append({map.value("id").toString(), toSamples(map)});
     }
     emit changed();
 }
@@ -268,17 +268,11 @@ bool PageInkCanvas::touches(const QString &kind) const {
 
 void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
-    QStringList split;
     m_paths.clear();
-    for (const PageStroke &stroke : m_strokes) {
-        const geometry::PlacedStroke placement = placed(stroke.samples, page, m_unit);
-        m_paths.append(placement.paths);
-        if (placement.split) split.append(stroke.groupId);
-    }
+    for (const PageStroke &stroke : m_strokes)
+        m_paths.append(placed(stroke.samples, page, m_unit).paths);
     m_samplePaths = placed(m_samples, page, m_unit).paths;
     update();
-    for (const QString &groupId : split)
-        emit layoutSplit(groupId);
 }
 
 void PageInkCanvas::paint(QPainter *painter) {
