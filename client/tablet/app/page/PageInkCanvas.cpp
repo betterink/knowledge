@@ -123,7 +123,7 @@ geometry::Place placeIn(const Page &page) {
     return [&page](const Anchor &anchor) { return place(page, anchor); };
 }
 
-geometry::PlacedStroke placed(const QList<geometry::Sample> &samples, const Page &page, qreal unit) {
+QList<QList<geometry::InkPoint>> placed(const QList<geometry::Sample> &samples, const Page &page, qreal unit) {
     return geometry::placeStroke(samples, placeIn(page), splitTolerance * unit);
 }
 
@@ -194,7 +194,7 @@ void PageInkCanvas::clearSamples() {
 
 QList<QPointF> PageInkCanvas::samplePoints() const {
     QList<QPointF> points;
-    for (const QList<geometry::InkPoint> &path : placed(m_samples, laidOut(m_content), m_unit).paths)
+    for (const QList<geometry::InkPoint> &path : placed(m_samples, laidOut(m_content), m_unit))
         points += positions(path);
     return points;
 }
@@ -242,7 +242,7 @@ QStringList PageInkCanvas::erased(qreal radius) const {
     const Page page = laidOut(m_content);
     QStringList ids;
     for (const PageStroke &stroke : m_strokes) {
-        const auto paths = placed(stroke.samples, page, m_unit).paths;
+        const auto paths = placed(stroke.samples, page, m_unit);
         if (std::any_of(paths.begin(), paths.end(), [&](const QList<geometry::InkPoint> &path) {
                 return geometry::hits(eraser, positions(path), radius);
             }))
@@ -270,8 +270,8 @@ void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
     m_paths.clear();
     for (const PageStroke &stroke : m_strokes)
-        m_paths.append(placed(stroke.samples, page, m_unit).paths);
-    m_samplePaths = placed(m_samples, page, m_unit).paths;
+        m_paths.append(placed(stroke.samples, page, m_unit));
+    m_samplePaths = placed(m_samples, page, m_unit);
     update();
 }
 
