@@ -76,6 +76,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
+    private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =
         InkGroup(
@@ -391,6 +392,48 @@ class ConversionServiceTest {
     }
 
     @Test
+    fun delayedInkUsesTheOriginalSnapshotAfterRestart() {
+        service.source(SourceRequest("Todo.md", emptyList()))
+        Files.writeString(root.resolve("Todo.md"), "changed\n")
+        val restored = restarted()
+        val job = restored.submit(tickRequest)
+        repeat(20) { assertEquals(job, restored.submit(tickRequest)) }
+        assertTrue(runBlocking { restored.recognizeNext() })
+        assertFalse(runBlocking { restored.recognizeNext() })
+        assertEquals("Note source:\n$todo", prompts.single())
+        val proposal = restored.status(job.jobId).proposal()
+        assertEquals(tickRequest.baseSourceHash, proposal.baseSourceHash)
+        assertEquals(listOf(todo), proposal.hunks.single().before)
+    }
+
+    @Test
+    fun delayedCommandPreviewsTheCapturedSource() {
+        service.source(SourceRequest("Week.md", emptyList()))
+        Files.writeString(root.resolve("Week.md"), "changed\n")
+        val proposal = service.submit(fridayDelete).proposal()
+        assertEquals("Ship, review Friday.\n", applySplices(week, proposal.splices))
+        assertEquals(listOf(week), proposal.hunks.single().before)
+    }
+
+    @Test
+    fun unknownBaseLeavesTheRequestAvailable() {
+        Files.writeString(root.resolve("Todo.md"), "changed\n")
+        service.source(SourceRequest("Todo.md", emptyList()))
+        assertFailsWith<ConflictException> { service.submit(tickRequest) }
+        assertFalse(runBlocking { service.recognizeNext() })
+        Files.writeString(root.resolve("Todo.md"), todo)
+        assertEquals(listOf(Queued), service.submit(tickRequest).outcomes())
+    }
+
+    @Test
+    fun retainedSourcesCannotBypassAccessOrCrossNoteBoundaries() {
+        service.source(SourceRequest("Week.md", emptyList()))
+        assertFailsWith<ConflictException> { service.submit(fridayDelete.copy(notePath = "Todo.md")) }
+        Files.move(root.resolve("Week.md"), root.resolve("Moved.md"))
+        assertFailsWith<NotFoundException> { service.submit(fridayDelete) }
+    }
+
+    @Test
     fun unknownJobReturnsNotFound() {
         assertFailsWith<NotFoundException> { service.status("missing") }
     }
@@ -420,6 +463,7 @@ class ConversionServiceTest {
                     ) = reply(
                         prompt.user
                             .mapNotNull { (it as? Part.Text)?.text }
+                            .also { prompts += it.first() }
                             .filter { it.startsWith("Group ") }
                             .map { it.lines().first().removePrefix("Group ") },
                     )

@@ -14,6 +14,7 @@ import ink.knowledge.util.page.FrontmatterParser
 
 internal fun validateConversion(
     request: ConversionRequest,
+    retained: (path: String, hash: String) -> String? = { _, _ -> null },
     read: (String) -> ByteArray,
 ): Map<String, String> {
     require(request.requestId.isNotBlank()) { "Conversion request ID is required" }
@@ -33,7 +34,8 @@ internal fun validateConversion(
         val captured =
             sources.getOrPut(path) {
                 val bytes = read(path)
-                CapturedSource(sha256(bytes), bytes.decodeToString())
+                retained(path, expectedHash)?.let { CapturedSource(expectedHash, it) }
+                    ?: CapturedSource(sha256(bytes), bytes.decodeToString())
             }
         if (!captured.hash.equals(expectedHash, ignoreCase = true)) {
             throw ConflictException("Source changed since capture: $path")

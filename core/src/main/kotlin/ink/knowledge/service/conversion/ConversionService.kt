@@ -19,6 +19,7 @@ import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.retainSource
+import ink.knowledge.repository.conversion.retainedSource
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.proposal.compile
 import ink.knowledge.util.conversion.recognition.outcomes
@@ -67,7 +68,7 @@ class ConversionService(
     fun submit(request: ConversionRequest): ConversionJob {
         // Find job if exists and return snapshot
         synchronized(lock) { repository.transaction { existingJob(request) } }?.let { return it }
-        val note = validateConversion(request, files::read).getValue(request.notePath)
+        val note = validateConversion(request, ::retained, files::read).getValue(request.notePath)
         val outcomes = request.actions.map { (it as? ExplicitCommand)?.compile(note, request) ?: Queued }
 
         return synchronized(lock) {
@@ -127,6 +128,11 @@ class ConversionService(
             log.warn("Recognition failed for request ${request.requestId}; recording its groups unresolved", e)
             null
         }
+
+    private fun retained(
+        path: String,
+        hash: String,
+    ): String? = repository.transaction { retainedSource(path, hash) }
 
     private fun ConversionRepository.Tx.existingJob(request: ConversionRequest): ConversionJob? =
         jobByRequestId(request.requestId)?.let {
