@@ -43,7 +43,7 @@ internal fun mergeMarkdown(
     return MergedSource(result.joinToString("") { versions[it.sequenceIndex].excerpt(it.begin, it.end) })
 }
 
-private class Markdown(
+internal class Markdown(
     bytes: ByteArray,
 ) {
     val text = bytes.decodeToString(throwOnInvalidSequence = true)
@@ -94,7 +94,7 @@ private fun reconcile(
     return if (conflicts.isEmpty()) MergedSource(applySplices(base.text, combined)) else ConflictedSource(conflicts)
 }
 
-private fun overlappingEdits(
+internal fun overlappingEdits(
     edits: List<Splice>,
     base: String,
     tablet: Set<Splice>,

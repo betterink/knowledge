@@ -34,6 +34,13 @@ data class StoredReceipt(
     }
 }
 
+/** A reviewer's decision, and the attempt that writes it. */
+data class StoredResolution(
+    val conflictId: String,
+    val resolution: ConflictResolution,
+    val publicationId: String? = null,
+)
+
 /** Whole versions of a note whose edits need a decision. */
 data class StoredConflict(
     val conflictId: String,

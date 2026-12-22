@@ -18,6 +18,7 @@ import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conversion.openConflictIds
 import ink.knowledge.repository.conversion.retainSource
 import ink.knowledge.repository.conversion.retainedSource
 import ink.knowledge.service.vault.FileService
@@ -56,13 +57,17 @@ class ConversionService(
         val bytes = files.read(path)
         val hash = sha256(bytes)
         val source = bytes.decodeNote(path)
-        repository.transaction { retainSource(path, hash, source) }
+        val conflicts =
+            repository.transaction {
+                retainSource(path, hash, source)
+                openConflictIds(path)
+            }
         return SourceResponse(
             source,
             hash,
             transformations = emptyList(),
             unavailableHashes = request.fromSourceHashes.distinct().filterNot { it == hash },
-            openConflictIds = emptyList(),
+            openConflictIds = conflicts,
         )
     }
 
