@@ -1491,6 +1491,60 @@ int main(int argc, char **argv) {
     }
     {
         const int before = failures;
+        const QString spanPath = "Notes/Span.md";
+        const QString prose = "Turning the tablet narrows the column, so this paragraph wraps onto more lines in "
+                              "portrait than in landscape and pushes the two short blocks under it further down the "
+                              "page, which moves them both together.";
+        const qsizetype alpha = prose.size() + 2, omega = alpha + 7;
+        vault.files[spanPath] = (prose + "\n\nAlpha\n\nOmega\n").toUtf8();
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, spanPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *upper = nullptr, *lower = nullptr;
+        // Turns the page to size and waits for its three blocks to stack.
+        const auto turn = [&](QSizeF size) {
+            screen->setSize(size);
+            return waitUntil([&] {
+                QQuickItem *first = blockAt(screen.get(), 0), *second = blockAt(screen.get(), 1),
+                           *third = blockAt(screen.get(), 2);
+                InlineLayout *paragraph = labelAt(screen.get(), 0);
+                upper = labelAt(screen.get(), 1);
+                lower = labelAt(screen.get(), 2);
+                return status(screen.get()) == "shown" && paragraph && upper && lower && third
+                       && paragraph->width() == screen->property("textWidth").toReal()
+                       && second->y() == first->y() + first->height() && third->y() == second->y() + second->height();
+            });
+        };
+        const QSizeF landscape(800, 500), portrait(500, 800);
+        check(ink && turn(landscape), "the Span page lays out in landscape");
+        if (ink && upper && lower) {
+            const QRectF from = wordIn(upper, ink, alpha, alpha + 5), to = wordIn(lower, ink, omega, omega + 5);
+            const QList<QPointF> points =
+                along({from.left() + 5, from.center().y()}, {from.left() + 5, to.center().y()});
+            const auto mark = penStroke(window, ink, points);
+            const QVariantList anchors = mark.value("anchors").toList();
+            const auto offset = [](const QVariant &anchor) { return anchor.toMap().value("offset").toLongLong(); };
+            check(anchors.size() == points.size() && offset(anchors.first()) >= alpha
+                      && offset(anchors.first()) <= alpha + 5 && offset(anchors.last()) >= omega
+                      && offset(anchors.last()) <= omega + 5,
+                  "a mark from Alpha down to Omega anchors in both blocks");
+            const QVariantList drawn = recorded(ink);
+            // Whether every sample draws where Alpha has moved it.
+            const auto whole = [&] {
+                const QPointF moved = wordIn(upper, ink, alpha, alpha + 5).topLeft() - from.topLeft();
+                return std::all_of(points.begin(), points.end(),
+                                   [&](QPointF point) { return alphaAt(ink, point + moved) > 0; });
+            };
+            check(turn(portrait) && wordIn(upper, ink, alpha, alpha + 5).top() > from.top() && waitUntil(whole)
+                      && recorded(ink) == drawn,
+                  "turning the page moves both blocks down and draws the mark across them whole, its group unchanged");
+            check(turn(landscape) && waitUntil(whole) && recorded(ink) == drawn,
+                  "turning back draws the mark whole where it was drawn, its group unchanged");
+        }
+        pass(before, "a mark across two blocks stays whole through a turn and back, and its group never changes");
+    }
+    {
+        const int before = failures;
         workarea.setTool(WorkareaState::Tool::Pen);
         const auto screen = open(queries, boardPath);
         auto *ink = screen->findChild<QQuickItem *>("pageInk");
