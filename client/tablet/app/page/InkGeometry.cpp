@@ -115,8 +115,8 @@ std::optional<::Anchor> anchorSample(QPointF point, const std::optional<::Anchor
     return MarginAnchor{line.lineStart, displacement.x(), displacement.y()};
 }
 
-PlacedStroke placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance) {
-    PlacedStroke stroke;
+QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance) {
+    QList<QList<InkPoint>> paths;
     bool open = false;
     for (qsizetype i = 0; i < samples.size(); ++i) {
         const std::optional<QPointF> at = placed(samples[i], place);
@@ -125,15 +125,12 @@ PlacedStroke placeStroke(const QList<Sample> &samples, const Place &place, qreal
             continue;
         }
         const bool connected =
-            open
-            && length(*at - stroke.paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at))
-                   <= tolerance;
-        stroke.split = stroke.split || (open && !connected);
-        if (!connected) stroke.paths.emplaceBack();
+            open && length(*at - paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at)) <= tolerance;
+        if (!connected) paths.emplaceBack();
         open = true;
-        stroke.paths.last().append({*at, samples[i].point.pressure});
+        paths.last().append({*at, samples[i].point.pressure});
     }
-    return stroke;
+    return paths;
 }
 
 } // namespace geometry
