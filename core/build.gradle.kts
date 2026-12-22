@@ -63,8 +63,8 @@ tasks.register<JavaExec>("evaluateRecognition") {
     jvmArgs("-Djava.awt.headless=true")
 }
 
-val exchangeBinary = layout.buildDirectory.file("vault-exchange").get().asFile
-val publicationHelper by tasks.registering(Exec::class) {
+val exchangeBinary = file("build/vault-exchange")
+val publicationHelper = tasks.register<Exec>("publicationHelper") {
     val source = layout.projectDirectory.file("src/main/c/vault-exchange.c")
     inputs.file(source)
     outputs.file(exchangeBinary)
