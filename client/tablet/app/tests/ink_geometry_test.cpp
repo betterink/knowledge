@@ -147,6 +147,12 @@ void followingText() {
           "each half follows its line and no segment crosses the gap");
 }
 
+void lineEnd() {
+    const QList<QPointF> points = {{198, 5}};
+    const auto drawn = geometry::placeStroke(capture(points, twoLines), placeIn(twoLines), 1);
+    check(positions(drawn.value(0)) == points, "a sample at a line's end stays there, not at the next line's start");
+}
+
 void crossingLines() {
     const auto samples = capture(descent, twoLines);
     const auto moved = geometry::placeStroke(samples, placeIn({{0, 20, {30, 100}}, {20, 40, {30, 120}}}), 1);
@@ -161,10 +167,10 @@ void crossingLines() {
 
 void unplaced() {
     const auto samples = capture({{52, 10}, {62, 10}, {62, 30}, {72, 10}, {82, 10}}, twoLines);
-    const auto drawn = geometry::placeStroke(samples, placeIn(oneLine), 1);
+    const auto drawn = geometry::placeStroke(samples, placeIn(oneLine), 100);
     check(drawn.size() == 2 && positions(drawn.value(0)) == QList<QPointF>{{52, 10}, {62, 10}}
               && positions(drawn.value(1)) == QList<QPointF>{{72, 10}, {82, 10}},
-          "a sample whose text is not laid out ends the path");
+          "a sample whose text is not laid out ends the path at any tolerance");
 }
 
 void marginRuns() {
@@ -179,6 +185,14 @@ void marginRuns() {
     const auto mixed =
         capture({{52, 10}, {62, 10}, {-10, 10}, {-10, 30}, {-10, 50}, {52, 50}, {62, 50}, {-10, 50}}, lines);
     check(kinds(mixed) == "T T M0 M0 M0 T T M40", "text, margin, text samples make two text runs and one margin run");
+}
+
+void marginLineGone() {
+    const Lines scrolled = {{20, 40, {0, 20}}};
+    const auto first = geometry::anchorSample({-10, 10}, std::nullopt, probeIn(twoLines), placeIn(twoLines));
+    const auto second = geometry::anchorSample({-10, 30}, first, probeIn(scrolled), placeIn(scrolled));
+    check(first == Anchor{MarginAnchor{0, -10, 10}} && second == Anchor{MarginAnchor{20, -10, 10}},
+          "a margin run whose line is no longer laid out takes the nearest line");
 }
 
 void layoutChangeWhileDrawing() {
@@ -211,9 +225,11 @@ int main() {
     erasing();
     paths();
     followingText();
+    lineEnd();
     crossingLines();
     unplaced();
     marginRuns();
+    marginLineGone();
     layoutChangeWhileDrawing();
     unanchored();
     return failures == 0 ? 0 : 1;
