@@ -56,6 +56,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -65,6 +67,7 @@ class ApplicationService(
     private val repository: ConversionRepository,
     private val publisher: PublicationService,
 ) {
+    private val log = LoggerFactory.getLogger(ApplicationService::class.java)
     private val noteLocks = ConcurrentHashMap<String, Any>()
     private val changed = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -108,7 +111,15 @@ class ApplicationService(
 
     /** Settles attempts a previous run left without an outcome. */
     fun recover() {
-        interrupted().forEach { synchronized(lock(it.notePath)) { reconcile(it) } }
+        interrupted().map { it.notePath }.distinct().forEach { path ->
+            try {
+                synchronized(lock(path)) { interrupted().filter { it.notePath == path }.forEach(::reconcile) }
+            } catch (e: IllegalStateException) {
+                log.warn("Publication stays unsettled: unreadable slot", e)
+            } catch (e: IOException) {
+                log.warn("Publication stays unsettled: unreadable slot", e)
+            }
+        }
         exportConflicts()
     }
 
@@ -121,6 +132,8 @@ class ApplicationService(
                 try {
                     publisher.createCompanion(conflict.notePath, conflict.conflictId, note.encodeToByteArray())
                 } catch (_: NotFoundException) {
+                    false
+                } catch (_: IllegalArgumentException) {
                     false
                 }
             if (exported) repository.transaction { markExported(conflict.conflictId) }
@@ -243,14 +256,14 @@ class ApplicationService(
 
     /** True when the slot proves the exchange happened. */
     private fun reconcile(publication: StoredPublication): Boolean {
-        val slot = publisher.slot(publication.publicationId)?.decodeToString()
-        val exchanged = slot != null && slot != publication.candidate
-        val conflict = slot?.takeIf { exchanged && it != publication.expected }?.let { publication.displaced(it) }
+        val slot = publisher.settle(publication.publicationId, publication.candidate.encodeToByteArray())?.decodeToString()
+        val exchanged = slot != null
+        val conflict = slot?.takeIf { it != publication.expected }?.let { publication.displaced(it) }
         repository.transaction {
             finish(publication.publicationId, if (exchanged) PublicationState.PUBLISHED else PublicationState.ABANDONED)
             val decided = resolutionByPublication(publication.publicationId)?.conflictId
             val receipts = publication.edits.map { StoredReceipt(it, ReceiptState.APPLIED, publication.publicationId, decided) }
-            if (exchanged) recordRevisions(publication, slot)
+            if (slot != null) recordRevisions(publication, slot)
             when {
                 !exchanged -> discardResolution(publication.publicationId)
                 decided != null -> closeConflict(decided, publication.jobId, receipts)

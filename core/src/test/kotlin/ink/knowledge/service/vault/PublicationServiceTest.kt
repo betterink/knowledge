@@ -163,6 +163,27 @@ class PublicationServiceTest {
     }
 
     @Test
+    fun aStagedSlotIsWithdrawnFromItsHelper() {
+        val stage =
+            Files.createDirectory(
+                files.root.resolve(STAGE),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")),
+            )
+        Files.write(stage.resolve(id), candidate)
+        repeat(2) { assertEquals(null, service.settle(id, candidate)) }
+        assertFalse(Files.exists(stage.resolve(id)))
+        assertContentEquals(candidate, service.slot(id))
+    }
+
+    @Test
+    fun aWithdrawnAttemptKeepsWhatItDisplaced() {
+        assertEquals(PUBLISHED, service.publish(path, id, old, candidate))
+        val stage = files.root.resolve(STAGE)
+        Files.move(stage.resolve(id), stage.resolve("$id.withdrawn"))
+        repeat(2) { assertContentEquals(old, service.settle(id, candidate)) }
+    }
+
+    @Test
     fun companionNeverOverwritesAnExistingFile() {
         assertTrue(service.createCompanion(path, id, candidate))
         assertTrue(service.createCompanion(path, id, old))

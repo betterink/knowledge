@@ -5,11 +5,14 @@ import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.enums.vault.PublicationOutcome
 import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 
 /** Exchanges vault notes, keeping the displaced bytes in a private slot. */
@@ -45,12 +48,53 @@ class PublicationService(
 
     /** Null before staging, then the candidate, then the displaced note. */
     fun slot(attemptId: String): ByteArray? {
+        val slot = uuid(attemptId)
+        return staged("$slot$WITHDRAWN") ?: staged(slot)
+    }
+
+    /** The displaced note, or null once the attempt can never be exchanged. */
+    fun settle(
+        attemptId: String,
+        candidate: ByteArray,
+    ): ByteArray? {
+        val displaced = slot(attemptId)?.takeUnless { it.contentEquals(candidate) }
+        return displaced ?: withdraw(uuid(attemptId))?.takeUnless { it.contentEquals(candidate) }
+    }
+
+    /** Takes the slot name a helper still running would need. */
+    private tailrec fun withdraw(slot: String): ByteArray? {
         val stage = files.root.resolve(STAGE)
-        val slot = stage.resolve(uuid(attemptId))
+        val claimed = Files.isDirectory(stage.resolve(slot), NOFOLLOW_LINKS) || staged("$slot$WITHDRAWN") != null
+        if (claimed || claim(stage, slot)) return staged("$slot$WITHDRAWN")
+        return withdraw(slot)
+    }
+
+    /** False when the helper staged its candidate in between. */
+    private fun claim(
+        stage: Path,
+        slot: String,
+    ): Boolean =
+        try {
+            Files.move(stage.resolve(slot), stage.resolve("$slot$WITHDRAWN"), ATOMIC_MOVE)
+            true
+        } catch (_: NoSuchFileException) {
+            Files.createDirectories(stage, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+            runCatching {
+                Files.createDirectory(
+                    stage.resolve(slot),
+                )
+            }.onFailure { if (it !is FileAlreadyExistsException) throw it }.isSuccess
+        }
+
+    /** A directory marks a slot withdrawn before staging. */
+    private fun staged(name: String): ByteArray? {
+        val stage = files.root.resolve(STAGE)
         return try {
             check(Files.readAttributes(stage, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory)
-            check(Files.readAttributes(slot, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isRegularFile)
-            Files.newInputStream(slot, NOFOLLOW_LINKS).use { it.readBytes() }
+            val slot = Files.readAttributes(stage.resolve(name), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            if (slot.isDirectory) return null
+            check(slot.isRegularFile)
+            Files.newInputStream(stage.resolve(name), NOFOLLOW_LINKS).use { it.readBytes() }
         } catch (_: NoSuchFileException) {
             null
         }
@@ -117,6 +161,7 @@ class PublicationService(
 
     private companion object {
         const val STAGE = ".knowledge-publication"
+        const val WITHDRAWN = ".withdrawn"
         const val INSTALLED = 0
         const val REFUSED = 1
         const val NOT_STARTED = -1

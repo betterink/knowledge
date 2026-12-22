@@ -215,7 +215,9 @@ class ApplicationRacesTest {
     fun anUnreadableSlotNeverBlocksAnotherNote() =
         Race().run {
             val blocked = attempt(TICKED)
-            Files.createDirectories(slot(blocked))
+            stage(blocked)
+            Files.delete(slot(blocked))
+            Files.createSymbolicLink(slot(blocked), note)
             insert("Other.md", "other")
             val other = attempt(TICKED, edit = "other", path = "Other.md")
             runCatching { restarted().recover() }
@@ -235,7 +237,7 @@ class ApplicationRacesTest {
         }
 
     @Test
-    fun anOrphanedExchangeAfterRecoveryIsReviewable() =
+    fun anOrphanedHelperNeverLandsAfterRecovery() =
         Race().run {
             val attempt = attempt(TICKED)
             val desktop = TICKED + "- [ ] review\n"
@@ -245,8 +247,8 @@ class ApplicationRacesTest {
                 Files.writeString(note, desktop)
             }
             assertSettled(desktop)
-            val visible = texts("SELECT proposed FROM conflicts") + Files.readString(note)
-            assertTrue(desktop in visible, "Desktop edit only in the slot of a ${state(attempt)} attempt")
+            assertEquals(desktop, Files.readString(note))
+            assertEquals(PublicationState.ABANDONED, state(attempt))
         }
 
     @Test
