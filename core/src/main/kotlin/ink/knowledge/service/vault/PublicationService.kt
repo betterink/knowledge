@@ -23,8 +23,8 @@ class PublicationService(
 ) {
     private val helper = properties.publicationHelper
 
-    /** Requires a helper and a slot folder hidden by the path policy. */
-    val enabled = helper.isNotBlank() && STAGE in vault.excluded
+    /** Requires a helper, a writable vault and a hidden slot folder. */
+    val enabled = helper.isNotBlank() && STAGE in vault.excluded && Files.isWritable(files.root)
 
     fun publish(
         path: String,

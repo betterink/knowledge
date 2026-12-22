@@ -64,6 +64,16 @@ class PublicationServiceTest {
     }
 
     @Test
+    fun staysDisabledOnAVaultItCannotWrite() {
+        val writable = Files.getPosixFilePermissions(files.root)
+        Files.setPosixFilePermissions(files.root, PosixFilePermissions.fromString("r-xr-xr-x"))
+        val readOnly = service(helper)
+        Files.setPosixFilePermissions(files.root, writable)
+        assertFalse(readOnly.enabled)
+        assertTrue(service.enabled)
+    }
+
+    @Test
     fun retainsWritesThroughAnOpenDescriptor() {
         Files.newOutputStream(note, StandardOpenOption.WRITE).use {
             assertEquals(PUBLISHED, service.publish(path, id, old, candidate))
