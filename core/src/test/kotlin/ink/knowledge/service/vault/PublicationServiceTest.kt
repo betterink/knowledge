@@ -165,7 +165,7 @@ class PublicationServiceTest {
     @Test
     fun companionNeverOverwritesAnExistingFile() {
         assertTrue(service.createCompanion(path, id, candidate))
-        assertFalse(service.createCompanion(path, id, old))
+        assertTrue(service.createCompanion(path, id, old))
         assertContentEquals(candidate, files.read("A/Same.conflict-$id.md"))
         assertContentEquals(old, files.read(path))
     }

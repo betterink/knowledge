@@ -44,7 +44,7 @@ suspend fun Application.configureRouting(instanceId: String) {
             conversionController(conversions, applications)
             workspaceController(state, fileService)
             viewsController(state)
-            eventsController(state)
+            eventsController(state, applications)
         }
     }
 }

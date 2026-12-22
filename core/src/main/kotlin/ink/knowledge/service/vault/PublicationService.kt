@@ -56,17 +56,22 @@ class PublicationService(
         }
     }
 
-    /** Creates a note beside [path], never replacing an existing file. */
+    /** True once the companion of [path] exists; an existing file is never replaced. */
     fun createCompanion(
         path: String,
         conflictId: String,
         content: ByteArray,
     ): Boolean {
         if (!enabled) return false
-        val stem = FileFormat.stripSuffix(note(path).fileName.toString())
-        val slot = UUID.randomUUID().toString()
-        return install(content, path, slot, "$stem.conflict-${uuid(conflictId)}.md") == INSTALLED
+        val companion = companion(path, conflictId)
+        if (Files.exists(note(path).resolveSibling(companion), NOFOLLOW_LINKS)) return true
+        return install(content, path, UUID.randomUUID().toString(), companion) == INSTALLED
     }
+
+    private fun companion(
+        path: String,
+        conflictId: String,
+    ): String = "${FileFormat.stripSuffix(path.substringAfterLast('/'))}.conflict-${uuid(conflictId)}.md"
 
     /** An unreadable slot never matches. */
     private fun holds(

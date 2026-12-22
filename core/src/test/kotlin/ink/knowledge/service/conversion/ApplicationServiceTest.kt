@@ -23,6 +23,7 @@ import ink.knowledge.models.conversion.ResolutionChoice
 import ink.knowledge.models.conversion.ReviewableEdit
 import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.StoredConflict
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredResolution
 import ink.knowledge.models.geometry.ContentRect
@@ -32,6 +33,7 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.conflict
+import ink.knowledge.repository.conversion.openConflict
 import ink.knowledge.repository.conversion.prepare
 import ink.knowledge.repository.conversion.publication
 import ink.knowledge.repository.conversion.recordResolution
@@ -40,10 +42,14 @@ import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.sql.DriverManager
@@ -52,6 +58,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ApplicationServiceTest {
     private val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
@@ -348,6 +355,51 @@ class ApplicationServiceTest {
     }
 
     @Test
+    fun eachConflictLeavesOneCompanionThatStaysAsEdited() {
+        val id = disputed()
+        val companion = root.resolve("Tasks.conflict-$id.md")
+        val text = Files.readString(companion)
+        listOf("[[Tasks]]", "- [ ] verify\n", "- [x] test\n", "- [ ] test\n").forEach { assertTrue(it in text, it) }
+        Files.writeString(companion, "my notes")
+        repeat(20) { restarted().apply("test") }
+        restarted().recover()
+        assertEquals("my notes", Files.readString(companion))
+        assertEquals(listOf(companion), companions())
+        Files.delete(companion)
+        restarted().recover()
+        assertEquals(emptyList(), companions())
+    }
+
+    @Test
+    fun conflictsAndDecisionsAnnounceTheirNote() =
+        runBlocking {
+            val hints = async(start = CoroutineStart.UNDISPATCHED) { service.changes.take(2).toList() }
+            val id = disputed()
+            service.apply("test")
+            service.resolve(id, decision("keep", ResolutionChoice.KEEP_CURRENT))
+            assertEquals(listOf("Tasks.md", "Tasks.md"), withTimeout(5_000) { hints.await() })
+        }
+
+    @Test
+    fun aCompanionMissedByACrashIsWrittenAtStartup() {
+        repository.transaction {
+            insert("request", ConversionRequest("request", "Tasks.md", base, listOf(group(1))), listOf(Queued), tasks)
+            openConflict(
+                StoredConflict(
+                    "22222222-2222-4222-8222-222222222222",
+                    "request",
+                    "Tasks.md",
+                    tasks,
+                    ticked("ship"),
+                    tasks.replace("ship", "sail"),
+                ),
+            )
+        }
+        restarted().recover()
+        assertEquals(1, companions().size)
+    }
+
+    @Test
     fun concurrentChoicesApplyExactlyOne() =
         runBlocking {
             insert(recognised(choice))
@@ -451,6 +503,8 @@ class ApplicationServiceTest {
                 val rows = connection.createStatement().executeQuery("SELECT conflict_id FROM conflicts")
                 generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
             }.mapNotNull { repository.transaction { conflict(it) } }
+
+    private fun companions() = Files.list(root).use { files -> files.filter { "conflict-" in it.fileName.toString() }.toList() }
 
     private fun fileKey() = Files.readAttributes(note, BasicFileAttributes::class.java).fileKey()
 

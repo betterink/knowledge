@@ -3,6 +3,7 @@ package ink.knowledge.service.conversion
 import ink.knowledge.enums.conversion.ConflictState
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.enums.conversion.ReceiptState
+import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleReviewException
@@ -23,6 +24,7 @@ import ink.knowledge.repository.conversion.closeConflict
 import ink.knowledge.repository.conversion.conflict
 import ink.knowledge.repository.conversion.discardResolution
 import ink.knowledge.repository.conversion.finish
+import ink.knowledge.repository.conversion.markExported
 import ink.knowledge.repository.conversion.openConflict
 import ink.knowledge.repository.conversion.prepare
 import ink.knowledge.repository.conversion.preparedPublications
@@ -32,17 +34,23 @@ import ink.knowledge.repository.conversion.recordReceipts
 import ink.knowledge.repository.conversion.recordResolution
 import ink.knowledge.repository.conversion.resolutionByPublication
 import ink.knowledge.repository.conversion.resolutionByRequest
+import ink.knowledge.repository.conversion.unexportedConflicts
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.application.ApplicationPlan
 import ink.knowledge.util.conversion.application.Leaf
 import ink.knowledge.util.conversion.application.alreadyHolds
+import ink.knowledge.util.conversion.application.companionNote
 import ink.knowledge.util.conversion.application.compareVersions
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.leavesUnder
 import ink.knowledge.util.conversion.application.planApplication
 import ink.knowledge.util.conversion.decodeNote
 import ink.knowledge.util.hash.sha256
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -53,6 +61,10 @@ class ApplicationService(
     private val publisher: PublicationService,
 ) {
     private val noteLocks = ConcurrentHashMap<String, Any>()
+    private val changed = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Notes whose receipts or conflicts changed. */
+    val changes: SharedFlow<String> = changed.asSharedFlow()
 
     /** Applies the pending proposals under [id]; ambiguous edits apply only by choice. */
     fun apply(id: String): ApplicationReceipt {
@@ -60,6 +72,7 @@ class ApplicationService(
         return synchronized(lock(path)) {
             interrupted().filter { it.notePath == path }.forEach(::reconcile)
             settle(id, ATTEMPTS)
+            exportConflicts()
             receipt(id)
         }
     }
@@ -89,7 +102,24 @@ class ApplicationService(
     }
 
     /** Settles attempts a previous run left without an outcome. */
-    fun recover() = interrupted().forEach { synchronized(lock(it.notePath)) { reconcile(it) } }
+    fun recover() {
+        interrupted().forEach { synchronized(lock(it.notePath)) { reconcile(it) } }
+        exportConflicts()
+    }
+
+    /** Writes each open conflict once beside its note; a failed export waits for the next call. */
+    private fun exportConflicts() =
+        repository.transaction { unexportedConflicts() }.forEach { conflict ->
+            val title = FileFormat.stripSuffix(conflict.notePath)
+            val note = with(conflict) { compareVersions(base, proposed, observed) }.companionNote(title)
+            val exported =
+                try {
+                    publisher.createCompanion(conflict.notePath, conflict.conflictId, note.encodeToByteArray())
+                } catch (_: NotFoundException) {
+                    false
+                }
+            if (exported) repository.transaction { markExported(conflict.conflictId) }
+        }
 
     private fun stored(id: String): StoredConflict =
         repository.transaction { conflict(id) } ?: throw NotFoundException("Conflict not found: $id")
@@ -117,7 +147,7 @@ class ApplicationService(
         val decision = StoredResolution(conflict.conflictId, resolution)
         if (candidate == current) {
             val state = if (resolution.choice == ResolutionChoice.KEEP_CURRENT) ReceiptState.DISMISSED else ReceiptState.SATISFIED
-            return repository.transaction {
+            repository.transaction {
                 recordResolution(decision)
                 closeConflict(
                     conflict.conflictId,
@@ -125,6 +155,8 @@ class ApplicationService(
                     held.map { StoredReceipt(it, state, conflictId = conflict.conflictId) },
                 )
             }
+            changed.tryEmit(conflict.notePath)
+            return
         }
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         val publication =
@@ -178,7 +210,7 @@ class ApplicationService(
         val landed = recorded.filter { it.landed }.map { it.edit }
         val published = target.groups.flatMap { it.outcome.leaves }.filter { it.selected() in landed }
         val plan = planApplication(target.source, published, selected, current)
-        if (plan.applied.isEmpty()) return repository.transaction { recordReview(target, plan) }
+        if (plan.applied.isEmpty()) return recordReview(target, plan)
 
         val publication =
             StoredPublication(
@@ -192,7 +224,7 @@ class ApplicationService(
         if (!prepared(id, publication)) return
         exchange(publication)
         if (!reconcile(publication)) return settle(id, attempts - 1)
-        repository.transaction { recordReview(target, plan) }
+        recordReview(target, plan)
     }
 
     /** Journals the attempt unless newer ink replaced the edit. */
@@ -220,6 +252,7 @@ class ApplicationService(
             }
             conflict?.let { openConflict(it) }
         }
+        changed.tryEmit(publication.notePath)
         return exchanged
     }
 
@@ -235,16 +268,20 @@ class ApplicationService(
             .takeUnless { alreadyHolds(expected, external, live) }
     }
 
-    private fun ConversionRepository.Tx.recordReview(
+    private fun recordReview(
         target: StoredTarget,
         plan: ApplicationPlan,
     ) {
-        recordReceipts(target.jobId, plan.satisfied.map { StoredReceipt(it.selected(), ReceiptState.SATISFIED) })
-        plan.held.forEach { held ->
-            val id = conflictId(*held.leaves.map { it.proposal.proposalId }.toTypedArray())
-            openConflict(StoredConflict(id, target.jobId, target.notePath, held.base, held.proposed, plan.source))
-            recordReceipts(target.jobId, held.leaves.map { StoredReceipt(it.selected(), ReceiptState.CONFLICT, conflictId = id) })
+        if (plan.satisfied.isEmpty() && plan.held.isEmpty()) return
+        repository.transaction {
+            recordReceipts(target.jobId, plan.satisfied.map { StoredReceipt(it.selected(), ReceiptState.SATISFIED) })
+            plan.held.forEach { held ->
+                val id = conflictId(*held.leaves.map { it.proposal.proposalId }.toTypedArray())
+                openConflict(StoredConflict(id, target.jobId, target.notePath, held.base, held.proposed, plan.source))
+                recordReceipts(target.jobId, held.leaves.map { StoredReceipt(it.selected(), ReceiptState.CONFLICT, conflictId = id) })
+            }
         }
+        changed.tryEmit(target.notePath)
     }
 
     private fun receipt(id: String): ApplicationReceipt {
