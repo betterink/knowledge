@@ -68,13 +68,15 @@ void InkStore::erase(const QStringList &strokeIds) {
     dispatch(erase);
 }
 
-// Drops transformations whose splices are unsorted, overlapping or negative.
+// Drops malformed transformations, including a changed hash without splices.
 void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &splices, const QStringList &applied) {
+    if (from.isEmpty() || to.isEmpty() || (splices.isEmpty() && from != to)) return;
     Rebase rebase{from, to, {}, {}};
     qsizetype end = 0;
     for (const QJsonValue &value : splices) {
         const QJsonObject json = value.toObject();
-        const Splice splice{json["start"].toInt(), json["end"].toInt(), json["length"].toInt()};
+        // Missing, fractional or non-numeric fields read as -1.
+        const Splice splice{json["start"].toInteger(-1), json["end"].toInteger(-1), json["length"].toInteger(-1)};
         if (splice.start < end || splice.end < splice.start || splice.length < 0) return;
         end = splice.end;
         rebase.splices.push_back(splice);
