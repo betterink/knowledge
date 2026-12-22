@@ -1,11 +1,7 @@
 import type { FC } from "react";
 
 import { ScenarioCard } from "@/src/features/runs/components/scenario-card";
-import {
-  matches,
-  sections,
-  type Filter,
-} from "@/src/features/runs/lib/tags";
+import { steps, view, type Filter } from "@/src/features/runs/lib/tags";
 import type { Run } from "@/src/features/runs/types";
 import { Label } from "@/src/shared/ui";
 
@@ -16,9 +12,7 @@ interface Props {
 
 /** A run's scenarios as cards, filtered and sectioned by facet. */
 export const ScenarioGallery: FC<Props> = ({ run, filter }) => {
-  const shown = run.scenarios
-    .map((scenario, at) => ({ scenario, index: at + 1 }))
-    .filter(({ scenario }) => matches(scenario, filter));
+  const shown = view(run, filter);
   const { verdict, tag, group } = filter;
   return (
     <>
@@ -26,12 +20,12 @@ export const ScenarioGallery: FC<Props> = ({ run, filter }) => {
         <Label tone="accent">Run</Label>
         <h1 className="display display--heading">{run.name}</h1>
         <Label>
-          {shown.length} of {run.scenarios.length} scenarios
+          {steps(shown).length} of {run.scenarios.length} scenarios
           {verdict && ` / ${verdict.replace("_", " ")}`}
           {tag && ` / ${tag.replaceAll("_", " ")}`}
         </Label>
       </section>
-      {sections(shown, group).map(([value, items]) => (
+      {shown.map(([value, items]) => (
         <section key={value ?? "all"} className="band flex flex-col gap-4 last:border-b-0">
           {value && (
             <Label tone="ink">
@@ -45,6 +39,7 @@ export const ScenarioGallery: FC<Props> = ({ run, filter }) => {
                 run={run.name}
                 scenario={scenario}
                 index={index}
+                filter={filter}
               />
             ))}
           </div>

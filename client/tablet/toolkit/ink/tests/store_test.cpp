@@ -22,6 +22,17 @@ constexpr auto source = R"qml(
             readonly property var legacy: [{ id: "block-1", x: 3, y: 4 }, null]
             readonly property var typed: [{ affinity: "before", dx: 1.5, dy: -2, kind: "text", offset: 4 },
                                           { dx: -30, dy: 6, kind: "margin", lineOffset: 0 }, null]
+            readonly property var malformed: [{ affinity: "after", dx: 0, dy: 0, kind: "text" },
+                                              { affinity: "after", dx: 0, dy: 0, kind: "text", offset: -1 },
+                                              { affinity: "after", dx: 0, dy: 0, kind: "text", offset: 1.5 },
+                                              { affinity: "after", dx: 0, dy: 0, kind: "text", offset: "4" },
+                                              { affinity: "sideways", dx: 0, dy: 0, kind: "text", offset: 4 },
+                                              { dx: 0, dy: 0, kind: "text", offset: 4 },
+                                              { affinity: "after", dy: 0, kind: "text", offset: 4 },
+                                              { affinity: "after", dx: 0, dy: "1", kind: "text", offset: 4 },
+                                              { dx: 0, dy: 0, kind: "margin" },
+                                              { dx: 0, dy: 0, kind: "margin", lineOffset: -2 },
+                                              { dx: 0, kind: "margin", lineOffset: 0 }]
             property InkStore ink: InkStore {
                 onChanged: test.notifications++
             }
@@ -87,6 +98,12 @@ constexpr auto source = R"qml(
                     return "deleting the text under ink should notify once and report the reason"
                 if (!find(localId) || "stale" in find(localId))
                     return "local-only ink should be drawn and never go stale"
+                const malformedId = "6d8f0b2c-4e6a-4c8e-9b1d-5f7a9c1e3b5d"
+                ink.draw(Object.assign({}, capture, { id: malformedId, sourceHash: "s3", anchors: malformed }), groupId)
+                ink.rebase("s3", "s4", [{ start: 0, end: 0, length: 3 }], [])
+                if (find(malformedId).sourceHash !== "s4"
+                        || JSON.stringify(find(malformedId).anchors) !== JSON.stringify(malformed))
+                    return "malformed anchors should parse as none and never move"
                 return ""
             }
         }

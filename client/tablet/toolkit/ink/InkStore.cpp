@@ -1,11 +1,21 @@
 #include "InkStore.h"
 
 std::optional<Anchor> toAnchor(const QJsonObject &json) {
+    if (!json["dx"].isDouble() || !json["dy"].isDouble()) return std::nullopt;
     const qreal dx = json["dx"].toDouble(), dy = json["dy"].toDouble();
-    const auto affinity =
-        json["affinity"].toString() == "before" ? TextAnchor::Affinity::Before : TextAnchor::Affinity::After;
-    if (json["kind"].toString() == "text") return TextAnchor{json["offset"].toInt(), affinity, dx, dy};
-    if (json["kind"].toString() == "margin") return MarginAnchor{json["lineOffset"].toInt(), dx, dy};
+    const QString kind = json["kind"].toString(), affinity = json["affinity"].toString();
+    // Missing, fractional or non-numeric offsets read as -1.
+    if (kind == "text") {
+        const qsizetype offset = json["offset"].toInteger(-1);
+        if (offset < 0 || (affinity != "before" && affinity != "after")) return std::nullopt;
+        return TextAnchor{offset, affinity == "before" ? TextAnchor::Affinity::Before : TextAnchor::Affinity::After, dx,
+                          dy};
+    }
+    if (kind == "margin") {
+        const qsizetype lineOffset = json["lineOffset"].toInteger(-1);
+        if (lineOffset < 0) return std::nullopt;
+        return MarginAnchor{lineOffset, dx, dy};
+    }
     return std::nullopt;
 }
 
