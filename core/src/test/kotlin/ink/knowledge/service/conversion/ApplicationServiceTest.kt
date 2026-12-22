@@ -2,6 +2,7 @@ package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.configuration.properties.ConversionProperties
+import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ApplicationReceipt
@@ -15,14 +16,20 @@ import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.ReviewableEdit
+import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PenSample
 import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conversion.conflict
+import ink.knowledge.repository.conversion.prepare
+import ink.knowledge.repository.conversion.publication
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
@@ -31,6 +38,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.sql.DriverManager
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,9 +49,12 @@ import kotlin.test.assertFalse
 class ApplicationServiceTest {
     private val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
     private val root = VaultFactory.create().also { Files.writeString(it.resolve("Tasks.md"), tasks) }
-    private val files = FileService(VaultFactory.properties(root))
+    private val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + ".knowledge-publication") }
+    private val files = FileService(vault)
     private val directory = Files.createTempDirectory("conversions")
-    private val applied = Files.createTempDirectory("applied")
+    private val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
+    private val repository = ConversionRepository(openDatabase(directory))
+    private val note = root.resolve("Tasks.md")
     private val service = restarted()
     private val base = files.version("Tasks.md").hash
     private val ship = tick("ship")
@@ -59,9 +72,8 @@ class ApplicationServiceTest {
                 ProposalApplication("test", ProposalState.PENDING, emptyList()),
                 ProposalApplication("deploy", ProposalState.PENDING, emptyList()),
             )
-        assertEquals(ApplicationReceipt("all", expected), receipt)
+        assertEquals(ApplicationReceipt("all", expected, files.version("Tasks.md").hash), receipt)
         assertEquals(ticked("ship"), appliedTasks())
-        assertEquals(tasks, files.read("Tasks.md").decodeToString())
     }
 
     @Test
@@ -106,7 +118,7 @@ class ApplicationServiceTest {
     fun applyingAnAmbiguousEditAppliesNothing() {
         insert(recognised(choice))
         assertEquals(listOf(ProposalState.PENDING, ProposalState.PENDING), service.apply("choice").proposals.map { it.state })
-        assertFalse(Files.exists(applied.resolve("Tasks.md")))
+        assertEquals(tasks, appliedTasks())
     }
 
     @Test
@@ -118,51 +130,101 @@ class ApplicationServiceTest {
     }
 
     @Test
-    fun writeThatLandedBeforeTheReceiptIsNotRepeated() {
-        insert(recognised(ship, test))
-        Files.writeString(applied.resolve("Tasks.md"), ticked("ship", "test"))
-        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), service.apply("all").proposals.map { it.state })
-        assertEquals(ticked("ship", "test"), appliedTasks())
-    }
-
-    @Test
-    fun siblingWriteThatLandedBeforeACrashSpendsTheOtherChoice() {
-        insert(recognised(choice))
-        Files.writeString(applied.resolve("Tasks.md"), ticked("test"))
-        assertEquals(
-            ProposalState.SPENT,
-            service
-                .apply("deploy")
-                .proposals
-                .single()
-                .state,
-        )
-        assertEquals(
-            ProposalState.APPLIED,
-            service
-                .apply("test")
-                .proposals
-                .single()
-                .state,
-        )
-        assertEquals(ticked("test"), appliedTasks())
-    }
-
-    @Test
-    fun changedSourceIsStaleAndWritesNothing() {
+    fun retriesNeverWriteAgain() {
         insert(recognised(ship))
-        Files.writeString(root.resolve("Tasks.md"), "$tasks- [ ] review\n")
+        val receipt = service.apply("ship")
+        val key = fileKey()
+        val desktop = appliedTasks() + "- [ ] review\n"
+        Files.writeString(note, desktop)
+        repeat(20) { assertEquals(receipt, service.apply("ship")) }
+        assertEquals(key, fileKey())
+        assertEquals(desktop, appliedTasks())
+    }
+
+    @Test
+    fun exchangeBeforeACrashIsRecordedOnceAfterALaterDesktopEdit() {
+        insert(recognised(ship))
+        val attempt = attempt(ticked("ship"), ship)
+        exchange(attempt, tasks)
+        val desktop = ticked("ship") + "- [ ] review\n"
+        Files.writeString(note, desktop)
+        restarted().recover()
+        val receipt = service.apply("ship")
+        assertEquals(ProposalState.APPLIED, receipt.proposals.single().state)
+        assertEquals(sha256(ticked("ship").encodeToByteArray()), receipt.resultingSourceHash)
+        assertEquals(desktop, appliedTasks())
+    }
+
+    @Test
+    fun preparedAttemptWithoutAnExchangeIsAbandonedAndRetried() {
+        insert(recognised(ship))
+        val attempt = attempt(ticked("ship"), ship)
+        restarted().recover()
+        assertEquals(PublicationState.ABANDONED, repository.transaction { publication(attempt.publicationId) }?.state)
+        assertEquals(tasks, appliedTasks())
+        service.apply("ship")
+        assertEquals(ticked("ship"), appliedTasks())
+    }
+
+    @Test
+    fun displacedDesktopEditStaysReviewable() {
+        insert(recognised(ship))
+        val attempt = attempt(ticked("ship"), ship)
+        val desktop = tasks.replace("ship", "sail")
+        Files.writeString(note, desktop)
+        exchange(attempt, desktop)
+        restarted().recover()
+        val conflict = conflicts().single()
+        assertEquals(listOf(tasks, desktop, ticked("ship")), listOf(conflict.base, conflict.proposed, conflict.observed))
+        assertEquals(desktop, publisher.slot(attempt.publicationId)?.decodeToString())
+    }
+
+    @Test
+    fun editTheDesktopAlreadyMadeIsAcknowledgedWithoutAWrite() {
+        insert(recognised(ship))
+        Files.writeString(note, ticked("ship"))
+        val key = fileKey()
+        val expected = ProposalApplication("ship", ProposalState.APPLIED, listOf("ship-stroke"))
+        assertEquals(ApplicationReceipt("ship", listOf(expected)), service.apply("ship"))
+        assertEquals(key, fileKey())
+    }
+
+    @Test
+    fun changedSourceKeepsBothEditsAndHoldsTheDisputedOne() {
+        insert(recognised(ship, test))
+        Files.writeString(note, tasks.replace("test", "verify") + "- [ ] review\n")
+        val receipt = service.apply("all")
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT), receipt.proposals.map { it.state })
+        assertEquals(ticked("ship").replace("test", "verify") + "- [ ] review\n", appliedTasks())
+        assertEquals(receipt.proposals.last().conflictId, conflicts().single().conflictId)
+        assertEquals(receipt, restarted().apply("all"))
+        assertEquals(1, conflicts().size)
+    }
+
+    @Test
+    fun disabledPublicationKeepsEditsPending() {
+        insert(recognised(ship))
+        val readOnly = ApplicationService(files, repository, PublicationService(files, vault, ConversionProperties()))
+        assertEquals(ProposalApplication("ship", ProposalState.PENDING, emptyList()), readOnly.apply("ship").proposals.single())
+        assertEquals(tasks, appliedTasks())
+    }
+
+    @Test
+    fun earlierIsolatedCopyNeedsAFreshPreview() {
+        insert(recognised(ship))
+        DriverManager.getConnection("jdbc:sqlite:${directory.resolve("knowledge.db")}").use {
+            it.createStatement().execute("INSERT INTO applications VALUES ('ship', 'request', 'ship', 'applied')")
+        }
         assertEquals(ProposalApplication("ship", ProposalState.STALE, emptyList()), service.apply("ship").proposals.single())
-        Files.writeString(root.resolve("Tasks.md"), tasks)
-        assertEquals(
-            ProposalState.STALE,
-            service
-                .apply("ship")
-                .proposals
-                .single()
-                .state,
-        )
-        assertFalse(Files.exists(applied.resolve("Tasks.md")))
+        assertEquals(tasks, appliedTasks())
+    }
+
+    @Test
+    fun deletedNoteIsNeverRecreated() {
+        insert(recognised(ship))
+        Files.delete(note)
+        assertFailsWith<NotFoundException> { service.apply("ship") }
+        assertFalse(Files.exists(note))
     }
 
     @Test
@@ -193,7 +255,7 @@ class ApplicationServiceTest {
                 .single()
                 .state,
         )
-        assertFalse(Files.exists(applied.resolve("Tasks.md")))
+        assertEquals(tasks, appliedTasks())
     }
 
     @Test
@@ -215,8 +277,34 @@ class ApplicationServiceTest {
         assertFailsWith<NotFoundException> { service.apply("missing") }
     }
 
-    private fun restarted() =
-        ApplicationService(files, ConversionRepository(openDatabase(directory)), ConversionProperties(applied.toString()))
+    private fun restarted() = ApplicationService(files, ConversionRepository(openDatabase(directory)), publisher)
+
+    private fun attempt(
+        candidate: String,
+        proposal: Proposal,
+    ) = StoredPublication(
+        UUID.randomUUID().toString(),
+        "request",
+        "Tasks.md",
+        tasks,
+        candidate,
+        listOf(SelectedEdit(proposal.proposalId, proposal.proposalId)),
+    ).also { repository.transaction { prepare(it) } }
+
+    private fun exchange(
+        attempt: StoredPublication,
+        live: String,
+    ) = publisher.publish("Tasks.md", attempt.publicationId, live.encodeToByteArray(), attempt.candidate.encodeToByteArray())
+
+    private fun conflicts() =
+        DriverManager
+            .getConnection("jdbc:sqlite:${directory.resolve("knowledge.db")}")
+            .use { connection ->
+                val rows = connection.createStatement().executeQuery("SELECT conflict_id FROM conflicts")
+                generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
+            }.mapNotNull { repository.transaction { conflict(it) } }
+
+    private fun fileKey() = Files.readAttributes(note, BasicFileAttributes::class.java).fileKey()
 
     private fun recognised(vararg edits: ReviewableEdit) = Recognised("all", edits.toList(), emptyList())
 
@@ -252,5 +340,5 @@ class ApplicationServiceTest {
             CaptureFrame(ContentRect(0.0, 0.0, 1.0, 1.0), 1.0, PngImage("ink"), PngImage("page")),
         )
 
-    private fun appliedTasks() = Files.readString(applied.resolve("Tasks.md"))
+    private fun appliedTasks() = Files.readString(note)
 }

@@ -54,7 +54,7 @@ class PublicationServiceTest {
 
     @Test
     fun staysDisabledWithoutAHelperOrAnExcludedSlotFolder() {
-        val visible = PublicationService(files, shipped.copy(excluded = shipped.excluded - STAGE), ConversionProperties("", helper))
+        val visible = PublicationService(files, shipped.copy(excluded = shipped.excluded - STAGE), ConversionProperties(helper))
         listOf(service(""), visible).forEach {
             assertFalse(it.enabled)
             assertEquals(UNCHANGED, it.publish(path, id, old, candidate))
@@ -161,7 +161,7 @@ class PublicationServiceTest {
         assertContentEquals(old, files.read(path))
     }
 
-    private fun service(helper: String) = PublicationService(files, vault, ConversionProperties("", helper))
+    private fun service(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
 
     private fun scripted(body: String): PublicationService {
         val script = Files.createTempFile("helper", ".sh")

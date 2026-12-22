@@ -24,7 +24,6 @@ import org.jetbrains.exposed.v1.core.max
 import org.jetbrains.exposed.v1.core.stringLiteral
 import org.jetbrains.exposed.v1.core.wrapAsExpression
 import org.jetbrains.exposed.v1.jdbc.Database
-import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.update
@@ -64,11 +63,6 @@ class ConversionRepository(
 
         /** The job holding the recognition, edit or proposal [id]. */
         fun target(id: String): StoredTarget?
-
-        fun recordApplications(
-            jobId: String,
-            applications: List<StoredApplication>,
-        )
     }
 
     private object ExposedTx : Tx {
@@ -176,18 +170,6 @@ class ConversionRepository(
                         applications(jobId),
                     )
                 }
-
-        override fun recordApplications(
-            jobId: String,
-            applications: List<StoredApplication>,
-        ) {
-            Applications.batchInsert(applications, shouldReturnGeneratedValues = false) {
-                this[Applications.editId] = it.editId
-                this[Applications.jobId] = jobId
-                this[Applications.proposalId] = it.proposalId
-                this[Applications.state] = it.state.name.lowercase()
-            }
-        }
 
         private fun applications(jobId: String): List<StoredApplication> =
             Applications
