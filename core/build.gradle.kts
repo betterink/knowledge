@@ -64,12 +64,13 @@ tasks.register<JavaExec>("evaluateRecognition") {
 }
 
 val exchangeBinary = file("build/vault-exchange")
-val publicationHelper = tasks.register<Exec>("publicationHelper") {
-    val source = layout.projectDirectory.file("src/main/c/vault-exchange.c")
-    inputs.file(source)
-    outputs.file(exchangeBinary)
-    commandLine("cc", "-Wall", "-Wextra", "-Werror", "-o", exchangeBinary, source.asFile)
-}
+val publicationHelper =
+    tasks.register<Exec>("publicationHelper") {
+        val source = layout.projectDirectory.file("src/main/c/vault-exchange.c")
+        inputs.file(source)
+        outputs.file(exchangeBinary)
+        commandLine("cc", "-Wall", "-Wextra", "-Werror", "-o", exchangeBinary, source.asFile)
+    }
 
 tasks.test {
     dependsOn(publicationHelper)
