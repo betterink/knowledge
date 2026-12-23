@@ -35,10 +35,12 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -373,6 +375,25 @@ class ConversionServiceTest {
             service.status(job.jobId).proposal()
             worker.cancelAndJoin()
         }
+
+    @Test
+    fun submittedSourceIsRetained() {
+        service.submit(tickRequest)
+        assertEquals(todo, NoteSourceRepository(openDatabase(directory)).find("Todo.md", tickRequest.baseSourceHash))
+    }
+
+    @Test
+    fun invalidUtf8IsRejectedAndNeverRetained() {
+        val bytes = byteArrayOf('['.code.toByte(), 0xE9.toByte())
+        val hash = sha256(bytes)
+        Files.write(root.resolve("Todo.md"), bytes)
+        assertFailsWith<IllegalArgumentException> {
+            service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
+        }
+        val database = openDatabase(directory)
+        assertEquals(null, NoteSourceRepository(database).find("Todo.md", hash))
+        assertEquals(null, ConversionRepository(database).transaction { jobByRequestId(request.requestId) })
+    }
 
     @Test
     fun unknownJobReturnsNotFound() {

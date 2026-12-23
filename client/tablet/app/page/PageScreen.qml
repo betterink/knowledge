@@ -26,7 +26,7 @@ Rectangle {
         return unreachable ? "saved" : "shown"
     }
     // The file drawn; a newer revision waits for the pen to lift.
-    property var file: query.data
+    property var file
     // Strokes on a revision this one cannot be reached from.
     readonly property int unplaced: pageInk.inkStore.strokes.length - pageInk.strokes.length
     // The blocks drawn under the title.
@@ -41,16 +41,26 @@ Rectangle {
     signal pageOpened(var node)
     signal folderOpened(string path)
 
+    // Asks how the revisions ink is still placed on reach the newest one.
+    function trace(hash: string): bool {
+        const from = pageInk.inkStore.outstanding().filter(placed => placed !== hash)
+        changes.key = from.length ? ["changes", screen.path, ...from] : []
+        return from.length > 0
+    }
     // Moves the ink onto the newest revision and shows it.
     function adopt() {
         const next = query.data
         if (!next || !screen.visible || pageInk.drawing) return
+        const behind = screen.trace(next.hash)
+        const steps = changes.data?.hash === next.hash ? changes.data.transformations : null
+        // Text waits for its ink only while an answer can still come.
+        if (screen.file && behind && !steps && changes.fetchStatus === Query.FetchStatus.Fetching) return
         // Ink already on the newest revision stays there.
-        next.transformations.filter(step => step.from !== next.hash)
+        steps?.filter(step => step.from !== next.hash)
             .forEach(step => pageInk.inkStore.rebase(step.from, step.to, step.splices, step.applied))
         // Assigning the same file does not redraw it.
         screen.file = screen.file?.hash === next.hash ? screen.file : next
-        pageInk.inkStore.shown = next.hash
+        screen.trace(next.hash)
     }
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
@@ -89,8 +99,13 @@ Rectangle {
     Query {
         id: query
         client: screen.client
-        key: ["source", screen.path]
+        key: ["file", screen.path]
         onDataChanged: screen.adopt()
+    }
+    Query {
+        id: changes
+        client: screen.client
+        onStateChanged: screen.adopt()
     }
     Item {
         id: header

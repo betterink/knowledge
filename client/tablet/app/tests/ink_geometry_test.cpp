@@ -108,38 +108,43 @@ void followingText() {
     const auto samples = capture(strike, oneLine);
     check(kinds(samples) == "T T T T T T", "a strike along a word anchors to text");
     const auto still = geometry::placeStroke(samples, placeIn(oneLine), 1);
-    check(still.paths.size() == 1 && positions(still.paths.value(0)) == strike && !still.split,
+    check(still.size() == 1 && positions(still.value(0)) == strike,
           "a strike draws where it was captured while the layout holds");
     const auto moved = geometry::placeStroke(samples, placeIn({{0, 20, {30, 100}}}), 1);
-    check(moved.paths.size() == 1 && positions(moved.paths.value(0)) == shifted(strike, {30, 100}) && !moved.split,
+    check(moved.size() == 1 && positions(moved.value(0)) == shifted(strike, {30, 100}),
           "a strike follows its word when the word moves");
-    check(moved.paths.value(0).value(0).pressure == 0.5, "a placed sample keeps its pressure");
+    check(moved.value(0).value(0).pressure == 0.5, "a placed sample keeps its pressure");
     const auto rewrapped = geometry::placeStroke(samples, placeIn({{0, 8, {0, 0}}, {8, 20, {0, 20}}}), 1);
-    check(rewrapped.split && rewrapped.paths.size() == 2,
-          "a wrap through the word breaks the strike once and splits it");
-    check(positions(rewrapped.paths.value(0)) == QList<QPointF>{{52, 10}, {62, 10}, {72, 10}}
-              && positions(rewrapped.paths.value(1)) == QList<QPointF>{{2, 30}, {12, 30}, {22, 30}},
+    check(rewrapped.size() == 2, "a wrap through the word breaks the strike once");
+    check(positions(rewrapped.value(0)) == QList<QPointF>{{52, 10}, {62, 10}, {72, 10}}
+              && positions(rewrapped.value(1)) == QList<QPointF>{{2, 30}, {12, 30}, {22, 30}},
           "each half follows its line and no segment crosses the gap");
+}
+
+void lineEnd() {
+    const QList<QPointF> points = {{198, 5}};
+    const auto drawn = geometry::placeStroke(capture(points, twoLines), placeIn(twoLines), 1);
+    check(positions(drawn.value(0)) == points, "a sample at a line's end stays there, not at the next line's start");
 }
 
 void crossingLines() {
     const auto samples = capture(descent, twoLines);
     const auto moved = geometry::placeStroke(samples, placeIn({{0, 20, {30, 100}}, {20, 40, {30, 120}}}), 1);
-    check(moved.paths.size() == 1 && positions(moved.paths.value(0)) == shifted(descent, {30, 100}) && !moved.split,
+    check(moved.size() == 1 && positions(moved.value(0)) == shifted(descent, {30, 100}),
           "a gesture across two lines that move together stays whole");
     const auto nudged = placeIn({{0, 20, {0, 0}}, {20, 40, {3, 20}}});
     const auto within = geometry::placeStroke(samples, nudged, 5);
-    check(within.paths.size() == 1 && !within.split, "a change under the tolerance does not break the path");
+    check(within.size() == 1, "a change under the tolerance does not break the path");
     const auto beyond = geometry::placeStroke(samples, nudged, 2);
-    check(beyond.paths.size() == 2 && beyond.split, "the same change over the tolerance breaks the path");
+    check(beyond.size() == 2, "the same change over the tolerance breaks the path");
 }
 
 void unplaced() {
     const auto samples = capture({{52, 10}, {62, 10}, {62, 30}, {72, 10}, {82, 10}}, twoLines);
-    const auto drawn = geometry::placeStroke(samples, placeIn(oneLine), 1);
-    check(drawn.paths.size() == 2 && positions(drawn.paths.value(0)) == QList<QPointF>{{52, 10}, {62, 10}}
-              && positions(drawn.paths.value(1)) == QList<QPointF>{{72, 10}, {82, 10}} && !drawn.split,
-          "a sample whose text is not laid out ends the path without a split");
+    const auto drawn = geometry::placeStroke(samples, placeIn(oneLine), 100);
+    check(drawn.size() == 2 && positions(drawn.value(0)) == QList<QPointF>{{52, 10}, {62, 10}}
+              && positions(drawn.value(1)) == QList<QPointF>{{72, 10}, {82, 10}},
+          "a sample whose text is not laid out ends the path at any tolerance");
 }
 
 void marginRuns() {
@@ -148,13 +153,29 @@ void marginRuns() {
     const auto samples = capture(loop, three);
     check(kinds(samples) == "M0 M0 M0 M0 M0", "a margin loop over three lines is one run on its first line");
     const auto rewrapped = geometry::placeStroke(samples, placeIn({{0, 15, {0, 100}}, {15, 30, {0, 120}}}), 1);
-    check(rewrapped.paths.size() == 1 && positions(rewrapped.paths.value(0)) == shifted(loop, {0, 100})
-              && !rewrapped.split,
+    check(rewrapped.size() == 1 && positions(rewrapped.value(0)) == shifted(loop, {0, 100}),
           "a margin loop keeps its exact shape after its lines re-wrap");
     const Lines lines = {{0, 20, {0, 0}}, {20, 40, {0, 20}}, {40, 60, {0, 40}}};
-    const auto mixed =
-        capture({{52, 10}, {62, 10}, {-10, 10}, {-10, 30}, {-10, 50}, {52, 50}, {62, 50}, {-10, 50}}, lines);
-    check(kinds(mixed) == "T T M0 M0 M0 T T M40", "text, margin, text samples make two text runs and one margin run");
+    const auto mixed = capture({{-10, 10}, {-10, 30}, {52, 30}, {62, 30}, {-10, 50}}, lines);
+    check(kinds(mixed) == "M0 M0 T T T", "margin before text is a run; margin after text keeps its text anchor");
+}
+
+void tailAfterText() {
+    const QList<QPointF> overshoot = {{152, 10}, {162, 10}, {172, 10}, {182, 10},
+                                      {192, 10}, {206, 10}, {218, 10}, {230, 10}};
+    const auto samples = capture(overshoot, oneLine);
+    check(kinds(samples) == "T T T T T T T T", "a strike past a line's end anchors its tail to the last word");
+    const auto rewrapped = geometry::placeStroke(samples, placeIn({{0, 15, {0, 0}}, {15, 20, {0, 20}}}), 1);
+    check(rewrapped.size() == 1 && positions(rewrapped.value(0)) == shifted(overshoot, {-150, 20}),
+          "the tail follows the last word when it wraps to the next line");
+}
+
+void marginLineGone() {
+    const Lines scrolled = {{20, 40, {0, 20}}};
+    const auto first = geometry::anchorSample({-10, 10}, std::nullopt, probeIn(twoLines), placeIn(twoLines));
+    const auto second = geometry::anchorSample({-10, 30}, first, probeIn(scrolled), placeIn(scrolled));
+    check(first == Anchor{MarginAnchor{0, -10, 10}} && second == Anchor{MarginAnchor{20, -10, 10}},
+          "a margin run whose line is no longer laid out takes the nearest line");
 }
 
 void layoutChangeWhileDrawing() {
@@ -164,8 +185,8 @@ void layoutChangeWhileDrawing() {
     const auto second = geometry::anchorSample({-10, 12}, first, probeIn(after), placeIn(after));
     const auto drawn =
         geometry::placeStroke({{{{-10, 10}, 0.5}, first}, {{{-10, 12}, 0.5}, second}}, placeIn(after), 1);
-    check(drawn.split && drawn.paths.size() == 2 && positions(drawn.paths.value(0)) == QList<QPointF>{{-10, 110}}
-              && positions(drawn.paths.value(1)) == QList<QPointF>{{-10, 12}},
+    check(drawn.size() == 2 && positions(drawn.value(0)) == QList<QPointF>{{-10, 110}}
+              && positions(drawn.value(1)) == QList<QPointF>{{-10, 12}},
           "margin ink drawn after its line moved stays where it was drawn");
 }
 
@@ -173,11 +194,10 @@ void unanchored() {
     const QList<QPointF> points = {{5, 5}, {15, 25}};
     const auto samples = capture(points, {});
     const auto drawn = geometry::placeStroke(samples, placeIn(twoLines), 1);
-    check(kinds(samples) == "- -" && drawn.paths.size() == 1 && positions(drawn.paths.value(0)) == points
-              && !drawn.split,
+    check(kinds(samples) == "- -" && drawn.size() == 1 && positions(drawn.value(0)) == points,
           "unanchored samples draw where they were captured");
     const auto empty = geometry::placeStroke({}, placeIn(twoLines), 1);
-    check(empty.paths.isEmpty() && !empty.split, "an empty stroke places nothing");
+    check(empty.isEmpty(), "an empty stroke places nothing");
 }
 
 } // namespace
@@ -186,9 +206,12 @@ int main() {
     polygon();
     erasing();
     followingText();
+    lineEnd();
     crossingLines();
     unplaced();
     marginRuns();
+    tailAfterText();
+    marginLineGone();
     layoutChangeWhileDrawing();
     unanchored();
     return failures == 0 ? 0 : 1;

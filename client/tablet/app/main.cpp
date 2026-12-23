@@ -11,7 +11,6 @@
 #include "InkMarkdown.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
-#include "FileInkStates.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -53,9 +52,9 @@ int main(int argc, char **argv) {
     const QString server = qEnvironmentVariable("KNOWLEDGE_SERVER");
     const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
     VaultEvents vaultEvents(http.get());
-    FileInkStates inkStates;
     QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
-    VaultQueries::defineSources(queryClient, [&inkStates](const QString &path) { return inkStates.outstanding(path); });
+    VaultQueries::defineFiles(queryClient);
+    VaultQueries::defineChanges(queryClient);
     VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
     WorkspaceStore workspaceStore(queryClient);
@@ -65,7 +64,6 @@ int main(int argc, char **argv) {
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
         {"queryClient", QVariant::fromValue(&queryClient)},
-        {"inkStates", QVariant::fromValue(&inkStates)},
         {"server", server},
         {"fullscreen", fullscreen},
     });
