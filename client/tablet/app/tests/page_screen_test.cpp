@@ -14,8 +14,10 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QLine>
 #include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QtMath>
 #include <QtCore/QUuid>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
@@ -64,7 +66,7 @@ static int warnings = 0;
 
 // Counts QML and test warnings, skipping Qt's own categories.
 static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
-    if (type >= QtWarningMsg && !QByteArray(context.category).startsWith("qt.")) ++warnings;
+    if ((type == QtWarningMsg || type == QtCriticalMsg) && !QByteArray(context.category).startsWith("qt.")) ++warnings;
     std::fprintf(stderr, "%s\n", qPrintable(message));
 }
 
@@ -83,7 +85,7 @@ static QJsonObject file(const QString &kind, const QString &path, const QString 
             {"name", path.section('/', -1).section('.', 0, 0)},
             {"parent", "Notes"},
             {"format", format},
-            {"version", QJsonObject{{"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
+            {"version", QJsonObject{{"id", path}, {"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
 }
 
 static QJsonObject markdownPage(const QString &path, const QByteArray &body, const QJsonArray &links) {
@@ -202,8 +204,8 @@ struct FakeVault {
     }
 };
 
-static QJsonObject version(const QByteArray &body) {
-    return {{"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}};
+static QJsonObject version(const QString &path, const QByteArray &body) {
+    return {{"id", path}, {"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}};
 }
 
 static QJsonObject value(const QString &kind, const QJsonValue &value) { return {{"kind", kind}, {"value", value}}; }
@@ -323,6 +325,78 @@ static bool toastOpen(QQuickItem *screen) {
 }
 
 namespace {
+// Pen samples 3 px apart from one point to another.
+QList<QPointF> along(QPointF from, QPointF to) {
+    const int steps = std::max(1, qCeil(QLineF(from, to).length() / 3));
+    QList<QPointF> points;
+    for (int i = 0; i <= steps; ++i)
+        points.append(from + (to - from) * i / steps);
+    return points;
+}
+
+// The live record of a stroke, empty once erased.
+QVariantMap record(QQuickItem *ink, const QString &id) {
+    for (const QVariant &each : recorded(ink))
+        if (each.toMap().value("id") == id) return each.toMap();
+    return {};
+}
+
+QStringList strokeIds(QQuickItem *ink) {
+    QStringList ids;
+    for (const QVariant &each : recorded(ink))
+        ids.append(each.toMap().value("id").toString());
+    return ids;
+}
+
+// The record of a stroke not among ids.
+QVariantMap added(QQuickItem *ink, const QStringList &ids) {
+    for (const QVariant &each : recorded(ink))
+        if (!ids.contains(each.toMap().value("id").toString())) return each.toMap();
+    return {};
+}
+
+// Draws a pen stroke and returns its record.
+QVariantMap penStroke(QQuickWindow &window, QQuickItem *ink, const QList<QPointF> &points) {
+    const QStringList before = strokeIds(ink);
+    tabletStroke(window, ink, points);
+    return added(ink, before);
+}
+
+// The view's item for a block.
+QQuickItem *blockAt(QQuickItem *screen, int index) {
+    QQuickItem *item = nullptr;
+    QMetaObject::invokeMethod(markdownView(screen), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+    return item;
+}
+
+// A block's first label.
+InlineLayout *labelAt(QQuickItem *screen, int index) {
+    QQuickItem *item = blockAt(screen, index);
+    return item ? item->findChild<InlineLayout *>() : nullptr;
+}
+
+// Where source [start, end) begins, in item coordinates.
+QRectF wordIn(InlineLayout *label, QQuickItem *item, qsizetype start, qsizetype end) {
+    return label->mapRectToItem(item, label->fragments(start, end).value(0).toRectF());
+}
+
+// The overlay's alpha at a point; -1 off the image.
+int alphaAt(QQuickItem *ink, QPointF point) {
+    const auto frame = ink->grabToImage();
+    if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+    return frame->image().valid(point.toPoint()) ? frame->image().pixelColor(point.toPoint()).alpha() : -1;
+}
+
+// Whether every anchor is on text in [start, end].
+bool onText(const QVariantMap &stroke, qsizetype start, qsizetype end) {
+    const QVariantList anchors = stroke.value("anchors").toList();
+    return !anchors.isEmpty() && std::all_of(anchors.begin(), anchors.end(), [&](const QVariant &anchor) {
+        const QVariantMap text = anchor.toMap();
+        return text.value("kind") == "text" && text.value("offset").toLongLong() >= start
+               && text.value("offset").toLongLong() <= end;
+    });
+}
+
 QJsonObject bounds(const QRectF &r) {
     return {{"x", r.x()}, {"y", r.y()}, {"width", r.width()}, {"height", r.height()}};
 }
@@ -533,8 +607,8 @@ int main(int argc, char **argv) {
         pass(before, "opening a page shows loading, then fetches it once and draws its blocks");
 
         before = failures;
-        vault.change(1, {{pagePath, version(page)}});
-        vault.change(2, {{"Notes/Elsewhere.md", version("other")}});
+        vault.change(1, {{pagePath, version(pagePath, page)}});
+        vault.change(2, {{"Notes/Elsewhere.md", version("Notes/Elsewhere.md", "other")}});
         check(!waitUntil([&] { return vault.requests[pageRequest] > 1; }, 600),
               "the same hash or another path refetches");
         pass(before, "a change with the same hash or another path makes no request");
@@ -542,7 +616,7 @@ int main(int argc, char **argv) {
         before = failures;
         const QString firstId = blocks(screen.get()).value(0).toMap().value("id").toString();
         vault.files[pagePath] = edited;
-        vault.change(3, {{pagePath, version(edited)}});
+        vault.change(3, {{pagePath, version(pagePath, edited)}});
         check(waitUntil([&] { return blocks(screen.get()).size() == 4; }), "a new hash redraws the page");
         const QVariantMap added = blocks(screen.get()).value(3).toMap();
         check(added.value("kind") == "paragraph"
@@ -1104,7 +1178,7 @@ int main(int argc, char **argv) {
               "the tabs count no comments, backlinks or changes, one linked page and two headings");
         check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
         vault.files[longPath] = longPage + "\n## Added\n";
-        vault.change(12, {{longPath, version(vault.files[longPath])}});
+        vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
         check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,
               "an edit refetches the page once and the outline follows it");
         longLinks.append(link("My Page", pagePath));
@@ -1224,6 +1298,333 @@ int main(int argc, char **argv) {
                   "the eraser hits ink at its moved location");
         } else vault.release();
         pass(before, "ink and selection stay with their paragraphs when an image loads");
+    }
+    {
+        const int before = failures;
+        const QString fridays = "Notes/Fridays.md";
+        vault.files[fridays] = "Ship **Friday**, review Friday.\n";
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, fridays);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *label = nullptr;
+        const auto widen = [&](qreal width) {
+            screen->setWidth(width);
+            return waitUntil([&] {
+                label = labelAt(screen.get(), 0);
+                return label && label->width() == screen->property("textWidth").toReal();
+            });
+        };
+        check(waitUntil([&] { return status(screen.get()) == "shown"; }) && ink && widen(600),
+              "the Fridays page is laid out");
+        const QRectF wide = label ? wordIn(label, ink, 24, 30) : QRectF();
+        for (const qreal width : {600.0, 230.0}) {
+            check(widen(width), "the Fridays page lays out at each width");
+            for (const qsizetype start : {7, 24}) {
+                const QRectF word = wordIn(label, ink, start, start + 6);
+                const auto stroke = penStroke(
+                    window, ink, along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()}));
+                check(onText(stroke, start, start + 6) && !stroke.contains("layout"),
+                      QString("a stroke over the Friday at %1 anchors inside it at width %2").arg(start).arg(width));
+            }
+        }
+        check(label && label->layout().lineCount() > 1 && wordIn(label, ink, 24, 30).top() > wide.top(),
+              "the narrow width moves the second Friday to its own line");
+        for (const qsizetype start : {7, 24}) {
+            widen(600);
+            const QRectF from = wordIn(label, ink, start, start + 6);
+            const QStringList ids = strokeIds(ink);
+            const auto first = along({from.left() + 2, from.center().y()}, from.center());
+            for (qsizetype i = 0; i < first.size(); ++i)
+                tabletSample(window, ink, first[i], i == 0 ? QEvent::TabletPress : QEvent::TabletMove, 2000 + i, 0.5);
+            widen(230);
+            const QRectF to = wordIn(label, ink, start, start + 6);
+            const auto second = along(to.center(), {to.right() - 2, to.center().y()});
+            for (qsizetype i = 0; i < second.size(); ++i)
+                tabletSample(window, ink, second[i],
+                             i + 1 == second.size() ? QEvent::TabletRelease : QEvent::TabletMove, 2100 + i, 0.5);
+            check(
+                onText(added(ink, ids), start, start + 6),
+                QString("a stroke over the Friday at %1 stays inside it when the width changes mid-stroke").arg(start));
+        }
+        pass(before, "strokes over each Friday anchor to their own word at two widths and across a width change");
+    }
+    {
+        const int before = failures;
+        const QString turnPath = "Notes/Turn.md";
+        const QString prose =
+            "Turning the tablet narrows the column, so each line of this paragraph breaks at another "
+            "word and its later words travel to other lines and places, among them zephyr near its end.";
+        const qsizetype one = prose.size() + 2, two = one + 6, z = prose.indexOf("zephyr");
+        vault.files[turnPath] = (prose + "\n\nOne  \nTwo\n").toUtf8();
+        window.resize(800, 800);
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, turnPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *paragraph = nullptr, *pair = nullptr;
+        // Turns the page to size and waits for its blocks to stack.
+        const auto turn = [&](QSizeF size) {
+            screen->setSize(size);
+            return waitUntil([&] {
+                QQuickItem *first = blockAt(screen.get(), 0), *second = blockAt(screen.get(), 1);
+                paragraph = labelAt(screen.get(), 0);
+                pair = labelAt(screen.get(), 1);
+                return status(screen.get()) == "shown" && paragraph && pair
+                       && paragraph->width() == screen->property("textWidth").toReal()
+                       && second->y() == first->y() + first->height();
+            });
+        };
+        const QSizeF landscape(800, 500), portrait(500, 800);
+        QList<std::pair<qsizetype, qsizetype>> words;
+        for (qsizetype at = 0; at < prose.size();) {
+            const qsizetype space = prose.indexOf(' ', at), end = space < 0 ? prose.size() : space;
+            words.append({at, end});
+            at = end + 1;
+        }
+        const auto lineTops = [&] {
+            QList<qreal> tops;
+            for (const auto &[start, end] : words)
+                tops.append(paragraph->lineContaining(start)->rect.top());
+            return tops;
+        };
+        const bool laidOut = ink && turn(portrait);
+        const QList<qreal> portraitTops = laidOut ? lineTops() : QList<qreal>();
+        check(laidOut && turn(landscape), "the page lays out in portrait and landscape");
+        const QList<qreal> landscapeTops = laidOut ? lineTops() : QList<qreal>();
+        // Adjacent words that share a landscape line but not a portrait one.
+        qsizetype torn = -1;
+        for (qsizetype i = 0; laidOut && torn < 0 && i + 1 < words.size() && words[i + 1].first < z - 20; ++i)
+            if (landscapeTops[i] == landscapeTops[i + 1] && portraitTops[i] != portraitTops[i + 1]) torn = i;
+        check(torn >= 0, "turning the page breaks a landscape line between two words");
+        if (laidOut && torn >= 0) {
+            const auto center = [&](InlineLayout *label, qsizetype start, qsizetype end) {
+                return wordIn(label, ink, start, end).center();
+            };
+            const QRectF zephyr = wordIn(paragraph, ink, z, z + 6);
+            const auto strike =
+                penStroke(window, ink,
+                          along({zephyr.left() + 2, zephyr.center().y()}, {zephyr.right() - 2, zephyr.center().y()}));
+            const auto [aStart, aEnd] = words[torn];
+            const auto [bStart, bEnd] = words[torn + 1];
+            const auto tear =
+                penStroke(window, ink, along(center(paragraph, aStart, aEnd), center(paragraph, bStart, bEnd)));
+            const QRectF upper = wordIn(pair, ink, one, one + 3), lower = wordIn(pair, ink, two, two + 3);
+            const qreal across = upper.left() + 5;
+            const auto gesture =
+                penStroke(window, ink, along({across, upper.center().y()}, {across, lower.center().y()}));
+            const QPointF hub(pair->mapToItem(ink, QPointF()).x() - 20, lower.center().y());
+            QList<QPointF> loop;
+            for (int step = 0; step <= 24; ++step)
+                loop.append(hub + 9 * QPointF(std::cos(step * M_PI / 12), std::sin(step * M_PI / 12)));
+            const auto margin = penStroke(window, ink, loop);
+            const qsizetype lineOffset =
+                margin.value("anchors").toList().value(0).toMap().value("lineOffset").toLongLong();
+            const auto lineOrigin = [&] {
+                return pair->mapToItem(ink, pair->lineContaining(lineOffset)->rect.topLeft());
+            };
+            const QPointF originBefore = lineOrigin();
+            check(onText(strike, z, z + 6) && !tear.isEmpty() && !gesture.isEmpty()
+                      && margin.value("anchors").toList().size() == loop.size(),
+                  "the strike, tear, two-line gesture and margin loop are recorded in landscape");
+            const QVariantList drawn = recorded(ink);
+            const QList<QPointF> tearPoints = along(center(paragraph, aStart, aEnd), center(paragraph, bStart, bEnd));
+            const auto stale = [&](const QVariantMap &stroke) {
+                return record(ink, stroke.value("id").toString()).value("stale").toString();
+            };
+            check(turn(portrait) && wordIn(paragraph, ink, z, z + 6).center() != zephyr.center()
+                      && wordIn(pair, ink, one, one + 3).top() != upper.top(),
+                  "turning the page moves the word, the two lines and the margin's line");
+            const QPointF zephyrNow = wordIn(paragraph, ink, z, z + 6).center();
+            check(waitUntil([&] { return alphaAt(ink, zephyrNow) > 0; }) && alphaAt(ink, zephyr.center()) == 0
+                      && stale(strike).isEmpty(),
+                  "ink written on a word stays on that word after the page turns");
+            const QPointF aNow = center(paragraph, aStart, aEnd), bNow = center(paragraph, bStart, bEnd);
+            check(waitUntil([&] { return alphaAt(ink, aNow) > 0 && alphaAt(ink, bNow) > 0; })
+                      && alphaAt(ink, (aNow + bNow) / 2) == 0 && stale(tear).isEmpty() && recorded(ink) == drawn,
+                  "a strike a new wrap tears draws both halves, no segment across the gap, and keeps its group");
+            const QRectF upperNow = wordIn(pair, ink, one, one + 3), lowerNow = wordIn(pair, ink, two, two + 3);
+            check(stale(gesture).isEmpty()
+                      && alphaAt(ink, {upperNow.left() + 5, (upperNow.center().y() + lowerNow.center().y()) / 2}) > 0,
+                  "a gesture across two lines that move together stays whole");
+            const QPointF moved = lineOrigin() - originBefore;
+            check(stale(margin).isEmpty() && moved != QPointF()
+                      && std::all_of(loop.begin(), loop.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point + moved) > 0; }),
+                  "a margin loop keeps its exact shape after the page turns");
+            const bool back = turn(landscape);
+            const QPointF rejoined = center(paragraph, aStart, aEnd) - tearPoints.first();
+            const QPointF gap = (tearPoints.first() + tearPoints.last()) / 2 + rejoined;
+            check(back && waitUntil([&] { return alphaAt(ink, gap) > 0; })
+                      && std::all_of(tearPoints.begin(), tearPoints.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point + rejoined) > 0; })
+                      && recorded(ink) == drawn,
+                  "turning back draws the torn strike whole again and leaves its group unchanged");
+            turn(portrait);
+            auto *tokens = engine.singletonInstance<QObject *>("Ink.Design", "Tokens");
+            tokens->setProperty("scale", 1.25);
+            const bool scaled = turn(portrait);
+            const QRectF zephyrScaled = wordIn(paragraph, ink, z, z + 6);
+            const QRectF upperScaled = wordIn(pair, ink, one, one + 3), lowerScaled = wordIn(pair, ink, two, two + 3);
+            // Ink keeps its unscaled offset from each line.
+            const QList<QPointF> wholeAtScale = {{zephyrScaled.center().x(), zephyrScaled.top() + zephyr.height() / 2},
+                                                 {across, upperScaled.top() + upper.height() / 2},
+                                                 {across, (upperScaled.top() + upper.height() + lowerScaled.top()) / 2},
+                                                 {across, lowerScaled.top() + lower.height() / 2}};
+            const QPointF scaledShift = lineOrigin() - originBefore;
+            check(scaled && waitUntil([&] { return alphaAt(ink, wholeAtScale.first()) > 0; })
+                      && std::all_of(wholeAtScale.begin(), wholeAtScale.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point) > 0; })
+                      && std::all_of(loop.begin(), loop.end(),
+                                     [&](QPointF point) { return alphaAt(ink, point + scaledShift) > 0; })
+                      && recorded(ink) == drawn,
+                  "a scale change draws the strike, two-line gesture and margin loop whole and keeps their groups");
+            tokens->setProperty("scale", 1.0);
+            turn(portrait);
+            const qsizetype kept = recorded(ink).size();
+            const QPointF erase = wordIn(paragraph, ink, z, z + 6).center();
+            workarea.setTool(WorkareaState::Tool::Eraser);
+            tabletStroke(window, ink, along(erase - QPointF(0, 12), erase + QPointF(0, 12)));
+            check(record(ink, strike.value("id").toString()).isEmpty() && recorded(ink).size() == kept - 1
+                      && waitUntil([&] { return alphaAt(ink, erase) == 0; }),
+                  "the eraser removes the strike where it is drawn now and nothing else");
+        }
+        pass(before, "ink follows its text when the page turns; torn strokes rejoin, and layout never stales a group");
+    }
+    {
+        const int before = failures;
+        const QString spanPath = "Notes/Span.md";
+        const QString prose = "Turning the tablet narrows the column, so this paragraph wraps onto more lines in "
+                              "portrait than in landscape and pushes the two short blocks under it further down the "
+                              "page, which moves them both together.";
+        const qsizetype alpha = prose.size() + 2, omega = alpha + 7;
+        vault.files[spanPath] = (prose + "\n\nAlpha\n\nOmega\n").toUtf8();
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, spanPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *upper = nullptr, *lower = nullptr;
+        // Turns the page to size and waits for its three blocks to stack.
+        const auto turn = [&](QSizeF size) {
+            screen->setSize(size);
+            return waitUntil([&] {
+                QQuickItem *first = blockAt(screen.get(), 0), *second = blockAt(screen.get(), 1),
+                           *third = blockAt(screen.get(), 2);
+                InlineLayout *paragraph = labelAt(screen.get(), 0);
+                upper = labelAt(screen.get(), 1);
+                lower = labelAt(screen.get(), 2);
+                return status(screen.get()) == "shown" && paragraph && upper && lower && third
+                       && paragraph->width() == screen->property("textWidth").toReal()
+                       && second->y() == first->y() + first->height() && third->y() == second->y() + second->height();
+            });
+        };
+        const QSizeF landscape(800, 500), portrait(500, 800);
+        check(ink && turn(landscape), "the Span page lays out in landscape");
+        if (ink && upper && lower) {
+            const QRectF from = wordIn(upper, ink, alpha, alpha + 5), to = wordIn(lower, ink, omega, omega + 5);
+            const QList<QPointF> points =
+                along({from.left() + 5, from.center().y()}, {from.left() + 5, to.center().y()});
+            const auto mark = penStroke(window, ink, points);
+            const QVariantList anchors = mark.value("anchors").toList();
+            const auto offset = [](const QVariant &anchor) { return anchor.toMap().value("offset").toLongLong(); };
+            check(anchors.size() == points.size() && offset(anchors.first()) >= alpha
+                      && offset(anchors.first()) <= alpha + 5 && offset(anchors.last()) >= omega
+                      && offset(anchors.last()) <= omega + 5,
+                  "a mark from Alpha down to Omega anchors in both blocks");
+            const QVariantList drawn = recorded(ink);
+            // Whether every sample draws where Alpha has moved it.
+            const auto whole = [&] {
+                const QPointF moved = wordIn(upper, ink, alpha, alpha + 5).topLeft() - from.topLeft();
+                return std::all_of(points.begin(), points.end(),
+                                   [&](QPointF point) { return alphaAt(ink, point + moved) > 0; });
+            };
+            check(turn(portrait) && wordIn(upper, ink, alpha, alpha + 5).top() > from.top() && waitUntil(whole)
+                      && recorded(ink) == drawn,
+                  "turning the page moves both blocks down and draws the mark across them whole, its group unchanged");
+            check(turn(landscape) && waitUntil(whole) && recorded(ink) == drawn,
+                  "turning back draws the mark whole where it was drawn, its group unchanged");
+        }
+        pass(before, "a mark across two blocks stays whole through a turn and back, and its group never changes");
+    }
+    {
+        const int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, boardPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        QQuickItem *base = nullptr;
+        InlineLayout *heading = nullptr;
+        check(waitUntil([&] {
+                  base = baseBlock(screen.get());
+                  heading = labelAt(screen.get(), 0);
+                  return status(screen.get()) == "shown" && base && heading && base->height() > 0;
+              }) && ink,
+              "the board shows its heading and Base embed");
+        if (ink && base && heading) {
+            const QPointF table = base->mapToItem(ink, QPointF(base->width() / 2, base->height() / 2));
+            const QRectF title = wordIn(heading, ink, 2, 7);
+            const auto local = penStroke(window, ink, along(table - QPointF(20, 0), table + QPointF(20, 0)));
+            const auto shared = penStroke(window, ink, along(title.topLeft(), title.bottomRight()));
+            auto *store = ink->property("inkStore").value<QObject *>();
+            const QJsonArray deleteAll{
+                QJsonObject{{"start", 0}, {"end", ink->property("source").toString().size()}, {"length", 0}}};
+            QMetaObject::invokeMethod(store, "rebase", Q_ARG(QString, ink->property("sourceHash").toString()),
+                                      Q_ARG(QString, "emptied"), Q_ARG(QJsonArray, deleteAll), Q_ARG(QStringList, {}));
+            check(!local.isEmpty() && !record(ink, local.value("id").toString()).contains("stale")
+                      && record(ink, shared.value("id").toString()).value("stale") == "textDeleted",
+                  "ink over the Base embed is local-only, so it never goes Stale, while ink over text does");
+        }
+        pass(before, "ink drawn over a Base block is local-only");
+    }
+    {
+        const int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, longPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        QQuickItem *view = markdownView(screen.get());
+        check(waitUntil([&] { return status(screen.get()) == "shown"; }) && ink, "Long is shown for a scroll");
+        if (ink) {
+            const qsizetype kept = recorded(ink).size();
+            const QPointF point(ink->width() / 2, ink->height() / 2);
+            tabletSample(window, ink, point, QEvent::TabletPress, 3000, 0.5);
+            QMetaObject::invokeMethod(view, "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -3000));
+            tabletSample(window, ink, point + QPointF(20, 0), QEvent::TabletMove, 3001, 0.5);
+            tabletSample(window, ink, point + QPointF(40, 0), QEvent::TabletRelease, 3002, 0.0);
+            check(view->property("moving").toBool() && recorded(ink).size() == kept,
+                  "a scroll while the pen is down cancels the stroke");
+        }
+        pass(before, "scrolling the page cancels a stroke in progress");
+    }
+    {
+        const int before = failures;
+        const QString heldPath = "Notes/Held.md";
+        const QByteArray first = "Held paragraph.\n", later = first + "\nArrived while the pen was down.\n";
+        vault.files[heldPath] = first;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, heldPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *label = nullptr;
+        check(waitUntil([&] { return status(screen.get()) == "shown" && (label = labelAt(screen.get(), 0)); }) && ink,
+              "the held page is shown");
+        if (ink && label) {
+            const QRectF word = wordIn(label, ink, 0, 4);
+            const auto points = along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()});
+            const QStringList ids = strokeIds(ink);
+            for (qsizetype i = 0; i + 1 < points.size(); ++i)
+                tabletSample(window, ink, points[i], i == 0 ? QEvent::TabletPress : QEvent::TabletMove, 4000 + i, 0.5);
+            const int requests = vault.requests["/v1/files/Notes/Held.md"];
+            vault.files[heldPath] = later;
+            queries.setVersion({"file", heldPath}, sha256(later));
+            check(waitUntil([&] { return vault.requests["/v1/files/Notes/Held.md"] == requests + 1; })
+                      && !waitUntil([&] { return blocks(screen.get()).size() != 1; }, 600)
+                      && ink->property("sourceHash") == sha256(first),
+                  "a newer revision waits while the pen is down");
+            tabletSample(window, ink, points.last(), QEvent::TabletRelease, 4000 + points.size(), 0.0);
+            const QVariantMap stroke = added(ink, ids);
+            check(stroke.value("sourceHash") == sha256(first) && stroke.value("drawnOn") == sha256(first)
+                      && stroke.value("points").toList().size() == points.size() && onText(stroke, 0, 4),
+                  "the stroke is recorded whole against the revision it was drawn on");
+            check(waitUntil([&] { return blocks(screen.get()).size() == 2; })
+                      && ink->property("sourceHash") == sha256(later),
+                  "the newer revision is shown once the pen lifts");
+        }
+        pass(before, "a revision that arrives mid-stroke is applied after release without losing the stroke");
     }
     return failures ? 1 : 0;
 }

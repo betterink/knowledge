@@ -8,16 +8,17 @@ import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
-import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.localPort
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
 fun Route.pairingController(
     instanceId: String,
+    adminPort: Int,
     devices: DeviceService,
     pairing: PairingService,
 ) {
@@ -38,7 +39,7 @@ fun Route.pairingController(
             }
         }
     }
-    authenticate("admin") {
+    localPort(adminPort) {
         route("/admin/pair") {
             get("/requests") { call.respond(pairing.pending()) }
             post("/requests/{id}/approve") { call.respond(pairing.issue(call.parameters["id"]!!)) }
