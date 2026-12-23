@@ -32,6 +32,11 @@ suspend fun Application.configureRouting(instanceId: String) {
 
     val conversions = dependencies.resolve<ConversionService>()
     val applications = dependencies.resolve<ApplicationService>()
+    val adminPort =
+        environment.config
+            .property("admin.port")
+            .getString()
+            .toInt()
     val health =
         buildJsonObject {
             put("status", "ok")
@@ -41,7 +46,7 @@ suspend fun Application.configureRouting(instanceId: String) {
     install(SSE)
     routing {
         get("/health") { call.respond(health) }
-        pairingController(instanceId, devices, pairing)
+        pairingController(instanceId, adminPort, devices, pairing)
         authenticate {
             conversionController(conversions, applications)
             workspaceController(state, fileService, notes)

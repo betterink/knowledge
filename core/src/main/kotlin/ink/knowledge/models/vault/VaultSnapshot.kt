@@ -9,4 +9,5 @@ data class VaultSnapshot(
     val workspace: Workspace,
     val properties: Map<String, Map<String, PropertyValue>>, // page path -> frontmatter, internal only
     val views: Map<String, Dataview>, // view id -> evaluated Base embed
+    val identities: Map<String, FileIdentity>, // path -> stable file identity, internal only
 )

@@ -7,6 +7,13 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+// Half-open, so neighbouring rects share no point.
+bool inside(const QRectF &rect, QPointF point) {
+    return rect.left() <= point.x() && point.x() < rect.right() && rect.top() <= point.y() && point.y() < rect.bottom();
+}
+} // namespace
+
 InlineLayout::InlineLayout(QQuickItem *parent) : QQuickItem(parent) {
     setFlag(ItemHasContents);
     setAcceptedMouseButtons(Qt::LeftButton);
@@ -69,10 +76,14 @@ QSGNode *InlineLayout::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     return node;
 }
 
-std::pair<int, Affinity> InlineLayout::caretAt(const QTextLine &line, qreal x) const {
+int InlineLayout::caretEnd(const QTextLine &line) const {
     const int start = line.textStart(), length = line.textLength();
     // The caret after a forced break is the next line's.
-    const int end = start + length - (length > 0 && m_document.text[start + length - 1] == QChar::LineSeparator);
+    return start + length - (length > 0 && m_document.text[start + length - 1] == QChar::LineSeparator);
+}
+
+std::pair<int, Affinity> InlineLayout::caretAt(const QTextLine &line, qreal x) const {
+    const int start = line.textStart(), end = caretEnd(line);
     // Ties go to the caret facing x.
     const auto distance = [&line, x](int position) { return std::abs(x - line.cursorToX(position)); };
     int position = start;
@@ -81,16 +92,68 @@ std::pair<int, Affinity> InlineLayout::caretAt(const QTextLine &line, qreal x) c
             && (distance(next) < distance(position)
                 || (distance(next) == distance(position) && x >= line.cursorToX(next))))
             position = next;
-    const bool before = position == end || (position != start && x < line.cursorToX(position));
+    const bool before = (position == end && position > 0) || (position != start && x < line.cursorToX(position));
     return {position, before ? Affinity::Before : Affinity::After};
 }
 
+QTextLine InlineLayout::lineNear(qreal y) const {
+    int index = 0;
+    while (index + 1 < m_layout.lineCount() && topPadding() + m_layout.lineAt(index + 1).y() <= y)
+        ++index;
+    return m_layout.lineAt(index);
+}
+
+QTextLine InlineLayout::lineShowing(int render, Affinity affinity) const {
+    const int count = m_layout.lineCount();
+    for (int step = 0; step < count; ++step) {
+        const QTextLine line = m_layout.lineAt(affinity == Affinity::Before ? step : count - 1 - step);
+        if (line.textStart() <= render && render <= caretEnd(line)) return line;
+    }
+    return {};
+}
+
+PaintedLine InlineLayout::painted(const QTextLine &line) const {
+    const qsizetype first = m_document.map.source(line.textStart(), Affinity::After);
+    const QRectF text = line.naturalTextRect();
+    return {first >= 0 ? first : m_document.map.source(line.textStart(), Affinity::Before),
+            QRectF(m_padding + text.left(), topPadding() + line.y(), text.width(), m_lineHeight)};
+}
+
+std::optional<SourceSpan> InlineLayout::span() const {
+    const QList<SourceRun> &runs = m_document.map.runs;
+    if (runs.isEmpty()) return std::nullopt;
+    return SourceSpan{runs.first().sourceStart, runs.last().sourceEnd};
+}
+
+std::optional<LineHit> InlineLayout::lineAt(QPointF point) const {
+    if (!span()) return std::nullopt;
+    const PaintedLine line = painted(lineNear(point.y()));
+    return LineHit{line, inside(line.rect, point)};
+}
+
+std::optional<SourcePosition> InlineLayout::positionAt(QPointF point) const {
+    if (!span()) return std::nullopt;
+    const auto [position, affinity] = caretAt(lineNear(point.y()), point.x() - m_padding);
+    return SourcePosition{m_document.map.source(position, affinity), affinity};
+}
+
+std::optional<QPointF> InlineLayout::caretPoint(SourcePosition position) const {
+    const std::optional<SourceSpan> bounds = span();
+    if (!bounds || position.offset < bounds->start || position.offset > bounds->end) return std::nullopt;
+    const int render = m_document.map.render(position.offset, position.affinity);
+    const QTextLine line = lineShowing(render, position.affinity);
+    return QPointF(m_padding + line.cursorToX(render), topPadding() + line.y());
+}
+
+std::optional<PaintedLine> InlineLayout::lineContaining(qsizetype offset) const {
+    const std::optional<QPointF> caret = caretPoint({offset, Affinity::After});
+    if (!caret) return std::nullopt;
+    return painted(lineNear(caret->y()));
+}
+
 QVariantMap InlineLayout::sourceAt(QPointF point) const {
-    const int line =
-        std::clamp(int(std::floor((point.y() - topPadding()) / m_lineHeight)), 0, m_layout.lineCount() - 1);
-    const auto [position, affinity] = caretAt(m_layout.lineAt(line), point.x() - m_padding);
-    return {{u"offset"_s, m_document.map.source(position, affinity)},
-            {u"affinity"_s, affinity == Affinity::Before ? u"before"_s : u"after"_s}};
+    const SourcePosition hit = positionAt(point).value_or(SourcePosition{-1, Affinity::Before});
+    return {{u"offset"_s, hit.offset}, {u"affinity"_s, hit.affinity == Affinity::Before ? u"before"_s : u"after"_s}};
 }
 
 QVariantList InlineLayout::fragments(qsizetype start, qsizetype end) const {
@@ -107,12 +170,9 @@ QVariantList InlineLayout::fragments(qsizetype start, qsizetype end) const {
 }
 
 QString InlineLayout::hrefAt(QPointF point) const {
-    const int index = int(std::floor((point.y() - topPadding()) / m_lineHeight));
-    if (index < 0 || index >= m_layout.lineCount()) return {};
-    const QTextLine line = m_layout.lineAt(index);
-    const qreal x = point.x() - m_padding;
-    if (x < line.naturalTextRect().left() || x >= line.naturalTextRect().right()) return {};
-    const auto [position, affinity] = caretAt(line, x);
+    const QTextLine line = lineNear(point.y());
+    if (!inside(painted(line).rect, point)) return {};
+    const auto [position, affinity] = caretAt(line, point.x() - m_padding);
     const int unit = affinity == Affinity::After ? position : position - 1;
     for (const InlineLink &link : m_document.links)
         if (link.start <= unit && unit < link.end) return link.href;

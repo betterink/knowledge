@@ -43,8 +43,8 @@ int main(int argc, char **argv) {
         EventServer live;
         live.scripts = {
             ": heartbeat\r\n\r\nevent: ready\r\ndata: 7\r\nid: 7\r\n\r\n"
-            "event: change\r\ndata: {\"revision\":8,\"upserted\":{\"A/New.md\":{\"hash\":\"7aa7a535\",\"size\":4,"
-            "\"modified\":1796181460085}},\"removed\":[\"B/Same.md\"],\"folders\":[\"A\",\"C\"],"
+            "event: change\r\ndata: {\"revision\":8,\"upserted\":{\"A/New.md\":{\"id\":\"n1\",\"hash\":\"7aa7a535\","
+            "\"size\":4,\"modified\":1796181460085}},\"removed\":[\"B/Same.md\"],\"folders\":[\"A\",\"C\"],"
             "\"views\":{\"v1\":\"h1\"},\"removedViews\":[\"v2\"]}\r\nid: 8\r\n\r\n"
             "event: change\r\ndata: {\"revision\":\"nine\"}\r\nid: 9\r\n\r\n"};
         if (!live.server.listen(QHostAddress::LocalHost)) return 1;
