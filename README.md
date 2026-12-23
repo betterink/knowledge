@@ -71,7 +71,7 @@ export AI_MULTIMODAL_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:1
 
 The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secrets/identity` relative to its working directory. Set `IDENTITY_DIR` to override it.
 
-Applied conversions stay pending unless `CONVERSION_PUBLICATION_HELPER` names the built `vault-exchange` helper and `vault.excluded` hides `.knowledge-publication`.
+Applied conversions stay pending unless `CONVERSION_PUBLICATION_HELPER` names the built `vault-exchange` helper and `vault.excluded` hides `.write-recovery`.
 
 ### Backend layout
 
