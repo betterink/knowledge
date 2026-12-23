@@ -7,6 +7,7 @@ Item {
     id: task
     required property var block
     required property MarkdownView view
+    readonly property Item checkbox: box
     readonly property real indent: task.block.level * Tokens.space24
     implicitHeight: label.implicitHeight
     FontMetrics {
@@ -45,6 +46,7 @@ Item {
         topPadding: Tokens.space4 / 2
         bottomPadding: Tokens.space4 / 2
         inlines: task.block.inlines
+        frames: task.block.frames ?? []
         view: task.view
     }
 }
