@@ -1,0 +1,114 @@
+package ink.knowledge.util.conversion.application
+
+import ink.knowledge.models.conversion.Proposal
+import ink.knowledge.models.conversion.Splice
+import java.nio.charset.CharacterCodingException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class ApplicationPlanTest {
+    private val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
+    private val ship = tick("ship")
+    private val test = tick("test")
+    private val deploy = tick("deploy")
+
+    @Test
+    fun appliesTheReviewedSplicesExactlyWhenTheNoteIsUnchanged() {
+        assertEquals(ApplicationPlan(ticked("ship", "test"), listOf(ship, test), emptyList(), emptyList()), plan(listOf(ship, test)))
+    }
+
+    @Test
+    fun keepsAnExternalUndoOfAPublishedEdit() {
+        assertEquals(ticked("test"), plan(listOf(test), published = listOf(ship)).source)
+        assertEquals(ticked("ship", "test"), plan(listOf(test), ticked("ship"), listOf(ship)).source)
+    }
+
+    @Test
+    fun landsADelayedEditAroundDesktopChanges() {
+        val desktop = "# Today\n" + tasks.replace("deploy", "release")
+        assertEquals("# Today\n" + ticked("ship").replace("deploy", "release"), plan(listOf(ship), desktop).source)
+    }
+
+    @Test
+    fun holdsOnlyTheDisputedEditOfABatch() {
+        val desktop = tasks.replace("test", "verify")
+        val result = plan(listOf(ship, test, deploy), desktop)
+        assertEquals(ticked("ship", "deploy").replace("test", "verify"), result.source)
+        assertEquals(listOf(ship, deploy), result.applied)
+        val held = result.held.single()
+        assertEquals(listOf(test), held.leaves)
+        assertEquals(
+            listOf("- [ ] test\n", "- [x] test\n", "- [ ] verify\n"),
+            held.conflicts.single().run { listOf(base, proposed, current) },
+        )
+    }
+
+    @Test
+    fun neverSplitsAMove() {
+        val end = tasks.length
+        val move = leaf("move", Splice(0, 11, ""), Splice(end, end, "- [ ] ship\n"))
+        val desktop = tasks.replace("ship", "sail")
+        val result = plan(listOf(move), desktop)
+        assertEquals(desktop, result.source)
+        assertEquals(listOf(listOf(move)), result.held.map(HeldEdits::leaves))
+    }
+
+    @Test
+    fun holdsEditsSharingStrokesOrTouchingRangesTogether() {
+        val desktop = tasks.replace("test", "verify")
+        val shared = test.copy(proposal = test.proposal.copy(strokeIds = ship.proposal.strokeIds))
+        assertEquals(listOf(listOf(ship, shared)), plan(listOf(ship, shared), desktop).held.map(HeldEdits::leaves))
+        val touching = leaf("touching", Splice(11, 11, "new\n"))
+        val head = leaf("head", Splice(0, 11, "- [ ] sail\n"))
+        val disputed = plan(listOf(head, touching), tasks.replace("ship", "row"))
+        assertEquals(listOf(listOf(head, touching)), disputed.held.map(HeldEdits::leaves))
+    }
+
+    @Test
+    fun acknowledgesAnEditTheNoteAlreadyContains() {
+        val result = plan(listOf(ship, test), ticked("ship"))
+        assertEquals(ApplicationPlan(ticked("ship", "test"), listOf(test), listOf(ship), emptyList()), result)
+    }
+
+    @Test
+    fun appliesTwoEditsOfOneLine() {
+        val word = leaf("word", Splice(6, 10, "sail"))
+        assertEquals(ticked("ship").replace("ship", "sail"), plan(listOf(ship, word)).source)
+    }
+
+    @Test
+    fun holdsAnEditOverlappingAPublishedOne() {
+        val published = leaf("published", Splice(6, 10, "sail"))
+        val rewrite = leaf("rewrite", Splice(2, 10, "row"))
+        val result = plan(listOf(rewrite), tasks.replace("ship", "sail"), listOf(published))
+        assertEquals(listOf(rewrite), result.held.single().leaves)
+        assertEquals(tasks.replace("[ ] ship", "row"), plan(listOf(rewrite), tasks, listOf(published)).source)
+    }
+
+    @Test
+    fun insertsBesideAPublishedReplacementAtTheSameOffset() {
+        val insert = leaf("insert", Splice(2, 2, "now "))
+        assertEquals("- now [x] ship\n", plan(listOf(insert), ticked("ship"), listOf(ship)).source.lines().first() + "\n")
+    }
+
+    @Test
+    fun rejectsACurrentNoteThatIsNotUtf8() {
+        assertFailsWith<CharacterCodingException> { planApplication(tasks, emptyList(), listOf(ship), byteArrayOf(-1)) }
+    }
+
+    private fun plan(
+        selected: List<Leaf>,
+        current: String = tasks,
+        published: List<Leaf> = emptyList(),
+    ) = planApplication(tasks, published, selected, current.encodeToByteArray())
+
+    private fun tick(label: String) = tasks.indexOf("[ ] $label").let { leaf(label, Splice(it, it + 3, "[x]")) }
+
+    private fun leaf(
+        id: String,
+        vararg splices: Splice,
+    ) = Leaf(id, Proposal(id, "base", listOf("$id-stroke"), splices.toList(), "result", emptyList()), false)
+
+    private fun ticked(vararg labels: String) = labels.fold(tasks) { note, label -> note.replace("[ ] $label", "[x] $label") }
+}
