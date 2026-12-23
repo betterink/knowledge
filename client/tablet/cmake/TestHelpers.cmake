@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.21)
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 file(GLOB_RECURSE sources RELATIVE "${root}" "${root}/*.cpp" "${root}/*.h")
 list(FILTER sources INCLUDE REGEX "(^|/)tests/")
+foreach(source IN LISTS sources)
+    file(READ "${root}/${source}" contents)
+    if(contents MATCHES "Q(Gui)?Application[ \t]+[A-Za-z_]+[({]")
+        message(FATAL_ERROR "${source}: use TestApplication.h from rm::testing, so running the test opens no window")
+    endif()
+endforeach()
 list(REMOVE_ITEM sources
     toolkit/markdown/tests/blocks_test.cpp
     toolkit/markdown/tests/inline_text_test.cpp

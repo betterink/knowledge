@@ -1,5 +1,5 @@
 #include "StrokeSurface.h"
-#include <QtGui/QGuiApplication>
+#include "TestApplication.h"
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtCore/QDebug>
@@ -13,7 +13,7 @@ public:
     using StrokeSurface::mouseReleaseEvent;
 };
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     TestSurface surface;
     surface.setWidth(200);
     surface.setHeight(200);
