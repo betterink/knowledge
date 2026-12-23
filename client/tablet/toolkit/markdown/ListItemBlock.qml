@@ -20,6 +20,7 @@ Item {
         topPadding: Tokens.space4 / 2
         bottomPadding: Tokens.space4 / 2
         inlines: item.block.inlines
+        frames: item.block.frames ?? []
         view: item.view
     }
 }

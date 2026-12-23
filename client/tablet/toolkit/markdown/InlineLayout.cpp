@@ -137,6 +137,20 @@ std::optional<SourcePosition> InlineLayout::positionAt(QPointF point) const {
     return SourcePosition{m_document.map.source(position, affinity), affinity};
 }
 
+QList<Caret> InlineLayout::caretsNear(QPointF point) const {
+    const QTextLine line = lineNear(point.y());
+    QList<Caret> carets;
+    for (int position = line.textStart(); position <= caretEnd(line); ++position)
+        if (m_layout.isValidCursorPosition(position))
+            carets << Caret{m_document.map.source(position, Affinity::Before),
+                            m_document.map.source(position, Affinity::After),
+                            QRectF(m_padding + line.cursorToX(position), topPadding() + line.y(), 0, m_lineHeight)};
+    std::stable_sort(carets.begin(), carets.end(), [point](const Caret &a, const Caret &b) {
+        return std::abs(a.edge.x() - point.x()) < std::abs(b.edge.x() - point.x());
+    });
+    return carets;
+}
+
 std::optional<QPointF> InlineLayout::caretPoint(SourcePosition position) const {
     const std::optional<SourceSpan> bounds = span();
     if (!bounds || position.offset < bounds->start || position.offset > bounds->end) return std::nullopt;
