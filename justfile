@@ -58,18 +58,18 @@ evaluate-recognition mode="scripted" source="corpus" *args:
     fi
     cd core && ./gradlew -q evaluateRecognition --args={{quote(trim(mode + " " + source + " " + args))}}
 
-# Evaluation client
+# Workspace client
 
-evaluation-install:
-    cd client/evaluation && pnpm install --frozen-lockfile
+workspace-install:
+    cd client/workspace && pnpm install --frozen-lockfile
 
-# Open the evaluation client on http://localhost:3000
-evaluation:
-    cd client/evaluation && pnpm dev
+# Open the workspace client on http://localhost:3000
+workspace:
+    cd client/workspace && pnpm dev
 
-# Lint, typecheck, test and build the evaluation client
-evaluation-check:
-    cd client/evaluation && pnpm lint && pnpm typecheck && pnpm test && pnpm build
+# Lint, typecheck, test and build the workspace client
+workspace-check:
+    cd client/workspace && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
 # Tablet (macOS)
 
