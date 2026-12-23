@@ -1,5 +1,6 @@
 package ink.knowledge.controller.workspace
 
+import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.VaultFactory
 import io.ktor.client.request.get
@@ -7,11 +8,20 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.engine.connector
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse.BodyHandlers
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -62,6 +72,43 @@ class WorkspaceControllerTest {
             assertTrue(response.headers[HttpHeaders.ContentType]!!.startsWith("text/markdown"))
             assertEquals("bytes", response.headers[HttpHeaders.AcceptRanges])
         }
+
+    @Test
+    fun fileSendsOneEtagOverHttp2() {
+        val root = VaultFactory.create()
+        val files = FileService(VaultFactory.properties(root))
+        val state = VaultFactory.state(root)
+        val server =
+            embeddedServer(
+                Netty,
+                configure = {
+                    enableH2c = true
+                    connector {
+                        host = "127.0.0.1"
+                        port = 0
+                    }
+                },
+            ) { routing { workspaceController(state, files) } }.start()
+        try {
+            val port =
+                runBlocking {
+                    server.engine
+                        .resolvedConnectors()
+                        .single()
+                        .port
+                }
+            val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/v1/files/A/Same.md")).build()
+            val response = HttpClient.newHttpClient().send(request, BodyHandlers.ofString())
+            assertEquals(HttpClient.Version.HTTP_2, response.version())
+            val hash =
+                state.snapshot.value.index.files
+                    .getValue("A/Same.md")
+                    .hash
+            assertEquals(listOf("\"$hash\""), response.headers().allValues(HttpHeaders.ETag))
+        } finally {
+            server.stop(0, 0)
+        }
+    }
 
     @Test
     fun fileRangeReturnsPartialContent() {
