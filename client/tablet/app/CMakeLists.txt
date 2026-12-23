@@ -15,7 +15,7 @@ qt_add_qml_module(knowledge-app
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         page/PageStrokeSurface.h page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp page/InkGeometry.h
         page/PageInkCanvas.cpp page/PageInkCanvas.h connection/ConnectionStore.cpp connection/ConnectionStore.h
-        storage/AppSchema.cpp storage/AppSchema.h
+        storage/AppSchema.cpp storage/AppSchema.h storage/InstanceCache.cpp storage/InstanceCache.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml

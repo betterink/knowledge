@@ -113,19 +113,16 @@ void refusesNoEndpoint() {
 
 void upgradesTheDatabase() {
     const Disk disk;
-    const QVariantList cached{"[\"workspace\"]", "hash", QByteArray("body"), "2026-11-30 11:02:00"};
+    check(!ConnectionStore(*disk.open(AppSchema::migrations.mid(0, 2))).list(),
+          "a database error is not an empty list");
     {
-        const auto db = disk.open(AppSchema::migrations.mid(0, 2));
-        check(db->exec("INSERT INTO query_cache(key, hash, body, fetched_at) VALUES(?, ?, ?, ?)", cached),
-              "fills the previous schema");
-        check(!ConnectionStore(*db).list(), "a database error is not an empty list");
+        const auto db = disk.open(AppSchema::migrations.mid(0, 3));
+        check(ConnectionStore(*db).save(home), "fills the previous schema");
     }
     const auto db = disk.open();
-    const auto rows = db->query("SELECT key, hash, body, fetched_at FROM query_cache");
-    check(rows && *rows == QList<QVariantList>{cached}, "upgrading keeps the cached data");
     ConnectionStore store(*db);
-    store.save(home);
-    expect(store, {home}, "an upgraded database stores connections");
+    expect(store, {home}, "upgrading keeps the saved connections");
+    check(!db->query("SELECT 1 FROM query_cache"), "upgrading drops the cache shared by every instance");
 }
 
 } // namespace

@@ -7,4 +7,5 @@ const QStringList AppSchema::migrations{
     "DROP TABLE response",
     "CREATE TABLE connection(instance_id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, token BLOB NOT NULL,"
     " device_info TEXT NOT NULL, endpoints TEXT NOT NULL CHECK(endpoints <> ''), position INTEGER NOT NULL)",
+    "DROP TABLE query_cache",
 };
