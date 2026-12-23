@@ -1,6 +1,11 @@
 package ink.knowledge.util.factory
 
+import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.configuration.properties.VaultProperties
+import ink.knowledge.repository.vault.FileIdentityRepository
+import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.VaultStateService
+import ink.knowledge.service.workspace.WorkspaceService
 import io.ktor.server.config.ApplicationConfig
 import io.ktor.server.config.getAs
 import java.nio.file.Files
@@ -10,6 +15,15 @@ object VaultFactory {
     /** Shipped `vault` config with the root pointed at [root]. */
     fun properties(root: Path = create()): VaultProperties =
         ApplicationConfig("application.conf").property("vault").getAs<VaultProperties>().copy(root = root.toString())
+
+    /** State over [root], storing file IDs in the database under [database]. */
+    fun state(
+        root: Path,
+        database: Path = Files.createTempDirectory("database"),
+    ): VaultStateService =
+        FileService(properties(root)).let {
+            VaultStateService(it, WorkspaceService(it), FileIdentityRepository(openDatabase(database)))
+        }
 
     /** Writes a small vault covering every node kind and link case. */
     fun create(root: Path = Files.createTempDirectory("vault")): Path {
