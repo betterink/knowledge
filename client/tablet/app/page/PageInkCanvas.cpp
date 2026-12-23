@@ -55,6 +55,18 @@ QList<QPointF> positions(const QList<geometry::InkPoint> &path) {
     return result;
 }
 
+// The source under the samples' text anchors.
+std::optional<geometry::TextRange> textRange(const QList<geometry::Sample> &samples) {
+    std::optional<geometry::TextRange> range;
+    for (const geometry::Sample &sample : samples) {
+        const auto *text = sample.anchor ? std::get_if<TextAnchor>(&*sample.anchor) : nullptr;
+        if (!text) continue;
+        if (!range) range = {text->offset, text->offset};
+        range = {std::min(range->start, text->offset), std::max(range->end, text->offset)};
+    }
+    return range;
+}
+
 void addLabels(const QQuickItem *item, const QQuickItem *content, QList<Label> &labels) {
     for (QQuickItem *child : item->childItems()) {
         if (!child->isVisible()) continue;
@@ -165,7 +177,10 @@ void PageInkCanvas::setStrokes(const QVariantList &strokes) {
     m_strokes.clear();
     for (const QVariant &value : strokes) {
         const QVariantMap map = value.toMap();
-        m_strokes.append({map.value("id").toString(), toSamples(map)});
+        const QVariantList points = map.value("points").toList();
+        const qreal endMs = points.value(points.size() - 1).toMap().value("elapsedMs").toDouble();
+        m_strokes.append({map.value("id").toString(), map.value("groupId").toString(), map.value("accepts").toString(),
+                          endMs, toSamples(map)});
     }
     emit changed();
 }
@@ -249,6 +264,18 @@ QStringList PageInkCanvas::erased(qreal radius) const {
             ids.append(stroke.id);
     }
     return ids;
+}
+
+QString PageInkCanvas::groupFor(const QString &accepts) const {
+    const Page page = laidOut(m_content);
+    QList<geometry::GroupedStroke> joinable;
+    for (const PageStroke &stroke : m_strokes) {
+        if (stroke.accepts != accepts) continue;
+        for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
+            joinable.append({stroke.groupId, positions(path), stroke.endMs, textRange(stroke.samples)});
+    }
+    const geometry::NewStroke stroke{samplePoints(), m_elapsed.first(), textRange(m_samples)};
+    return geometry::groupFor(stroke, joinable, m_source, m_unit).value_or(QString());
 }
 
 QVariantList PageInkCanvas::sampleAnchors() const {
