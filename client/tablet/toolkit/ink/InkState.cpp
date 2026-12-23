@@ -28,6 +28,11 @@ void edit(InkState &ink, Change &change) {
         setPhase(ink, change, Drafting{});
 }
 
+// LocalOnly ink never goes Stale.
+void stale(InkState &ink, Change &change, Stale::Reason reason) {
+    if (!std::holds_alternative<LocalOnly>(change.phase)) setPhase(ink, change, Stale{reason});
+}
+
 void removeStrokes(InkState &ink, const StrokeIds &ids) {
     std::set<GroupId> touched;
     for (const StrokeId &id : ids) {
@@ -121,15 +126,61 @@ void apply(InkState &ink, const Receipt &receipt) {
         const auto stroke = ink.strokes.find(id);
         if (stroke == ink.strokes.end() || !confirmation->second.coveredStrokeIds.count(id)) continue;
         retired.insert(id);
-        sources.insert(stroke->second.drawnOn);
+        sources.insert(stroke->second.placedOn);
     }
     removeStrokes(ink, retired);
     if (receipt.sourceLoaded) return;
-    for (const auto &entry : ink.strokes) {
-        Change &change = ink.groups.at(entry.second.groupId);
-        if (sources.count(entry.second.drawnOn) && !std::holds_alternative<LocalOnly>(change.phase))
-            setPhase(ink, change, Stale{QStringLiteral("source replaced")});
+    for (const auto &entry : ink.strokes)
+        if (sources.count(entry.second.placedOn))
+            stale(ink, ink.groups.at(entry.second.groupId), Stale::Reason::SourceReplaced);
+}
+
+// Moves offset with its unit; returns the splice removing that unit.
+const Splice *move(qsizetype &offset, qsizetype unit, const std::vector<Splice> &splices) {
+    qsizetype shift = 0;
+    for (const Splice &splice : splices) {
+        if (unit < splice.start) break;
+        if (unit < splice.end) {
+            offset = splice.start + shift;
+            return &splice;
+        }
+        shift += splice.length - (splice.end - splice.start);
     }
+    offset += shift;
+    return nullptr;
+}
+
+// Before belongs to the unit left of its offset.
+const Splice *move(Anchor &anchor, const std::vector<Splice> &splices) {
+    if (auto *text = std::get_if<TextAnchor>(&anchor))
+        return move(text->offset, text->affinity == TextAnchor::Affinity::Before ? text->offset - 1 : text->offset,
+                    splices);
+    auto &margin = std::get<MarginAnchor>(anchor);
+    return move(margin.lineOffset, margin.lineOffset, splices);
+}
+
+// Whether an applied proposal covered the stroke.
+bool covered(const InkState &ink, const std::set<ProposalId> &applied, const StrokeId &id) {
+    return std::any_of(applied.begin(), applied.end(), [&](const ProposalId &proposal) {
+        const auto confirmation = ink.confirmations.find(proposal);
+        return confirmation != ink.confirmations.end() && confirmation->second.coveredStrokeIds.count(id);
+    });
+}
+
+void apply(InkState &ink, const Rebase &rebase) {
+    if (rebase.from == rebase.to) return;
+    // Groups losing anchors; true when any text was rewritten.
+    std::map<GroupId, bool> lost;
+    for (auto &[id, stroke] : ink.strokes) {
+        if (stroke.placedOn != rebase.from) continue;
+        stroke.placedOn = rebase.to;
+        for (std::optional<Anchor> &anchor : stroke.anchors) {
+            const Splice *removing = anchor ? move(*anchor, rebase.splices) : nullptr;
+            if (removing && !covered(ink, rebase.applied, id)) lost[stroke.groupId] |= removing->length > 0;
+        }
+    }
+    for (const auto &[group, rewritten] : lost)
+        stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
 }
 
 } // namespace

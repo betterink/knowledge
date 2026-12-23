@@ -46,6 +46,41 @@ static QString failure(const QByteArray &json) {
     return parse<Workspace>(json, &error) ? QString("parsed") : error;
 }
 
+namespace {
+int checkMergeContracts() {
+    const auto receipt = parse<ApplicationReceipt>(
+        R"({"applicationId":"r","proposals":[{"proposalId":"p1","state":"applied","retiredStrokeIds":["s"]},)"
+        R"({"proposalId":"p2","state":"conflict","retiredStrokeIds":[],"conflictId":"c"}],"resultingSourceHash":"b"})");
+    if (!receipt || receipt->resultingSourceHash != "b" || receipt->proposals.size() != 2
+        || receipt->proposals[0].retiredStrokeIds != std::vector<QString>{"s"}
+        || receipt->proposals[1].state != ProposalState::conflict || receipt->proposals[1].conflictId != "c")
+        return 11;
+    const auto legacy = parse<ApplicationReceipt>(
+        R"({"applicationId":"r","proposals":[{"proposalId":"p","state":"pending","retiredStrokeIds":[]}]})");
+    if (!legacy || legacy->resultingSourceHash || legacy->proposals.size() != 1 || legacy->proposals[0].conflictId)
+        return 12;
+    const auto source = parse<SourceResponse>(
+        R"({"source":"ab","sourceHash":"b","transformations":[{"fromSourceHash":"a","toSourceHash":"b",)"
+        R"("splices":[{"start":1,"end":1,"length":1}],"appliedProposalIds":["p"]}],"unavailableHashes":[],"openConflictIds":["c"]})");
+    if (!source || source->transformations.size() != 1 || source->transformations[0].splices.size() != 1
+        || source->transformations[0].splices[0].length != 1)
+        return 13;
+    const auto requestJson = encode(SourceRequest{"Task.md", {"a", "b"}});
+    if (QJsonDocument::fromJson(requestJson)
+        != QJsonDocument::fromJson(R"({"notePath":"Task.md","fromSourceHashes":["a","b"]})"))
+        return 14;
+    const auto resolution = encode(ConflictResolution{"r", "b", ResolutionChoice::edit, QString("combined")});
+    if (QJsonDocument::fromJson(resolution)
+        != QJsonDocument::fromJson(
+            R"({"requestId":"r","reviewedHash":"b","choice":"edit","editedReplacement":"combined"})"))
+        return 15;
+    const auto conflict = parse<MergeConflict>(
+        R"({"id":"c","notePath":"Task.md","currentHash":"b","baseExcerpt":"base","currentExcerpt":"desk","proposedExcerpt":"pen"})");
+    if (!conflict || conflict->currentExcerpt != "desk" || conflict->proposedExcerpt != "pen") return 16;
+    return 0;
+}
+} // namespace
+
 int main() {
     QString error;
     const auto workspace = parse<Workspace>(fixture("workspace.json"), &error);
@@ -116,6 +151,7 @@ int main() {
     const auto *gif = media ? std::get_if<Attachment>(&media->root.children[0]) : nullptr;
     const auto *animation = gif ? std::get_if<Animation>(&gif->metadata) : nullptr;
     if (!animation || animation->width != 20 || animation->height != 10 || animation->frames != 3) return 10;
+    if (const int failureCode = checkMergeContracts()) return failureCode;
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;
 }

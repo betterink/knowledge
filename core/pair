@@ -1,9 +1,5 @@
 #!/bin/sh
 set -eu
 
-cert=$(mktemp)
-trap 'rm -f "$cert"' EXIT
-keytool -exportcert -rfc -alias knowledge -keystore "$IDENTITY_DIR/identity.p12" -storepass knowledge > "$cert"
-printf 'Authorization: Bearer %s\n' "$(cat "$IDENTITY_DIR/admin.token")" |
-    curl -q -fsS --noproxy '*' --cacert "$cert" -H @- -X POST "https://127.0.0.1:$PORT/admin/pair/code"
+curl -q -fsS --noproxy '*' -X POST "http://127.0.0.1:$ADMIN_PORT/admin/pair/code"
 printf '\n'
