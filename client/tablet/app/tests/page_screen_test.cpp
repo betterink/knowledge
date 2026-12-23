@@ -356,9 +356,9 @@ QVariantMap added(QQuickItem *ink, const QStringList &ids) {
 }
 
 // Draws a pen stroke and returns its record.
-QVariantMap penStroke(QQuickWindow &window, QQuickItem *ink, const QList<QPointF> &points) {
+QVariantMap penStroke(QQuickWindow &window, QQuickItem *ink, const QList<QPointF> &points, quint64 start = 1000) {
     const QStringList before = strokeIds(ink);
-    tabletStroke(window, ink, points);
+    tabletStroke(window, ink, points, start);
     return added(ink, before);
 }
 
@@ -963,9 +963,8 @@ int main(int argc, char **argv) {
                       && stroke.value("id") != reverse.value("id"),
                   "each pen stroke gets a distinct UUID");
             check(records().size() == 2 && !QUuid(stroke.value("groupId").toString()).isNull()
-                      && !QUuid(reverse.value("groupId").toString()).isNull()
-                      && stroke.value("groupId") != reverse.value("groupId"),
-                  "each pen stroke starts its own group");
+                      && stroke.value("groupId") == reverse.value("groupId"),
+                  "a stroke drawn over another joins its group");
             check(forwardPoints.size() == 3 && reversePoints.size() == 3,
                   "press, move and release each add one sample");
             if (forwardPoints.size() == 3 && reversePoints.size() == 3) {
@@ -1545,6 +1544,67 @@ int main(int argc, char **argv) {
     }
     {
         const int before = failures;
+        const QString groupingPath = "Notes/Grouping.md";
+        const QString prose = "Ship **Friday**, review Friday.",
+                      wrapped = "Carry a strike over the line it wraps onto.";
+        const qsizetype friday = 24, second = prose.size() + 2, wraps = second + wrapped.indexOf("wraps"),
+                        carried = second + wrapped.indexOf("over the");
+        vault.files[groupingPath] = (prose + "\n\n" + wrapped + "\n").toUtf8();
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, groupingPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *upper = nullptr, *lower = nullptr;
+        const auto widen = [&](qreal width) {
+            screen->setWidth(width);
+            return waitUntil([&] {
+                upper = labelAt(screen.get(), 0);
+                lower = labelAt(screen.get(), 1);
+                const QQuickItem *first = blockAt(screen.get(), 0), *next = blockAt(screen.get(), 1);
+                return status(screen.get()) == "shown" && upper && lower
+                       && lower->width() == screen->property("textWidth").toReal()
+                       && next->y() == first->y() + first->height();
+            });
+        };
+        check(ink && widen(600), "the Grouping page is laid out");
+        if (ink && upper && lower) {
+            const auto group = [&](const QVariantMap &stroke) {
+                return record(ink, stroke.value("id").toString()).value("groupId").toString();
+            };
+            // A stroke along source [start, end), raised above it.
+            const auto over = [&](InlineLayout *label, qsizetype start, qsizetype end, qreal raised, quint64 at) {
+                const QRectF word = wordIn(label, ink, start, end);
+                const qreal y = word.center().y() - raised;
+                return penStroke(window, ink, along({word.left() + 2, y}, {word.right() - 2, y}), at);
+            };
+            const auto strike = over(upper, friday, friday + 6, 0, 10000);
+            const auto writing = over(upper, friday, friday + 6, 14, 14000);
+            const auto elsewhere = over(lower, wraps, wraps + 5, 0, 14100);
+            check(!group(strike).isEmpty() && group(writing) == group(strike),
+                  "writing above a strike joins it after a pause");
+            check(!group(elsewhere).isEmpty() && group(elsewhere) != group(strike),
+                  "an edit in another paragraph starts a group");
+            const QRectF wide = wordIn(upper, ink, friday, friday + 6);
+            workarea.setTool(WorkareaState::Tool::Eraser);
+            tabletStroke(window, ink, along(wide.center() - QPointF(5, 22), wide.center() + QPointF(5, -22)));
+            workarea.setTool(WorkareaState::Tool::Pen);
+            check(group(writing).isEmpty() && group(strike) == strike.value("groupId"),
+                  "erasing one stroke of a group leaves the other in it");
+
+            check(widen(230) && wordIn(upper, ink, friday, friday + 6).left() < wide.left() - 60,
+                  "the narrow width moves the struck word");
+            check(group(over(upper, friday, friday + 6, 14, 30000)) == group(strike),
+                  "a new stroke joins ink where it draws after a new layout");
+
+            const auto ending = over(lower, carried, carried + 4, 0, 40000);
+            const auto starting = over(lower, carried + 5, carried + 8, 0, 40200);
+            check(wordIn(lower, ink, carried + 5, carried + 8).top() > wordIn(lower, ink, carried, carried + 4).top()
+                      && !group(ending).isEmpty() && group(starting) == group(ending),
+                  "a strike carried onto the next line keeps its group");
+        }
+        pass(before, "related strokes share a group, wherever their ink draws now");
+    }
+    {
+        const int before = failures;
         workarea.setTool(WorkareaState::Tool::Pen);
         const auto screen = open(queries, boardPath);
         auto *ink = screen->findChild<QQuickItem *>("pageInk");
@@ -1561,6 +1621,14 @@ int main(int argc, char **argv) {
             const QRectF title = wordIn(heading, ink, 2, 7);
             const auto local = penStroke(window, ink, along(table - QPointF(20, 0), table + QPointF(20, 0)));
             const auto shared = penStroke(window, ink, along(title.topLeft(), title.bottomRight()));
+            const QPointF edge = base->mapToItem(ink, QPointF(20, 0));
+            QStringList groups;
+            for (const qreal y : {-4, 2, -4, 2})
+                groups.append(penStroke(window, ink, along(edge + QPointF(0, y), edge + QPointF(40, y)))
+                                  .value("groupId")
+                                  .toString());
+            check(groups[0] == groups[2] && groups[1] == groups[3] && groups[0] != groups[1],
+                  "ink over the Base embed and ink beside it join only their own kind");
             auto *store = ink->property("inkStore").value<QObject *>();
             const QJsonArray deleteAll{
                 QJsonObject{{"start", 0}, {"end", ink->property("source").toString().size()}, {"length", 0}}};
