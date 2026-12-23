@@ -88,7 +88,7 @@ void apply(InkState &ink, const DeliverResult &result) {
     Change *change = current(ink, result.groupId, result.revision);
     if (!change || !std::holds_alternative<Sent>(change->phase)) return;
     if (!result.proposal && result.choices.isEmpty()) return setPhase(ink, *change, Unresolved{});
-    const GroupId child{QUuid::createUuidV5(result.resultId.uuid, QByteArrayLiteral("unresolved"))};
+    const GroupId child{QUuid::createUuidV5(QUuid(), "unresolved:" + result.resultId.value)};
     for (const StrokeId &id : result.unresolvedStrokeIds) {
         const auto stroke = ink.strokes.find(id);
         if (stroke == ink.strokes.end() || stroke->second.groupId != change->id) continue;

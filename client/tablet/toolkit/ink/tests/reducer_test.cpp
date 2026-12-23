@@ -1,13 +1,20 @@
 #include "InkState.h"
 #include "TestSupport.h"
+#include <QtCore/QCryptographicHash>
 
 template <class T> static T id(const char *name) { return T{QUuid::createUuidV5(QUuid(), QString(name))}; }
+namespace {
+// Core issues SHA-256 hex IDs.
+template <class T> T key(const char *name) {
+    return T{QCryptographicHash::hash(name, QCryptographicHash::Sha256).toHex()};
+}
+} // namespace
 
 const GroupId G = id<GroupId>("g");
 const StrokeId A = id<StrokeId>("a"), B = id<StrokeId>("b"), C = id<StrokeId>("c");
 const SubmissionId S = id<SubmissionId>("s");
-const ResultId R = id<ResultId>("r");
-const ProposalId P = id<ProposalId>("p");
+const ResultId R = key<ResultId>("r");
+const ProposalId P = key<ProposalId>("p");
 using Slots = std::vector<std::optional<Anchor>>;
 
 static Draw draw(const char *name, GroupId group = G, const QString &source = "s1", bool localOnly = false,
@@ -72,16 +79,18 @@ static void results() {
           "unresolved strokes split into a Drafting child");
     check(reduce(sent, result) == ink && reduce(ink, result).groups.size() == 2,
           "a duplicate result creates one child");
+    const DeliverResult another{G, 2, key<ResultId>("other"), Proposed{P, {A}}, {}, {B}};
+    check(apply(sent, another).strokes.at(B).groupId != child, "each result derives its own child");
     const InkState resent = apply(apply(apply(sent, draw("c")), Queue{G, 3, S}), MarkSent{S});
     check(reduce(resent, result) == resent, "a result for a superseded revision is suppressed");
     check(in<Unresolved>(apply(sent, DeliverResult{G, 2, R, {}, {}, {A, B}})),
           "a result offering nothing is Unresolved");
 
     const InkState choosing = apply(sent, DeliverResult{G, 2, R, {}, {"heading", "list"}, {}});
-    check(reduce(choosing, Choose{G, id<ResultId>("other"), "list"}) == choosing,
+    check(reduce(choosing, Choose{G, key<ResultId>("other"), "list"}) == choosing,
           "a choice for another result is ignored");
     check(in<Compiling>(apply(choosing, Choose{G, R, "list"})), "a choice for the current result compiles");
-    check(reduce(ink, Confirm{G, 2, id<ProposalId>("other")}) == ink, "confirming another proposal is ignored");
+    check(reduce(ink, Confirm{G, 2, key<ProposalId>("other")}) == ink, "confirming another proposal is ignored");
     check(reduce(ink, Confirm{G, 1, P}) == ink, "confirming another revision is ignored");
     check(in<Committing>(apply(ink, Confirm{G, 2, P})), "confirming the current proposal commits");
 }
@@ -222,7 +231,7 @@ void applications() {
 
     check(apply(ink, Rebase{"s1", "s2", edit}).groups.at(G).phase == rewritten,
           "an external edit to the same text stales a committing group");
-    check(apply(ink, Rebase{"s1", "s2", edit, {id<ProposalId>("unknown")}}).groups.at(G).phase == rewritten,
+    check(apply(ink, Rebase{"s1", "s2", edit, {key<ProposalId>("unknown")}}).groups.at(G).phase == rewritten,
           "an applied proposal with no confirmation is ignored");
     const InkState some =
         apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A}}, {}, {}}), Confirm{G, 2, P});

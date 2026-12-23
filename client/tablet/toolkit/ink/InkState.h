@@ -15,10 +15,17 @@ template <class Tag> struct Id {
     friend bool operator!=(const Id &a, const Id &b) { return a.uuid != b.uuid; }
     friend bool operator<(const Id &a, const Id &b) { return a.uuid < b.uuid; }
 };
+// A server-issued string ID branded by what it names.
+template <class Tag> struct Key {
+    QString value;
+    friend bool operator==(const Key &a, const Key &b) { return a.value == b.value; }
+    friend bool operator!=(const Key &a, const Key &b) { return a.value != b.value; }
+    friend bool operator<(const Key &a, const Key &b) { return a.value < b.value; }
+};
 using StrokeId = Id<struct StrokeTag>;
 using GroupId = Id<struct GroupTag>;
-using ProposalId = Id<struct ProposalTag>;
-using ResultId = Id<struct ResultTag>;
+using ProposalId = Key<struct ProposalTag>;
+using ResultId = Key<struct ResultTag>;
 using SubmissionId = Id<struct SubmissionTag>;
 using StrokeIds = std::set<StrokeId>;
 
