@@ -76,9 +76,17 @@ std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &p
         const QPointF displacement = point - text->caret;
         return TextAnchor{text->offset, text->affinity, displacement.x(), displacement.y()};
     }
-    const auto *run = previous ? std::get_if<MarginAnchor>(&*previous) : nullptr;
-    const std::optional<QPointF> runOrigin = run ? place(*run) : std::nullopt;
-    const MarginHit line = runOrigin ? MarginHit{run->lineOffset, *runOrigin} : std::get<MarginHit>(*probe);
+    if (const std::optional<QPointF> origin = previous ? place(*previous) : std::nullopt) {
+        const QPointF displacement = point - *origin;
+        return std::visit(
+            [&](auto anchor) -> Anchor {
+                anchor.dx = displacement.x();
+                anchor.dy = displacement.y();
+                return anchor;
+            },
+            *previous);
+    }
+    const MarginHit line = std::get<MarginHit>(*probe);
     const QPointF displacement = point - line.lineOrigin;
     return MarginAnchor{line.lineStart, displacement.x(), displacement.y()};
 }

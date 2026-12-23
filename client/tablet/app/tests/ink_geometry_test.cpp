@@ -156,9 +156,18 @@ void marginRuns() {
     check(rewrapped.size() == 1 && positions(rewrapped.value(0)) == shifted(loop, {0, 100}),
           "a margin loop keeps its exact shape after its lines re-wrap");
     const Lines lines = {{0, 20, {0, 0}}, {20, 40, {0, 20}}, {40, 60, {0, 40}}};
-    const auto mixed =
-        capture({{52, 10}, {62, 10}, {-10, 10}, {-10, 30}, {-10, 50}, {52, 50}, {62, 50}, {-10, 50}}, lines);
-    check(kinds(mixed) == "T T M0 M0 M0 T T M40", "text, margin, text samples make two text runs and one margin run");
+    const auto mixed = capture({{-10, 10}, {-10, 30}, {52, 30}, {62, 30}, {-10, 50}}, lines);
+    check(kinds(mixed) == "M0 M0 T T T", "margin before text is a run; margin after text keeps its text anchor");
+}
+
+void tailAfterText() {
+    const QList<QPointF> overshoot = {{152, 10}, {162, 10}, {172, 10}, {182, 10},
+                                      {192, 10}, {206, 10}, {218, 10}, {230, 10}};
+    const auto samples = capture(overshoot, oneLine);
+    check(kinds(samples) == "T T T T T T T T", "a strike past a line's end anchors its tail to the last word");
+    const auto rewrapped = geometry::placeStroke(samples, placeIn({{0, 15, {0, 0}}, {15, 20, {0, 20}}}), 1);
+    check(rewrapped.size() == 1 && positions(rewrapped.value(0)) == shifted(overshoot, {-150, 20}),
+          "the tail follows the last word when it wraps to the next line");
 }
 
 void marginLineGone() {
@@ -201,6 +210,7 @@ int main() {
     crossingLines();
     unplaced();
     marginRuns();
+    tailAfterText();
     marginLineGone();
     layoutChangeWhileDrawing();
     unanchored();

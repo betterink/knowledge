@@ -47,7 +47,7 @@ struct Sample {
     std::optional<Anchor> anchor;
 };
 
-// Anchors point; a margin run keeps its first sample's line.
+// Anchors point; margin samples keep the anchor before them.
 std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
                                    const Place &place);
 // Draws samples now; breaks where a segment changed beyond tolerance.
