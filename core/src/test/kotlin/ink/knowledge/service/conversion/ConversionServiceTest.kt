@@ -25,7 +25,6 @@ import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
-import ink.knowledge.models.conversion.SourceRequest
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.geometry.ContentRect
@@ -36,7 +35,7 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.retainedSource
+import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conversion.markdown.applySplices
@@ -378,17 +377,9 @@ class ConversionServiceTest {
         }
 
     @Test
-    fun capturesAreImmutableAndScopedToTheNote() {
-        val first = service.source(SourceRequest("Week.md", emptyList()))
-        val request = SourceRequest("Week.md", listOf(first.sourceHash))
-        repeat(50) { assertEquals(first, service.source(request)) }
-        Files.writeString(root.resolve("Week.md"), "new\r\n")
-        val updated = restarted().source(request)
-        assertEquals("new\r\n", updated.source)
-        ConversionRepository(openDatabase(directory)).transaction {
-            assertEquals(week, retainedSource("Week.md", first.sourceHash))
-            assertEquals(null, retainedSource("Todo.md", first.sourceHash))
-        }
+    fun submittedSourceIsRetained() {
+        service.submit(tickRequest)
+        assertEquals(todo, NoteSourceRepository(openDatabase(directory)).find("Todo.md", tickRequest.baseSourceHash))
     }
 
     @Test
@@ -396,14 +387,12 @@ class ConversionServiceTest {
         val bytes = byteArrayOf('['.code.toByte(), 0xE9.toByte())
         val hash = sha256(bytes)
         Files.write(root.resolve("Todo.md"), bytes)
-        assertFailsWith<IllegalArgumentException> { service.source(SourceRequest("Todo.md", emptyList())) }
         assertFailsWith<IllegalArgumentException> {
             service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
         }
-        ConversionRepository(openDatabase(directory)).transaction {
-            assertEquals(null, retainedSource("Todo.md", hash))
-            assertEquals(null, jobByRequestId(request.requestId))
-        }
+        val database = openDatabase(directory)
+        assertEquals(null, NoteSourceRepository(database).find("Todo.md", hash))
+        assertEquals(null, ConversionRepository(database).transaction { jobByRequestId(request.requestId) })
     }
 
     @Test

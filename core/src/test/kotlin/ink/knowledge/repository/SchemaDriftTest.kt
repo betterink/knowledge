@@ -5,8 +5,8 @@ import ink.knowledge.repository.conversion.ApplicationTargets
 import ink.knowledge.repository.conversion.Applications
 import ink.knowledge.repository.conversion.ConversionGroups
 import ink.knowledge.repository.conversion.ConversionJobs
-import ink.knowledge.repository.conversion.NoteSources
 import ink.knowledge.repository.device.Devices
+import ink.knowledge.repository.vault.NoteSources
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
