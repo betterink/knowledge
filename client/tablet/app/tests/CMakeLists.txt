@@ -24,6 +24,7 @@ add_test(NAME navigation-history COMMAND navigation-history-test)
 
 add_executable(page-screen-test page_screen_test.cpp)
 target_link_libraries(page-screen-test PRIVATE knowledge-app rm::testing)
+target_compile_definitions(page-screen-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME page-screen COMMAND page-screen-test)
 
 add_executable(ink-geometry-test ink_geometry_test.cpp ../page/InkGeometry.cpp ../page/InkGeometry.h)
