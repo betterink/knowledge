@@ -6,7 +6,7 @@ The manifest endpoint returns the live vault index: every allowed folder, and ev
 
 1. `manifest-files` maps each allowed vault-relative file path to `{hash, size, modified}`, ordered by path. `hash` is the SHA-256 of the file bytes.
 2. `manifest-folders` lists every allowed folder path, sorted, including empty folders. The vault root is not listed.
-3. `manifest-exclusions` omits excluded folders (`.git`, `.obsidian`, `.claude`, `.trash`, `.knowledge-publication`), unknown formats and symlinks, the same set the workspace tree omits.
+3. `manifest-exclusions` omits excluded folders (`.git`, `.obsidian`, `.claude`, `.trash`, `.write-recovery`), unknown formats and symlinks, the same set the workspace tree omits.
 4. `manifest-tree` agrees with `/v1/workspace`: every file node's `version` equals its manifest entry.
 5. `manifest-live` picks up files added after launch once the watcher reconciles, within a few seconds.
 
