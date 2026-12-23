@@ -9,16 +9,17 @@ import org.eclipse.jgit.diff.RawText
 import org.eclipse.jgit.diff.RawTextComparator
 import org.eclipse.jgit.merge.MergeAlgorithm
 
-internal sealed interface MarkdownMerge
+internal sealed interface SourceMerge
 
 internal data class MergedSource(
     val source: String,
-) : MarkdownMerge
+) : SourceMerge
 
 internal data class ConflictedSource(
     val conflicts: List<SourceConflict>,
-) : MarkdownMerge
+) : SourceMerge
 
+/** A [base] range both sides changed differently. */
 internal data class SourceConflict(
     val baseRange: TextRange,
     val base: String,
@@ -26,24 +27,27 @@ internal data class SourceConflict(
     val current: String,
 )
 
-internal fun mergeMarkdown(
+/** Combines [proposed] and [current], each edited from [base]. */
+internal fun mergeSources(
     base: ByteArray,
     proposed: ByteArray,
     current: ByteArray,
-): MarkdownMerge {
-    val original = Markdown(base)
-    val tablet = Markdown(proposed)
-    val desktop = Markdown(current)
-    if (tablet.text == original.text || tablet.text == desktop.text) return MergedSource(desktop.text)
-    if (desktop.text == original.text) return MergedSource(tablet.text)
+): SourceMerge {
+    val baseVersion = SourceVersion(base)
+    val proposedVersion = SourceVersion(proposed)
+    val currentVersion = SourceVersion(current)
+    if (proposedVersion.text == baseVersion.text || proposedVersion.text == currentVersion.text) {
+        return MergedSource(currentVersion.text)
+    }
+    if (currentVersion.text == baseVersion.text) return MergedSource(proposedVersion.text)
 
-    val result = MergeAlgorithm().merge(RawTextComparator.DEFAULT, original.raw, tablet.raw, desktop.raw)
-    if (result.containsConflicts()) return reconcile(original, tablet, desktop)
-    val versions = listOf(original, tablet, desktop)
+    val result = MergeAlgorithm().merge(RawTextComparator.DEFAULT, baseVersion.raw, proposedVersion.raw, currentVersion.raw)
+    if (result.containsConflicts()) return reconcile(baseVersion, proposedVersion, currentVersion)
+    val versions = listOf(baseVersion, proposedVersion, currentVersion)
     return MergedSource(result.joinToString("") { versions[it.sequenceIndex].excerpt(it.begin, it.end) })
 }
 
-private class Markdown(
+private class SourceVersion(
     bytes: ByteArray,
 ) {
     val text = bytes.decodeToString(throwOnInvalidSequence = true)
@@ -55,7 +59,7 @@ private class Markdown(
         end: Int,
     ) = text.substring(lines.start(first), lines.start(end))
 
-    fun changesTo(other: Markdown): Set<Splice> =
+    fun changesTo(other: SourceVersion): Set<Splice> =
         HistogramDiff().diff(RawTextComparator.DEFAULT, raw, other.raw).flatMapTo(mutableSetOf()) { edit ->
             if (edit.lengthA == edit.lengthB) {
                 (edit.beginA until edit.endA).map { i ->
@@ -70,15 +74,15 @@ private class Markdown(
 
 /** JGit can group adjacent edits and trim shared insertions. */
 private fun reconcile(
-    base: Markdown,
-    proposed: Markdown,
-    current: Markdown,
-): MarkdownMerge {
-    val tablet = base.changesTo(proposed)
-    val desktop = base.changesTo(current)
-    val combined = (tablet + desktop).sortedWith(compareBy(Splice::start, Splice::end))
+    base: SourceVersion,
+    proposed: SourceVersion,
+    current: SourceVersion,
+): SourceMerge {
+    val proposedEdits = base.changesTo(proposed)
+    val currentEdits = base.changesTo(current)
+    val combined = (proposedEdits + currentEdits).sortedWith(compareBy(Splice::start, Splice::end))
     val conflicts =
-        overlappingEdits(combined, base.text, tablet, desktop).map { group ->
+        overlappingEdits(combined, base.text, proposedEdits, currentEdits).map { group ->
             val start = group.first().start
             val end = group.maxOf(Splice::end)
             val before = base.text.substring(start, end)
@@ -89,7 +93,7 @@ private fun reconcile(
                     group.filter { it in side }.map { it.copy(start = it.start - start, end = it.end - start) },
                 )
 
-            SourceConflict(TextRange(start, end), before, excerpt(tablet), excerpt(desktop))
+            SourceConflict(TextRange(start, end), before, excerpt(proposedEdits), excerpt(currentEdits))
         }
     return if (conflicts.isEmpty()) MergedSource(applySplices(base.text, combined)) else ConflictedSource(conflicts)
 }
@@ -97,27 +101,22 @@ private fun reconcile(
 private fun overlappingEdits(
     edits: List<Splice>,
     base: String,
-    tablet: Set<Splice>,
-    desktop: Set<Splice>,
-): List<List<Splice>> {
-    val groups = mutableListOf<MutableList<Splice>>()
-    edits.fold(-1) { end, edit ->
-        val previous = groups.lastOrNull()?.last()
-        val disputedBoundary =
-            previous != null &&
-                previous.end == edit.start &&
-                !(previous in tablet && edit in tablet) &&
-                !(previous in desktop && edit in desktop) &&
-                previous.ambiguousBoundary(edit, base)
-        if (edit.start < end || disputedBoundary) {
-            groups.last().add(edit)
-        } else {
-            groups.add(mutableListOf(edit))
-        }
-        maxOf(end, edit.end)
-    }
-    return groups.filter { it.size > 1 }
-}
+    proposed: Set<Splice>,
+    current: Set<Splice>,
+): List<List<Splice>> =
+    edits
+        .fold(emptyList<List<Splice>>() to -1) { (groups, end), edit ->
+            val previous = groups.lastOrNull()?.last()
+            val disputedBoundary =
+                previous != null &&
+                    previous.end == edit.start &&
+                    !(previous in proposed && edit in proposed) &&
+                    !(previous in current && edit in current) &&
+                    previous.ambiguousBoundary(edit, base)
+            val joined = edit.start < end || disputedBoundary
+            (if (joined) groups.dropLast(1) + listOf(groups.last() + edit) else groups + listOf(listOf(edit))) to maxOf(end, edit.end)
+        }.first
+        .filter { it.size > 1 }
 
 private fun Splice.ambiguousBoundary(
     other: Splice,

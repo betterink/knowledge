@@ -28,12 +28,14 @@ HttpClient::HttpClient(const QUrl &baseUrl, int timeoutMs, const QString &instan
 }
 
 // Null when the token would travel without HTTPS.
-QNetworkReply *HttpClient::send(QNetworkRequest request, QObject *context, const std::shared_ptr<bool> &mismatch) {
+QNetworkReply *HttpClient::send(QNetworkRequest request, QObject *context, const std::shared_ptr<bool> &mismatch,
+                                const QByteArray *body) {
     if (!m_token.isEmpty()) {
         if (request.url().scheme() != "https") return nullptr;
         request.setRawHeader("Authorization", "Bearer " + m_token);
     }
-    QNetworkReply *reply = m_network.get(untrusting(request));
+    if (body) request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    QNetworkReply *reply = body ? m_network.post(untrusting(request), *body) : m_network.get(untrusting(request));
     reply->setParent(context); // Destroying context cancels the request.
     // Unignored errors fail the handshake before the request is written.
     QObject::connect(reply, &QNetworkReply::sslErrors, context,
@@ -45,8 +47,18 @@ QNetworkReply *HttpClient::send(QNetworkRequest request, QObject *context, const
 }
 
 void HttpClient::get(const QString &path, QObject *context, std::function<void(const HttpResponse &)> done) {
+    request(path, nullptr, context, std::move(done));
+}
+
+void HttpClient::postJson(const QString &path, const QByteArray &body, QObject *context,
+                          std::function<void(const HttpResponse &)> done) {
+    request(path, &body, context, std::move(done));
+}
+
+void HttpClient::request(const QString &path, const QByteArray *body, QObject *context,
+                         std::function<void(const HttpResponse &)> done) {
     const auto mismatch = std::make_shared<bool>(false);
-    QNetworkReply *reply = send(QNetworkRequest(m_baseUrl.resolved(QUrl(path))), context, mismatch);
+    QNetworkReply *reply = send(QNetworkRequest(m_baseUrl.resolved(QUrl(path))), context, mismatch, body);
     if (!reply) {
         HttpResponse refused;
         refused.error = plainTokenError;

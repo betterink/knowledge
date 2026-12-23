@@ -24,7 +24,8 @@ struct QueryEntry {
     Query::FetchStatus fetchStatus = Query::FetchStatus::Idle;
     QString error;
     int httpStatus = 0;
-    bool stale = true; // Needs a request sent after the last invalidation.
+    bool stale = true;              // Needs a request sent after the last invalidation.
+    std::optional<QString> awaited; // An answer in flight at this version clears stale.
     int failures = 0;
     std::unique_ptr<QObject> fetch; // Request or retry wait; deleting it cancels.
     QList<Query *> observers;
@@ -119,11 +120,13 @@ void QueryClient::setVersion(const QStringList &key, const QString &hash) {
     const auto found = m_entries.find(idOf(key));
     if (found == m_entries.end()) return;
     QueryEntry *entry = found->second.get();
-    // The hash is only current for a settled success.
-    if (entry->hash == hash && entry->status == Query::Status::Success
-        && entry->fetchStatus != Query::FetchStatus::Fetching)
-        entry->stale = false;
-    else markStale(entry);
+    const auto definition = m_definitions.find(key.value(0));
+    const bool versioned = entry->data && definition != m_definitions.end() && definition->second.version;
+    const QString held = versioned ? definition->second.version(*entry->data) : entry->hash;
+    // The version is only current for a settled success.
+    if (held != hash || entry->status != Query::Status::Success || entry->fetchStatus == Query::FetchStatus::Fetching)
+        markStale(entry, hash);
+    else if (!versioned) entry->stale = false; // Versioned data can change within one version.
 }
 
 QueryEntry *QueryClient::observe(Query *query, const QStringList &key) {
@@ -145,7 +148,9 @@ void QueryClient::unobserve(Query *query, QueryEntry *entry) {
     evict();
 }
 
-void QueryClient::markStale(QueryEntry *entry) {
+void QueryClient::markStale(QueryEntry *entry, const std::optional<QString> &version) {
+    // No version can settle an earlier invalidation.
+    if (!entry->stale || entry->awaited) entry->awaited = version;
     entry->stale = true;
     if (entry->fetchStatus == Query::FetchStatus::Fetching) return; // Refetches once it settles.
     if (entry->observers.isEmpty()) entry->fetchStatus = Query::FetchStatus::Idle;
@@ -189,8 +194,14 @@ void QueryClient::fetch(QueryEntry *entry) {
 
 void QueryClient::request(QueryEntry *entry) {
     entry->stale = false;
-    m_http->get(m_definitions.at(entry->key.value(0)).url(entry->key), entry->fetch.get(),
-                [this, entry](const HttpResponse &response) { settle(entry, response); });
+    entry->awaited.reset();
+    const QueryDefinition &definition = m_definitions.at(entry->key.value(0));
+    const QString path = definition.url(entry->key);
+    const auto done = [this, entry](const HttpResponse &response) { settle(entry, response); };
+    if (definition.postBody)
+        m_http->postJson(path, definition.postBody(entry->key, entry->data.value_or(QVariant())), entry->fetch.get(),
+                         done);
+    else m_http->get(path, entry->fetch.get(), done);
 }
 
 void QueryClient::settle(QueryEntry *entry, const HttpResponse &response) {
@@ -207,7 +218,8 @@ void QueryClient::settle(QueryEntry *entry, const HttpResponse &response) {
                                      : QString("HTTP %1").arg(response.status);
     const QString hash = versionOf(response);
     const bool changed = error.isEmpty() && (hash != entry->hash || !entry->data);
-    QVariant data = changed ? m_definitions.at(entry->key.value(0)).parse(response.body, &error) : QVariant();
+    const QueryDefinition &definition = m_definitions.at(entry->key.value(0));
+    QVariant data = changed ? definition.parse(response.body, &error) : entry->data.value_or(QVariant());
     if (!error.isEmpty()) {
         qWarning().noquote() << "Query" << entry->id << "failed:" << error;
         const bool invalidated = entry->stale;
@@ -217,6 +229,13 @@ void QueryClient::settle(QueryEntry *entry, const HttpResponse &response) {
         entry->fetchStatus = transferFailed ? Query::FetchStatus::Paused : Query::FetchStatus::Idle;
         notify(entry, false, error);
         if (invalidated && !entry->observers.isEmpty()) fetch(entry); // Invalidated while in flight.
+        return;
+    }
+    const QString received = definition.version ? definition.version(data) : hash;
+    if (entry->awaited == received) entry->stale = false;
+    if (definition.postBody && entry->stale) { // Superseded while in flight.
+        entry->fetchStatus = Query::FetchStatus::Idle;
+        if (!entry->observers.isEmpty()) fetch(entry);
         return;
     }
     if (changed) {

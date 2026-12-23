@@ -263,7 +263,8 @@ bool read(Reader &r, const QJsonValue &json, FileFormat &out) {
 bool read(Reader &r, const QJsonValue &json, Version &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
-    return field(r, object, "hash", out.hash)
+    return field(r, object, "id", out.id)
+        && field(r, object, "hash", out.hash)
         && field(r, object, "size", out.size)
         && field(r, object, "modified", out.modified);
 }
