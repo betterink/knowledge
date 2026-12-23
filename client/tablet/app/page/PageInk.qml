@@ -51,7 +51,8 @@ Item {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
         } else {
-            // One group per stroke until strokes are clustered.
+            const localOnly = canvas.touches("baseEmbed")
+            const groupId = canvas.groupFor(localOnly ? "localOnly" : "convertible") || Uuid.create()
             ink.inkStore.draw({
                 id: ink.captureId,
                 path: ink.path,
@@ -59,7 +60,7 @@ Item {
                 points: canvas.samples(),
                 blocks: canvas.targets(false),
                 anchors: canvas.sampleAnchors()
-            }, Uuid.create(), canvas.touches("baseEmbed"))
+            }, groupId, localOnly)
         }
     }
 
