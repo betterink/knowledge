@@ -1591,5 +1591,40 @@ int main(int argc, char **argv) {
         }
         pass(before, "scrolling the page cancels a stroke in progress");
     }
+    {
+        const int before = failures;
+        const QString heldPath = "Notes/Held.md";
+        const QByteArray first = "Held paragraph.\n", later = first + "\nArrived while the pen was down.\n";
+        vault.files[heldPath] = first;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, heldPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *label = nullptr;
+        check(waitUntil([&] { return status(screen.get()) == "shown" && (label = labelAt(screen.get(), 0)); }) && ink,
+              "the held page is shown");
+        if (ink && label) {
+            const QRectF word = wordIn(label, ink, 0, 4);
+            const auto points = along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()});
+            const QStringList ids = strokeIds(ink);
+            for (qsizetype i = 0; i + 1 < points.size(); ++i)
+                tabletSample(window, ink, points[i], i == 0 ? QEvent::TabletPress : QEvent::TabletMove, 4000 + i, 0.5);
+            const int requests = vault.requests["/v1/files/Notes/Held.md"];
+            vault.files[heldPath] = later;
+            queries.setVersion({"file", heldPath}, sha256(later));
+            check(waitUntil([&] { return vault.requests["/v1/files/Notes/Held.md"] == requests + 1; })
+                      && !waitUntil([&] { return blocks(screen.get()).size() != 1; }, 600)
+                      && ink->property("sourceHash") == sha256(first),
+                  "a newer revision waits while the pen is down");
+            tabletSample(window, ink, points.last(), QEvent::TabletRelease, 4000 + points.size(), 0.0);
+            const QVariantMap stroke = added(ink, ids);
+            check(stroke.value("sourceHash") == sha256(first) && stroke.value("drawnOn") == sha256(first)
+                      && stroke.value("points").toList().size() == points.size() && onText(stroke, 0, 4),
+                  "the stroke is recorded whole against the revision it was drawn on");
+            check(waitUntil([&] { return blocks(screen.get()).size() == 2; })
+                      && ink->property("sourceHash") == sha256(later),
+                  "the newer revision is shown once the pen lifts");
+        }
+        pass(before, "a revision that arrives mid-stroke is applied after release without losing the stroke");
+    }
     return failures ? 1 : 0;
 }
