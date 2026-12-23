@@ -11,6 +11,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/interaction/` | Ink, pen navigation, display control and QML components (`rm::interaction`) |
 | `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist and OpenMono fonts, Lucide icons and controls; `InkDesign::install` registers it |
 | `client/tablet/toolkit/network/` | HTTP(S) client over Qt Network (`rm::network`) |
+| `client/tablet/toolkit/discovery/` | Core instances on the LAN, found over multicast DNS (`rm::discovery`) |
 | `client/tablet/toolkit/storage/` | SQLite database with versioned migrations, statically linked (`rm::storage`) |
 | `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
@@ -108,7 +109,7 @@ The backend runs in Docker Compose and serves a vault folder that the host alrea
 
 On Linux, Compose starts discovery alongside Core. The discovery container uses host networking and advertises `DISPLAY_NAME` (default `Knowledge`) and the published port over mDNS on private IPv4 networks. The name and certificate fingerprint are visible to nearby devices. Every `/v1` route requires a paired device token.
 
-Core serves `/admin/*` without authentication on `ADMIN_PORT` (default 8081). The port listens on `ADMIN_HOST`, which is `127.0.0.1` outside Docker. The image listens on all container interfaces, and Compose does not publish the port. Run `docker compose exec backend pair` to issue a pairing code.
+Core serves `/admin/*` without authentication on `ADMIN_PORT` (default 8081). The port listens on `ADMIN_HOST`, which is `127.0.0.1` outside Docker. The image listens on all container interfaces, and Compose does not publish the port. Run `docker compose exec backend pair` to issue a pairing code, `docker compose exec backend devices list` to list paired devices and `docker compose exec backend devices revoke <device_id>...` to revoke one or more.
 
 Compose serves the workspace client on `http://127.0.0.1:3000` of the host only. Set `WORKSPACE_PORT` to change the port. From another machine, run `ssh -L 3000:127.0.0.1:3000 <host>` and open `http://127.0.0.1:3000`.
 
