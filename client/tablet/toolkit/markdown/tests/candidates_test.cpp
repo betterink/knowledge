@@ -66,7 +66,7 @@ bool valid(const Page &page, const Target &target) {
         if (!graphemes.isAtBoundary()) return false;
     }
     const QString slice = page.source.mid(start, end - start);
-    return start < end && !target.bounds.isEmpty() && !target.blockId.isEmpty()
+    return (start == end) == (target.kind == TargetKind::Gap) && !target.bounds.isEmpty() && !target.blockId.isEmpty()
            && (target.kind != TargetKind::TaskBox || QStringList{"[ ]", "[x]", "[X]"}.contains(slice));
 }
 
@@ -120,20 +120,21 @@ struct Case {
     QString source;
     qsizetype start, end;
     QString words, ranges;
+    QString gaps = {}; // Checked when set.
 };
 
 const QString friday = "Ship **Friday**, review Friday.", link = "see [[Page|the alias]] now";
 const QList<Case> cases{
-    {friday, 7, 13, "7-13", ""},
+    {friday, 7, 13, "7-13", "", "5-5 7-7 13-13 15-15"},
     {friday, 24, 30, "24-30", ""},
     {friday, 17, 30, "17-23 24-30", "17-30"},
     {friday, 7, 23, "7-13 17-23", "5-23 7-23!"},
     {friday, 7, 30, "7-13 17-23 24-30", "5-23 5-30 7-23! 7-30! 17-30"},
     {friday, 0, 30, "0-4 7-13 17-23 24-30", "0-23 0-30 5-23 5-30 7-23! 7-30!"},
-    {"**one two** three", 2, 9, "2-5 6-9", "2-9"},
-    {link, 11, 20, "11-14! 15-20!", "4-22 11-20!"},
+    {"**one two** three", 2, 9, "2-5 6-9", "2-9", "0-0 2-2 9-9 11-11"},
+    {link, 11, 20, "11-14! 15-20!", "4-22 11-20!", "4-4 11-11! 20-20! 22-22"},
     {link, 15, 26, "15-20! 23-26", "4-26 15-26!"},
-    {"[[Page]]", 2, 6, "2-6!", ""},
+    {"[[Page]]", 2, 6, "2-6!", "", "0-0 2-2! 6-6! 8-8"},
     {"`let x` y", 1, 6, "1-4! 5-6!", "0-7 1-6!"},
     // Hidden destinations split words; other markup and entities do not.
     {"[web](https://x.org)s pre[[Dest|alias]]", 1, 37, "1-4! 20-21 22-25 32-37!",
@@ -143,6 +144,10 @@ const QList<Case> cases{
     {"snake\\_case x", 0, 11, "0-5 7-11", "0-11"},
     {QString::fromUtf8("😀 cafe\u0301 x"), 3, 8, "3-8", ""},
     {"---\r\nt: x\r\n---\r\none\r\ntwo", 16, 24, "16-19 21-24", "16-24"},
+    // A quoted line's text starts after its marker.
+    {"> one\n> two", 8, 11, "8-11", "", "5-5 8-8 10-10 11-11"},
+    // Carets skip the inside of an atomic run.
+    {"W[](iWWWWW)", 0, 1, "0-11", "", "0-0 1-1"},
     // A callout title's markup cuts its body.
     {"> [!note] **a b\n> c** d e", 18, 23, "18-19 22-23", "18-23!"},
 };
@@ -151,9 +156,10 @@ void checkCases(QQuickItem *view, qreal width) {
     for (const Case &want : cases) {
         const Page page = lay(view, want.source, width);
         const QList<Target> targets = under(page, strike(page, want.start, want.end));
-        const QString words = spans(targets, TargetKind::Word), ranges = spans(targets, TargetKind::Range);
-        check(words == want.words && ranges == want.ranges,
-              QString("%1 at %2 gave %3 | %4").arg(want.source).arg(width).arg(words, ranges));
+        const QString words = spans(targets, TargetKind::Word), ranges = spans(targets, TargetKind::Range),
+                      gaps = spans(targets, TargetKind::Gap);
+        check(words == want.words && ranges == want.ranges && (want.gaps.isEmpty() || gaps == want.gaps),
+              QString("%1 at %2 gave %3 | %4 | %5").arg(want.source).arg(width).arg(words, ranges, gaps));
     }
 }
 
@@ -210,8 +216,9 @@ void checkEmptySpace(QQuickItem *view) {
     const Page page = lay(view, friday + "\n\nLast [[one]]", 600);
     const QPointF below = page.blocks.last().rect.bottomRight() + QPointF(-50, 300);
     const QList<Target> targets = under(page, {{below, below + QPointF(20, 5)}});
-    check(spans(targets, TargetKind::Word).isEmpty() && spans(targets, TargetKind::Block) == "33-45",
-          "ink below the page touches its last block");
+    check(spans(targets, TargetKind::Word).isEmpty() && spans(targets, TargetKind::Block) == "33-45"
+              && spans(targets, TargetKind::Gap) == "43-43! 45-45",
+          "ink below the page inserts after its last block");
 }
 
 // A jittered strike over each painted word targets that word.

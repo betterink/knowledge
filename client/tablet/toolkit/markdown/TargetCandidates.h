@@ -1,7 +1,7 @@
 #pragma once
 #include "InlineLayout.h"
 
-enum class TargetKind { Word, Range, TaskBox, Block };
+enum class TargetKind { Word, Range, Gap, TaskBox, Block };
 
 // A label placed in content coordinates.
 struct TargetLabel {

@@ -1,6 +1,8 @@
 #include "TargetCandidates.h"
 #include <QtGui/QPolygonF>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <tuple>
 
 using namespace Qt::StringLiterals;
@@ -104,14 +106,26 @@ bool meets(const QRectF &rect, const QList<QPointF> &stroke) {
     return false;
 }
 
+QPointF gap(const QRectF &a, const QRectF &b) {
+    return {std::max({a.left() - b.right(), b.left() - a.right(), 0.0}),
+            std::max({a.top() - b.bottom(), b.top() - a.bottom(), 0.0})};
+}
+
 // The innermost block level with area, else the vertically nearest.
 const TargetBlock &nearest(const QList<TargetBlock> &blocks, const QRectF &area) {
     const auto rank = [&area](const TargetBlock &block) {
-        const qreal gap = std::max({area.top() - block.rect.bottom(), block.rect.top() - area.bottom(), 0.0});
-        return std::pair(gap, block.rect.height());
+        return std::pair(gap(block.rect, area).y(), block.rect.height());
     };
     return *std::min_element(blocks.begin(), blocks.end(),
                              [&](const TargetBlock &a, const TargetBlock &b) { return rank(a) < rank(b); });
+}
+
+// Past the indent and quote markers that open a source line.
+qsizetype pastPrefix(const QString &source, qsizetype at, qsizetype limit) {
+    if (at == 0 || !u"\r\n"_s.contains(source[at - 1])) return at;
+    while (at < limit && u" \t>"_s.contains(source[at]))
+        ++at;
+    return at;
 }
 
 // Collects the targets of one call.
@@ -147,6 +161,39 @@ struct Finder {
         if (hit.isEmpty()) hit << &nearest(blocks, QPolygonF(stroke).boundingRect());
         for (const TargetBlock *block : hit)
             if (block->span.start < block->span.end) add(*block, TargetKind::Block, block->span, {block->rect});
+    }
+
+    // The two caret offsets nearest a stroke's end.
+    void addGaps(QPointF point) {
+        const QRectF at(point, QSizeF());
+        const QRectF host = nearest(blocks, at).rect;
+        const TargetBlock *owner = nullptr;
+        const TargetLabel *label = nullptr;
+        qreal best = std::numeric_limits<qreal>::infinity();
+        for (const TargetBlock &block : blocks) {
+            if (!host.contains(block.rect)) continue;
+            for (const TargetLabel &candidate : block.labels) {
+                const QPointF away = gap({candidate.origin, candidate.layout->size()}, at);
+                const qreal distance = std::hypot(away.x(), away.y());
+                if (distance >= best) continue;
+                best = distance;
+                owner = &block;
+                label = &candidate;
+            }
+        }
+        if (!label || !label->layout->span()) return;
+        const SourceSpan ends = extent(*label->layout->span(), frames);
+        QList<qsizetype> offsets;
+        for (const Caret &caret : label->layout->caretsNear(point - label->origin)) {
+            const qsizetype after = caret.after < 0 ? ends.end : caret.after;
+            const qsizetype before = pastPrefix(source, caret.before < 0 ? ends.start : caret.before, after);
+            for (const qsizetype offset : {before, after}) {
+                // Inside an atomic run, before follows after.
+                if (before > after || offsets.contains(offset) || offsets.size() == 2) continue;
+                offsets << offset;
+                add(*owner, TargetKind::Gap, {offset, offset}, {caret.edge.translated(label->origin)});
+            }
+        }
     }
 
     // Each touched word, and the longest run of them.
@@ -188,6 +235,8 @@ QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<Tar
     for (const QList<QPointF> &stroke : strokes) {
         if (stroke.isEmpty()) continue;
         finder.addBlocks(stroke);
+        finder.addGaps(stroke.first());
+        finder.addGaps(stroke.last());
     }
     for (const TargetBlock &block : blocks) {
         if (block.box && finder.touched(block.box->rect))

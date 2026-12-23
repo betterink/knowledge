@@ -28,6 +28,12 @@ struct LineHit {
     bool onText;
 };
 
+// A legal caret; a side past the text is -1.
+struct Caret {
+    qsizetype before, after; // Source offsets, equal unless markup lies between.
+    QRectF edge;             // No width, as high as its line.
+};
+
 // Inlines in one QTextLayout that paints and hit-tests.
 class InlineLayout : public QQuickItem {
     Q_OBJECT
@@ -60,6 +66,8 @@ public:
     std::optional<LineHit> lineAt(QPointF point) const;
     // Source position of the caret nearest point; none without span().
     std::optional<SourcePosition> positionAt(QPointF point) const;
+    // Carets on the line nearest point, nearest first.
+    QList<Caret> caretsNear(QPointF point) const;
     // Caret x and its line's top; none outside span().
     std::optional<QPointF> caretPoint(SourcePosition position) const;
     // Line showing the unit at offset; none outside span().
