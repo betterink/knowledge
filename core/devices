@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+url="http://127.0.0.1:$ADMIN_PORT/admin/devices"
+
+usage() {
+    echo 'usage: devices list | devices revoke <device_id>' >&2
+    exit 2
+}
+
+case "$#:${1-}" in
+1:list)
+    curl -q -fsS --noproxy '*' "$url"
+    printf '\n'
+    ;;
+2:revoke)
+    [ -n "$2" ] || usage
+    curl -q -gfsS --noproxy '*' -X DELETE "$url/$2"
+    ;;
+*) usage ;;
+esac
