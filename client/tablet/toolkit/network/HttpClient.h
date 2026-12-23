@@ -35,6 +35,8 @@ public:
                         const QByteArray &token = {});
     // done runs on context's thread, and never after context is destroyed.
     void get(const QString &path, QObject *context, std::function<void(const HttpResponse &)> done);
+    void postJson(const QString &path, const QByteArray &body, QObject *context,
+                  std::function<void(const HttpResponse &)> done);
     // Server-sent events until the stream ends; done gets the error, empty on a clean close.
     // Both run on context's thread, and never after context is destroyed.
     void stream(const QString &path, QObject *context, std::function<void(const ServerEvent &)> onEvent,
@@ -43,7 +45,10 @@ public:
     // done runs on context's thread, and never after context is destroyed.
     void probe(QObject *context, std::function<void(const IdentityProbe &)> done);
 private:
-    QNetworkReply *send(QNetworkRequest request, QObject *context, const std::shared_ptr<bool> &mismatch);
+    void request(const QString &path, const QByteArray *body, QObject *context,
+                 std::function<void(const HttpResponse &)> done);
+    QNetworkReply *send(QNetworkRequest request, QObject *context, const std::shared_ptr<bool> &mismatch,
+                        const QByteArray *body = nullptr);
     QUrl m_baseUrl;
     QString m_instanceId;
     QByteArray m_token;

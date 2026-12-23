@@ -3,21 +3,6 @@ package ink.knowledge.models.conversion
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class SourceRequest(
-    val notePath: String,
-    val fromSourceHashes: List<String>,
-)
-
-@Serializable
-data class SourceResponse(
-    val source: String,
-    val sourceHash: String,
-    val transformations: List<SourceTransformation>,
-    val unavailableHashes: List<String>,
-    val openConflictIds: List<String>,
-)
-
-@Serializable
 data class SourceTransformation(
     val fromSourceHash: String,
     val toSourceHash: String,

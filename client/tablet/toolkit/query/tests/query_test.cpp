@@ -17,13 +17,22 @@ Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 using Status = Query::Status;
 using FetchStatus = Query::FetchStatus;
 
-// Answers GET <path> after delayMs with bodies[path] and etags[path] as they were when asked, or 404;
-// counts requests by path. Held paths never answer; broken paths send a truncated body.
+namespace {
+qsizetype contentLength(const QByteArray &headers) {
+    const QByteArray name = "\r\ncontent-length: ";
+    const qsizetype at = headers.toLower().indexOf(name);
+    return at < 0 ? 0 : headers.mid(at + name.size()).split('\r').first().toLongLong();
+}
+} // namespace
+
+// Answers <path> after delayMs with bodies[path] and etags[path] as they were when asked, or 404; counts
+// requests and keeps POST bodies by path. Held paths never answer; broken paths send a truncated body.
 struct FakeServer {
     QTcpServer server;
     QHash<QByteArray, QByteArray> bodies;
     QHash<QByteArray, QByteArray> etags;
     QHash<QByteArray, int> requests;
+    QHash<QByteArray, QByteArrayList> posts;
     QSet<QByteArray> held;
     QSet<QByteArray> broken;
     int delayMs = 0;
@@ -31,9 +40,13 @@ struct FakeServer {
         server.listen(QHostAddress::LocalHost);
         QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
             QTcpSocket *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
-                const QByteArray path = socket->readAll().split(' ').value(1);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, request = QByteArray()]() mutable {
+                request += socket->readAll();
+                const qsizetype head = request.indexOf("\r\n\r\n") + 4;
+                if (head < 4 || request.size() < head + contentLength(request.left(head))) return;
+                const QByteArray path = request.split(' ').value(1);
                 ++requests[path];
+                if (request.startsWith("POST ")) posts[path] << request.mid(head);
                 if (held.contains(path)) return;
                 QByteArray response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                 if (broken.contains(path))
@@ -73,6 +86,117 @@ static void define(QueryClient &client, QHash<QString, int> &parses) {
 static QString sha256(const QByteArray &body) {
     return QCryptographicHash::hash(body, QCryptographicHash::Sha256).toHex();
 }
+
+namespace {
+
+// Answers read "<version> <details>"; requests send the note and the data held.
+struct PostFixture {
+    FakeServer server;
+    HttpClient http{server.url()};
+    std::unique_ptr<Database> db;
+    QueryClient client;
+    explicit PostFixture(const QString &path) : db(open(path)), client(&http, *db, 1 << 20) {
+        client.define("source", {[](const QStringList &key) { return key.join('/'); },
+                                 [](const QByteArray &body, QString *) { return QString::fromUtf8(body); },
+                                 [](const QStringList &key, const QVariant &held) {
+                                     return (key.last() + ':' + held.toString()).toUtf8();
+                                 },
+                                 [](const QVariant &data) { return data.toString().section(' ', 0, 0); }});
+    }
+    bool shows(const Query &query, const QString &data) {
+        return waitUntil([&] { return query.data() == data && query.fetchStatus() == FetchStatus::Idle; });
+    }
+    bool asked(const QByteArray &path, int count) {
+        return waitUntil([&] { return server.requests[path] == count; });
+    }
+};
+
+void postVersions(const QString &path) {
+    PostFixture post(path);
+    const QStringList a{"source", "a"};
+    post.server.bodies["/source/a"] = "v1";
+    const Query query(&post.client, a);
+    check(post.shows(query, "v1") && post.server.posts["/source/a"] == QByteArrayList{"a:"},
+          "the first request posts its key");
+    post.client.setVersion(a, "v1");
+    check(query.fetchStatus() == FetchStatus::Idle, "the version inside held data makes no request");
+
+    post.server.delayMs = 100;
+    post.server.bodies["/source/a"] = "v2";
+    post.client.setVersion(a, "v2");
+    check(post.asked("/source/a", 2), "a new version posts again");
+    post.client.setVersion(a, "v2");
+    check(post.shows(query, "v2") && post.server.posts["/source/a"] == QByteArrayList({"a:", "a:v1"}),
+          "a repeated version shares the request in flight, which posts the data held");
+}
+
+void postSuperseded(const QString &path) {
+    PostFixture post(path);
+    const QStringList a{"source", "a"};
+    post.server.bodies["/source/a"] = "v1";
+    const Query query(&post.client, a);
+    check(post.shows(query, "v1"), "the first answer arrives");
+    QStringList shown;
+    QObject::connect(&query, &Query::dataChanged, [&] { shown << query.data().toString(); });
+
+    post.server.delayMs = 100;
+    post.server.bodies["/source/a"] = "v2";
+    post.client.setVersion(a, "v2");
+    check(post.asked("/source/a", 2), "v2 is requested");
+    post.server.bodies["/source/a"] = "v3";
+    post.client.setVersion(a, "v3");
+    check(post.shows(query, "v3") && shown == QStringList{"v3"}
+              && post.server.posts["/source/a"] == QByteArrayList({"a:", "a:v1", "a:v1"}),
+          "a superseded answer is discarded and its successor posts the data still held");
+
+    // The change to v4 was missed while disconnected, then v3 returned.
+    post.client.setVersion(a, "v3");
+    post.server.bodies["/source/a"] = "v4";
+    post.client.invalidate({});
+    check(post.asked("/source/a", 4), "a reconnect requests again");
+    post.server.bodies["/source/a"] = "v3 restored";
+    post.client.setVersion(a, "v3");
+    check(post.shows(query, "v3 restored") && !shown.contains("v4"), "a held version returning mid-fetch refetches");
+}
+
+// Conflicts and receipts change an answer without changing its source version.
+void postInvalidated(const QString &path) {
+    PostFixture post(path);
+    const QStringList a{"source", "a"};
+    post.server.bodies["/source/a"] = "v1";
+    {
+        const Query query(&post.client, a);
+        check(post.shows(query, "v1"), "the first answer arrives");
+        post.server.delayMs = 100;
+        post.client.invalidate(a);
+        check(post.asked("/source/a", 2), "an invalidation requests again");
+        post.server.bodies["/source/a"] = "v1 conflict";
+        post.client.invalidate(a);
+        post.client.setVersion(a, "v1");
+        check(post.shows(query, "v1 conflict"), "a version event cannot settle an invalidation in flight");
+    }
+    post.server.bodies["/source/a"] = "v1 resolved";
+    post.client.invalidate(a);
+    post.client.setVersion(a, "v1");
+    const Query reopened(&post.client, a);
+    check(post.shows(reopened, "v1 resolved"), "a version event cannot settle an unobserved invalidation");
+}
+
+void postKeySwitch(const QString &path) {
+    PostFixture post(path);
+    post.server.bodies = {{"/source/a", "a1"}, {"/source/b", "b1"}};
+    post.server.delayMs = 100;
+    Query query(&post.client, {"source", "a"});
+    check(post.asked("/source/a", 1), "the first note is requested");
+    query.setKey({"source", "b"});
+    QStringList shown;
+    QObject::connect(&query, &Query::dataChanged, [&] { shown << query.data().toString(); });
+    check(post.shows(query, "b1") && shown == QStringList{"b1"}, "a late answer never reaches another key's observer");
+    query.setKey({"source", "a"});
+    check(query.data() == "a1" && post.server.requests["/source/a"] == 1, "a late answer stays with its own key");
+}
+
+} // namespace
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
@@ -171,12 +295,14 @@ int main(int argc, char **argv) {
         if (waitUntil([&] { return server.requests["/note/a"] > 1; }, 300)) return 9;
         server.bodies["/note/a"] = "beta";
         client.setVersion(a, sha256("beta"));
-        if (!waitUntil([&] { return query.data() == "beta"; }) || server.requests["/note/a"] != 2 || changes != 1) {
+        client.setVersion(a, sha256("beta"));
+        if (!waitUntil([&] { return query.data() == "beta" && query.fetchStatus() == FetchStatus::Idle; })
+            || server.requests["/note/a"] != 2 || changes != 1) {
             qWarning() << server.requests << changes;
             return 10;
         }
     }
-    qInfo() << "PASS: setVersion at the held hash makes no request; at a new hash it refetches once";
+    qInfo() << "PASS: setVersion at the held hash makes no request; at a new hash, even repeated, it refetches once";
 
     {
         FakeServer server;
@@ -487,5 +613,13 @@ int main(int argc, char **argv) {
             return 26;
     }
     qInfo() << "PASS: the QML Query element binds a key's data and status";
+
+    postVersions(directory.filePath("post-versions.db"));
+    postSuperseded(directory.filePath("post-superseded.db"));
+    postInvalidated(directory.filePath("post-invalidated.db"));
+    postKeySwitch(directory.filePath("post-keys.db"));
+    if (failures) return 47;
+    qInfo() << "PASS: POST queries send the data held, share repeated versions, discard superseded answers,"
+               " keep invalidations and keep late answers with their key";
     return 0;
 }
