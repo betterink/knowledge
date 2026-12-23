@@ -4,16 +4,14 @@ import ink.knowledge.models.ApiJson
 import ink.knowledge.models.device.DevicePrincipal
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.vault.VaultStateService
+import ink.knowledge.util.takeUntil
 import io.ktor.server.auth.principal
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.route
 import io.ktor.server.sse.heartbeat
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.onSubscription
-import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 fun Route.eventsController(
@@ -39,11 +37,3 @@ fun Route.eventsController(
         }
     }
 }
-
-/** Emits values until [stop] returns, even while none arrive. */
-private fun <T> Flow<T>.takeUntil(stop: suspend () -> Unit): Flow<T> =
-    channelFlow {
-        val values = launch { collect { send(it) } }
-        stop()
-        values.cancel()
-    }
