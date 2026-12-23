@@ -11,8 +11,9 @@ namespace api {
 enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
 enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
-enum class ProposalState { pending, confirmed, applied, spent, stale, superseded };
+enum class ProposalState { pending, confirmed, applied, spent, stale, conflict, dismissed, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
+enum class ResolutionChoice { keep_current, apply_mine, edit };
 struct PairingReceipt;
 struct PairResponse;
 struct Workspace;
@@ -46,6 +47,10 @@ struct Superseded;
 struct Unresolved;
 struct ApplicationReceipt;
 struct ProposalApplication;
+struct SourceResponse;
+struct SourceTransformation;
+struct OffsetSplice;
+struct MergeConflict;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -71,6 +76,8 @@ struct Stroke;
 struct PenSample;
 struct CaptureFrame;
 struct PngImage;
+struct SourceRequest;
+struct ConflictResolution;
 struct CreatePairingRequest;
 struct PairingDevice;
 struct RedeemPairingCode;
@@ -101,6 +108,7 @@ struct PairResponse {
 };
 
 struct Version {
+    QString id{};
     QString hash{};
     qint64 size{};
     qint64 modified{};
@@ -277,12 +285,44 @@ struct SourceBlock {
 struct ApplicationReceipt {
     QString applicationId{};
     std::vector<ProposalApplication> proposals{};
+    std::optional<QString> resultingSourceHash{};
 };
 
 struct ProposalApplication {
     QString proposalId{};
     ProposalState state{};
     std::vector<QString> retiredStrokeIds{};
+    std::optional<QString> conflictId{};
+};
+
+struct SourceResponse {
+    QString source{};
+    QString sourceHash{};
+    std::vector<SourceTransformation> transformations{};
+    std::vector<QString> unavailableHashes{};
+    std::vector<QString> openConflictIds{};
+};
+
+struct SourceTransformation {
+    QString fromSourceHash{};
+    QString toSourceHash{};
+    std::vector<OffsetSplice> splices{};
+    std::vector<QString> appliedProposalIds{};
+};
+
+struct OffsetSplice {
+    int start{};
+    int end{};
+    int length{};
+};
+
+struct MergeConflict {
+    QString id{};
+    QString notePath{};
+    QString currentHash{};
+    QString baseExcerpt{};
+    QString currentExcerpt{};
+    QString proposedExcerpt{};
 };
 
 struct VaultIndex {
@@ -434,6 +474,18 @@ struct PenSample {
     double pressure{};
 };
 
+struct SourceRequest {
+    QString notePath{};
+    std::vector<QString> fromSourceHashes{};
+};
+
+struct ConflictResolution {
+    QString requestId{};
+    QString reviewedHash{};
+    ResolutionChoice choice{};
+    std::optional<QString> editedReplacement{};
+};
+
 struct PairingDevice {
     QString name{};
     QString info{};
@@ -450,6 +502,8 @@ struct RedeemPairingCode {
 };
 
 QByteArray encode(const ConversionRequest &request);
+QByteArray encode(const SourceRequest &request);
+QByteArray encode(const ConflictResolution &request);
 QByteArray encode(const CreatePairingRequest &request);
 QByteArray encode(const RedeemPairingCode &request);
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
@@ -459,11 +513,15 @@ extern template std::optional<PairResponse> parse<PairResponse>(const QByteArray
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 extern template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
+extern template std::optional<SourceResponse> parse<SourceResponse>(const QByteArray &, QString *);
+extern template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
+extern template std::optional<SourceRequest> parse<SourceRequest>(const QByteArray &, QString *);
+extern template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 extern template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 extern template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }

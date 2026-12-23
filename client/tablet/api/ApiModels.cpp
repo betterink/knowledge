@@ -95,6 +95,10 @@ bool read(Reader &, const QJsonValue &, Unresolved &);
 bool read(Reader &, const QJsonValue &, ApplicationReceipt &);
 bool read(Reader &, const QJsonValue &, ProposalApplication &);
 bool read(Reader &, const QJsonValue &, ProposalState &);
+bool read(Reader &, const QJsonValue &, SourceResponse &);
+bool read(Reader &, const QJsonValue &, SourceTransformation &);
+bool read(Reader &, const QJsonValue &, OffsetSplice &);
+bool read(Reader &, const QJsonValue &, MergeConflict &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
 bool read(Reader &, const QJsonValue &, Dataview &);
@@ -124,6 +128,9 @@ bool read(Reader &, const QJsonValue &, Stroke &);
 bool read(Reader &, const QJsonValue &, PenSample &);
 bool read(Reader &, const QJsonValue &, CaptureFrame &);
 bool read(Reader &, const QJsonValue &, PngImage &);
+bool read(Reader &, const QJsonValue &, SourceRequest &);
+bool read(Reader &, const QJsonValue &, ConflictResolution &);
+bool read(Reader &, const QJsonValue &, ResolutionChoice &);
 bool read(Reader &, const QJsonValue &, CreatePairingRequest &);
 bool read(Reader &, const QJsonValue &, PairingDevice &);
 bool read(Reader &, const QJsonValue &, RedeemPairingCode &);
@@ -256,7 +263,8 @@ bool read(Reader &r, const QJsonValue &json, FileFormat &out) {
 bool read(Reader &r, const QJsonValue &json, Version &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
-    return field(r, object, "hash", out.hash)
+    return field(r, object, "id", out.id)
+        && field(r, object, "hash", out.hash)
         && field(r, object, "size", out.size)
         && field(r, object, "modified", out.modified);
 }
@@ -525,7 +533,8 @@ bool read(Reader &r, const QJsonValue &json, ApplicationReceipt &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
     return field(r, object, "applicationId", out.applicationId)
-        && field(r, object, "proposals", out.proposals);
+        && field(r, object, "proposals", out.proposals)
+        && field(r, object, "resultingSourceHash", out.resultingSourceHash);
 }
 
 bool read(Reader &r, const QJsonValue &json, ProposalApplication &out) {
@@ -533,7 +542,8 @@ bool read(Reader &r, const QJsonValue &json, ProposalApplication &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "proposalId", out.proposalId)
         && field(r, object, "state", out.state)
-        && field(r, object, "retiredStrokeIds", out.retiredStrokeIds);
+        && field(r, object, "retiredStrokeIds", out.retiredStrokeIds)
+        && field(r, object, "conflictId", out.conflictId);
 }
 
 bool read(Reader &r, const QJsonValue &json, ProposalState &out) {
@@ -543,9 +553,49 @@ bool read(Reader &r, const QJsonValue &json, ProposalState &out) {
         {"applied", ProposalState::applied},
         {"spent", ProposalState::spent},
         {"stale", ProposalState::stale},
+        {"conflict", ProposalState::conflict},
+        {"dismissed", ProposalState::dismissed},
         {"superseded", ProposalState::superseded},
     };
     return lookup(r, json, values, out);
+}
+
+bool read(Reader &r, const QJsonValue &json, SourceResponse &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "source", out.source)
+        && field(r, object, "sourceHash", out.sourceHash)
+        && field(r, object, "transformations", out.transformations)
+        && field(r, object, "unavailableHashes", out.unavailableHashes)
+        && field(r, object, "openConflictIds", out.openConflictIds);
+}
+
+bool read(Reader &r, const QJsonValue &json, SourceTransformation &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "fromSourceHash", out.fromSourceHash)
+        && field(r, object, "toSourceHash", out.toSourceHash)
+        && field(r, object, "splices", out.splices)
+        && field(r, object, "appliedProposalIds", out.appliedProposalIds);
+}
+
+bool read(Reader &r, const QJsonValue &json, OffsetSplice &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "start", out.start)
+        && field(r, object, "end", out.end)
+        && field(r, object, "length", out.length);
+}
+
+bool read(Reader &r, const QJsonValue &json, MergeConflict &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "id", out.id)
+        && field(r, object, "notePath", out.notePath)
+        && field(r, object, "currentHash", out.currentHash)
+        && field(r, object, "baseExcerpt", out.baseExcerpt)
+        && field(r, object, "currentExcerpt", out.currentExcerpt)
+        && field(r, object, "proposedExcerpt", out.proposedExcerpt);
 }
 
 bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
@@ -805,6 +855,31 @@ bool read(Reader &r, const QJsonValue &json, PngImage &out) {
     return field(r, object, "pngBase64", out.pngBase64);
 }
 
+bool read(Reader &r, const QJsonValue &json, SourceRequest &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "notePath", out.notePath)
+        && field(r, object, "fromSourceHashes", out.fromSourceHashes);
+}
+
+bool read(Reader &r, const QJsonValue &json, ConflictResolution &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "requestId", out.requestId)
+        && field(r, object, "reviewedHash", out.reviewedHash)
+        && field(r, object, "choice", out.choice)
+        && field(r, object, "editedReplacement", out.editedReplacement);
+}
+
+bool read(Reader &r, const QJsonValue &json, ResolutionChoice &out) {
+    static const std::map<QString, ResolutionChoice> values{
+        {"keep_current", ResolutionChoice::keep_current},
+        {"apply_mine", ResolutionChoice::apply_mine},
+        {"edit", ResolutionChoice::edit},
+    };
+    return lookup(r, json, values, out);
+}
+
 bool read(Reader &r, const QJsonValue &json, CreatePairingRequest &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
@@ -841,9 +916,13 @@ QJsonValue write(const Stroke &);
 QJsonValue write(const PenSample &);
 QJsonValue write(const CaptureFrame &);
 QJsonValue write(const PngImage &);
+QJsonValue write(const SourceRequest &);
+QJsonValue write(const ConflictResolution &);
+QJsonValue write(const ResolutionChoice &);
 QJsonValue write(const CreatePairingRequest &);
 QJsonValue write(const PairingDevice &);
 QJsonValue write(const RedeemPairingCode &);
+QJsonValue write(const QString &value) { return value; }
 template <typename T> QJsonValue write(const std::optional<T> &value) {
     return value ? write(*value) : QJsonValue(QJsonValue::Null);
 }
@@ -968,6 +1047,28 @@ QJsonValue write(const PngImage &value) {
         {"pngBase64", value.pngBase64},
     };
 }
+QJsonValue write(const SourceRequest &value) {
+    return QJsonObject{
+        {"notePath", value.notePath},
+        {"fromSourceHashes", write(value.fromSourceHashes)},
+    };
+}
+QJsonValue write(const ConflictResolution &value) {
+    return QJsonObject{
+        {"requestId", value.requestId},
+        {"reviewedHash", value.reviewedHash},
+        {"choice", write(value.choice)},
+        {"editedReplacement", value.editedReplacement ? QJsonValue(*value.editedReplacement) : QJsonValue(QJsonValue::Null)},
+    };
+}
+QJsonValue write(const ResolutionChoice &value) {
+    switch (value) {
+    case ResolutionChoice::keep_current: return QStringLiteral("keep_current");
+    case ResolutionChoice::apply_mine: return QStringLiteral("apply_mine");
+    case ResolutionChoice::edit: return QStringLiteral("edit");
+    }
+    Q_UNREACHABLE();
+}
 QJsonValue write(const CreatePairingRequest &value) {
     return QJsonObject{
         {"device", write(value.device)},
@@ -988,6 +1089,12 @@ QJsonValue write(const RedeemPairingCode &value) {
 }
 } // namespace
 QByteArray encode(const ConversionRequest &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
+QByteArray encode(const SourceRequest &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
+QByteArray encode(const ConflictResolution &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
 QByteArray encode(const CreatePairingRequest &request) {
@@ -1013,11 +1120,15 @@ template std::optional<PairResponse> parse<PairResponse>(const QByteArray &, QSt
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
+template std::optional<SourceResponse> parse<SourceResponse>(const QByteArray &, QString *);
+template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
+template std::optional<SourceRequest> parse<SourceRequest>(const QByteArray &, QString *);
+template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }

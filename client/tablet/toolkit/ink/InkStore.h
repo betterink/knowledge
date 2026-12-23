@@ -5,7 +5,7 @@
 #include <QtCore/QVariantList>
 #include <QtQml/qqmlregistration.h>
 
-// Anchors as QML sees them; legacy and null parse as none.
+// Anchors as QML sees them; legacy, null and malformed parse as none.
 std::optional<Anchor> toAnchor(const QJsonObject &json);
 QJsonObject toJson(const Anchor &anchor);
 
