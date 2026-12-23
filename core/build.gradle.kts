@@ -64,6 +64,7 @@ tasks.register<JavaExec>("evaluateRecognition") {
 }
 
 tasks.test {
+    jvmArgs("-Djava.awt.headless=true")
     inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)
 }
