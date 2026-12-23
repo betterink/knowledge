@@ -15,7 +15,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
 | `client/tablet/deploy/` | SDK container, SDK candidate and on-device launcher |
-| `client/evaluation/` | Next.js client for inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
+| `client/workspace/` | Next.js workspace client for inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
 | `core/` | Kotlin + Ktor backend (Gradle) |
 | `docs/adr/` | Architecture decision records |
 | `tools/` | Host-side build, test and deploy scripts |
@@ -26,7 +26,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 2. Docker Desktop (tablet build).
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
-5. Node 20 or later and pnpm (evaluation client).
+5. Node 20 or later and pnpm (workspace client).
 
 ## Tablet
 
@@ -54,7 +54,7 @@ Run `just evaluate-recognition` to replay the directories in `dataset/recognitio
 3. Write a JSON array of strokes for each group. Each stroke contains at least two points in `[x, y, elapsedMs, pressure]` order. Use one clock starting at zero across groups, integer milliseconds and pressure between zero and one. For example, `[[[40,93,0,0.2],[63,94,65,0.3],[92,92,130,0]]]` draws one stroke.
 4. Run `just capture-recognition <directory> <paths.json> [more-paths.json ...]`. Each file becomes a group in order. Review `preview.png` and the IDs in `request.json`.
 5. Write `expected.json` independently. See [a replacement](dataset/recognition/joined-month/expected.json) and [an ambiguous edit](dataset/recognition/halfway-line/expected.json). Account for every stroke in each reading. Include the complete resulting Markdown with its final newline when present.
-6. Copy only `note.txt`, `request.json`, `preview.png` and `expected.json` into `dataset/recognition/<case-name>/`. Run `just backend-check` to verify every reading. Run `just evaluate-recognition` and open `just evaluation` to inspect the trace.
+6. Copy only `note.txt`, `request.json`, `preview.png` and `expected.json` into `dataset/recognition/<case-name>/`. Run `just backend-check` to verify every reading. Run `just evaluate-recognition` and open `just workspace` to inspect the trace.
 
 ## Backend
 
@@ -107,6 +107,10 @@ The backend runs in Docker Compose and serves a vault folder that the host alrea
 5. Run `curl -kf https://127.0.0.1:8080/health` as a local check of the self-signed HTTPS endpoint. Substitute the configured address and port for a specific binding. The response includes `status` and `instance_id`.
 
 On Linux, Compose starts discovery alongside Core. The discovery container uses host networking and advertises `DISPLAY_NAME` (default `Knowledge`) and the published port over mDNS on private IPv4 networks. The name and certificate fingerprint are visible to nearby devices. Every `/v1` route requires a paired device token.
+
+Core serves `/admin/*` without authentication on `ADMIN_PORT` (default 8081). The port listens on `ADMIN_HOST`, which is `127.0.0.1` outside Docker. The image listens on all container interfaces, and Compose does not publish the port. Run `docker compose exec backend pair` to issue a pairing code.
+
+Compose serves the workspace client on `http://127.0.0.1:3000` of the host only. Set `WORKSPACE_PORT` to change the port. From another machine, run `ssh -L 3000:127.0.0.1:3000 <host>` and open `http://127.0.0.1:3000`.
 
 Check `docker compose logs discovery` and run `avahi-browse -r _knowledge._tcp` from another host on the same LAN. Allow multicast UDP 5353 and the published HTTPS port on the trusted network. Discovery checks Core every five seconds and withdraws the record if Core becomes unavailable. Docker Desktop runs containers in a VM, so LAN discovery can differ from native Linux.
 

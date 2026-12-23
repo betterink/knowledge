@@ -1,7 +1,10 @@
 package ink.knowledge.controller.workspace
 
+import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.hash.sha256
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -62,6 +65,22 @@ class WorkspaceControllerTest {
             assertTrue(response.headers[HttpHeaders.ContentType]!!.startsWith("text/markdown"))
             assertEquals("bytes", response.headers[HttpHeaders.AcceptRanges])
         }
+
+    @Test
+    fun onlyServedMarkdownIsRetained() {
+        val root = VaultFactory.create()
+        val directory = Files.createTempDirectory("database")
+        AppFactory.testApp(root, databaseDirectory = directory) {
+            startApplication()
+            Files.writeString(root.resolve("A/Same.md"), "edited")
+            val hash = sha256("edited".encodeToByteArray())
+            assertEquals("\"$hash\"", client.get("/v1/files/A/Same.md").headers[HttpHeaders.ETag])
+            client.get("/v1/files/Notes.base")
+            val sources = NoteSourceRepository(openDatabase(directory))
+            assertEquals("edited", sources.find("A/Same.md", hash))
+            assertEquals(null, sources.find("Notes.base", sha256(Files.readAllBytes(root.resolve("Notes.base")))))
+        }
+    }
 
     @Test
     fun fileRangeReturnsPartialContent() {
