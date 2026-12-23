@@ -6,7 +6,6 @@
 namespace {
 
 const QList<QPointF> square = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
-const QList<geometry::Block> column = {{"a", {0, 0, 100, 20}}, {"b", {0, 40, 100, 20}}, {"c", {0, 40, 50, 20}}};
 
 // A painted line of 10-wide glyphs, 20 tall.
 struct Line {
@@ -95,17 +94,6 @@ void polygon() {
     check(!geometry::insidePolygon({5, 5}, {}), "nothing is inside an empty polygon");
 }
 
-void anchors() {
-    const auto inside = geometry::anchor({30, 10}, column);
-    check(inside && inside->id == "a" && inside->offset == QPointF(30, 10), "a point anchors to the block it is in");
-    const auto between = geometry::anchor({30, 35}, column);
-    check(between && between->id == "b" && between->offset == QPointF(30, -5),
-          "a point between blocks anchors to the nearer one");
-    const auto tie = geometry::anchor({30, 50}, column);
-    check(tie && tie->id == "b", "the first of equally near blocks wins");
-    check(!geometry::anchor({30, 10}, {}), "no blocks gives no anchor");
-}
-
 void erasing() {
     const QList<QPointF> stroke = {{0, 0}, {100, 0}};
     check(geometry::hits({{50, -10}, {50, 10}}, stroke, 1), "an eraser crossing a stroke hits it");
@@ -114,20 +102,6 @@ void erasing() {
     check(!geometry::hits({{0, 20}, {100, 20}}, stroke, 10), "a parallel eraser beyond the radius misses");
     check(geometry::hits({{100, 3}}, {{100, 0}}, 3), "a one-point stroke is hit at the radius");
     check(!geometry::hits({}, stroke, 10), "an empty eraser hits nothing");
-}
-
-void paths() {
-    const geometry::Stroke stroke{"s",
-                                  {{{1, 1}, 0.5}, {{2, 2}, 0.4}, {{3, 3}, 0.3}, {{4, 4}, 0.2}},
-                                  {geometry::Anchor{"a", {1, 1}}, geometry::Anchor{"gone", {0, 0}}, std::nullopt}};
-    const auto drawn = geometry::strokePaths(stroke, {{"a", QRectF(10, 20, 50, 50)}});
-    check(drawn.size() == 2 && drawn[0].size() == 1 && drawn[1].size() == 2,
-          "a point whose block is not laid out splits the path");
-    check(drawn.value(0).value(0).at == QPointF(11, 21) && drawn.value(0).value(0).pressure == 0.5,
-          "an anchored point moves with its block and keeps its pressure");
-    check(drawn.value(1).value(0).at == QPointF(3, 3) && drawn.value(1).value(1).at == QPointF(4, 4),
-          "unanchored points draw where they were captured");
-    check(geometry::strokePaths({"e", {}, {}}, {}).isEmpty(), "an empty stroke draws nothing");
 }
 
 void followingText() {
@@ -182,9 +156,18 @@ void marginRuns() {
     check(rewrapped.size() == 1 && positions(rewrapped.value(0)) == shifted(loop, {0, 100}),
           "a margin loop keeps its exact shape after its lines re-wrap");
     const Lines lines = {{0, 20, {0, 0}}, {20, 40, {0, 20}}, {40, 60, {0, 40}}};
-    const auto mixed =
-        capture({{52, 10}, {62, 10}, {-10, 10}, {-10, 30}, {-10, 50}, {52, 50}, {62, 50}, {-10, 50}}, lines);
-    check(kinds(mixed) == "T T M0 M0 M0 T T M40", "text, margin, text samples make two text runs and one margin run");
+    const auto mixed = capture({{-10, 10}, {-10, 30}, {52, 30}, {62, 30}, {-10, 50}}, lines);
+    check(kinds(mixed) == "M0 M0 T T T", "margin before text is a run; margin after text keeps its text anchor");
+}
+
+void tailAfterText() {
+    const QList<QPointF> overshoot = {{152, 10}, {162, 10}, {172, 10}, {182, 10},
+                                      {192, 10}, {206, 10}, {218, 10}, {230, 10}};
+    const auto samples = capture(overshoot, oneLine);
+    check(kinds(samples) == "T T T T T T T T", "a strike past a line's end anchors its tail to the last word");
+    const auto rewrapped = geometry::placeStroke(samples, placeIn({{0, 15, {0, 0}}, {15, 20, {0, 20}}}), 1);
+    check(rewrapped.size() == 1 && positions(rewrapped.value(0)) == shifted(overshoot, {-150, 20}),
+          "the tail follows the last word when it wraps to the next line");
 }
 
 void marginLineGone() {
@@ -221,14 +204,13 @@ void unanchored() {
 
 int main() {
     polygon();
-    anchors();
     erasing();
-    paths();
     followingText();
     lineEnd();
     crossingLines();
     unplaced();
     marginRuns();
+    tailAfterText();
     marginLineGone();
     layoutChangeWhileDrawing();
     unanchored();
