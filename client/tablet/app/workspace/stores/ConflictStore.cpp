@@ -62,7 +62,7 @@ void ConflictStore::settle(const QString &id, const QString &path, const HttpRes
     QString error = response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error;
     if (response.ok() && api::parse<api::ApplicationReceipt>(response.body, &error)) {
         m_decisions.remove(id);
-        m_client.invalidate({"source", path});
+        m_client.invalidate({"changes", path});
         m_client.invalidate({"conflict", id});
         emit resolved(id);
         return;

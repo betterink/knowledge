@@ -11,6 +11,7 @@ import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.page.FrontmatterParser
+import ink.knowledge.util.vault.decodeNoteOrNull
 
 internal fun validateConversion(
     request: ConversionRequest,
@@ -33,7 +34,7 @@ internal fun validateConversion(
         val captured =
             sources.getOrPut(path) {
                 val bytes = read(path)
-                CapturedSource(sha256(bytes), bytes.decodeToString())
+                CapturedSource(sha256(bytes), bytes.decodeNote(path))
             }
         if (!captured.hash.equals(expectedHash, ignoreCase = true)) {
             throw ConflictException("Source changed since capture: $path")
@@ -63,6 +64,8 @@ internal fun validateConversion(
     }
     return sources.mapValues { (_, source) -> source.markdown }
 }
+
+internal fun ByteArray.decodeNote(path: String): String = requireNotNull(decodeNoteOrNull()) { "Note is not valid UTF-8: $path" }
 
 private data class CapturedSource(
     val hash: String,

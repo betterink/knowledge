@@ -1,0 +1,60 @@
+package ink.knowledge.util.conversion.application
+
+import ink.knowledge.models.conversion.Splice
+import ink.knowledge.util.conversion.markdown.applySplices
+
+/** Where selected edits land on the live note. */
+internal data class ApplicationPlan(
+    val source: String,
+    val applied: List<Leaf>,
+    /** Edits the live note already contains. */
+    val satisfied: List<Leaf>,
+    val held: List<HeldEdits>,
+)
+
+/** Edits that wait together for review. */
+internal data class HeldEdits(
+    val leaves: List<Leaf>,
+    val conflicts: List<SourceConflict>,
+)
+
+/** Merges [selected] into [current]; [published] edits explain how [captured] became the expected note. */
+internal fun planApplication(
+    captured: String,
+    published: List<Leaf>,
+    selected: List<Leaf>,
+    current: ByteArray,
+): ApplicationPlan =
+    selected.coupled().fold(
+        ApplicationPlan(current.decodeToString(throwOnInvalidSequence = true), emptyList(), emptyList(), emptyList()),
+    ) { plan, leaves ->
+        val expected = (published + plan.applied + plan.satisfied).filterNot { it.overlaps(leaves) }
+        val merge =
+            mergeSources(
+                captured.with(expected).encodeToByteArray(),
+                captured.with(expected + leaves).encodeToByteArray(),
+                plan.source.encodeToByteArray(),
+            )
+        when (merge) {
+            is ConflictedSource -> plan.copy(held = plan.held + HeldEdits(leaves, merge.conflicts))
+            is MergedSource if merge.source == plan.source -> plan.copy(satisfied = plan.satisfied + leaves)
+            is MergedSource -> plan.copy(source = merge.source, applied = plan.applied + leaves)
+        }
+    }
+
+/** Groups edits that share strokes or touch in the source. */
+private fun List<Leaf>.coupled(): List<List<Leaf>> =
+    fold(emptyList()) { groups, leaf ->
+        val (joined, apart) = groups.partition { group -> group.any(leaf::dependsOn) }
+        apart + listOf(joined.flatten() + leaf)
+    }
+
+private fun Leaf.dependsOn(other: Leaf): Boolean =
+    proposal.strokeIds.any(other.proposal.strokeIds::contains) ||
+        proposal.splices.any { a -> other.proposal.splices.any { b -> a.start <= b.end && b.start <= a.end } }
+
+private fun Leaf.overlaps(others: List<Leaf>): Boolean =
+    others.any { other -> proposal.splices.any { a -> other.proposal.splices.any { b -> a.start < b.end && b.start < a.end } } }
+
+private fun String.with(leaves: List<Leaf>): String =
+    applySplices(this, leaves.flatMap { it.proposal.splices }.sortedWith(compareBy(Splice::start, Splice::end)))

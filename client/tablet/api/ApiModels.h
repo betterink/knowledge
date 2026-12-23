@@ -47,7 +47,7 @@ struct Superseded;
 struct Unresolved;
 struct ApplicationReceipt;
 struct ProposalApplication;
-struct SourceResponse;
+struct NoteChanges;
 struct SourceTransformation;
 struct OffsetSplice;
 struct MergeConflict;
@@ -76,7 +76,6 @@ struct Stroke;
 struct PenSample;
 struct CaptureFrame;
 struct PngImage;
-struct SourceRequest;
 struct ConflictResolution;
 struct CreatePairingRequest;
 struct PairingDevice;
@@ -108,6 +107,7 @@ struct PairResponse {
 };
 
 struct Version {
+    QString id{};
     QString hash{};
     qint64 size{};
     qint64 modified{};
@@ -294,8 +294,7 @@ struct ProposalApplication {
     std::optional<QString> conflictId{};
 };
 
-struct SourceResponse {
-    QString source{};
+struct NoteChanges {
     QString sourceHash{};
     std::vector<SourceTransformation> transformations{};
     std::vector<QString> unavailableHashes{};
@@ -473,11 +472,6 @@ struct PenSample {
     double pressure{};
 };
 
-struct SourceRequest {
-    QString notePath{};
-    std::vector<QString> fromSourceHashes{};
-};
-
 struct ConflictResolution {
     QString requestId{};
     QString reviewedHash{};
@@ -501,7 +495,6 @@ struct RedeemPairingCode {
 };
 
 QByteArray encode(const ConversionRequest &request);
-QByteArray encode(const SourceRequest &request);
 QByteArray encode(const ConflictResolution &request);
 QByteArray encode(const CreatePairingRequest &request);
 QByteArray encode(const RedeemPairingCode &request);
@@ -512,14 +505,13 @@ extern template std::optional<PairResponse> parse<PairResponse>(const QByteArray
 extern template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 extern template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
-extern template std::optional<SourceResponse> parse<SourceResponse>(const QByteArray &, QString *);
+extern template std::optional<NoteChanges> parse<NoteChanges>(const QByteArray &, QString *);
 extern template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
-extern template std::optional<SourceRequest> parse<SourceRequest>(const QByteArray &, QString *);
 extern template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 extern template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 extern template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
