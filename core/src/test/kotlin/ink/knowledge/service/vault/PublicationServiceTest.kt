@@ -43,13 +43,13 @@ class PublicationServiceTest {
 
     @Test
     fun slotsStayPrivateAndOutsideTheVaultIndex() {
-        val before = files.index().folders
+        val before = files.scan().folders
         val permissions = PosixFilePermissions.fromString("rw-r-----")
         Files.setPosixFilePermissions(note, permissions)
         service.publish(path, id, old, candidate)
         assertEquals(permissions, Files.getPosixFilePermissions(note))
         assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(files.root.resolve(STAGE))))
-        assertEquals(before, files.index().folders)
+        assertEquals(before, files.scan().folders)
         assertFailsWith<IllegalArgumentException> { files.read("$STAGE/$id") }
     }
 

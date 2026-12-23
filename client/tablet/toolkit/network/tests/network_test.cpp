@@ -33,7 +33,7 @@ struct TlsServer {
             QTcpSocket *socket = server.nextPendingConnection();
             QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 received += socket->readAll();
-                if (!received.endsWith("\r\n\r\n")) return;
+                if (received.startsWith("POST ") ? !received.endsWith("{}") : !received.endsWith("\r\n\r\n")) return;
                 socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
                 socket->disconnectFromHost();
             });
@@ -80,6 +80,17 @@ HttpResponse fetch(HttpClient &client, const QString &path) {
     QEventLoop loop;
     HttpResponse result;
     client.get(path, &loop, [&](const HttpResponse &response) {
+        result = response;
+        loop.quit();
+    });
+    loop.exec();
+    return result;
+}
+
+HttpResponse post(HttpClient &client) {
+    QEventLoop loop;
+    HttpResponse result;
+    client.postJson("source", "{}", &loop, [&](const HttpResponse &response) {
         result = response;
         loop.quit();
     });
@@ -183,7 +194,13 @@ void pinning() {
               && genuine.received.contains("\r\nAuthorization: Bearer device-token\r\n"),
           QString("the pinned server receives the token: %1 %2 %3")
               .arg(QString::number(pinned.status), pinned.error, QString::fromUtf8(genuine.received)));
+    genuine.received.clear();
+    check(post(paired).ok() && genuine.received.startsWith("POST /api/source ")
+              && genuine.received.contains("Authorization: Bearer device-token")
+              && genuine.received.contains("Content-Type: application/json") && genuine.received.endsWith("{}"),
+          "JSON posts carry the paired token and body");
     HttpClient spoofed(impostor.url(), 1000, genuineId, "device-token");
+    check(post(spoofed).identityMismatch && impostor.received.isEmpty(), "posts require the paired server");
     const HttpResponse rejected = fetch(spoofed, "ok");
     check(!rejected.ok() && rejected.identityMismatch && rejected.status == 0 && !rejected.error.isEmpty(),
           "a CA-trusted impostor is rejected as a mismatch");
