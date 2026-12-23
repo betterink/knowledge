@@ -6,6 +6,8 @@ import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.device.DeviceRepository
+import ink.knowledge.repository.vault.FileIdentityRepository
+import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
@@ -16,6 +18,7 @@ import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
@@ -52,6 +55,9 @@ fun Application.configureDependencies(
         provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)
         provide(::PublicationService)
+        provide(::NoteSourceRepository)
+        provide(::NoteService)
+        provide(::FileIdentityRepository)
         provide(::ConversionRepository)
         provide(::ApplicationService)
         provide(::ConversionService)
@@ -75,7 +81,7 @@ fun Application.configureDependencies(
 
         provide<VaultStateService> {
             val started = TimeSource.Monotonic.markNow()
-            VaultStateService(resolve(), resolve()).also {
+            VaultStateService(resolve(), resolve(), resolve()).also {
                 val index = it.snapshot.value.index
                 log.info(
                     "Indexed vault: ${index.files.size} files, ${index.folders.size} folders in ${started.elapsedNow().inWholeMilliseconds} ms",

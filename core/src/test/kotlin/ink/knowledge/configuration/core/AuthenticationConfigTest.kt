@@ -13,6 +13,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.plugin
 import io.ktor.server.routing.HttpMethodRouteSelector
+import io.ktor.server.routing.LocalPortRouteSelector
 import io.ktor.server.routing.PathSegmentConstantRouteSelector
 import io.ktor.server.routing.PathSegmentOptionalParameterRouteSelector
 import io.ktor.server.routing.PathSegmentParameterRouteSelector
@@ -31,6 +32,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private val publicEndpoints = setOf(HttpMethod.Get to "/health", HttpMethod.Post to "/pair", HttpMethod.Post to "/pair/request")
+
+private fun RoutingNode.isAdmin() = generateSequence(this) { it.parent }.any { it.selector is LocalPortRouteSelector }
 
 /** Method and concrete path for a route, with every parameter set to `x`. */
 private fun RoutingNode.endpoint(): Pair<HttpMethod, String> {
@@ -52,23 +55,25 @@ private fun RoutingNode.endpoint(): Pair<HttpMethod, String> {
 
 class AuthenticationConfigTest {
     @Test
-    fun everyRouteExceptHealthAndPairingRejectsRequestsWithoutToken() =
+    fun publicPortRejectsAnonymousRequestsAndHidesAdminRoutes() =
         AppFactory.testApp {
             startApplication()
-            val protected =
+            val (admin, protected) =
                 application
                     .plugin(RoutingRoot)
                     .getAllRoutes()
-                    .map { it.endpoint() }
-                    .toSet() - publicEndpoints
+                    .partition { it.isAdmin() }
+                    .let { (admin, rest) -> admin.map { it.endpoint() }.toSet() to rest.map { it.endpoint() }.toSet() - publicEndpoints }
             val anonymous = createClient {}
             assertEquals(HttpStatusCode.OK, anonymous.get("/health").status)
             assertTrue(protected.isNotEmpty())
+            assertTrue(admin.isNotEmpty())
             val statuses =
-                protected.associateWith { (method, path) ->
+                (protected + admin).associateWith { (method, path) ->
                     anonymous.prepareRequest(path) { this.method = method }.execute { it.status }
                 }
-            assertEquals(emptyMap(), statuses.filterValues { it != HttpStatusCode.Unauthorized })
+            val expected = (protected.associateWith { HttpStatusCode.Unauthorized } + admin.associateWith { HttpStatusCode.NotFound })
+            assertEquals(expected, statuses)
         }
 
     @Test

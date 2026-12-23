@@ -12,7 +12,6 @@ import ink.knowledge.models.workspace.node.Page
 import ink.knowledge.models.workspace.node.Plain
 import ink.knowledge.models.workspace.node.Unreadable
 import ink.knowledge.models.workspace.node.Video
-import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
 import java.nio.file.Files
@@ -25,10 +24,10 @@ import kotlin.test.assertNull
 class WorkspaceServiceTest {
     private val workspace = load(VaultFactory.create())
 
-    private fun load(root: Path): Workspace {
-        val fileService = FileService(VaultFactory.properties(root))
-        return WorkspaceService(fileService).load(fileService.index())
-    }
+    private fun load(root: Path): Workspace =
+        VaultFactory
+            .state(root)
+            .snapshot.value.workspace
 
     private fun node(path: String): Node = flatten(workspace.root).single { it.path == path }
 
