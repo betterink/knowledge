@@ -5,7 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -57,7 +59,8 @@ class VaultWatcherService(
                     } catch (_: NotFoundException) {
                         signals.trySend(Unit)
                         return@consumeEach
-                    } catch (e: IOException) {
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
                         log.warn("Vault reconcile failed, retrying on the next change or rescan", e)
                         return@consumeEach
                     }

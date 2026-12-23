@@ -10,6 +10,7 @@ import ink.knowledge.models.conversion.StoredApplication
 import ink.knowledge.models.conversion.StoredGroup
 import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.StoredTarget
+import ink.knowledge.repository.vault.NoteSources
 import ink.knowledge.util.conversion.application.applicationIds
 import org.jetbrains.exposed.v1.core.Expression
 import org.jetbrains.exposed.v1.core.JoinType
@@ -93,7 +94,7 @@ class ConversionRepository(
             outcomes: List<GroupOutcome>,
             source: String,
         ): StoredJob {
-            retainSource(request.notePath, request.baseSourceHash, source)
+            NoteSources.retain(request.notePath, request.baseSourceHash, source)
             ConversionJobs.insert {
                 it[ConversionJobs.jobId] = jobId
                 it[requestId] = request.requestId

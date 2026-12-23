@@ -7,12 +7,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
-class ThreeWayMergeTest {
+class SourceMergeTest {
     private fun merge(
         base: String,
         proposed: String,
         current: String,
-    ) = mergeMarkdown(base.encodeToByteArray(), proposed.encodeToByteArray(), current.encodeToByteArray())
+    ) = mergeSources(base.encodeToByteArray(), proposed.encodeToByteArray(), current.encodeToByteArray())
 
     @Test
     fun combinesAdjacentIndependentReplacements() {
@@ -32,8 +32,8 @@ class ThreeWayMergeTest {
 
     @Test
     fun preservesUnchangedAndIdenticalVersions() {
-        assertEquals(MergedSource("desktop"), merge("a", "a", "desktop"))
-        assertEquals(MergedSource("tablet"), merge("a", "tablet", "a"))
+        assertEquals(MergedSource("current"), merge("a", "a", "current"))
+        assertEquals(MergedSource("proposed"), merge("a", "proposed", "a"))
         assertEquals(MergedSource("a\nb"), merge("a", "a\nb", "a\nb"))
     }
 
@@ -65,7 +65,7 @@ class ThreeWayMergeTest {
 
     @Test
     fun rejectsMalformedUtf8BeforeChoosingAVersion() {
-        assertFailsWith<CharacterCodingException> { mergeMarkdown(byteArrayOf(), byteArrayOf(), byteArrayOf(-1)) }
+        assertFailsWith<CharacterCodingException> { mergeSources(byteArrayOf(), byteArrayOf(), byteArrayOf(-1)) }
     }
 
     @Test

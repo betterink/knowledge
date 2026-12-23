@@ -7,10 +7,11 @@ import ink.knowledge.repository.conversion.Conflicts
 import ink.knowledge.repository.conversion.ConversionGroups
 import ink.knowledge.repository.conversion.ConversionJobs
 import ink.knowledge.repository.conversion.EditReceipts
-import ink.knowledge.repository.conversion.NoteSources
 import ink.knowledge.repository.conversion.PublicationEdits
 import ink.knowledge.repository.conversion.Publications
 import ink.knowledge.repository.device.Devices
+import ink.knowledge.repository.vault.FileIdentities
+import ink.knowledge.repository.vault.NoteSources
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
@@ -25,6 +26,7 @@ private val tables =
         ConversionGroups,
         ApplicationTargets,
         Applications,
+        FileIdentities,
         NoteSources,
         Publications,
         PublicationEdits,

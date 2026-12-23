@@ -30,7 +30,7 @@ internal fun planApplication(
     ) { plan, leaves ->
         val expected = (published + plan.applied + plan.satisfied).filterNot { it.overlaps(leaves) }
         val merge =
-            mergeMarkdown(
+            mergeSources(
                 captured.with(expected).encodeToByteArray(),
                 captured.with(expected + leaves).encodeToByteArray(),
                 plan.source.encodeToByteArray(),
