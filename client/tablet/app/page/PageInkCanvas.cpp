@@ -167,6 +167,28 @@ QList<TargetBlock> targetBlocks(const Page &page, const QQuickItem *content) {
     return blocks;
 }
 
+// Each laid-out block's wire kind by id; unknown kinds draw as unsupported.
+QHash<QString, api::BlockKind> blockKinds(const Page &page) {
+    static const QHash<QString, api::BlockKind> names{{"heading", api::BlockKind::HEADING},
+                                                      {"paragraph", api::BlockKind::PARAGRAPH},
+                                                      {"listItem", api::BlockKind::LIST_ITEM},
+                                                      {"task", api::BlockKind::TASK},
+                                                      {"quote", api::BlockKind::QUOTE},
+                                                      {"callout", api::BlockKind::CALLOUT},
+                                                      {"codeBlock", api::BlockKind::CODE_BLOCK},
+                                                      {"table", api::BlockKind::TABLE},
+                                                      {"thematicBreak", api::BlockKind::THEMATIC_BREAK},
+                                                      {"embed", api::BlockKind::EMBED}};
+    QHash<QString, api::BlockKind> kinds;
+    for (const Slot &slot : page)
+        for (const QQuickItem *loader : slot.loaders) {
+            const QVariantMap block = loader->property("block").toMap();
+            kinds.insert(block.value("id").toString(),
+                         names.value(block.value("kind").toString(), api::BlockKind::UNSUPPORTED));
+        }
+    return kinds;
+}
+
 // The wire's kind and its name.
 std::pair<api::TargetKind, QString> onWire(TargetKind kind) {
     switch (kind) {
@@ -326,6 +348,7 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
         for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
             paths.append(positions(path));
     }
+    const QHash<QString, api::BlockKind> kinds = blockKinds(page);
     std::vector<api::TargetCandidate> candidates;
     // The wire has no field for safe.
     for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), m_source, m_unit)) {
@@ -335,7 +358,8 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
         for (const QRectF &rect : target.bounds)
             bounds.push_back({rect.x(), rect.y(), rect.width(), rect.height()});
         candidates.push_back({QString("%1:%2:%3").arg(name).arg(start).arg(end), target.blockId, kind, int(start),
-                              int(end), m_source.mid(start, end - start), bounds, std::nullopt});
+                              int(end), m_source.mid(start, end - start), bounds, std::nullopt,
+                              kinds.value(target.blockId)});
     }
     return candidates;
 }
