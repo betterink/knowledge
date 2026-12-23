@@ -74,6 +74,7 @@ val publicationHelper =
 
 tasks.test {
     dependsOn(publicationHelper)
+    jvmArgs("-Djava.awt.headless=true")
     inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)
     systemProperty("publicationHelper", exchangeBinary.absolutePath)
