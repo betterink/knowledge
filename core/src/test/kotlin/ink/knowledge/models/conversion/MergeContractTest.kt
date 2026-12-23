@@ -1,18 +1,17 @@
 package ink.knowledge.models.conversion
 
 import ink.knowledge.models.ApiJson
+import ink.knowledge.models.vault.NoteChanges
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class MergeContractTest {
     @Test
-    fun sourceResponseDistinguishesKnownTransitionsFromUnavailableRevisions() {
-        val request = """{"notePath":"Task.md","fromSourceHashes":["a","b"]}"""
-        assertEquals(SourceRequest("Task.md", listOf("a", "b")), ApiJson.decodeFromString<SourceRequest>(request))
+    fun noteChangesDistinguishKnownTransitionsFromUnavailableRevisions() {
         val transformation = SourceTransformation("a", "c", listOf(OffsetSplice(1, 1, 2)), listOf("p"))
-        val response = SourceResponse("a\uD801\uDC00", "c", listOf(transformation), listOf("b"), listOf("conflict"))
-        assertEquals(response, ApiJson.decodeFromString<SourceResponse>(ApiJson.encodeToString(response)))
+        val changes = NoteChanges("c", listOf(transformation), listOf("b"), listOf("conflict"))
+        assertEquals(changes, ApiJson.decodeFromString<NoteChanges>(ApiJson.encodeToString(changes)))
     }
 
     @Test

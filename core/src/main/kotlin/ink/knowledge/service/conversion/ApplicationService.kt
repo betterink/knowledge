@@ -26,7 +26,6 @@ import ink.knowledge.repository.conversion.conflict
 import ink.knowledge.repository.conversion.discardResolution
 import ink.knowledge.repository.conversion.finish
 import ink.knowledge.repository.conversion.markExported
-import ink.knowledge.repository.conversion.observeSource
 import ink.knowledge.repository.conversion.openConflict
 import ink.knowledge.repository.conversion.prepare
 import ink.knowledge.repository.conversion.preparedPublications
@@ -34,10 +33,10 @@ import ink.knowledge.repository.conversion.publication
 import ink.knowledge.repository.conversion.receipts
 import ink.knowledge.repository.conversion.recordReceipts
 import ink.knowledge.repository.conversion.recordResolution
-import ink.knowledge.repository.conversion.recordTransition
 import ink.knowledge.repository.conversion.resolutionByPublication
 import ink.knowledge.repository.conversion.resolutionByRequest
 import ink.knowledge.repository.conversion.unexportedConflicts
+import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.application.ApplicationPlan
@@ -281,8 +280,8 @@ class ApplicationService(
         displaced: String,
     ) = with(publication) {
         val splices = if (displaced == expected) ownSplices(this) else sourceSplices(displaced, candidate)
-        observeSource(notePath, expected)
-        recordTransition(notePath, displaced, candidate, splices, edits.map { it.proposalId })
+        SourceRevisions.observe(notePath, expected)
+        SourceRevisions.record(notePath, displaced, candidate, splices, edits.map { it.proposalId })
     }
 
     private fun ConversionRepository.Tx.ownSplices(publication: StoredPublication): List<Splice>? {

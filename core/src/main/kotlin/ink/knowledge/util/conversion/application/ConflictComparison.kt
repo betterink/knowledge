@@ -24,9 +24,9 @@ internal fun compareVersions(
     proposed: String,
     current: String,
 ): ConflictComparison {
-    val original = Markdown(base.encodeToByteArray())
-    val mine = original.changesTo(Markdown(proposed.encodeToByteArray()))
-    val live = original.changesTo(Markdown(current.encodeToByteArray()))
+    val original = SourceVersion(base.encodeToByteArray())
+    val mine = original.changesTo(SourceVersion(proposed.encodeToByteArray()))
+    val live = original.changesTo(SourceVersion(current.encodeToByteArray()))
     val edits = (mine + live).sortedWith(compareBy(Splice::start, Splice::end))
     val disputed = overlappingEdits(edits, base, mine, live).flatten().toSet()
     val region = mine + disputed
