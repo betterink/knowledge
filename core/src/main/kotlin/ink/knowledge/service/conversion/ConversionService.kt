@@ -1,6 +1,5 @@
 package ink.knowledge.service.conversion
 
-import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ConversionGroupStatus
@@ -11,21 +10,16 @@ import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Queued
-import ink.knowledge.models.conversion.SourceRequest
-import ink.knowledge.models.conversion.SourceResponse
 import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.retainSource
-import ink.knowledge.repository.conversion.retainedSource
+import ink.knowledge.repository.vault.NoteSources
 import ink.knowledge.service.vault.FileService
-import ink.knowledge.util.conversion.decodeNote
 import ink.knowledge.util.conversion.proposal.compile
 import ink.knowledge.util.conversion.recognition.outcomes
 import ink.knowledge.util.conversion.validateConversion
-import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.currentCoroutineContext
@@ -49,22 +43,6 @@ class ConversionService(
 
     /** Hints that a group result was recorded; a missed hint is still readable through [status]. */
     val completions: SharedFlow<GroupCompletion> = completed.asSharedFlow()
-
-    fun source(request: SourceRequest): SourceResponse {
-        val path = request.notePath
-        require(FileFormat.of(path) == FileFormat.MARKDOWN) { "Conversion source must be a Markdown note: $path" }
-        val bytes = files.read(path)
-        val hash = sha256(bytes)
-        val source = bytes.decodeNote(path)
-        repository.transaction { retainSource(path, hash, source) }
-        return SourceResponse(
-            source,
-            hash,
-            transformations = emptyList(),
-            unavailableHashes = request.fromSourceHashes.distinct().filterNot { it == hash },
-            openConflictIds = emptyList(),
-        )
-    }
 
     fun submit(request: ConversionRequest): ConversionJob {
         // Find job if exists and return snapshot
@@ -133,7 +111,7 @@ class ConversionService(
     private fun retained(
         path: String,
         hash: String,
-    ): String? = repository.transaction { retainedSource(path, hash) }
+    ): String? = repository.transaction { NoteSources.find(path, hash) }
 
     private fun ConversionRepository.Tx.existingJob(request: ConversionRequest): ConversionJob? =
         jobByRequestId(request.requestId)?.let {

@@ -1,8 +1,12 @@
 package ink.knowledge.controller.workspace
 
+import ink.knowledge.configuration.core.openDatabase
+import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.hash.sha256
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -78,6 +82,7 @@ class WorkspaceControllerTest {
         val root = VaultFactory.create()
         val files = FileService(VaultFactory.properties(root))
         val state = VaultFactory.state(root)
+        val notes = NoteService(files, NoteSourceRepository(openDatabase(Files.createTempDirectory("database"))))
         val server =
             embeddedServer(
                 Netty,
@@ -88,7 +93,7 @@ class WorkspaceControllerTest {
                         port = 0
                     }
                 },
-            ) { routing { workspaceController(state, files) } }.start()
+            ) { routing { workspaceController(state, files, notes) } }.start()
         try {
             val port =
                 runBlocking {
@@ -107,6 +112,22 @@ class WorkspaceControllerTest {
             assertEquals(listOf("\"$hash\""), response.headers().allValues(HttpHeaders.ETag))
         } finally {
             server.stop(0, 0)
+        }
+    }
+
+    @Test
+    fun onlyServedMarkdownIsRetained() {
+        val root = VaultFactory.create()
+        val directory = Files.createTempDirectory("database")
+        AppFactory.testApp(root, databaseDirectory = directory) {
+            startApplication()
+            Files.writeString(root.resolve("A/Same.md"), "edited")
+            val hash = sha256("edited".encodeToByteArray())
+            assertEquals("\"$hash\"", client.get("/v1/files/A/Same.md").headers[HttpHeaders.ETag])
+            client.get("/v1/files/Notes.base")
+            val sources = NoteSourceRepository(openDatabase(directory))
+            assertEquals("edited", sources.find("A/Same.md", hash))
+            assertEquals(null, sources.find("Notes.base", sha256(Files.readAllBytes(root.resolve("Notes.base")))))
         }
     }
 
