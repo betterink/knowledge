@@ -1,8 +1,8 @@
 #include "InlineDocument.h"
 #include "InlineText.h"
 #include "MarkdownParser.h"
+#include "TestApplication.h"
 #include <QtCore/QDebug>
-#include <QtGui/QGuiApplication>
 
 static const QString mono = "Geist Mono";
 static const QColor highlight("#ebebeb");
@@ -93,7 +93,7 @@ void documents() {
 } // namespace
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     documents();
     // link() reads each href kind and rejects others.
     expectLink("wikilink:12:Page%7CA%20%26%20B", "wikilink", "Page|A & B", 12);

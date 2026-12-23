@@ -3,6 +3,7 @@
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
 #include "PageInkCanvas.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
@@ -19,7 +20,6 @@
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QtMath>
 #include <QtCore/QUuid>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
@@ -539,7 +539,7 @@ void capture(const QDir &dir, QQuickWindow &window, QQuickItem *screen) {
 } // namespace
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     qInstallMessageHandler(collect);
     InkDesign::install(app);
     InkMarkdown::install();
