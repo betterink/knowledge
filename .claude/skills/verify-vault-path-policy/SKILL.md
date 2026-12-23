@@ -36,12 +36,12 @@ Not covered:
 | Excluded set | `core/src/main/resources/application.conf`: `vault.excluded` |
 | The check | `core/src/test/kotlin/ink/knowledge/service/vault/FileServicePathPolicyTest.kt` |
 
-Last confirmed in sync: commit `10009f9` on 2026-12-22. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
+Last confirmed in sync: commit `0803cc3` on 2026-12-23. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
 
 ## Does a change touch this?
 
 ```sh
-git diff 10009f9 --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
+git diff 0803cc3 --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
 ```
 
 Any output means rerun the check.
