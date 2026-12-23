@@ -13,6 +13,7 @@ data class TargetCandidate(
     val markdown: String,
     val bounds: List<ContentRect>,
     val frontmatterTarget: FrontmatterTarget? = null,
+    val blockKind: BlockKind? = null,
 )
 
 @Serializable
@@ -29,4 +30,20 @@ enum class TargetKind {
     GAP,
     TASK_BOX,
     BLOCK,
+}
+
+/** The type of the block a candidate lies in. */
+@Serializable
+enum class BlockKind {
+    HEADING,
+    PARAGRAPH,
+    LIST_ITEM,
+    TASK,
+    QUOTE,
+    CALLOUT,
+    CODE_BLOCK,
+    TABLE,
+    THEMATIC_BREAK,
+    EMBED,
+    UNSUPPORTED,
 }
