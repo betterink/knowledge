@@ -74,6 +74,8 @@ class AuthenticationConfigTest {
                 }
             val expected = (protected.associateWith { HttpStatusCode.Unauthorized } + admin.associateWith { HttpStatusCode.NotFound })
             assertEquals(expected, statuses)
+            val paired = admin.map { (method, path) -> client.prepareRequest(path) { this.method = method }.execute { it.status } }
+            assertEquals(setOf(HttpStatusCode.NotFound), paired.toSet())
         }
 
     @Test
