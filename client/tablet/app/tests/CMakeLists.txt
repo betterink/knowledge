@@ -32,3 +32,7 @@ target_include_directories(ink-geometry-test PRIVATE ../page)
 target_link_libraries(ink-geometry-test PRIVATE rm::ink rm::testing Qt6::Core)
 target_compile_definitions(ink-geometry-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME ink-geometry COMMAND ink-geometry-test)
+
+add_executable(connection-store-test connection_store_test.cpp)
+target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
+add_test(NAME connection-store COMMAND connection-store-test)

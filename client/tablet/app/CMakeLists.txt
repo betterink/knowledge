@@ -14,7 +14,7 @@ qt_add_qml_module(knowledge-app
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         page/PageStrokeSurface.h page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp page/InkGeometry.h
-        page/PageInkCanvas.cpp page/PageInkCanvas.h
+        page/PageInkCanvas.cpp page/PageInkCanvas.h connection/ConnectionStore.cpp connection/ConnectionStore.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
@@ -24,7 +24,7 @@ qt_add_qml_module(knowledge-app
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
-target_include_directories(knowledge-app PUBLIC workspace/stores workarea page ui)
+target_include_directories(knowledge-app PUBLIC workspace/stores workarea page ui connection)
 target_link_libraries(knowledge-app PUBLIC rm::toolkit rm::api)
 add_dependencies(knowledge-app_qmltyperegistration rm-interaction)
 add_executable(knowledge main.cpp)
