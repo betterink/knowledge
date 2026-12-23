@@ -10,12 +10,17 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 
 // Fetches and parses the keys under one prefix.
 struct QueryDefinition {
     std::function<QString(const QStringList &key)> url;
     // Body to data; setting error fails the fetch.
     std::function<QVariant(const QByteArray &body, QString *error)> parse;
+    // Sends a read-only POST built from the data held; its superseded answers are discarded.
+    std::function<QByteArray(const QStringList &key, const QVariant &held)> postBody;
+    // The version setVersion compares, when data carries its own.
+    std::function<QString(const QVariant &data)> version;
 };
 
 struct QueryEntry;
@@ -85,13 +90,14 @@ public:
     void define(const QString &prefix, QueryDefinition definition);
     // Marks keys under prefix stale; observed ones refetch.
     void invalidate(const QStringList &prefix);
-    // Marks key stale unless it holds this version: the answer's ETag, else its body's SHA-256.
+    // Marks key stale unless it holds or is receiving this version: the definition's, else the answer's ETag,
+    // else its body's SHA-256.
     void setVersion(const QStringList &key, const QString &hash);
 private:
     friend class Query;
     QueryEntry *observe(Query *query, const QStringList &key);
     void unobserve(Query *query, QueryEntry *entry);
-    void markStale(QueryEntry *entry);
+    void markStale(QueryEntry *entry, const std::optional<QString> &version = {});
     void load(QueryEntry *entry);
     void fetch(QueryEntry *entry);
     void request(QueryEntry *entry);
