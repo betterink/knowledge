@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
-class PublicationsTest {
+class PublicationRepositoryTest {
     private val directory = Files.createTempDirectory("publications")
     private val ship = SelectedEdit("edit", "ship")
     private val attempt = StoredPublication("attempt", "job", "Tasks.md", "before", "after", listOf(ship))
