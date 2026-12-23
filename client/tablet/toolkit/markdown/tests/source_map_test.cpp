@@ -2,13 +2,13 @@
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
 #include "MarkdownParser.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtGui/QGlyphRun>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QRawFont>
 #include <QtGui/QTextDocumentFragment>
 #include <QtQml/QQmlComponent>
@@ -416,7 +416,7 @@ QList<std::pair<QString, QString>> vaultPages(const QDir &vault) {
 } // namespace
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     InkDesign::install(app);
     InkMarkdown::install();
     QList<std::pair<QString, QString>> pages;
