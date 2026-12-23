@@ -95,7 +95,7 @@ bool read(Reader &, const QJsonValue &, Unresolved &);
 bool read(Reader &, const QJsonValue &, ApplicationReceipt &);
 bool read(Reader &, const QJsonValue &, ProposalApplication &);
 bool read(Reader &, const QJsonValue &, ProposalState &);
-bool read(Reader &, const QJsonValue &, SourceResponse &);
+bool read(Reader &, const QJsonValue &, NoteChanges &);
 bool read(Reader &, const QJsonValue &, SourceTransformation &);
 bool read(Reader &, const QJsonValue &, OffsetSplice &);
 bool read(Reader &, const QJsonValue &, MergeConflict &);
@@ -128,7 +128,6 @@ bool read(Reader &, const QJsonValue &, Stroke &);
 bool read(Reader &, const QJsonValue &, PenSample &);
 bool read(Reader &, const QJsonValue &, CaptureFrame &);
 bool read(Reader &, const QJsonValue &, PngImage &);
-bool read(Reader &, const QJsonValue &, SourceRequest &);
 bool read(Reader &, const QJsonValue &, ConflictResolution &);
 bool read(Reader &, const QJsonValue &, ResolutionChoice &);
 bool read(Reader &, const QJsonValue &, CreatePairingRequest &);
@@ -560,11 +559,10 @@ bool read(Reader &r, const QJsonValue &json, ProposalState &out) {
     return lookup(r, json, values, out);
 }
 
-bool read(Reader &r, const QJsonValue &json, SourceResponse &out) {
+bool read(Reader &r, const QJsonValue &json, NoteChanges &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
-    return field(r, object, "source", out.source)
-        && field(r, object, "sourceHash", out.sourceHash)
+    return field(r, object, "sourceHash", out.sourceHash)
         && field(r, object, "transformations", out.transformations)
         && field(r, object, "unavailableHashes", out.unavailableHashes)
         && field(r, object, "openConflictIds", out.openConflictIds);
@@ -855,13 +853,6 @@ bool read(Reader &r, const QJsonValue &json, PngImage &out) {
     return field(r, object, "pngBase64", out.pngBase64);
 }
 
-bool read(Reader &r, const QJsonValue &json, SourceRequest &out) {
-    if (!json.isObject()) return r.fail("expected object");
-    const QJsonObject object = json.toObject();
-    return field(r, object, "notePath", out.notePath)
-        && field(r, object, "fromSourceHashes", out.fromSourceHashes);
-}
-
 bool read(Reader &r, const QJsonValue &json, ConflictResolution &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
@@ -916,7 +907,6 @@ QJsonValue write(const Stroke &);
 QJsonValue write(const PenSample &);
 QJsonValue write(const CaptureFrame &);
 QJsonValue write(const PngImage &);
-QJsonValue write(const SourceRequest &);
 QJsonValue write(const ConflictResolution &);
 QJsonValue write(const ResolutionChoice &);
 QJsonValue write(const CreatePairingRequest &);
@@ -1047,12 +1037,6 @@ QJsonValue write(const PngImage &value) {
         {"pngBase64", value.pngBase64},
     };
 }
-QJsonValue write(const SourceRequest &value) {
-    return QJsonObject{
-        {"notePath", value.notePath},
-        {"fromSourceHashes", write(value.fromSourceHashes)},
-    };
-}
 QJsonValue write(const ConflictResolution &value) {
     return QJsonObject{
         {"requestId", value.requestId},
@@ -1091,9 +1075,6 @@ QJsonValue write(const RedeemPairingCode &value) {
 QByteArray encode(const ConversionRequest &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
-QByteArray encode(const SourceRequest &request) {
-    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
-}
 QByteArray encode(const ConflictResolution &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
@@ -1120,14 +1101,13 @@ template std::optional<PairResponse> parse<PairResponse>(const QByteArray &, QSt
 template std::optional<Workspace> parse<Workspace>(const QByteArray &, QString *);
 template std::optional<ConversionJob> parse<ConversionJob>(const QByteArray &, QString *);
 template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
-template std::optional<SourceResponse> parse<SourceResponse>(const QByteArray &, QString *);
+template std::optional<NoteChanges> parse<NoteChanges>(const QByteArray &, QString *);
 template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
-template std::optional<SourceRequest> parse<SourceRequest>(const QByteArray &, QString *);
 template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);

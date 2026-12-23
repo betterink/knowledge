@@ -59,16 +59,12 @@ int checkMergeContracts() {
         R"({"applicationId":"r","proposals":[{"proposalId":"p","state":"pending","retiredStrokeIds":[]}]})");
     if (!legacy || legacy->resultingSourceHash || legacy->proposals.size() != 1 || legacy->proposals[0].conflictId)
         return 12;
-    const auto source = parse<SourceResponse>(
-        R"({"source":"ab","sourceHash":"b","transformations":[{"fromSourceHash":"a","toSourceHash":"b",)"
+    const auto changes = parse<NoteChanges>(
+        R"({"sourceHash":"b","transformations":[{"fromSourceHash":"a","toSourceHash":"b",)"
         R"("splices":[{"start":1,"end":1,"length":1}],"appliedProposalIds":["p"]}],"unavailableHashes":[],"openConflictIds":["c"]})");
-    if (!source || source->transformations.size() != 1 || source->transformations[0].splices.size() != 1
-        || source->transformations[0].splices[0].length != 1)
+    if (!changes || changes->transformations.size() != 1 || changes->transformations[0].splices.size() != 1
+        || changes->transformations[0].splices[0].length != 1)
         return 13;
-    const auto requestJson = encode(SourceRequest{"Task.md", {"a", "b"}});
-    if (QJsonDocument::fromJson(requestJson)
-        != QJsonDocument::fromJson(R"({"notePath":"Task.md","fromSourceHashes":["a","b"]})"))
-        return 14;
     const auto resolution = encode(ConflictResolution{"r", "b", ResolutionChoice::edit, QString("combined")});
     if (QJsonDocument::fromJson(resolution)
         != QJsonDocument::fromJson(
