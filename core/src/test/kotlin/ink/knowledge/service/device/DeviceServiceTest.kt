@@ -76,7 +76,7 @@ class DeviceServiceTest {
         runBlocking {
             val revoked = service.register("Paper Pro", "reMarkable Paper Pro")
             service.register("Spare", "reMarkable Paper Pro")
-            service.revoke(revoked.deviceId)
+            service.revoke(setOf(revoked.deviceId))
             withTimeout(20.seconds) { service.awaitRevocation(revoked.deviceId) }
             assertEquals(listOf("Spare"), service.list().map { it.name })
         }

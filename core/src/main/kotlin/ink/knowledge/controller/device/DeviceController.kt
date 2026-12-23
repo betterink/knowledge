@@ -17,16 +17,22 @@ fun Route.deviceController(
     devices: DeviceService,
 ) {
     authenticate {
-        delete("/v1/devices/self") {
-            devices.revoke(call.principal<DevicePrincipal>()!!.deviceId)
+        delete("/v1/device") {
+            devices.revoke(setOf(call.principal<DevicePrincipal>()!!.deviceId))
             call.respond(HttpStatusCode.NoContent)
         }
     }
     localPort(adminPort) {
         route("/admin/devices") {
             get { call.respond(devices.list()) }
-            delete("/{device_id}") {
-                devices.revoke(call.parameters["device_id"]!!)
+            delete {
+                val deviceIds =
+                    call.request.queryParameters
+                        .getAll("device_id")
+                        .orEmpty()
+                        .toSet()
+                require(deviceIds.isNotEmpty()) { "device_id is required" }
+                devices.revoke(deviceIds)
                 call.respond(HttpStatusCode.NoContent)
             }
         }

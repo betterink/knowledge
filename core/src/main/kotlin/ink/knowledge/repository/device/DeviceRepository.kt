@@ -5,6 +5,7 @@ import ink.knowledge.repository.ioTransaction
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -62,7 +63,11 @@ class DeviceRepository(
     suspend fun exists(deviceId: String): Boolean =
         database.ioTransaction { !Devices.select(Devices.deviceId).where { Devices.deviceId eq deviceId }.empty() }
 
-    suspend fun delete(deviceId: String): Boolean = database.ioTransaction { Devices.deleteWhere { Devices.deviceId eq deviceId } > 0 }
+    /** Deletes every device in [deviceIds], or none when one is unknown. */
+    suspend fun delete(deviceIds: Set<String>): Boolean =
+        database.ioTransaction {
+            (Devices.deleteWhere { Devices.deviceId inList deviceIds } == deviceIds.size).also { if (!it) rollback() }
+        }
 }
 
 internal object Devices : Table("devices") {

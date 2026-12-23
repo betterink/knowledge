@@ -44,12 +44,12 @@ class DeviceService(
 
     suspend fun list(): List<PairedDevice> = repository.list()
 
-    /** Deletes the device and ends its [awaitRevocation] calls. */
-    suspend fun revoke(deviceId: String) =
+    /** Deletes the devices and ends their [awaitRevocation] calls. */
+    suspend fun revoke(deviceIds: Set<String>) =
         // A cancelled request must still announce a committed delete
         withContext(NonCancellable) {
-            if (!repository.delete(deviceId)) throw NotFoundException("Unknown device")
-            revocations.emit(deviceId)
+            if (!repository.delete(deviceIds)) throw NotFoundException("Unknown device")
+            deviceIds.forEach { revocations.emit(it) }
         }
 
     /** Suspends until [deviceId] is revoked; returns if already revoked. */

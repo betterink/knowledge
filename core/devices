@@ -4,18 +4,26 @@ set -eu
 url="http://127.0.0.1:$ADMIN_PORT/admin/devices"
 
 usage() {
-    echo 'usage: devices list | devices revoke <device_id>' >&2
+    echo 'usage: devices list | devices revoke <device_id>...' >&2
     exit 2
 }
 
-case "$#:${1-}" in
-1:list)
+[ "$#" -gt 0 ] || usage
+command="$1"
+shift
+
+case "$command:$#" in
+list:0)
     curl -q -fsS --noproxy '*' "$url"
     printf '\n'
     ;;
-2:revoke)
-    [ -n "$2" ] || usage
-    curl -q -gfsS --noproxy '*' -X DELETE "$url/$2"
+revoke:0) usage ;;
+revoke:*)
+    for id; do
+        set -- "$@" --data-urlencode "device_id=$id"
+        shift
+    done
+    curl -q -fsS --noproxy '*' -G -X DELETE "$@" "$url"
     ;;
 *) usage ;;
 esac

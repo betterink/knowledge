@@ -103,7 +103,7 @@ class EventsControllerTest {
                 lostClient.sse("/v1/events") {
                     val ended = incoming.filter { it.event != null }.produceIn(this)
                     assertEquals("ready", withTimeout(20.seconds) { ended.receive() }.event)
-                    assertEquals(HttpStatusCode.NoContent, admin.delete("/admin/devices/${lost.deviceId}").status)
+                    assertEquals(HttpStatusCode.NoContent, admin.delete("/admin/devices?device_id=${lost.deviceId}").status)
                     assertTrue(withTimeout(20.seconds) { ended.receiveCatching() }.isClosed)
                 }
                 val reconnect = withTimeout(20.seconds) { lostClient.get("/v1/events") }
