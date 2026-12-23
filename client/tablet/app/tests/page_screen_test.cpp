@@ -1895,6 +1895,53 @@ int main(int argc, char **argv) {
     }
     {
         const int before = failures;
+        using Kind = api::BlockKind;
+        const std::pair<Kind, QString> expected[]{{Kind::HEADING, "## Plan"},
+                                                  {Kind::PARAGRAPH, "Plain words"},
+                                                  {Kind::LIST_ITEM, "- Item"},
+                                                  {Kind::TASK, "- [ ] Tick"},
+                                                  {Kind::QUOTE, "> Quoted"},
+                                                  {Kind::CALLOUT, "> [!note] Title\n> Called"},
+                                                  {Kind::CODE_BLOCK, "```kotlin\nval x = 1\n```"},
+                                                  {Kind::TABLE, "| A | B |\n|---|---|\n| c | d |"},
+                                                  {Kind::THEMATIC_BREAK, "***"},
+                                                  {Kind::EMBED, "![[plan.excalidraw]]"},
+                                                  {Kind::UNSUPPORTED, "```dataview\nLIST\n```"}};
+        QString source;
+        for (const auto &[kind, markdown] : expected)
+            source += markdown + "\n\n";
+        const QString path = "Notes/Kinds.md";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        check(waitUntil([&] { return status(screen.get()) == "shown" && blocks(screen.get()).size() == 11; }),
+              "a note with every block kind is shown");
+        workarea.setTool(WorkareaState::Tool::Pen);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const QVariantList laid = ink->property("blocks").toList();
+        const QVariantMap first = laid.first().toMap(), last = laid.last().toMap();
+        const qreal x = first["x"].toReal() + 60;
+        const qreal bottom = last["y"].toReal() + last["height"].toReal() / 2;
+        const QPointF from = markdownView(screen.get())
+                                 ->property("contentItem")
+                                 .value<QQuickItem *>()
+                                 ->mapToItem(ink, QPointF(x, first["y"].toReal() + 2));
+        const QPointF to(from.x(), from.y() + bottom - first["y"].toReal() - 2);
+        check(laid.size() == 11 && ink->contains(to), "every block is laid out in view");
+        const Candidates under = touched(ink, penStroke(window, ink, along(from, to), 0).value("groupId").toString());
+        for (const auto &[kind, markdown] : expected) {
+            const qsizetype start = source.indexOf(markdown);
+            const auto found = under.find(QString("BLOCK:%1:%2").arg(start).arg(start + markdown.size()));
+            check(found != under.end() && found->second.blockKind == kind,
+                  "candidates name the block type of " + markdown);
+        }
+        const auto nested =
+            under.find(QString("BLOCK:%1:%2").arg(source.indexOf("Quoted")).arg(source.indexOf("Quoted") + 6));
+        check(nested != under.end() && nested->second.blockKind == Kind::PARAGRAPH,
+              "a quote's paragraph keeps its own block type");
+        pass(before, "each candidate names the type of its block");
+    }
+    {
+        const int before = failures;
         workarea.setTool(WorkareaState::Tool::Pen);
         const QStringList names = QDir(CORPUS).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
         check(!names.isEmpty(), "the corpus has cases");
