@@ -9,7 +9,7 @@
 #define DIR_FLAGS (O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
 
 static int stage(void) {
-    const char *name = ".knowledge-publication";
+    const char *name = ".write-recovery";
     mkdir(name, 0700);
     int root = open(".", DIR_FLAGS), dir = open(name, DIR_FLAGS);
     if (root < 0 || fsync(root) || close(root)) return -1;
