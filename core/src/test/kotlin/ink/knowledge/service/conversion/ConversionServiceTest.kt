@@ -19,15 +19,12 @@ import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.MoveRange
-import ink.knowledge.models.conversion.OffsetSplice
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
-import ink.knowledge.models.conversion.SourceRequest
-import ink.knowledge.models.conversion.SourceTransformation
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.geometry.ContentRect
@@ -38,11 +35,12 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.retainedSource
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.noteSource
 import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +77,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
+    private val notes = NoteService(files, ConversionRepository(openDatabase(directory)))
     private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =
@@ -381,22 +380,14 @@ class ConversionServiceTest {
         }
 
     @Test
-    fun capturesAreImmutableAndScopedToTheNote() {
-        val first = service.source(SourceRequest("Week.md", emptyList()))
-        val request = SourceRequest("Week.md", listOf(first.sourceHash))
-        repeat(50) { assertEquals(first, service.source(request)) }
-        Files.writeString(root.resolve("Week.md"), "new\r\n")
-        val updated = restarted().source(request)
-        assertEquals("new\r\n", updated.source)
-        ConversionRepository(openDatabase(directory)).transaction {
-            assertEquals(week, retainedSource("Week.md", first.sourceHash))
-            assertEquals(null, retainedSource("Todo.md", first.sourceHash))
-        }
+    fun submittedSourceIsRetained() {
+        service.submit(tickRequest)
+        assertEquals(todo, openDatabase(directory).noteSource("Todo.md", tickRequest.baseSourceHash))
     }
 
     @Test
     fun delayedInkUsesTheOriginalSnapshotAfterRestart() {
-        service.source(SourceRequest("Todo.md", emptyList()))
+        notes.serve("Todo.md")
         Files.writeString(root.resolve("Todo.md"), "changed\n")
         val restored = restarted()
         val job = restored.submit(tickRequest)
@@ -411,7 +402,7 @@ class ConversionServiceTest {
 
     @Test
     fun delayedCommandPreviewsTheCapturedSource() {
-        service.source(SourceRequest("Week.md", emptyList()))
+        notes.serve("Week.md")
         Files.writeString(root.resolve("Week.md"), "changed\n")
         val proposal = service.submit(fridayDelete).proposal()
         assertEquals("Ship, review Friday.\n", applySplices(week, proposal.splices))
@@ -421,7 +412,7 @@ class ConversionServiceTest {
     @Test
     fun unknownBaseLeavesTheRequestAvailable() {
         Files.writeString(root.resolve("Todo.md"), "changed\n")
-        service.source(SourceRequest("Todo.md", emptyList()))
+        notes.serve("Todo.md")
         assertFailsWith<ConflictException> { service.submit(tickRequest) }
         assertFalse(runBlocking { service.recognizeNext() })
         Files.writeString(root.resolve("Todo.md"), todo)
@@ -430,44 +421,10 @@ class ConversionServiceTest {
 
     @Test
     fun retainedSourcesCannotBypassAccessOrCrossNoteBoundaries() {
-        service.source(SourceRequest("Week.md", emptyList()))
+        notes.serve("Week.md")
         assertFailsWith<ConflictException> { service.submit(fridayDelete.copy(notePath = "Todo.md")) }
         Files.move(root.resolve("Week.md"), root.resolve("Moved.md"))
         assertFailsWith<NotFoundException> { service.submit(fridayDelete) }
-    }
-
-    @Test
-    fun outstandingOriginsShareOneOrderedChain() {
-        val a = source().sourceHash
-        val b = edit("😀 intro\n$week").sourceHash
-        val c = edit("😀 intro\n${week.replace("Ship", "Send")}").sourceHash
-        val first = SourceTransformation(a, b, listOf(OffsetSplice(0, 0, 9)), emptyList())
-        val second = SourceTransformation(b, c, listOf(OffsetSplice(9, 13, 4)), emptyList())
-        repeat(2) { assertEquals(listOf(first, second), source(b, a, a, c).transformations) }
-        assertEquals(emptyList(), source(a, b, c).unavailableHashes)
-        assertEquals(listOf(second), restarted().source(SourceRequest("Week.md", listOf(b, "old"))).transformations)
-        assertEquals(listOf("old"), source(b, "old").unavailableHashes)
-    }
-
-    @Test
-    fun aRevisitedHashNamesNoSingleOrigin() {
-        val a = source().sourceHash
-        val b = edit("Intro\n$week").sourceHash
-        edit(week)
-        assertEquals(listOf(b to a), source(a, b).transformations.map { it.fromSourceHash to it.toSourceHash })
-        assertEquals(emptyList(), source(a, b).unavailableHashes)
-        edit("Other\n$week")
-        assertEquals(emptyList(), source(a, b).transformations)
-        assertEquals(listOf(a, b), source(a, b).unavailableHashes)
-    }
-
-    @Test
-    fun anUnprovenEditBlocksOnlyTheOriginsBeforeIt() {
-        val a = edit("milk\nmilk\n").sourceHash
-        val b = edit("milk\n").sourceHash
-        edit("milk\neggs\n")
-        assertEquals(listOf(b), source(a, b).transformations.map { it.fromSourceHash })
-        assertEquals(listOf(a), source(a, b).unavailableHashes)
     }
 
     @Test
@@ -475,14 +432,12 @@ class ConversionServiceTest {
         val bytes = byteArrayOf('['.code.toByte(), 0xE9.toByte())
         val hash = sha256(bytes)
         Files.write(root.resolve("Todo.md"), bytes)
-        assertFailsWith<IllegalArgumentException> { service.source(SourceRequest("Todo.md", emptyList())) }
         assertFailsWith<IllegalArgumentException> {
             service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
         }
-        ConversionRepository(openDatabase(directory)).transaction {
-            assertEquals(null, retainedSource("Todo.md", hash))
-            assertEquals(null, jobByRequestId(request.requestId))
-        }
+        val database = openDatabase(directory)
+        assertEquals(null, database.noteSource("Todo.md", hash))
+        assertEquals(null, ConversionRepository(database).transaction { jobByRequestId(request.requestId) })
     }
 
     @Test
@@ -500,10 +455,6 @@ class ConversionServiceTest {
                 listOf(ExplicitCommand("delete", 1, listOf(friday), DeleteRange("friday"))),
             )
         }
-
-    private fun source(vararg origins: String) = service.source(SourceRequest("Week.md", origins.toList()))
-
-    private fun edit(markdown: String) = Files.writeString(root.resolve("Week.md"), markdown).let { source() }
 
     private fun restarted() = answering()
 

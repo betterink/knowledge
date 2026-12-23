@@ -1,7 +1,6 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.exceptions.ConflictException
@@ -24,7 +23,6 @@ import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.ResolutionChoice
 import ink.knowledge.models.conversion.ReviewableEdit
 import ink.knowledge.models.conversion.SelectedEdit
-import ink.knowledge.models.conversion.SourceRequest
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.StoredConflict
 import ink.knowledge.models.conversion.StoredPublication
@@ -36,22 +34,19 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.conflict
-import ink.knowledge.repository.conversion.observeSource
 import ink.knowledge.repository.conversion.openConflict
 import ink.knowledge.repository.conversion.prepare
 import ink.knowledge.repository.conversion.publication
 import ink.knowledge.repository.conversion.recordResolution
-import ink.knowledge.repository.conversion.transformations
-import ink.knowledge.service.ai.AiService
+import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.application.Leaf
 import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
-import io.ktor.server.config.ApplicationConfig
-import io.ktor.server.config.getAs
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -80,7 +75,6 @@ class ApplicationServiceTest {
     private val repository = ConversionRepository(openDatabase(directory))
     private val note = root.resolve("Tasks.md")
     private val service = restarted()
-    private val ai = ApplicationConfig("application.conf").property("ai").getAs<AiProperties>()
     private val base = files.version("Tasks.md").hash
     private val ship = tick("ship")
     private val test = tick("test")
@@ -255,7 +249,7 @@ class ApplicationServiceTest {
     @Test
     fun editTheDesktopMadeCarriesNoProposal() {
         insert(recognised(ship))
-        repository.transaction { observeSource("Tasks.md", tasks) }
+        repository.transaction { SourceRevisions.observe("Tasks.md", tasks) }
         Files.writeString(note, ticked("ship"))
         service.apply("ship")
         assertEquals(listOf(emptyList()), transformations(base).map { it.appliedProposalIds })
@@ -277,9 +271,9 @@ class ApplicationServiceTest {
     @Test
     fun anUnsettledExchangeIsNeverRecordedAsADesktopEdit() {
         insert(recognised(ship))
-        repository.transaction { observeSource("Tasks.md", tasks) }
+        repository.transaction { SourceRevisions.observe("Tasks.md", tasks) }
         exchange(attempt(ticked("ship"), ship), tasks)
-        assertEquals(listOf(base), source(base).unavailableHashes)
+        assertEquals(listOf(base), changes(base).unavailableHashes)
         restarted().recover()
         assertEquals(listOf(listOf("ship")), transformations(base).map { it.appliedProposalIds })
     }
@@ -339,7 +333,15 @@ class ApplicationServiceTest {
         val id = disputed()
         val reviewed = files.version("Tasks.md").hash
         service.resolve(id, decision("mine", ResolutionChoice.APPLY_MINE))
-        val step = repository.transaction { transformations("Tasks.md", setOf(reviewed), files.version("Tasks.md").hash) }.single()
+        val step =
+            repository
+                .transaction {
+                    SourceRevisions.transformations(
+                        "Tasks.md",
+                        setOf(reviewed),
+                        files.version("Tasks.md").hash,
+                    )
+                }.single()
         assertEquals(reviewed to listOf("test"), step.fromSourceHash to step.appliedProposalIds)
     }
 
@@ -527,11 +529,9 @@ class ApplicationServiceTest {
         assertFailsWith<NotFoundException> { service.apply("missing") }
     }
 
-    private fun transformations(vararg origins: String) = source(*origins).transformations
+    private fun transformations(vararg origins: String) = changes(*origins).transformations
 
-    private fun source(vararg origins: String) =
-        ConversionService(files, repository, RecognitionService(AiService(ai, emptyMap())))
-            .source(SourceRequest("Tasks.md", origins.toList()))
+    private fun changes(vararg origins: String) = NoteService(files, repository).changes("Tasks.md", origins.toSet())
 
     private fun restarted() = ApplicationService(files, ConversionRepository(openDatabase(directory)), publisher)
 

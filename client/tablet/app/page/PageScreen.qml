@@ -25,6 +25,13 @@ Rectangle {
         if (query.data === undefined) return unreachable ? "failed" : "loading"
         return unreachable ? "saved" : "shown"
     }
+    // The file drawn; a newer revision waits for the pen to lift.
+    property var file: query.data
+    Binding on file {
+        when: !pageInk.drawing
+        value: query.data
+        restoreMode: Binding.RestoreNone
+    }
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
@@ -122,7 +129,7 @@ Rectangle {
         visible: screen.status === "shown" || screen.status === "saved"
         // Drops a leading H1 that repeats the title above.
         blocks: {
-            const blocks = query.data?.blocks ?? []
+            const blocks = screen.file?.blocks ?? []
             const first = blocks[0]
             const repeated = first?.kind === "heading" && first.level === 1 && Blocks.plainText(first) === screen.label
             return repeated ? blocks.slice(1) : blocks
@@ -151,14 +158,15 @@ Rectangle {
         }
     }
     PageInk {
+        id: pageInk
         anchors.fill: markdown
         visible: markdown.visible
         view: markdown
         workarea: screen.workarea
         inkStore: screen.fileInkStates.forFile(screen.path)
         path: screen.path
-        source: query.data?.source ?? ""
-        sourceHash: query.data?.hash ?? ""
+        source: screen.file?.source ?? ""
+        sourceHash: screen.file?.hash ?? ""
     }
     Component {
         id: baseEmbed

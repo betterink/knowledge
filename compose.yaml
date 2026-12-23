@@ -23,6 +23,15 @@ services:
           selinux: z
           create_host_path: false
 
+  workspace:
+    build: ./client/workspace
+    restart: unless-stopped
+    depends_on: [backend]
+    read_only: true
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:${WORKSPACE_PORT:-3000}:3000"
+
   discovery:
     build: ./tools/discovery
     network_mode: host

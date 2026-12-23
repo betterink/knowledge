@@ -10,7 +10,7 @@ RUN useradd --system --no-create-home --shell /usr/sbin/nologin app
 RUN install -d -m 1777 /var/lib/knowledge/identity
 COPY --from=build /src/build/install/knowledge-backend /opt/knowledge-backend
 COPY --from=build /src/build/vault-exchange /usr/local/bin/vault-exchange
-ENV VAULT_ROOT=/vault PORT=8080 IDENTITY_DIR=/var/lib/knowledge/identity
+ENV VAULT_ROOT=/vault PORT=8080 ADMIN_HOST=0.0.0.0 ADMIN_PORT=8081 IDENTITY_DIR=/var/lib/knowledge/identity
 VOLUME /var/lib/knowledge/identity
 COPY --chmod=755 pair /usr/local/bin/pair
 USER app
