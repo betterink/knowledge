@@ -3,7 +3,10 @@ package ink.knowledge.service.device
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.repository.device.DeviceRepository
 import ink.knowledge.repository.device.Devices
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
@@ -14,6 +17,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class DeviceServiceTest {
     private val directory = Files.createTempDirectory("devices")
@@ -56,5 +60,24 @@ class DeviceServiceTest {
             val before = System.currentTimeMillis()
             service.authenticate(token)
             assertTrue(lastSeen() >= before)
+        }
+
+    @Test
+    fun devicesAreListedInPairingOrder() =
+        runTest {
+            val later = service.register("Later", "reMarkable Paper Pro")
+            service.register("Earlier", "reMarkable Paper Pro")
+            transaction(database) { Devices.update({ Devices.deviceId eq later.deviceId }) { it[pairedAt] = Long.MAX_VALUE } }
+            assertEquals(listOf("Earlier", "Later"), service.list().map { it.name })
+        }
+
+    @Test
+    fun revocationBeforeTheWaitIsNotMissed() =
+        runBlocking {
+            val revoked = service.register("Paper Pro", "reMarkable Paper Pro")
+            service.register("Spare", "reMarkable Paper Pro")
+            service.revoke(revoked.deviceId)
+            withTimeout(20.seconds) { service.awaitRevocation(revoked.deviceId) }
+            assertEquals(listOf("Spare"), service.list().map { it.name })
         }
 }

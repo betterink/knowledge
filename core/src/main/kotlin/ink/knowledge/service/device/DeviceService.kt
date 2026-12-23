@@ -1,8 +1,15 @@
 package ink.knowledge.service.device
 
+import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.device.DevicePrincipal
+import ink.knowledge.models.device.PairedDevice
 import ink.knowledge.models.device.RegisteredDevice
 import ink.knowledge.repository.device.DeviceRepository
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -14,6 +21,7 @@ class DeviceService(
     private val repository: DeviceRepository,
 ) {
     private val random = SecureRandom()
+    private val revocations = MutableSharedFlow<String>()
 
     /** Pairs a device and returns its token; stores only the hash. */
     suspend fun register(
@@ -33,6 +41,23 @@ class DeviceService(
             .currentTimeMillis()
             .let { now -> repository.touch(hash(token), now, now - LAST_SEEN_INTERVAL_MILLIS) }
             ?.let(::DevicePrincipal)
+
+    suspend fun list(): List<PairedDevice> = repository.list()
+
+    /** Deletes the device and ends its [awaitRevocation] calls. */
+    suspend fun revoke(deviceId: String) =
+        // A cancelled request must still announce a committed delete
+        withContext(NonCancellable) {
+            if (!repository.delete(deviceId)) throw NotFoundException("Unknown device")
+            revocations.emit(deviceId)
+        }
+
+    /** Suspends until [deviceId] is revoked; returns if already revoked. */
+    suspend fun awaitRevocation(deviceId: String) {
+        revocations
+            .onSubscription { if (!repository.exists(deviceId)) emit(deviceId) }
+            .first { it == deviceId }
+    }
 }
 
 private fun hash(token: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())

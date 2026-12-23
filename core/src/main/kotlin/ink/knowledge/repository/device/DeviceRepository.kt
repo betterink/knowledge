@@ -1,11 +1,13 @@
 package ink.knowledge.repository.device
 
+import ink.knowledge.models.device.PairedDevice
 import ink.knowledge.repository.ioTransaction
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.update
@@ -48,6 +50,19 @@ class DeviceRepository(
                     Devices.update({ (Devices.deviceId eq deviceId) and (Devices.lastSeen less staleBefore) }) { it[lastSeen] = now }
                 }
         }
+
+    suspend fun list(): List<PairedDevice> =
+        database.ioTransaction {
+            Devices
+                .select(Devices.deviceId, Devices.displayName, Devices.pairedAt, Devices.lastSeen)
+                .orderBy(Devices.pairedAt)
+                .map { PairedDevice(it[Devices.deviceId], it[Devices.displayName], it[Devices.pairedAt], it[Devices.lastSeen]) }
+        }
+
+    suspend fun exists(deviceId: String): Boolean =
+        database.ioTransaction { !Devices.select(Devices.deviceId).where { Devices.deviceId eq deviceId }.empty() }
+
+    suspend fun delete(deviceId: String): Boolean = database.ioTransaction { Devices.deleteWhere { Devices.deviceId eq deviceId } > 0 }
 }
 
 internal object Devices : Table("devices") {
