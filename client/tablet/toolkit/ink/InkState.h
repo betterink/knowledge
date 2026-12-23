@@ -122,6 +122,9 @@ struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
 using Phase = std::variant<Drafting, Queued, Choosing, Compiling, Proposed, Committing, Unresolved, Stale, LocalOnly>;
+// The new strokes a group in a phase takes.
+enum class Accepts { Nothing, Convertible, LocalOnly };
+Accepts accepts(const Phase &phase);
 
 // A stroke group; its strokes are those naming its id.
 struct Change {
