@@ -73,17 +73,17 @@ struct Fixture {
     QueryClient client;
     ConflictStore store;
     Query conflict;
-    int sources = 0;
+    int changesFetched = 0;
     QStringList outcomes;
     QVariantMap refreshed;
     explicit Fixture(const QString &path)
         : db(Database::open(path, VaultQueries::migrations, &error)), client(&http, *db, 1 << 20, 5),
           store(&http, client, 5), conflict(&client, {"conflict", "c 1"}) {
-        client.define("source", {[this](const QStringList &key) {
-                                     ++sources;
-                                     return key.join('/');
-                                 },
-                                 [](const QByteArray &body, QString *) { return QVariant(body); }});
+        client.define("changes", {[this](const QStringList &key) {
+                                      ++changesFetched;
+                                      return key.join('/');
+                                  },
+                                  [](const QByteArray &body, QString *) { return QVariant(body); }});
         QObject::connect(&store, &ConflictStore::resolved, [this](const QString &id) { outcomes << "resolved " + id; });
         QObject::connect(&store, &ConflictStore::changed, [this](const QString &id, const QVariantMap &next) {
             outcomes << "changed " + id;
@@ -103,8 +103,8 @@ struct Fixture {
 
 void decisions(const QString &path) {
     Fixture fixture(path);
-    const Query source(&fixture.client, {"source", "a.md"});
-    waitUntil([&] { return source.fetchStatus() == Query::FetchStatus::Idle; });
+    const Query changes(&fixture.client, {"changes", "a.md"});
+    waitUntil([&] { return changes.fetchStatus() == Query::FetchStatus::Idle; });
     const QVariantMap shown = fixture.conflict.data().toMap();
     const QByteArray target = "/v1/conversions/conflicts/c%201";
     check(shown
@@ -117,7 +117,7 @@ void decisions(const QString &path) {
               && fixture.server.gets.value(target) == 1,
           "a conflict holds its note, hash and three excerpts");
 
-    const int sources = fixture.sources;
+    const int before = fixture.changesFetched;
     fixture.server.replies = {dropped, dropped, {200, receipt}};
     fixture.store.resolve(shown, Choice::Edit, "both");
     fixture.store.resolve(shown, Choice::KeepCurrent);
@@ -130,9 +130,9 @@ void decisions(const QString &path) {
     check(!sent["requestId"].toString().isEmpty() && sent["reviewedHash"] == "h1" && sent["choice"] == "edit"
               && sent["editedReplacement"] == "both",
           "a decision names the reviewed hash, choice and edited text");
-    check(waitUntil([&] { return fixture.server.gets.value(target) == 2 && fixture.sources == sources + 1; })
+    check(waitUntil([&] { return fixture.server.gets.value(target) == 2 && fixture.changesFetched == before + 1; })
               && fixture.store.sending().isEmpty(),
-          "a resolved conflict refetches itself and its note's source");
+          "a resolved conflict refetches itself and its note's changes");
 }
 
 void retries(const QString &path) {
