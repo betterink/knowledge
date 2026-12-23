@@ -119,6 +119,7 @@ bool read(Reader &, const QJsonValue &, TargetCandidate &);
 bool read(Reader &, const QJsonValue &, TargetKind &);
 bool read(Reader &, const QJsonValue &, ContentRect &);
 bool read(Reader &, const QJsonValue &, FrontmatterTarget &);
+bool read(Reader &, const QJsonValue &, BlockKind &);
 bool read(Reader &, const QJsonValue &, EditCommand &);
 bool read(Reader &, const QJsonValue &, DeleteRange &);
 bool read(Reader &, const QJsonValue &, MoveRange &);
@@ -747,7 +748,8 @@ bool read(Reader &r, const QJsonValue &json, TargetCandidate &out) {
         && field(r, object, "end", out.end)
         && field(r, object, "markdown", out.markdown)
         && field(r, object, "bounds", out.bounds)
-        && field(r, object, "frontmatterTarget", out.frontmatterTarget);
+        && field(r, object, "frontmatterTarget", out.frontmatterTarget)
+        && field(r, object, "blockKind", out.blockKind);
 }
 
 bool read(Reader &r, const QJsonValue &json, TargetKind &out) {
@@ -776,6 +778,23 @@ bool read(Reader &r, const QJsonValue &json, FrontmatterTarget &out) {
     return field(r, object, "notePath", out.notePath)
         && field(r, object, "baseSourceHash", out.baseSourceHash)
         && field(r, object, "propertyKey", out.propertyKey);
+}
+
+bool read(Reader &r, const QJsonValue &json, BlockKind &out) {
+    static const std::map<QString, BlockKind> values{
+        {"HEADING", BlockKind::HEADING},
+        {"PARAGRAPH", BlockKind::PARAGRAPH},
+        {"LIST_ITEM", BlockKind::LIST_ITEM},
+        {"TASK", BlockKind::TASK},
+        {"QUOTE", BlockKind::QUOTE},
+        {"CALLOUT", BlockKind::CALLOUT},
+        {"CODE_BLOCK", BlockKind::CODE_BLOCK},
+        {"TABLE", BlockKind::TABLE},
+        {"THEMATIC_BREAK", BlockKind::THEMATIC_BREAK},
+        {"EMBED", BlockKind::EMBED},
+        {"UNSUPPORTED", BlockKind::UNSUPPORTED},
+    };
+    return lookup(r, json, values, out);
 }
 
 bool read(Reader &r, const QJsonValue &json, EditCommand &out) {
@@ -898,6 +917,7 @@ QJsonValue write(const TargetCandidate &);
 QJsonValue write(const TargetKind &);
 QJsonValue write(const ContentRect &);
 QJsonValue write(const FrontmatterTarget &);
+QJsonValue write(const BlockKind &);
 QJsonValue write(const EditCommand &);
 QJsonValue write(const DeleteRange &);
 QJsonValue write(const MoveRange &);
@@ -951,6 +971,7 @@ QJsonValue write(const TargetCandidate &value) {
         {"markdown", value.markdown},
         {"bounds", write(value.bounds)},
         {"frontmatterTarget", write(value.frontmatterTarget)},
+        {"blockKind", write(value.blockKind)},
     };
 }
 QJsonValue write(const TargetKind &value) {
@@ -977,6 +998,22 @@ QJsonValue write(const FrontmatterTarget &value) {
         {"baseSourceHash", value.baseSourceHash},
         {"propertyKey", value.propertyKey},
     };
+}
+QJsonValue write(const BlockKind &value) {
+    switch (value) {
+    case BlockKind::HEADING: return QStringLiteral("HEADING");
+    case BlockKind::PARAGRAPH: return QStringLiteral("PARAGRAPH");
+    case BlockKind::LIST_ITEM: return QStringLiteral("LIST_ITEM");
+    case BlockKind::TASK: return QStringLiteral("TASK");
+    case BlockKind::QUOTE: return QStringLiteral("QUOTE");
+    case BlockKind::CALLOUT: return QStringLiteral("CALLOUT");
+    case BlockKind::CODE_BLOCK: return QStringLiteral("CODE_BLOCK");
+    case BlockKind::TABLE: return QStringLiteral("TABLE");
+    case BlockKind::THEMATIC_BREAK: return QStringLiteral("THEMATIC_BREAK");
+    case BlockKind::EMBED: return QStringLiteral("EMBED");
+    case BlockKind::UNSUPPORTED: return QStringLiteral("UNSUPPORTED");
+    }
+    Q_UNREACHABLE();
 }
 QJsonValue write(const EditCommand &value) {
     return std::visit([](const auto &item) { return write(item); }, value);
