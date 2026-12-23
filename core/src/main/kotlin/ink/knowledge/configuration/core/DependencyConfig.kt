@@ -7,7 +7,6 @@ import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.device.DeviceRepository
 import ink.knowledge.repository.vault.FileIdentityRepository
-import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
@@ -55,7 +54,6 @@ fun Application.configureDependencies(
         provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)
         provide(::PublicationService)
-        provide(::NoteSourceRepository)
         provide(::NoteService)
         provide(::FileIdentityRepository)
         provide(::ConversionRepository)

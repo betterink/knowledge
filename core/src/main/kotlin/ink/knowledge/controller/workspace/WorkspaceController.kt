@@ -7,13 +7,16 @@ import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.VaultStateService
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.content.EntityTagVersion
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.versions
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.http.content.LocalPathContent
 import io.ktor.server.plugins.conditionalheaders.ConditionalHeaders
 import io.ktor.server.plugins.partialcontent.PartialContent
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -36,15 +39,25 @@ fun Route.workspaceController(
             call.respond(state.snapshot.value.index)
         }
 
+        get("/changes/{path...}") {
+            val path = call.path()
+            fileService.existingFile(path)
+            if (path !in state.snapshot.value.index.files) throw NotFoundException("File not found: $path")
+            require(FileFormat.of(path) == FileFormat.MARKDOWN) { "Only Markdown notes have changes: $path" }
+            val origins =
+                call.queryParameters
+                    .getAll("from")
+                    .orEmpty()
+                    .toSet()
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(withContext(Dispatchers.IO) { notes.changes(path, origins) })
+        }
+
         route("/files/{path...}") {
             install(PartialContent)
             install(ConditionalHeaders)
             get {
-                val path =
-                    call.parameters
-                        .getAll("path")
-                        .orEmpty()
-                        .joinToString("/")
+                val path = call.path()
                 val file = fileService.existingFile(path)
                 val version = state.snapshot.value.index.files[path] ?: throw NotFoundException("File not found: $path")
                 val format = FileFormat.of(path.substringAfterLast('/'))
@@ -60,6 +73,8 @@ fun Route.workspaceController(
         }
     }
 }
+
+private fun ApplicationCall.path(): String = parameters.getAll("path").orEmpty().joinToString("/")
 
 /** Note bytes as a channel, the only content PartialContent can slice. */
 private class NoteContent(

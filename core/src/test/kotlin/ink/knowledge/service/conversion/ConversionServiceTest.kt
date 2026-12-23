@@ -19,15 +19,12 @@ import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.MoveRange
-import ink.knowledge.models.conversion.OffsetSplice
 import ink.knowledge.models.conversion.PreviewHunk
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
-import ink.knowledge.models.conversion.SourceRequest
-import ink.knowledge.models.conversion.SourceTransformation
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 import ink.knowledge.models.geometry.ContentRect
@@ -38,12 +35,12 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.noteSource
 import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -80,7 +77,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val notes = NoteService(files, NoteSourceRepository(openDatabase(directory)))
+    private val notes = NoteService(files, ConversionRepository(openDatabase(directory)))
     private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =
@@ -385,7 +382,7 @@ class ConversionServiceTest {
     @Test
     fun submittedSourceIsRetained() {
         service.submit(tickRequest)
-        assertEquals(todo, NoteSourceRepository(openDatabase(directory)).find("Todo.md", tickRequest.baseSourceHash))
+        assertEquals(todo, openDatabase(directory).noteSource("Todo.md", tickRequest.baseSourceHash))
     }
 
     @Test
@@ -431,40 +428,6 @@ class ConversionServiceTest {
     }
 
     @Test
-    fun outstandingOriginsShareOneOrderedChain() {
-        val a = source().sourceHash
-        val b = edit("😀 intro\n$week").sourceHash
-        val c = edit("😀 intro\n${week.replace("Ship", "Send")}").sourceHash
-        val first = SourceTransformation(a, b, listOf(OffsetSplice(0, 0, 9)), emptyList())
-        val second = SourceTransformation(b, c, listOf(OffsetSplice(9, 13, 4)), emptyList())
-        repeat(2) { assertEquals(listOf(first, second), source(b, a, a, c).transformations) }
-        assertEquals(emptyList(), source(a, b, c).unavailableHashes)
-        assertEquals(listOf(second), restarted().source(SourceRequest("Week.md", listOf(b, "old"))).transformations)
-        assertEquals(listOf("old"), source(b, "old").unavailableHashes)
-    }
-
-    @Test
-    fun aRevisitedHashNamesNoSingleOrigin() {
-        val a = source().sourceHash
-        val b = edit("Intro\n$week").sourceHash
-        edit(week)
-        assertEquals(listOf(b to a), source(a, b).transformations.map { it.fromSourceHash to it.toSourceHash })
-        assertEquals(emptyList(), source(a, b).unavailableHashes)
-        edit("Other\n$week")
-        assertEquals(emptyList(), source(a, b).transformations)
-        assertEquals(listOf(a, b), source(a, b).unavailableHashes)
-    }
-
-    @Test
-    fun anUnprovenEditBlocksOnlyTheOriginsBeforeIt() {
-        val a = edit("milk\nmilk\n").sourceHash
-        val b = edit("milk\n").sourceHash
-        edit("milk\neggs\n")
-        assertEquals(listOf(b), source(a, b).transformations.map { it.fromSourceHash })
-        assertEquals(listOf(a), source(a, b).unavailableHashes)
-    }
-
-    @Test
     fun invalidUtf8IsRejectedAndNeverRetained() {
         val bytes = byteArrayOf('['.code.toByte(), 0xE9.toByte())
         val hash = sha256(bytes)
@@ -473,7 +436,7 @@ class ConversionServiceTest {
             service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
         }
         val database = openDatabase(directory)
-        assertEquals(null, NoteSourceRepository(database).find("Todo.md", hash))
+        assertEquals(null, database.noteSource("Todo.md", hash))
         assertEquals(null, ConversionRepository(database).transaction { jobByRequestId(request.requestId) })
     }
 
@@ -492,10 +455,6 @@ class ConversionServiceTest {
                 listOf(ExplicitCommand("delete", 1, listOf(friday), DeleteRange("friday"))),
             )
         }
-
-    private fun source(vararg origins: String) = service.source(SourceRequest("Week.md", origins.toList()))
-
-    private fun edit(markdown: String) = Files.writeString(root.resolve("Week.md"), markdown).let { source() }
 
     private fun restarted() = answering()
 
