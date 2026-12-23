@@ -1,5 +1,5 @@
 #include "EpaperDisplayControl.h"
-#include <QtGui/QGuiApplication>
+#include "TestApplication.h"
 #include <QtGui/QMouseEvent>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QQuickItem>
@@ -10,7 +10,7 @@
 #include <memory>
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     EpaperDisplayControl controller;
     QQmlEngine engine;
     engine.rootContext()->setContextProperty("testController", &controller);

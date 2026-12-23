@@ -25,7 +25,6 @@ add_test(NAME navigation-history COMMAND navigation-history-test)
 add_executable(page-screen-test page_screen_test.cpp)
 target_link_libraries(page-screen-test PRIVATE knowledge-app rm::testing)
 add_test(NAME page-screen COMMAND page-screen-test)
-set_tests_properties(page-screen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 add_executable(ink-geometry-test ink_geometry_test.cpp ../page/InkGeometry.cpp ../page/InkGeometry.h)
 target_include_directories(ink-geometry-test PRIVATE ../page)
