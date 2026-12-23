@@ -25,6 +25,7 @@ Item {
                 variant: cells.variant
                 horizontalAlignment: table.alignments[table.block.align[index]] ?? Text.AlignLeft
                 inlines: modelData.inlines
+                frames: modelData.frames ?? []
                 view: table.view
             }
         }
