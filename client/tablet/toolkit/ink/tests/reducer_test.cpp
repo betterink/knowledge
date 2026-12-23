@@ -195,6 +195,20 @@ static void localOnly() {
 
 namespace {
 
+void accepting() {
+    const InkState one = apply({}, draw("a"));
+    for (const Phase &phase : {Phase(Drafting{}), Phase(Queued{S}), Phase(Choosing{R, {"list"}}),
+                               Phase(Compiling{R, "list"}), Phase(Proposed{P, {A}}), Phase(Unresolved{})}) {
+        InkState ink = one;
+        ink.groups.at(G).phase = phase;
+        check(accepts(phase) == Accepts::Convertible && in<Drafting>(apply(ink, draw("b"))),
+              "an open group takes a stroke and returns to Drafting");
+    }
+    check(accepts(Committing{P}) == Accepts::Nothing && accepts(Stale{}) == Accepts::Nothing,
+          "a group being confirmed or stale takes no stroke");
+    check(accepts(LocalOnly{}) == Accepts::LocalOnly, "a local-only group takes only local-only strokes");
+}
+
 constexpr auto Before = TextAnchor::Affinity::Before, After = TextAnchor::Affinity::After;
 const std::vector<Splice> replacement{{3, 7, 1}};
 
@@ -325,12 +339,13 @@ int main() {
     receipts();
     outbox();
     localOnly();
+    accepting();
     rebasing();
     revisions();
     applications();
     if (failures) return 1;
     qInfo()
         << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, outbox, local-only ink,"
-        << "rebases, revisions, applications";
+        << "accepted strokes, rebases, revisions, applications";
     return 0;
 }
