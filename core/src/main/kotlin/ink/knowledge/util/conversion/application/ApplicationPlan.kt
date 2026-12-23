@@ -16,6 +16,8 @@ internal data class ApplicationPlan(
 internal data class HeldEdits(
     val leaves: List<Leaf>,
     val conflicts: List<SourceConflict>,
+    val base: String,
+    val proposed: String,
 )
 
 /** Merges [selected] into [current]; [published] edits explain how [captured] became the expected note. */
@@ -29,18 +31,22 @@ internal fun planApplication(
         ApplicationPlan(current.decodeToString(throwOnInvalidSequence = true), emptyList(), emptyList(), emptyList()),
     ) { plan, leaves ->
         val expected = (published + plan.applied + plan.satisfied).filterNot { it.overlaps(leaves) }
-        val merge =
-            mergeSources(
-                captured.with(expected).encodeToByteArray(),
-                captured.with(expected + leaves).encodeToByteArray(),
-                plan.source.encodeToByteArray(),
-            )
+        val base = captured.with(expected)
+        val proposed = captured.with(expected + leaves)
+        val merge = mergeSources(base.encodeToByteArray(), proposed.encodeToByteArray(), plan.source.encodeToByteArray())
         when (merge) {
-            is ConflictedSource -> plan.copy(held = plan.held + HeldEdits(leaves, merge.conflicts))
+            is ConflictedSource -> plan.copy(held = plan.held + HeldEdits(leaves, merge.conflicts, base, proposed))
             is MergedSource if merge.source == plan.source -> plan.copy(satisfied = plan.satisfied + leaves)
             is MergedSource -> plan.copy(source = merge.source, applied = plan.applied + leaves)
         }
     }
+
+/** Whether [live] already holds every change from [expected] to [external]. */
+internal fun alreadyHolds(
+    expected: String,
+    external: String,
+    live: String,
+): Boolean = mergeSources(expected.encodeToByteArray(), external.encodeToByteArray(), live.encodeToByteArray()) == MergedSource(live)
 
 /** Groups edits that share strokes or touch in the source. */
 private fun List<Leaf>.coupled(): List<List<Leaf>> =
