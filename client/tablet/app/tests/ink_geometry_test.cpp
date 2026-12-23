@@ -1,5 +1,11 @@
 #include "InkGeometry.h"
 #include "TestSupport.h"
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QHash>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QStringList>
 #include <algorithm>
 
@@ -200,6 +206,125 @@ void unanchored() {
     check(empty.isEmpty(), "an empty stroke places nothing");
 }
 
+// A level 40-wide stroke.
+QList<QPointF> level(qreal x, qreal y) { return {{x, y}, {x + 40, y}}; }
+
+// The group a stroke joins, "" for its own.
+QString joined(const geometry::NewStroke &stroke, const QList<geometry::GroupedStroke> &drawn, qreal unit = 1,
+               const QString &source = {}) {
+    return geometry::groupFor(stroke, drawn, source, unit).value_or("");
+}
+
+void groupingByInk() {
+    const QList<geometry::GroupedStroke> one = {{"a", level(0, 0), 1000, {}}};
+    check(joined({level(0, -16), 90000, {}}, one) == "a", "ink within the near reach joins after any pause");
+    check(joined({level(0, -17), 90000, {}}, one).isEmpty(), "ink past the near reach stays apart after a long pause");
+    check(joined({level(0, -32), 90000, {}}, one, 2) == "a", "the reach grows with the unit");
+    check(joined({level(94, 0), 2500, {}}, one) == "a", "ink further along the line joins after a short pause");
+    check(joined({level(94, 0), 2501, {}}, one).isEmpty(), "the same ink stays apart after a longer pause");
+    check(joined({level(95, 0), 2500, {}}, one).isEmpty(), "ink past the recent reach stays apart");
+    check(joined({level(0, 35), 2500, {}}, one) == "a" && joined({level(0, 36), 2500, {}}, one).isEmpty(),
+          "the recent reach is shorter down the page than along it");
+    check(joined({level(94, 0), 500, {}}, one).isEmpty(), "a clock that restarted makes no pause short");
+    const QList<geometry::GroupedStroke> longer = {one[0], {"a", level(0, 500), 5000, {}}};
+    check(joined({level(94, 0), 5100, {}}, longer) == "a", "the pause runs from the group's last stroke");
+    const QList<geometry::GroupedStroke> two = {{"a", level(0, 0), 1000, {}}, {"b", level(0, 30), 2000, {}}};
+    check(joined({level(0, 10), 2100, {}}, two) == "a", "the nearest ink wins over more recent ink");
+    check(joined({{{20, 0}, {20, 30}}, 2100, {}}, two) == "b", "a stroke touching two groups joins the later one");
+    check(joined({level(0, 0), 0, {}}, {}).isEmpty(), "the first stroke starts a group");
+}
+
+void groupingByText() {
+    const QString source = "one two three\nfour";
+    // Whether ink far apart joins, given each stroke's source range.
+    const auto continues = [&](geometry::TextRange before, geometry::TextRange after, qreal startMs = 1100,
+                               const QString &in = "one two three\nfour") {
+        return joined({level(0, 27), startMs, after}, {{"a", level(300, 0), 1000, before}}, 1, in) == "a";
+    };
+    check(continues({4, 13}, {14, 18}), "a strike continued on the next line joins");
+    check(continues({14, 18}, {4, 13}), "the continuation may come first");
+    check(continues({4, 11}, {16, 18}), "words the strokes only partly cover do not separate them");
+    check(continues({4, 14}, {15, 18}), "a strike may overshoot to the next word");
+    check(!continues({4, 7}, {14, 18}) && !continues({4, 8}, {14, 18}) && !continues({4, 7}, {13, 18}),
+          "a whole word between the strokes separates them");
+    check(!continues({4, 13}, {14, 18}, 2501), "a long pause separates continued text");
+    check(!continues({4, 13}, {15, 19}, 1100, "one two three\n\nfour"), "a blank line separates paragraphs");
+    check(joined({level(0, 27), 1100, {}}, {{"a", level(300, 0), 1000, {{4, 13}}}}, 1, source).isEmpty(),
+          "ink off the text continues none");
+}
+
+QByteArray readCase(const QString &name, const QString &file) {
+    QFile input(QDir(CORPUS).filePath(name + "/" + file));
+    return input.open(QIODevice::ReadOnly) ? input.readAll() : QByteArray();
+}
+
+// The source under points, from the painted words' boxes.
+std::optional<geometry::TextRange> textUnder(const QList<QPointF> &points, const QJsonArray &candidates) {
+    std::optional<geometry::TextRange> range;
+    for (const QJsonValue &word : candidates)
+        for (const QJsonValue &box : word["kind"] == "WORD" ? word["bounds"].toArray() : QJsonArray())
+            for (const QPointF point : points) {
+                const qreal x = (point.x() - box["x"].toDouble()) / box["width"].toDouble();
+                const qreal y = (point.y() - box["y"].toDouble()) / box["height"].toDouble();
+                if (x < 0 || x > 1 || y < 0 || y > 1) continue;
+                const qsizetype start = word["start"].toInteger(), end = word["end"].toInteger();
+                const qsizetype offset = start + qRound(x * (end - start));
+                range = {range ? std::min(range->start, offset) : offset,
+                         range ? std::max(range->end, offset) : offset};
+            }
+    return range;
+}
+
+struct Replayed {
+    QString asked, group;
+};
+
+// Groups a case's strokes in the order drawn, by stroke ID.
+QHash<QString, Replayed> replay(const QString &name) {
+    QHash<QString, Replayed> replayed;
+    QList<geometry::GroupedStroke> drawn;
+    const QJsonDocument request = QJsonDocument::fromJson(readCase(name, "request.json"));
+    for (const QJsonValue &action : request["actions"].toArray())
+        for (const QJsonValue &stroke : action["strokes"].toArray()) {
+            const QJsonArray samples = stroke["samples"].toArray();
+            QList<QPointF> points;
+            for (const QJsonValue &sample : samples)
+                points.append({sample["x"].toDouble(), sample["y"].toDouble()});
+            const auto text = textUnder(points, action["candidates"].toArray());
+            const QString id = stroke["id"].toString();
+            const QString group = geometry::groupFor({points, samples.first()["elapsedMs"].toDouble(), text}, drawn,
+                                                     readCase(name, "note.txt"), 1)
+                                      .value_or(id);
+            drawn.append({group, points, samples.last()["elapsedMs"].toDouble(), text});
+            replayed.insert(id, {action["groupId"].toString(), group});
+        }
+    return replayed;
+}
+
+// Desktop-drawn ink cannot fit the limits for a tablet.
+void corpus() {
+    const QStringList names = QDir(CORPUS).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &name : names) {
+        const auto strokes = replay(name);
+        check(!strokes.isEmpty(), name + " has strokes");
+        const QJsonDocument expected = QJsonDocument::fromJson(readCase(name, "expected.json"));
+        for (const QJsonValue &reading : expected["answer"]["acceptable"].toArray())
+            for (const QJsonValue &edit : reading["edits"].toArray()) {
+                QHash<QString, QString> groups;
+                for (const QJsonValue &id : edit["strokeIds"].toArray()) {
+                    const Replayed stroke = strokes[id.toString()];
+                    if (!groups.contains(stroke.asked)) groups.insert(stroke.asked, stroke.group);
+                    check(groups[stroke.asked] == stroke.group, name + " splits " + id.toString() + " from its edit");
+                }
+            }
+    }
+    const auto apart = [](const QString &name) {
+        const auto strokes = replay(name);
+        return strokes["s1"].group != strokes["s2"].group;
+    };
+    check(apart("separate-edits") && apart("interleaved-notes"), "edits in two paragraphs stay apart");
+}
+
 } // namespace
 
 int main() {
@@ -214,5 +339,8 @@ int main() {
     marginLineGone();
     layoutChangeWhileDrawing();
     unanchored();
+    groupingByInk();
+    groupingByText();
+    corpus();
     return failures == 0 ? 0 : 1;
 }
