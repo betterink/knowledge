@@ -1,4 +1,4 @@
-#include <QtGui/QGuiApplication>
+#include "TestApplication.h"
 #include <QtGui/QMouseEvent>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QQuickItem>
@@ -18,7 +18,7 @@ static QPointF toWindow(QPointF point, int quarterTurns, QSizeF window) {
 }
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(
