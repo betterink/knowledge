@@ -3,7 +3,6 @@ package ink.knowledge.service.vault
 import ink.knowledge.models.base.Dataview
 import ink.knowledge.models.page.NumberValue
 import ink.knowledge.models.page.TextValue
-import ink.knowledge.service.workspace.WorkspaceService
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.factory.VaultFactory.task
 import java.nio.file.Files
@@ -17,7 +16,7 @@ import kotlin.test.assertNull
 /** Refresh cases for Home.md's `![[Notes.base#Table]]`. */
 class VaultViewsTest {
     private val root = VaultFactory.create()
-    private val state = FileService(VaultFactory.properties(root)).let { VaultStateService(it, WorkspaceService(it)) }
+    private val state = VaultFactory.state(root)
 
     private fun table(): Dataview =
         state.snapshot.value.views.values
