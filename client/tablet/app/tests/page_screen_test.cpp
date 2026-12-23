@@ -145,13 +145,8 @@ struct FakeVault {
         server.listen(QHostAddress::LocalHost);
         QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
             QTcpSocket *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, request = QByteArray()]() mutable {
-                request += socket->readAll();
-                if (request.startsWith("POST ")) {
-                    if (request.endsWith("}")) answerSource(socket, request);
-                    return;
-                }
-                const QByteArray path = request.split(' ').value(1);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                const QByteArray path = socket->readAll().split(' ').value(1);
                 if (path == "/v1/events") {
                     streams.append(socket);
                     socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
@@ -165,27 +160,16 @@ struct FakeVault {
             });
         });
     }
-    void answerSource(QTcpSocket *socket, const QByteArray &request) const {
-        const QByteArray json = request.mid(request.indexOf("\r\n\r\n") + 4);
-        const QByteArray note = files.value(QJsonDocument::fromJson(json)["notePath"].toString());
-        const QByteArray body = QJsonDocument(QJsonObject{{"source", QString::fromUtf8(note)},
-                                                          {"sourceHash", sha256(note)},
-                                                          {"transformations", QJsonArray()},
-                                                          {"unavailableHashes", QJsonArray()},
-                                                          {"openConflictIds", QJsonArray()}})
-                                    .toJson(QJsonDocument::Compact);
-        socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size())
-                      + "\r\nConnection: close\r\n\r\n" + body);
-        socket->disconnectFromHost();
-    }
     void answer(QTcpSocket *socket, const QByteArray &path) {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+        const bool changes = path.startsWith("/v1/changes/");
+        const bool found = path == "/v1/workspace" || changes || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
         const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved)
                                 : path == "/v1/views"   ? index()
+                                : changes               ? unchanged()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
@@ -194,6 +178,13 @@ struct FakeVault {
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
+    }
+    static QByteArray unchanged() {
+        return QJsonDocument(QJsonObject{{"sourceHash", "h"},
+                                         {"transformations", QJsonArray()},
+                                         {"unavailableHashes", QJsonArray()},
+                                         {"openConflictIds", QJsonArray()}})
+            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -575,7 +566,7 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
-    VaultQueries::defineSources(queries, [](const QString &) { return QStringList(); });
+    VaultQueries::defineChanges(queries);
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
     WorkspaceStore store(queries);

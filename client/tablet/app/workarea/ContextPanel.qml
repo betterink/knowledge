@@ -18,7 +18,7 @@ Item {
     property int tab: ContextPanel.Tab.Comments
     readonly property real inset: Tokens.dp(20)
     readonly property var headings: panel.blocks.filter(block => block.kind === "heading")
-    readonly property var conflicts: source.data?.conflicts ?? []
+    readonly property var conflicts: changes.data?.conflicts ?? []
     // The conflict under review; empty lists them.
     property string reviewing
     readonly property var outgoing: panel.linked(panel.store.name)
@@ -44,9 +44,9 @@ Item {
     onConflictsChanged: if (!panel.conflicts.includes(panel.reviewing)) panel.reviewing = ""
 
     Query {
-        id: source
+        id: changes
         client: panel.client
-        key: panel.visible && panel.path ? ["source", panel.path] : []
+        key: panel.visible && panel.path ? ["changes", panel.path] : []
     }
 
     // The page's linked files; re-reads when the workspace changes.
@@ -165,12 +165,12 @@ Item {
     Component {
         id: changesBody
         Entries {
-            id: changes
+            id: conflicts
             model: panel.conflicts
             delegate: Entry {
                 id: change
                 required property string modelData
-                width: changes.width
+                width: conflicts.width
                 text: conflict.data?.proposed.trim().split("\n")[0] || "Conflicting edit"
                 onClicked: panel.reviewing = change.modelData
                 Query {

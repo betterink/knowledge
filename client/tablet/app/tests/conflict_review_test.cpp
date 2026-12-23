@@ -60,13 +60,12 @@ struct ConflictServer {
         });
     }
     std::pair<int, QJsonObject> reply(const QString &path, const QJsonObject &sent) {
-        if (path == "/v1/conversions/source") {
+        if (path.startsWith("/v1/changes/")) {
             QJsonArray open;
             for (const auto &[id, conflict] : conflicts)
                 open << id;
             return {200,
-                    {{"source", "Note"},
-                     {"sourceHash", "h"},
+                    {{"sourceHash", "h"},
                      {"transformations", QJsonArray()},
                      {"unavailableHashes", QJsonArray()},
                      {"openConflictIds", open}}};
@@ -187,7 +186,7 @@ int main(int argc, char **argv) {
                         {"c3", comparison("c3", "Buy milk.\n", "")}};
     HttpClient http(server.url());
     QueryClient queries(&http, *db, 1 << 20, 5);
-    VaultQueries::defineSources(queries, [](const QString &) { return QStringList(); });
+    VaultQueries::defineChanges(queries);
     WorkspaceStore workspace(queries);
     ConflictStore conflicts(&http, queries, 5);
     QQmlEngine engine;
