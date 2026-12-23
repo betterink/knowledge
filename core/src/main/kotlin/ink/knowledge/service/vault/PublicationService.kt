@@ -111,7 +111,7 @@ class PublicationService(
     }
 
     private companion object {
-        const val STAGE = ".knowledge-publication"
+        const val STAGE = ".write-recovery"
         const val INSTALLED = 0
         const val REFUSED = 1
         const val NOT_STARTED = -1
