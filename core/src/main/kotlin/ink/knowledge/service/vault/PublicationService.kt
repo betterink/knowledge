@@ -160,7 +160,7 @@ class PublicationService(
     }
 
     private companion object {
-        const val STAGE = ".knowledge-publication"
+        const val STAGE = ".write-recovery"
         const val WITHDRAWN = ".withdrawn"
         const val INSTALLED = 0
         const val REFUSED = 1

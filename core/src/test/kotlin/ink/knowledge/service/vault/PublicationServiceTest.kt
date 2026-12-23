@@ -240,6 +240,6 @@ class PublicationServiceTest {
     }
 
     private companion object {
-        const val STAGE = ".knowledge-publication"
+        const val STAGE = ".write-recovery"
     }
 }

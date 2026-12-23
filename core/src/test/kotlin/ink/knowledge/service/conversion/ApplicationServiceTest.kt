@@ -68,7 +68,7 @@ import kotlin.test.assertTrue
 class ApplicationServiceTest {
     private val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
     private val root = VaultFactory.create().also { Files.writeString(it.resolve("Tasks.md"), tasks) }
-    private val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + ".knowledge-publication") }
+    private val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + ".write-recovery") }
     private val files = FileService(vault)
     private val directory = Files.createTempDirectory("conversions")
     private val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
