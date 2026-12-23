@@ -10,6 +10,8 @@ import io.ktor.server.routing.route
 import io.ktor.server.sse.heartbeat
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
@@ -20,23 +22,28 @@ fun Route.eventsController(
 ) {
     route("/v1") {
         sse("/events") {
+            val deviceId = call.principal<DevicePrincipal>()!!.deviceId
             // Beats the tablet's 15s idle timeout
             heartbeat { period = 10.seconds }
-            val changes =
-                launch {
-                    state.changes
-                        .onSubscription {
-                            // Subscribed, so no change after this revision is missed
-                            val revision =
-                                state.snapshot.value.index.revision
-                                    .toString()
-                            send(ServerSentEvent(revision, event = "ready", id = revision))
-                        }.collect { change ->
-                            send(ServerSentEvent(ApiJson.encodeToString(change), event = "change", id = change.revision.toString()))
-                        }
+            state.changes
+                .onSubscription {
+                    // Subscribed, so no change after this revision is missed
+                    val revision =
+                        state.snapshot.value.index.revision
+                            .toString()
+                    send(ServerSentEvent(revision, event = "ready", id = revision))
+                }.takeUntil { devices.awaitRevocation(deviceId) }
+                .collect { change ->
+                    send(ServerSentEvent(ApiJson.encodeToString(change), event = "change", id = change.revision.toString()))
                 }
-            devices.awaitRevocation(call.principal<DevicePrincipal>()!!.deviceId)
-            changes.cancel()
         }
     }
 }
+
+/** Emits values until [stop] returns, even while none arrive. */
+private fun <T> Flow<T>.takeUntil(stop: suspend () -> Unit): Flow<T> =
+    channelFlow {
+        val values = launch { collect { send(it) } }
+        stop()
+        values.cancel()
+    }
