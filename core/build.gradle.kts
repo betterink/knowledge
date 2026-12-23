@@ -63,8 +63,19 @@ tasks.register<JavaExec>("evaluateRecognition") {
     jvmArgs("-Djava.awt.headless=true")
 }
 
+val exchangeBinary = file("build/vault-exchange")
+val publicationHelper =
+    tasks.register<Exec>("publicationHelper") {
+        val source = layout.projectDirectory.file("src/main/c/vault-exchange.c")
+        inputs.file(source)
+        outputs.file(exchangeBinary)
+        commandLine("cc", "-Wall", "-Wextra", "-Werror", "-o", exchangeBinary, source.asFile)
+    }
+
 tasks.test {
+    dependsOn(publicationHelper)
     jvmArgs("-Djava.awt.headless=true")
     inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)
+    systemProperty("publicationHelper", exchangeBinary.absolutePath)
 }
