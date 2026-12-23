@@ -87,17 +87,17 @@ constexpr auto source = R"qml(
                 ink.rebase("s2", "", [{ start: 0, end: 0, length: 3 }], [])
                 if (notifications !== 7 || find(unhashedId).sourceHash !== "" || find(strokeId).sourceHash !== "s2")
                     return "a rebase from or onto no source should dispatch nothing"
-                if ("stale" in find(strokeId))
-                    return "ink that is not stale should report no reason"
+                if ("stale" in find(strokeId) || find(strokeId).accepts !== "convertible")
+                    return "ink that is not stale should take convertible strokes and report no reason"
                 const localId = "9a3c1e57-2d4b-4c6f-8e1a-3b5d7f9a1c2e"
                 const localGroup = "4e6a8c0e-1f3b-4d5f-9a7c-2e4f6a8c0e1b"
                 ink.draw(Object.assign({}, capture, { id: localId, sourceHash: "s2", anchors: typed }), localGroup, true)
                 ink.rebase("s2", "s3", [{ start: 0, end: 8, length: 0 }], [])
                 ink.rebase("s2", "s3", [{ start: 0, end: 8, length: 0 }], [])
-                if (notifications !== 9 || find(strokeId).stale !== "textDeleted")
-                    return "deleting the text under ink should notify once and report the reason"
-                if (!find(localId) || "stale" in find(localId))
-                    return "local-only ink should be drawn and never go stale"
+                if (notifications !== 9 || find(strokeId).stale !== "textDeleted" || find(strokeId).accepts !== "nothing")
+                    return "deleting the text under ink should notify once, report the reason and close the group"
+                if (find(localId)?.accepts !== "localOnly" || "stale" in find(localId))
+                    return "local-only ink should take only local-only strokes and never go stale"
                 const malformedId = "6d8f0b2c-4e6a-4c8e-9b1d-5f7a9c1e3b5d"
                 ink.draw(Object.assign({}, capture, { id: malformedId, sourceHash: "s3", anchors: malformed }), groupId)
                 ink.rebase("s3", "s4", [{ start: 0, end: 0, length: 3 }], [])
