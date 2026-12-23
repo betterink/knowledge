@@ -21,3 +21,7 @@ target_compile_definitions(source-map-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOU
 add_test(NAME markdown-source-map COMMAND source-map-test)
 add_test(NAME markdown-source-map-vault COMMAND source-map-test --vault)
 set_tests_properties(markdown-source-map markdown-source-map-vault PROPERTIES SKIP_RETURN_CODE 77)
+add_executable(candidates-test candidates_test.cpp)
+target_link_libraries(candidates-test PRIVATE rm::markdown rm::testing)
+target_compile_definitions(candidates-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME markdown-candidates COMMAND candidates-test)
