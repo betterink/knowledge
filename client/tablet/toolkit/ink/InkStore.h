@@ -5,7 +5,7 @@
 #include <QtCore/QVariantList>
 #include <QtQml/qqmlregistration.h>
 
-// Anchors as QML sees them; legacy and null parse as none.
+// Anchors as QML sees them; legacy, null and malformed parse as none.
 std::optional<Anchor> toAnchor(const QJsonObject &json);
 QJsonObject toJson(const Anchor &anchor);
 
@@ -23,7 +23,6 @@ public:
     Q_INVOKABLE void erase(const QStringList &strokeIds);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
-    Q_INVOKABLE void markLayoutSplit(const QString &groupId);
 signals:
     void changed();
 private:

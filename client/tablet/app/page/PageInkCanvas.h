@@ -50,8 +50,6 @@ public:
 signals:
     void changed();
     void samplesChanged();
-    // A stroke of the group no longer draws as one path.
-    void layoutSplit(const QString &groupId);
 
 protected:
     void updatePolish() override;
@@ -64,7 +62,7 @@ private:
         int end = 0;
     };
     struct PageStroke {
-        QString id, groupId;
+        QString id;
         QList<geometry::Sample> samples;
     };
     // The samples where they draw now.

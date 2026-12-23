@@ -76,15 +76,23 @@ std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &p
         const QPointF displacement = point - text->caret;
         return TextAnchor{text->offset, text->affinity, displacement.x(), displacement.y()};
     }
-    const auto *run = previous ? std::get_if<MarginAnchor>(&*previous) : nullptr;
-    const std::optional<QPointF> runOrigin = run ? place(*run) : std::nullopt;
-    const MarginHit line = runOrigin ? MarginHit{run->lineOffset, *runOrigin} : std::get<MarginHit>(*probe);
+    if (const std::optional<QPointF> origin = previous ? place(*previous) : std::nullopt) {
+        const QPointF displacement = point - *origin;
+        return std::visit(
+            [&](auto anchor) -> Anchor {
+                anchor.dx = displacement.x();
+                anchor.dy = displacement.y();
+                return anchor;
+            },
+            *previous);
+    }
+    const MarginHit line = std::get<MarginHit>(*probe);
     const QPointF displacement = point - line.lineOrigin;
     return MarginAnchor{line.lineStart, displacement.x(), displacement.y()};
 }
 
-PlacedStroke placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance) {
-    PlacedStroke stroke;
+QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance) {
+    QList<QList<InkPoint>> paths;
     bool open = false;
     for (qsizetype i = 0; i < samples.size(); ++i) {
         const std::optional<QPointF> at = placed(samples[i], place);
@@ -93,15 +101,12 @@ PlacedStroke placeStroke(const QList<Sample> &samples, const Place &place, qreal
             continue;
         }
         const bool connected =
-            open
-            && length(*at - stroke.paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at))
-                   <= tolerance;
-        stroke.split = stroke.split || (open && !connected);
-        if (!connected) stroke.paths.emplaceBack();
+            open && length(*at - paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at)) <= tolerance;
+        if (!connected) paths.emplaceBack();
         open = true;
-        stroke.paths.last().append({*at, samples[i].point.pressure});
+        paths.last().append({*at, samples[i].point.pressure});
     }
-    return stroke;
+    return paths;
 }
 
 } // namespace geometry

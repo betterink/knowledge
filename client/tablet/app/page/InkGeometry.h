@@ -47,16 +47,10 @@ struct Sample {
     std::optional<Anchor> anchor;
 };
 
-// A stroke's paths now, and whether re-layout broke one.
-struct PlacedStroke {
-    QList<QList<InkPoint>> paths;
-    bool split = false;
-};
-
-// Anchors point; a margin run keeps its first sample's line.
+// Anchors point; margin samples keep the anchor before them.
 std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
                                    const Place &place);
 // Draws samples now; breaks where a segment changed beyond tolerance.
-PlacedStroke placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance);
+QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance);
 
 } // namespace geometry

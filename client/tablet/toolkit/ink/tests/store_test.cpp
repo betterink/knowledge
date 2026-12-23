@@ -22,6 +22,17 @@ constexpr auto source = R"qml(
             readonly property var legacy: [{ id: "block-1", x: 3, y: 4 }, null]
             readonly property var typed: [{ affinity: "before", dx: 1.5, dy: -2, kind: "text", offset: 4 },
                                           { dx: -30, dy: 6, kind: "margin", lineOffset: 0 }, null]
+            readonly property var malformed: [{ affinity: "after", dx: 0, dy: 0, kind: "text" },
+                                              { affinity: "after", dx: 0, dy: 0, kind: "text", offset: -1 },
+                                              { affinity: "after", dx: 0, dy: 0, kind: "text", offset: 1.5 },
+                                              { affinity: "after", dx: 0, dy: 0, kind: "text", offset: "4" },
+                                              { affinity: "sideways", dx: 0, dy: 0, kind: "text", offset: 4 },
+                                              { dx: 0, dy: 0, kind: "text", offset: 4 },
+                                              { affinity: "after", dy: 0, kind: "text", offset: 4 },
+                                              { affinity: "after", dx: 0, dy: "1", kind: "text", offset: 4 },
+                                              { dx: 0, dy: 0, kind: "margin" },
+                                              { dx: 0, dy: 0, kind: "margin", lineOffset: -2 },
+                                              { dx: 0, kind: "margin", lineOffset: 0 }]
             property InkStore ink: InkStore {
                 onChanged: test.notifications++
             }
@@ -57,7 +68,12 @@ constexpr auto source = R"qml(
                         || moved.anchors[0].offset !== 7 || moved.anchors[1].lineOffset !== 3
                         || JSON.stringify(find(legacyId).anchors) !== JSON.stringify(legacy))
                     return "rebasing should place typed anchors on the new source once and keep legacy anchors"
-                for (const splices of [[{ start: -1, end: 0, length: 0 }], [{ start: 2, end: 1, length: 0 }],
+                for (const splices of [[], [{}], [null], [3], [[0, 0, 1]], [{ end: 0, length: 0 }],
+                                       [{ start: 0, length: 0 }], [{ start: 0, end: 0 }],
+                                       [{ start: "0", end: 0, length: 0 }], [{ start: 0, end: null, length: 0 }],
+                                       [{ start: 0, end: 0, length: true }], [{ start: 0.5, end: 1, length: 0 }],
+                                       [{ start: 0, end: 1.5, length: 0 }], [{ start: 0, end: 0, length: 2.5 }],
+                                       [{ start: -1, end: 0, length: 0 }], [{ start: 2, end: 1, length: 0 }],
                                        [{ start: 0, end: 0, length: -1 }],
                                        [{ start: 0, end: 4, length: 0 }, { start: 2, end: 5, length: 0 }],
                                        [{ start: 5, end: 5, length: 1 }, { start: 0, end: 0, length: 1 }]]) {
@@ -65,18 +81,29 @@ constexpr auto source = R"qml(
                     if (notifications !== 6 || find(strokeId).sourceHash !== "s2")
                         return "invalid splices should dispatch nothing: " + JSON.stringify(splices)
                 }
+                const unhashedId = "3f8e2d1c-5b4a-4e9f-8d7c-6b5a4f3e2d1c"
+                ink.draw({ id: unhashedId, points: capture.points }, groupId)
+                ink.rebase("", "s3", [{ start: 0, end: 0, length: 3 }], [])
+                ink.rebase("s2", "", [{ start: 0, end: 0, length: 3 }], [])
+                if (notifications !== 7 || find(unhashedId).sourceHash !== "" || find(strokeId).sourceHash !== "s2")
+                    return "a rebase from or onto no source should dispatch nothing"
                 if ("stale" in find(strokeId))
                     return "ink that is not stale should report no reason"
-                ink.markLayoutSplit(groupId)
-                ink.markLayoutSplit(groupId)
-                if (notifications !== 7 || find(strokeId).stale !== "layoutSplit")
-                    return "marking a layout split should notify once and report the reason"
                 const localId = "9a3c1e57-2d4b-4c6f-8e1a-3b5d7f9a1c2e"
                 const localGroup = "4e6a8c0e-1f3b-4d5f-9a7c-2e4f6a8c0e1b"
-                ink.draw(Object.assign({}, capture, { id: localId }), localGroup, true)
-                ink.markLayoutSplit(localGroup)
-                if (notifications !== 8 || "stale" in find(localId))
+                ink.draw(Object.assign({}, capture, { id: localId, sourceHash: "s2", anchors: typed }), localGroup, true)
+                ink.rebase("s2", "s3", [{ start: 0, end: 8, length: 0 }], [])
+                ink.rebase("s2", "s3", [{ start: 0, end: 8, length: 0 }], [])
+                if (notifications !== 9 || find(strokeId).stale !== "textDeleted")
+                    return "deleting the text under ink should notify once and report the reason"
+                if (!find(localId) || "stale" in find(localId))
                     return "local-only ink should be drawn and never go stale"
+                const malformedId = "6d8f0b2c-4e6a-4c8e-9b1d-5f7a9c1e3b5d"
+                ink.draw(Object.assign({}, capture, { id: malformedId, sourceHash: "s3", anchors: malformed }), groupId)
+                ink.rebase("s3", "s4", [{ start: 0, end: 0, length: 3 }], [])
+                if (find(malformedId).sourceHash !== "s4"
+                        || JSON.stringify(find(malformedId).anchors) !== JSON.stringify(malformed))
+                    return "malformed anchors should parse as none and never move"
                 return ""
             }
         }

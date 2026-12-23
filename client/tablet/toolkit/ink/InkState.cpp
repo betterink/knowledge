@@ -1,5 +1,6 @@
 #include "InkState.h"
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -8,17 +9,29 @@ bool hasStrokes(const InkState &ink, const GroupId &group) {
                        [&](const auto &entry) { return entry.second.groupId == group; });
 }
 
-void dropSubmission(InkState &ink, const GroupId &group) {
-    const auto queued = [&](const Submission &submission) { return submission.groupId == group; };
-    ink.outbox.erase(std::remove_if(ink.outbox.begin(), ink.outbox.end(), queued), ink.outbox.end());
+Submission *submission(InkState &ink, const SubmissionId &request) {
+    const auto entry = std::find_if(ink.outbox.begin(), ink.outbox.end(),
+                                    [&](const Submission &each) { return each.requestId == request; });
+    return entry != ink.outbox.end() ? &*entry : nullptr;
 }
 
-// The outbox holds exactly the Queued groups.
+// Leaving a Pending submission voids it; others retire once unwaited.
+void release(InkState &ink, const Phase &left) {
+    const auto *queued = std::get_if<Queued>(&left);
+    const Submission *entry = queued ? submission(ink, queued->submissionId) : nullptr;
+    if (!entry) return;
+    const auto waiting = [&](const auto &group) { return group.second.phase == left; };
+    if (std::holds_alternative<Pending>(entry->dispatch))
+        for (auto &group : ink.groups)
+            if (waiting(group)) group.second.phase = Drafting{};
+    if (std::any_of(ink.groups.begin(), ink.groups.end(), waiting)) return;
+    const auto retired = [&](const Submission &each) { return each.requestId == queued->submissionId; };
+    ink.outbox.erase(std::remove_if(ink.outbox.begin(), ink.outbox.end(), retired), ink.outbox.end());
+}
+
 void setPhase(InkState &ink, Change &change, Phase phase) {
-    dropSubmission(ink, change.id);
-    if (const auto *queued = std::get_if<Queued>(&phase))
-        ink.outbox.push_back({queued->submissionId, change.id, change.revision});
-    change.phase = std::move(phase);
+    const Phase left = std::exchange(change.phase, std::move(phase));
+    if (!(left == change.phase)) release(ink, left);
 }
 
 // LocalOnly and Stale ink keep their phase when edited.
@@ -45,8 +58,9 @@ void removeStrokes(InkState &ink, const StrokeIds &ids) {
         if (hasStrokes(ink, group)) {
             edit(ink, ink.groups.at(group));
         } else {
-            dropSubmission(ink, group);
+            const Phase left = ink.groups.at(group).phase;
             ink.groups.erase(group);
+            release(ink, left);
         }
     }
 }
@@ -70,25 +84,53 @@ void apply(InkState &ink, const StartClock &start) {
     if (!ink.originMs) ink.originMs = start.ms;
 }
 
-void apply(InkState &ink, const Queue &queue) {
-    Change *change = current(ink, queue.groupId, queue.revision);
-    if (change && std::holds_alternative<Drafting>(change->phase)) setPhase(ink, *change, Queued{queue.submissionId});
+bool queueable(InkState &ink, const Queue &queue) {
+    std::set<GroupId> seen;
+    return !queue.members.empty() && !submission(ink, queue.requestId)
+           && std::all_of(queue.members.begin(), queue.members.end(), [&](const Member &member) {
+                  const Change *change = current(ink, member.groupId, member.revision);
+                  return change && std::holds_alternative<Drafting>(change->phase)
+                         && seen.insert(member.groupId).second;
+              });
 }
 
-void apply(InkState &ink, const MarkSent &sent) {
-    const auto submission = std::find_if(ink.outbox.begin(), ink.outbox.end(),
-                                         [&](const Submission &queued) { return queued.id == sent.submissionId; });
-    if (submission == ink.outbox.end()) return;
-    const int revision = submission->revision;
-    setPhase(ink, ink.groups.at(submission->groupId), Sent{sent.submissionId, revision});
+void apply(InkState &ink, const Queue &queue) {
+    if (!queueable(ink, queue)) return;
+    for (const Member &member : queue.members)
+        ink.groups.at(member.groupId).phase = Queued{queue.requestId};
+    ink.outbox.push_back({queue.requestId, queue.notePath, queue.baseSourceHash, queue.members, queue.body, Pending{}});
+}
+
+void apply(InkState &ink, const Attempt &attempt) {
+    Submission *entry = submission(ink, attempt.requestId);
+    if (entry && std::holds_alternative<Pending>(entry->dispatch)) entry->dispatch = Attempted{};
+}
+
+// Later polls of the same job replace its snapshot.
+void apply(InkState &ink, const Accept &accept) {
+    Submission *entry = submission(ink, accept.requestId);
+    if (!entry || std::holds_alternative<Pending>(entry->dispatch)) return;
+    const auto *accepted = std::get_if<Accepted>(&entry->dispatch);
+    if (!accepted || accepted->jobId == accept.jobId) entry->dispatch = Accepted{accept.jobId, accept.job};
+}
+
+// Members still waiting return to Drafting with the cause, retiring the submission.
+void apply(InkState &ink, const Refuse &refuse) {
+    const Submission *entry = submission(ink, refuse.requestId);
+    if (!entry || !std::holds_alternative<Attempted>(entry->dispatch)) return;
+    const Phase queued = Queued{refuse.requestId};
+    for (auto &group : ink.groups)
+        if (group.second.phase == queued) setPhase(ink, group.second, Drafting{refuse.refusal});
 }
 
 // Unresolved strokes move to a child derived from the result.
 void apply(InkState &ink, const DeliverResult &result) {
     Change *change = current(ink, result.groupId, result.revision);
-    if (!change || !std::holds_alternative<Sent>(change->phase)) return;
+    const auto *queued = change ? std::get_if<Queued>(&change->phase) : nullptr;
+    const Submission *entry = queued ? submission(ink, queued->submissionId) : nullptr;
+    if (!entry || !std::holds_alternative<Accepted>(entry->dispatch)) return;
     if (!result.proposal && result.choices.isEmpty()) return setPhase(ink, *change, Unresolved{});
-    const GroupId child{QUuid::createUuidV5(result.resultId.uuid, QByteArrayLiteral("unresolved"))};
+    const GroupId child{QUuid::createUuidV5(QUuid(), "unresolved:" + result.resultId.value)};
     for (const StrokeId &id : result.unresolvedStrokeIds) {
         const auto stroke = ink.strokes.find(id);
         if (stroke == ink.strokes.end() || stroke->second.groupId != change->id) continue;
@@ -181,11 +223,6 @@ void apply(InkState &ink, const Rebase &rebase) {
     }
     for (const auto &[group, rewritten] : lost)
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
-}
-
-void apply(InkState &ink, const MarkStale &mark) {
-    if (const auto group = ink.groups.find(mark.groupId); group != ink.groups.end())
-        stale(ink, group->second, mark.reason);
 }
 
 } // namespace
