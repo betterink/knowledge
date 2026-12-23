@@ -5,7 +5,9 @@ import ink.knowledge.enums.workspace.LinkKind
 import ink.knowledge.models.vault.FileIdentity
 import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
+import ink.knowledge.models.vault.VaultScan
 import ink.knowledge.models.vault.VaultSnapshot
+import ink.knowledge.models.vault.Version
 import ink.knowledge.models.workspace.link.Link
 import ink.knowledge.models.workspace.node.Folder
 import ink.knowledge.models.workspace.node.Page
@@ -34,7 +36,7 @@ class VaultStateService(
         MutableStateFlow(
             fileService
                 .scan()
-                .let { snapshot(it.index, matchIdentities(repository.load(), it)) }
+                .let { scan -> matchIdentities(repository.load(), scan).let { snapshot(scan.index(it), it) } }
                 .also { repository.replace(it.identities) },
         )
     private val published = MutableSharedFlow<VaultChange>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -48,12 +50,13 @@ class VaultStateService(
         val old = current.value
         val scan = fileService.scan(old.index)
         val identities = matchIdentities(old.identities, scan)
+        val index = scan.index(identities)
         // Views derive from files, so an unchanged scan skips rebuilding
-        if (scan.index.files == old.index.files && scan.index.folders == old.index.folders) {
+        if (index.files == old.index.files && index.folders == old.index.folders) {
             store(old.copy(identities = identities))
             return null
         }
-        val new = snapshot(scan.index.copy(revision = old.index.revision + 1), identities)
+        val new = snapshot(index.copy(revision = old.index.revision + 1), identities)
         val change = diff(old, new) ?: return null
         store(new)
         published.tryEmit(change)
@@ -65,6 +68,9 @@ class VaultStateService(
         if (snapshot.identities != current.value.identities) repository.replace(snapshot.identities)
         current.value = snapshot
     }
+
+    private fun VaultScan.index(identities: Map<String, FileIdentity>): VaultIndex =
+        VaultIndex(folders, files.mapValues { (path, file) -> Version(identities.getValue(path).id, file.hash, file.size, file.modified) })
 
     /** Builds the tree, page properties and every Base embed's result. */
     private fun snapshot(
