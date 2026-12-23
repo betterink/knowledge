@@ -52,6 +52,7 @@ public:
     qreal bottomPadding() const { return m_bottomPadding.value_or(m_padding); }
     void setBottomPadding(qreal value);
     const QTextLayout &layout() const { return m_layout; }
+    const SourceMap &sourceMap() const { return m_document.map; }
     const QVariantList &frames() const { return m_frames; }
     // Source the label shows; none when it shows nothing.
     std::optional<SourceSpan> span() const;

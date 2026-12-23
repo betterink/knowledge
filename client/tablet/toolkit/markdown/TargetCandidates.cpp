@@ -1,0 +1,205 @@
+#include "TargetCandidates.h"
+#include <QtGui/QPolygonF>
+#include <algorithm>
+#include <tuple>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+// How near a stroke must pass to touch text, in dp.
+constexpr qreal reach = 3;
+
+// Markup and its content; atomic markup cannot be cut anywhere.
+struct Frame {
+    SourceSpan whole, content;
+    bool atomic;
+};
+
+QList<Frame> framesIn(const QList<TargetBlock> &blocks) {
+    static const QStringList atomic{u"LINK"_s, u"WIKILINK"_s, u"CODE"_s, u"IMAGE"_s};
+    QList<Frame> frames;
+    for (const TargetBlock &block : blocks)
+        for (const TargetLabel &label : block.labels)
+            for (const QVariant &value : label.layout->frames()) {
+                const QVariantMap frame = value.toMap();
+                const auto at = [&frame](const QString &key) { return frame.value(key).toLongLong(); };
+                frames << Frame{{at(u"start"_s), at(u"end"_s)},
+                                {at(u"contentStart"_s), at(u"contentEnd"_s)},
+                                atomic.contains(frame.value(u"kind"_s).toString())};
+            }
+    return frames;
+}
+
+bool cuts(SourceSpan span, const Frame &frame) {
+    const bool apart = span.end <= frame.whole.start || frame.whole.end <= span.start;
+    const bool around = span.start <= frame.whole.start && frame.whole.end <= span.end;
+    const bool within = !frame.atomic && frame.content.start <= span.start && span.end <= frame.content.end;
+    return !apart && !around && !within;
+}
+
+// The span grown until it cuts no frame.
+SourceSpan widened(SourceSpan span, const QList<Frame> &frames) {
+    const auto cut =
+        std::find_if(frames.begin(), frames.end(), [span](const Frame &frame) { return cuts(span, frame); });
+    if (cut == frames.end()) return span;
+    return widened({std::min(span.start, cut->whole.start), std::max(span.end, cut->whole.end)}, frames);
+}
+
+// A label's source with the markup that opens and closes it.
+SourceSpan extent(SourceSpan span, const QList<Frame> &frames) {
+    for (const Frame &frame : frames) {
+        const bool opens = frame.content.start == span.start && frame.whole.start < span.start;
+        const bool closes = frame.content.end == span.end && span.end < frame.whole.end;
+        if (opens || closes)
+            return extent({opens ? frame.whole.start : span.start, closes ? frame.whole.end : span.end}, frames);
+    }
+    return span;
+}
+
+bool lettered(QStringView text) {
+    const QList<uint> points = text.toUcs4();
+    return std::any_of(points.begin(), points.end(), [](uint point) { return QChar::isLetterOrNumber(point); });
+}
+
+// Painted words in source; letters hidden between units split them.
+QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
+    const QTextLayout &layout = label.layout();
+    const QString text = layout.text();
+    QList<SourceSpan> words;
+    bool open = false;
+    for (int at = 0, next = 0; at < text.size(); at = next) {
+        next = layout.nextCursorPosition(at);
+        const bool letter = lettered(QStringView(text).mid(at, text[at].isHighSurrogate() ? 2 : 1));
+        const bool follows = open && letter;
+        open = letter;
+        if (!letter) continue;
+        const SourceSpan unit{label.sourceMap().source(at, Affinity::After),
+                              label.sourceMap().source(next, Affinity::Before)};
+        const qsizetype last = words.isEmpty() ? 0 : words.last().end;
+        // Units of one atomic run share its source.
+        if (follows && (unit.start < last || !lettered(QStringView(source).mid(last, unit.start - last))))
+            words.last().end = unit.end;
+        else words << unit;
+    }
+    return words;
+}
+
+// Whether the segment from a to b meets rect.
+bool meets(const QRectF &rect, QPointF a, QPointF b) {
+    qreal enter = 0, leave = 1;
+    const auto clip = [&](qreal from, qreal delta, qreal low, qreal high) {
+        if (delta == 0) return low <= from && from <= high;
+        const auto [near, far] = std::minmax({(low - from) / delta, (high - from) / delta});
+        enter = std::max(enter, near);
+        leave = std::min(leave, far);
+        return enter <= leave;
+    };
+    return clip(a.x(), b.x() - a.x(), rect.left(), rect.right())
+           && clip(a.y(), b.y() - a.y(), rect.top(), rect.bottom());
+}
+
+bool meets(const QRectF &rect, const QList<QPointF> &stroke) {
+    for (qsizetype i = 0; i < stroke.size(); ++i)
+        if (meets(rect, stroke[std::max<qsizetype>(0, i - 1)], stroke[i])) return true;
+    return false;
+}
+
+// The innermost block level with area, else the vertically nearest.
+const TargetBlock &nearest(const QList<TargetBlock> &blocks, const QRectF &area) {
+    const auto rank = [&area](const TargetBlock &block) {
+        const qreal gap = std::max({area.top() - block.rect.bottom(), block.rect.top() - area.bottom(), 0.0});
+        return std::pair(gap, block.rect.height());
+    };
+    return *std::min_element(blocks.begin(), blocks.end(),
+                             [&](const TargetBlock &a, const TargetBlock &b) { return rank(a) < rank(b); });
+}
+
+// Collects the targets of one call.
+struct Finder {
+    const QList<QList<QPointF>> &strokes;
+    const QList<TargetBlock> &blocks;
+    const QString &source;
+    const qreal slack;
+    const QList<Frame> frames = framesIn(blocks);
+    QList<Target> targets = {};
+
+    bool touched(const QRectF &rect) const {
+        const QRectF grown = rect.adjusted(-slack, -slack, slack, slack);
+        return std::any_of(strokes.begin(), strokes.end(),
+                           [&grown](const QList<QPointF> &stroke) { return meets(grown, stroke); });
+    }
+    void add(const TargetBlock &block, TargetKind kind, SourceSpan span, const QList<QRectF> &bounds) {
+        const bool cut =
+            std::any_of(frames.begin(), frames.end(), [span](const Frame &frame) { return cuts(span, frame); });
+        targets << Target{block.id, kind, span, bounds, !cut};
+    }
+    static QList<QRectF> painted(const TargetLabel &label, SourceSpan span) {
+        QList<QRectF> rects;
+        for (const QVariant &rect : label.layout->fragments(span.start, span.end))
+            rects << rect.toRectF().translated(label.origin);
+        return rects;
+    }
+
+    void addBlocks(const QList<QPointF> &stroke) {
+        QList<const TargetBlock *> hit;
+        for (const TargetBlock &block : blocks)
+            if (meets(block.rect, stroke)) hit << &block;
+        if (hit.isEmpty()) hit << &nearest(blocks, QPolygonF(stroke).boundingRect());
+        for (const TargetBlock *block : hit)
+            if (block->span.start < block->span.end) add(*block, TargetKind::Block, block->span, {block->rect});
+    }
+
+    // Each touched word, and the longest run of them.
+    void addText(const TargetBlock &block, const TargetLabel &label) {
+        const QList<SourceSpan> words = wordsIn(*label.layout, source);
+        qsizetype from = 0, first = 0, count = 0;
+        for (qsizetype i = 0; i < words.size(); ++i) {
+            const QList<QRectF> bounds = painted(label, words[i]);
+            if (std::none_of(bounds.begin(), bounds.end(), [this](const QRectF &rect) { return touched(rect); })) {
+                from = i + 1;
+                continue;
+            }
+            add(block, TargetKind::Word, words[i], bounds);
+            if (i + 1 - from <= count) continue;
+            first = from;
+            count = i + 1 - from;
+        }
+        if (count > 1) addRanges(block, label, words.mid(first, count));
+    }
+
+    // The run with either end trimmed, raw and grown to whole markup.
+    void addRanges(const TargetBlock &block, const TargetLabel &label, const QList<SourceSpan> &run) {
+        const SourceSpan ends = extent(*label.layout->span(), frames);
+        for (const auto &[skip, drop] : {std::pair{0, 0}, std::pair{1, 0}, std::pair{0, 1}, std::pair{1, 1}}) {
+            if (run.size() - skip - drop < 2) continue;
+            const SourceSpan raw{run[skip].start, run[run.size() - 1 - drop].end};
+            for (const SourceSpan span : {raw, widened(raw, frames)})
+                if (ends.start <= span.start && span.end <= ends.end)
+                    add(block, TargetKind::Range, span, painted(label, span));
+        }
+    }
+};
+} // namespace
+
+QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks,
+                           const QString &source, qreal unit) {
+    if (blocks.isEmpty()) return {};
+    Finder finder{strokes, blocks, source, reach * unit};
+    for (const QList<QPointF> &stroke : strokes) {
+        if (stroke.isEmpty()) continue;
+        finder.addBlocks(stroke);
+    }
+    for (const TargetBlock &block : blocks) {
+        if (block.box && finder.touched(block.box->rect))
+            finder.add(block, TargetKind::TaskBox, block.box->marker, {block.box->rect});
+        for (const TargetLabel &label : block.labels)
+            if (finder.touched({label.origin, label.layout->size()})) finder.addText(block, label);
+    }
+    QList<Target> &targets = finder.targets;
+    const auto key = [](const Target &target) { return std::tuple(target.kind, target.span.start, target.span.end); };
+    std::stable_sort(targets.begin(), targets.end(), [&](const Target &a, const Target &b) { return key(a) < key(b); });
+    targets.erase(
+        std::unique(targets.begin(), targets.end(), [&](const Target &a, const Target &b) { return key(a) == key(b); }),
+        targets.end());
+    return targets;
+}
