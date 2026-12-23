@@ -1,6 +1,6 @@
+#include "AppSchema.h"
 #include "ConnectionStore.h"
 #include "TestSupport.h"
-#include "VaultQueries.h"
 #include <QtCore/QTemporaryDir>
 #include <tuple>
 
@@ -26,7 +26,7 @@ bool same(const QList<Connection> &actual, const QList<Connection> &expected) {
 // A database file that outlives each connection to it.
 struct Disk {
     QTemporaryDir directory;
-    std::unique_ptr<Database> open(const QStringList &migrations = VaultQueries::migrations) const {
+    std::unique_ptr<Database> open(const QStringList &migrations = AppSchema::migrations) const {
         QString error;
         auto db = Database::open(directory.filePath("knowledge.db"), migrations, &error);
         if (!db) qFatal("%s", qPrintable(error));
@@ -115,7 +115,7 @@ void upgradesTheDatabase() {
     const Disk disk;
     const QVariantList cached{"[\"workspace\"]", "hash", QByteArray("body"), "2026-11-30 11:02:00"};
     {
-        const auto db = disk.open(VaultQueries::migrations.mid(0, 2));
+        const auto db = disk.open(AppSchema::migrations.mid(0, 2));
         check(db->exec("INSERT INTO query_cache(key, hash, body, fetched_at) VALUES(?, ?, ?, ?)", cached),
               "fills the previous schema");
         check(!ConnectionStore(*db).list(), "a database error is not an empty list");
