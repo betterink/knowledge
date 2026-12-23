@@ -550,6 +550,60 @@ QJsonArray draw(QQuickWindow &window, QQuickItem *ink, QQuickItem *view, const Q
     return strokes;
 }
 
+// Whether candidate lists agree, bounds within half a pixel.
+bool aligned(const QJsonArray &drawn, const QJsonArray &asked) {
+    const auto near = [](const QJsonValue &a, const QJsonValue &b) {
+        const QStringList edges{"x", "y", "width", "height"};
+        return std::all_of(edges.begin(), edges.end(), [&](const QString &edge) {
+            return std::abs(a[edge].toDouble() - b[edge].toDouble()) < 0.5;
+        });
+    };
+    return std::equal(drawn.begin(), drawn.end(), asked.begin(), asked.end(),
+                      [&](const QJsonValue &a, const QJsonValue &b) {
+                          const QJsonArray now = a["bounds"].toArray(), then = b["bounds"].toArray();
+                          return a["id"] == b["id"] && a["start"] == b["start"] && a["end"] == b["end"]
+                                 && std::equal(now.begin(), now.end(), then.begin(), then.end(), near);
+                      });
+}
+
+// Draws a corpus case; returns what its best answer misses.
+QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const QDir dir(QDir(CORPUS).filePath(name));
+    QHash<QString, QString> ids, groups;
+    const QJsonArray actions = QJsonDocument::fromJson(readInput(dir, "request.json"))["actions"].toArray();
+    for (const QJsonValue &action : actions) {
+        const QJsonArray candidates = action["candidates"].toArray();
+        check(aligned(targets(screen, ink), candidates), name + " is laid out as it was captured");
+        for (const QJsonValue &each : candidates)
+            ids[action["groupId"].toString() + each["id"].toString()] =
+                QString("%1:%2:%3").arg(each["kind"].toString()).arg(each["start"].toInt()).arg(each["end"].toInt());
+        for (const QJsonValue &stroke : action["strokes"].toArray()) {
+            QJsonArray points;
+            for (const QJsonValue &sample : stroke["samples"].toArray())
+                points.append(QJsonArray{sample["x"], sample["y"], sample["elapsedMs"], sample["pressure"]});
+            const QString id = drawStroke(window, ink, points);
+            groups[stroke["id"].toString()] = record(ink, id).value("groupId").toString();
+        }
+    }
+    QList<QStringList> answers;
+    const QJsonDocument expected = QJsonDocument::fromJson(readInput(dir, "expected.json"));
+    for (const QJsonValue &answer : expected["answer"]["acceptable"].toArray()) {
+        answers.emplaceBack();
+        for (const QJsonValue &edit : answer["edits"].toArray()) {
+            const QString target = ids[edit["groupId"].toString() + edit["operation"]["targetId"].toString()];
+            const QJsonArray strokes = edit["strokeIds"].toArray();
+            if (std::none_of(strokes.begin(), strokes.end(), [&](const QJsonValue &stroke) {
+                    return touched(ink, groups[stroke.toString()]).count(target);
+                }))
+                answers.last().append("misses " + target);
+        }
+    }
+    return answers.isEmpty() ? QStringList{"has no answer"}
+                             : *std::min_element(answers.begin(), answers.end(),
+                                                 [](const auto &a, const auto &b) { return a.size() < b.size(); });
+}
+
 void capture(const QDir &dir, QQuickWindow &window, QQuickItem *screen) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     auto *view = markdownView(screen);
@@ -1838,6 +1892,27 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return ink->property("source") == source; }) && touched(ink, scrolled).empty(),
               "ink on another revision names nothing");
         pass(before, "a group names the source its ink touches and the block that paints it");
+    }
+    {
+        const int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const QStringList names = QDir(CORPUS).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        check(!names.isEmpty(), "the corpus has cases");
+        for (const QString &name : names) {
+            const QString path = "Notes/" + name + ".md";
+            vault.files[path] = readInput(QDir(QDir(CORPUS).filePath(name)), "note.txt");
+            const auto screen = open(queries, path);
+            // Every case was captured under this title.
+            screen->setProperty("label", pagePath);
+            check(waitUntil([&] {
+                      return status(screen.get()) == "shown"
+                             && labelAt(screen.get(), int(blocks(screen.get()).size()) - 1);
+                  }),
+                  name + " is shown");
+            const QStringList misses = missed(window, screen.get(), name);
+            check(misses.isEmpty(), name + " " + misses.join(", "));
+        }
+        pass(before, "every corpus edit's target is among the candidates of its strokes' groups");
     }
     return failures ? 1 : 0;
 }
