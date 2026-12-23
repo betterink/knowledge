@@ -1,8 +1,8 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "TestApplication.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
 #include <QtQml/QJSValue>
 #include <QtQml/QQmlComponent>
@@ -48,7 +48,7 @@ static QQuickItem *itemAtIndex(QQuickItem *view, int index) {
 }
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     qInstallMessageHandler(collect);
     InkDesign::install(app);
     InkMarkdown::install();
