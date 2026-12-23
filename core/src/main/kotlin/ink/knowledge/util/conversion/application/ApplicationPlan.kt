@@ -34,7 +34,7 @@ internal fun planApplication(
         val expected = (published + plan.applied + plan.satisfied).filterNot { it.overlaps(leaves) }
         val base = captured.with(expected)
         val proposed = captured.with(expected + leaves)
-        val merge = mergeMarkdown(base.encodeToByteArray(), proposed.encodeToByteArray(), plan.source.encodeToByteArray())
+        val merge = mergeSources(base.encodeToByteArray(), proposed.encodeToByteArray(), plan.source.encodeToByteArray())
         when (merge) {
             is ConflictedSource -> plan.copy(held = plan.held + HeldEdits(leaves, merge.conflicts, base, proposed))
             is MergedSource if merge.source == plan.source -> plan.copy(satisfied = plan.satisfied + leaves)
@@ -62,7 +62,7 @@ internal fun alreadyHolds(
     expected: String,
     external: String,
     live: String,
-): Boolean = mergeMarkdown(expected.encodeToByteArray(), external.encodeToByteArray(), live.encodeToByteArray()) == MergedSource(live)
+): Boolean = mergeSources(expected.encodeToByteArray(), external.encodeToByteArray(), live.encodeToByteArray()) == MergedSource(live)
 
 /** Groups edits that share strokes or touch in the source. */
 private fun List<Leaf>.coupled(): List<List<Leaf>> =

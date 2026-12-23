@@ -6,6 +6,7 @@ import ink.knowledge.models.device.PairingCode
 import ink.knowledge.models.device.PairingDevice
 import ink.knowledge.models.device.PairingReceipt
 import ink.knowledge.models.device.RedeemPairingCode
+import ink.knowledge.util.factory.AppFactory.ADMIN_URL
 import ink.knowledge.util.factory.AppFactory.testApp
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.defaultRequest
@@ -52,11 +53,11 @@ class PairingControllerTest {
     fun approvalBindsRequestAndDevice() =
         testApp {
             val tablet = createClient {}
-            val admin = createClient { defaultRequest { bearerAuth("test-admin") } }
+            val admin = createClient { defaultRequest { url(ADMIN_URL) } }
             val body = tablet.postJson("/pair/request", submission).bodyAsText()
             val id = ApiJson.decodeFromString<PairingReceipt>(body).requestId
             val approve = "$requests/$id/approve"
-            assertEquals(HttpStatusCode.Unauthorized, client.post(approve).status)
+            assertEquals(HttpStatusCode.NotFound, client.post(approve).status)
             val code = ApiJson.decodeFromString<PairingCode>(admin.post(approve).bodyAsText()).code
             assertEquals(HttpStatusCode.Conflict, admin.post("/admin/pair/code").status)
             val valid = RedeemPairingCode(code, device, id)
@@ -72,7 +73,7 @@ class PairingControllerTest {
     @Test
     fun rejectedRequestsCannotBeApproved() =
         testApp {
-            val admin = createClient { defaultRequest { bearerAuth("test-admin") } }
+            val admin = createClient { defaultRequest { url(ADMIN_URL) } }
             val body = client.postJson("/pair/request", submission).bodyAsText()
             val id = ApiJson.decodeFromString<PairingReceipt>(body).requestId
             assertEquals(HttpStatusCode.NoContent, admin.post("$requests/$id/reject").status)
@@ -82,7 +83,7 @@ class PairingControllerTest {
     @Test
     fun onlyOneConcurrentRedemptionSucceeds() =
         testApp {
-            val issued = createClient {}.post("/admin/pair/code") { bearerAuth("test-admin") }
+            val issued = createClient { defaultRequest { url(ADMIN_URL) } }.post("/admin/pair/code")
             val code = ApiJson.decodeFromString<PairingCode>(issued.bodyAsText()).code
             val body = ApiJson.encodeToString(RedeemPairingCode(code, device))
             val statuses =

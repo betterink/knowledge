@@ -3,8 +3,9 @@ package ink.knowledge.service.vault
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.exceptions.NotFoundException
+import ink.knowledge.models.vault.ScannedFile
 import ink.knowledge.models.vault.VaultIndex
-import ink.knowledge.models.vault.Version
+import ink.knowledge.models.vault.VaultScan
 import ink.knowledge.util.hash.sha256
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -23,10 +24,11 @@ class FileService(
 
     // ------ Public read operations ------
 
-    /** Every allowed folder and file version, reusing [previous] hashes when size and mtime match. */
-    fun index(previous: VaultIndex? = null): VaultIndex {
+    /** Every allowed folder, file version and file key, reusing [previous] hashes when size and mtime match. */
+    fun scan(previous: VaultIndex? = null): VaultScan {
         val folders = mutableListOf<String>()
-        val files = mutableMapOf<String, Version>()
+        val files = mutableMapOf<String, ScannedFile>()
+        val fileKeys = mutableMapOf<String, String>()
         Files.walkFileTree(
             root,
             object : SimpleFileVisitor<Path>() {
@@ -48,22 +50,23 @@ class FileService(
                         val path = relativize(file)
                         val known = previous?.files?.get(path)
                         val unchanged = known?.size == attrs.size() && known.modified == attrs.lastModifiedTime().toMillis()
-                        files[path] = if (unchanged) known else version(path)
+                        files[path] = if (unchanged) ScannedFile(known.hash, known.size, known.modified) else version(path)
+                        attrs.fileKey()?.let { fileKeys[path] = it.toString() }
                     }
                     return FileVisitResult.CONTINUE
                 }
             },
         )
-        return VaultIndex(folders.sorted(), files.toSortedMap())
+        return VaultScan(folders.sorted(), files.toSortedMap(), fileKeys)
     }
 
     fun read(path: String): ByteArray = Files.readAllBytes(existingFile(path))
 
-    fun version(path: String): Version {
+    fun version(path: String): ScannedFile {
         val file = existingFile(path)
         val size = Files.size(file)
         val modified = Files.getLastModifiedTime(file).toMillis()
-        return Version(
+        return ScannedFile(
             hash = Files.newInputStream(file).use(::sha256),
             size = size,
             modified = modified,

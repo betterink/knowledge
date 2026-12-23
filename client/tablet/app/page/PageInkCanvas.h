@@ -1,16 +1,20 @@
 #pragma once
 #include "InkGeometry.h"
+#include <QtCore/QHash>
+#include <QtCore/QPointer>
 #include <QtGui/QColor>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickPaintedItem>
 
-// Page ink in content coordinates: paints it and reads pen samples against blocks.
+// Page ink in content coordinates, anchored to the labels under it.
 class PageInkCanvas : public QQuickPaintedItem {
     Q_OBJECT
     QML_ELEMENT
     // [{id, kind, start, end, x, y, width, height}] in layout order.
     Q_PROPERTY(QVariantList blocks READ blocks WRITE setBlocks NOTIFY changed)
     Q_PROPERTY(QVariantList strokes READ strokes WRITE setStrokes NOTIFY changed)
+    // The view's content item, whose block slots hold the labels.
+    Q_PROPERTY(QQuickItem *content READ content WRITE setContent NOTIFY changed)
     Q_PROPERTY(QVariantList selection MEMBER m_selection NOTIFY changed)
     Q_PROPERTY(QPointF offset MEMBER m_offset NOTIFY changed)
     Q_PROPERTY(QString source MEMBER m_source NOTIFY changed)
@@ -26,21 +30,30 @@ public:
     void setBlocks(const QVariantList &blocks);
     QVariantList strokes() const { return m_strokeValues; }
     void setStrokes(const QVariantList &strokes);
+    QQuickItem *content() const { return m_content; }
+    void setContent(QQuickItem *content);
     int sampleCount() const { return static_cast<int>(m_samples.size()); }
+    // Anchors the sample against the labels laid out now.
     Q_INVOKABLE void addSample(QPointF point, qreal pressure, qreal elapsedMs);
     Q_INVOKABLE void clearSamples();
-    // [{x, y, pressure, elapsedMs}]
+    // [{x, y, pressure, elapsedMs}] as captured.
     Q_INVOKABLE QVariantList samples() const;
     // Visible blocks the samples cover, or lasso when selecting, ordered by source start.
     Q_INVOKABLE QVariantList targets(bool selecting) const;
     // Ids of strokes the samples erase.
     Q_INVOKABLE QStringList erased(qreal radius) const;
-    // {id, x, y} or null per sample.
+    // A typed anchor or null per sample.
     Q_INVOKABLE QVariantList sampleAnchors() const;
+    // Whether a sample lies on a block of kind.
+    Q_INVOKABLE bool touches(const QString &kind) const;
     void paint(QPainter *painter) override;
 signals:
     void changed();
     void samplesChanged();
+
+protected:
+    void updatePolish() override;
+
 private:
     struct PageBlock {
         geometry::Block block;
@@ -48,15 +61,22 @@ private:
         int start = 0;
         int end = 0;
     };
+    struct PageStroke {
+        QString id;
+        QList<geometry::Sample> samples;
+    };
+    // The samples where they draw now.
     QList<QPointF> samplePoints() const;
     QVariantList m_blockValues;
     QList<PageBlock> m_blocks;
-    QList<geometry::Block> m_anchorBlocks;
     QHash<QString, QRectF> m_bounds;
     QVariantList m_strokeValues;
-    QList<geometry::Stroke> m_strokes;
-    QList<geometry::InkPoint> m_samples;
+    QList<PageStroke> m_strokes;
+    QPointer<QQuickItem> m_content;
+    QList<geometry::Sample> m_samples;
     QList<qreal> m_elapsed;
+    // Placed paths of the strokes, then of the samples.
+    QList<QList<geometry::InkPoint>> m_paths, m_samplePaths;
     QVariantList m_selection;
     QPointF m_offset;
     QString m_source;
