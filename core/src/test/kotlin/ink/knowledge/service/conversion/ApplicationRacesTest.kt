@@ -275,7 +275,7 @@ class ApplicationRacesTest {
         const val TICKED = "- [x] ship\n- [ ] test\n- [ ] deploy\n"
         const val DESKTOP = "- [ ] sail\n- [ ] test\n- [ ] deploy\n- [ ] desktop\n"
         val PUBLISHED = listOf("$TASKS[]", "$TICKED[\"ship\"]")
-        const val STAGE = ".knowledge-publication"
+        const val STAGE = ".write-recovery"
         const val BEFORE = "before"
         const val AFTER = "after"
 
