@@ -227,6 +227,12 @@ void apply(InkState &ink, const Rebase &rebase) {
 
 } // namespace
 
+Accepts accepts(const Phase &phase) {
+    if (std::holds_alternative<LocalOnly>(phase)) return Accepts::LocalOnly;
+    const bool closed = std::holds_alternative<Committing>(phase) || std::holds_alternative<Stale>(phase);
+    return closed ? Accepts::Nothing : Accepts::Convertible;
+}
+
 InkState reduce(InkState ink, const InkAction &action) {
     std::visit([&](const auto &each) { apply(ink, each); }, action);
     return ink;
