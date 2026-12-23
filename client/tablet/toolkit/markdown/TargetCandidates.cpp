@@ -196,6 +196,14 @@ struct Finder {
         }
     }
 
+    // A span that cuts markup, grown to whole markup in its label.
+    void addWhole(const TargetBlock &block, const TargetLabel &label, SourceSpan cut) {
+        const SourceSpan whole = widened(cut, frames), ends = extent(*label.layout->span(), frames);
+        const bool grown = whole.start < cut.start || cut.end < whole.end;
+        if (grown && ends.start <= whole.start && whole.end <= ends.end)
+            add(block, TargetKind::Range, whole, painted(label, whole));
+    }
+
     // Each touched word, and the longest run of them.
     void addText(const TargetBlock &block, const TargetLabel &label) {
         const QList<SourceSpan> words = wordsIn(*label.layout, source);
@@ -207,6 +215,7 @@ struct Finder {
                 continue;
             }
             add(block, TargetKind::Word, words[i], bounds);
+            addWhole(block, label, words[i]);
             if (i + 1 - from <= count) continue;
             first = from;
             count = i + 1 - from;
@@ -216,13 +225,11 @@ struct Finder {
 
     // The run with either end trimmed, raw and grown to whole markup.
     void addRanges(const TargetBlock &block, const TargetLabel &label, const QList<SourceSpan> &run) {
-        const SourceSpan ends = extent(*label.layout->span(), frames);
         for (const auto &[skip, drop] : {std::pair{0, 0}, std::pair{1, 0}, std::pair{0, 1}, std::pair{1, 1}}) {
             if (run.size() - skip - drop < 2) continue;
             const SourceSpan raw{run[skip].start, run[run.size() - 1 - drop].end};
-            for (const SourceSpan span : {raw, widened(raw, frames)})
-                if (ends.start <= span.start && span.end <= ends.end)
-                    add(block, TargetKind::Range, span, painted(label, span));
+            add(block, TargetKind::Range, raw, painted(label, raw));
+            addWhole(block, label, raw);
         }
     }
 };
