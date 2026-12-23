@@ -47,6 +47,7 @@ Item {
                         visible: callout.block.title.length > 0
                         variant: "documentStrong"
                         inlines: callout.block.title
+                        frames: callout.block.titleFrames ?? []
                         view: callout.view
                     }
                 }
