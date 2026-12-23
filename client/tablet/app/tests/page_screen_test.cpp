@@ -1,3 +1,4 @@
+#include "AppSchema.h"
 #include "FileInkStates.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
@@ -642,7 +643,7 @@ int main(int argc, char **argv) {
     InkMarkdown::install();
     QTemporaryDir directory;
     QString error;
-    const auto db = Database::open(directory.filePath("knowledge.db"), VaultQueries::migrations, &error);
+    const auto db = Database::open(directory.filePath("knowledge.db"), AppSchema::migrations, &error);
     if (!db) {
         qWarning() << error;
         return 2;

@@ -1,11 +1,8 @@
 #pragma once
 #include "QueryClient.h"
 #include "VaultEvents.h"
-#include <QtCore/QStringList>
 
 namespace VaultQueries {
-// The app database schema; append only.
-extern const QStringList migrations;
 // {"file", path}: source, body hash and parsed blocks.
 void defineFiles(QueryClient &client);
 // {"views"}: each Base embed's view id as {host path: {embed raw text: id}}.

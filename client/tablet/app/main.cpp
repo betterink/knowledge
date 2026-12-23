@@ -10,6 +10,7 @@
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 #include <QtQml/QQmlExtensionPlugin>
+#include "AppSchema.h"
 #include "ConnectionStore.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
@@ -72,7 +73,7 @@ int main(int argc, char **argv) {
         throwawayData ? throwawayData->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const QString databasePath = dataPath + "/knowledge.db";
     QString error;
-    const auto database = Database::open(databasePath, VaultQueries::migrations, &error);
+    const auto database = Database::open(databasePath, AppSchema::migrations, &error);
     if (!database) {
         qCritical().noquote() << "Database" << databasePath << "failed:" << error;
         return 1;
