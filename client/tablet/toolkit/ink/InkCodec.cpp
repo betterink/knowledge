@@ -36,7 +36,7 @@ template <class Io> void fields(Io &io, Stale &stale) { io(stale.reason); }
 template <class Io> void fields(Io &io, Change &change) { io(change.revision, change.phase); }
 template <class Io> void fields(Io &io, Member &member) { io(member.groupId, member.revision); }
 template <class Io> void fields(Io &io, Accepted &accepted) { io(accepted.jobId, accepted.job); }
-// The body never changes, so it has a record of its own.
+// The body never changes, so a record of its own follows.
 template <class Io> void fields(Io &io, Submission &entry) {
     io(entry.notePath, entry.baseSourceHash, entry.members, entry.dispatch);
 }
@@ -191,48 +191,24 @@ void compareOutboxes(const InkState &from, const InkState &to, std::vector<InkRe
                 records.push_back(removal(key));
     for (const Submission &entry : to.outbox) {
         const Submission *saved = find(from, entry.requestId);
-        if (!saved) records.push_back(record(bodyKey(entry.requestId), entry.body));
         if (!saved || !(*saved == entry)) records.push_back(record(keyOf(entry.requestId), entry, true));
+        if (!saved) records.push_back(record(bodyKey(entry.requestId), entry.body));
     }
 }
 
-using Bodies = std::map<SubmissionId, QByteArray>;
-
-bool read(const InkRecord &record, const QCborValue &value, InkState &ink, Bodies &bodies) {
+bool read(const InkRecord &record, const QCborValue &value, InkState &ink) {
     Reader reader;
     const QString kind = record.key.section('/', 0, 0), id = record.key.section('/', 1);
     const QUuid uuid = QUuid::fromString(id);
     if (record.key == clockKey) reader.read(value, ink.originMs.emplace());
-    else if (kind == "stroke") reader.read(value, ink.strokes[{uuid}]);
-    else if (kind == "group") reader.read(value, ink.groups[{uuid}]);
-    else if (kind == "submission") reader.read(value, ink.outbox.emplace_back());
-    else if (kind == "body") reader.read(value, bodies[{uuid}]);
-    else if (kind == "edit") reader.read(value, ink.edits[{id}]);
+    else if (kind == "stroke") reader.read(value, ink.strokes[{uuid}] = {{uuid}});
+    else if (kind == "group") reader.read(value, ink.groups[{uuid}] = {{uuid}});
+    else if (kind == "edit") reader.read(value, ink.edits[{id}] = {{id}});
+    else if (kind == "submission") reader.read(value, ink.outbox.emplace_back(Submission{{uuid}}));
+    else if (kind == "body" && !ink.outbox.empty() && ink.outbox.back().requestId.uuid == uuid)
+        reader.read(value, ink.outbox.back().body);
     else return false;
-    if (kind == "stroke") ink.strokes[{uuid}].id = {uuid};
-    else if (kind == "group") ink.groups[{uuid}].id = {uuid};
-    else if (kind == "submission") ink.outbox.back().requestId = {uuid};
-    else if (kind == "edit") ink.edits[{id}].id = {id};
     return reader.ok;
-}
-
-// Whether every record that another one relies on is there.
-bool whole(const InkState &ink) {
-    const auto grouped = [&](const auto &entry) { return ink.groups.count(entry.second.groupId) > 0; };
-    const auto submitted = [&](const auto &entry) {
-        const auto *queued = std::get_if<Queued>(&entry.second.phase);
-        return !queued || find(ink, queued->submissionId);
-    };
-    const auto proposed = [&](const auto &entry) {
-        const Edit &edit = entry.second;
-        const auto *applying = std::get_if<Applying>(&edit.state);
-        return !applying || std::any_of(edit.proposals.begin(), edit.proposals.end(), [&](const Proposal &each) {
-            return each.id == applying->proposalId;
-        });
-    };
-    return std::all_of(ink.strokes.begin(), ink.strokes.end(), grouped)
-           && std::all_of(ink.groups.begin(), ink.groups.end(), submitted)
-           && std::all_of(ink.edits.begin(), ink.edits.end(), proposed);
 }
 
 } // namespace
@@ -254,7 +230,6 @@ std::optional<InkState> readRecords(const std::vector<InkRecord> &records, QStri
         return std::nullopt;
     };
     InkState ink;
-    Bodies bodies;
     for (const InkRecord &record : records) {
         QCborParserError parsed;
         const QCborArray saved = QCborValue::fromCbor(record.value, &parsed).toArray();
@@ -262,14 +237,8 @@ std::optional<InkState> readRecords(const std::vector<InkRecord> &records, QStri
         if (written > format)
             return fail(QString("%1 has format %2, newer than this app's %3").arg(record.key).arg(written).arg(format));
         if (parsed.error != QCborError::NoError || written != format || saved.size() != 2
-            || !read(record, saved.at(1), ink, bodies))
+            || !read(record, saved.at(1), ink))
             return fail(record.key + " is unreadable");
     }
-    for (Submission &entry : ink.outbox) {
-        const auto body = bodies.find(entry.requestId);
-        if (body == bodies.end()) return fail(keyOf(entry.requestId) + " has no body");
-        entry.body = body->second;
-    }
-    if (!whole(ink)) return fail("a record that another one relies on is missing");
     return ink;
 }

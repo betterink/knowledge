@@ -1,9 +1,5 @@
 #pragma once
 #include "InkState.h"
-#include <QtCore/QByteArray>
-#include <QtCore/QString>
-#include <optional>
-#include <vector>
 
 // One saved part of a file's ink: the clock, a stroke, group, submission, request body or edit.
 struct InkRecord {
