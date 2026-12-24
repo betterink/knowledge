@@ -1,5 +1,6 @@
 #pragma once
 #include <QtCore/QByteArray>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 #include <QtCore/QUuid>
@@ -25,6 +26,7 @@ template <class Tag> struct Key {
 };
 using StrokeId = Id<struct StrokeTag>;
 using GroupId = Id<struct GroupTag>;
+using EditId = Key<struct EditTag>;
 using ProposalId = Key<struct ProposalTag>;
 using ResultId = Key<struct ResultTag>;
 using JobId = Key<struct JobTag>;
@@ -85,15 +87,17 @@ struct Queued {
     SubmissionId submissionId;
     friend bool operator==(const Queued &a, const Queued &b) { return a.submissionId == b.submissionId; }
 };
-struct Proposed {
-    ProposalId proposalId;
-    StrokeIds coveredStrokeIds;
-    friend bool operator==(const Proposed &a, const Proposed &b) {
-        return a.proposalId == b.proposalId && a.coveredStrokeIds == b.coveredStrokeIds;
-    }
+// Core answered with an edit this group contributes to.
+struct Delivered {
+    friend bool operator==(Delivered, Delivered) { return true; }
 };
+// Core answered, and no edit covers the group.
 struct Unresolved {
     friend bool operator==(Unresolved, Unresolved) { return true; }
+};
+struct Rejected {
+    QString reason;
+    friend bool operator==(const Rejected &a, const Rejected &b) { return a.reason == b.reason; }
 };
 struct Stale {
     enum class Reason { TextDeleted, TextRewritten };
@@ -103,7 +107,7 @@ struct Stale {
 struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
-using Phase = std::variant<Drafting, Queued, Proposed, Unresolved, Stale, LocalOnly>;
+using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly>;
 // The new strokes a group in a phase takes.
 enum class Accepts { Nothing, Convertible, LocalOnly };
 Accepts accepts(const Phase &phase);
@@ -156,13 +160,42 @@ struct Submission {
     }
 };
 
+// One reading of an edit, applied by its ID.
+struct Proposal {
+    ProposalId id;
+    StrokeIds strokeIds;
+    // Names a choice; empty when the edit has one proposal.
+    QString label;
+    // Core's preview, shown as is.
+    QJsonArray hunks;
+    friend bool operator==(const Proposal &a, const Proposal &b) {
+        return a.id == b.id && a.strokeIds == b.strokeIds && a.label == b.label && a.hunks == b.hunks;
+    }
+};
+
+// A change core proposes; dropped once any contributor changes.
+struct Edit {
+    EditId id;
+    QString notePath;
+    QString baseSourceHash;
+    std::vector<Member> contributors;
+    // Several proposals are choices of which one applies.
+    std::vector<Proposal> proposals;
+    friend bool operator==(const Edit &a, const Edit &b) {
+        return a.id == b.id && a.notePath == b.notePath && a.baseSourceHash == b.baseSourceHash
+               && a.contributors == b.contributors && a.proposals == b.proposals;
+    }
+};
+
 struct InkState {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
+    std::map<EditId, Edit> edits;
     friend bool operator==(const InkState &a, const InkState &b) {
-        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox;
+        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox
+               && a.edits == b.edits;
     }
 };
 
@@ -199,12 +232,31 @@ struct Refuse {
     SubmissionId requestId;
     Refusal refusal;
 };
-struct DeliverResult {
+// Edits this group carries; a lone proposal's ID is its edit ID.
+struct Recognised {
+    ResultId recognitionId;
+    std::map<EditId, std::vector<Proposal>> edits;
+    StrokeIds unresolvedStrokeIds;
+};
+// The group's strokes joined an edit another group carries.
+struct Merged {};
+// Core holds a newer revision of the group.
+struct Superseded {};
+using Outcome = std::variant<Recognised, Merged, Unresolved, Rejected, Superseded>;
+struct GroupResult {
     GroupId groupId;
     int revision;
-    ResultId resultId;
-    std::optional<Proposed> proposal;
-    StrokeIds unresolvedStrokeIds;
+    Outcome outcome;
+};
+// One job's finished groups, all in one transition.
+struct Deliver {
+    SubmissionId requestId;
+    std::vector<GroupResult> results;
+};
+// Reopens a group with nothing left to review at a new revision.
+struct Retry {
+    GroupId groupId;
+    int revision;
 };
 // source[start, end) replaced by length UTF-16 units.
 struct Splice {
@@ -217,6 +269,6 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, DeliverResult, Rebase>;
+using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);
