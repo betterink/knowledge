@@ -105,7 +105,8 @@ Rectangle {
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
-            text: screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
+            text: [pageInk.inkStore.writable ? "" : "PEN OFF",
+                   screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""].filter(Boolean).join(" · ")
         }
         IconButton {
             id: contextButton

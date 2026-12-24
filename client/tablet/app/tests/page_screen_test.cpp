@@ -1141,6 +1141,31 @@ int main(int argc, char **argv) {
         pass(before, "the rail captures tablet ink, block selection and whole-stroke erasure");
 
         before = failures;
+        const auto strokes = [&] { return recorded(ink).size(); };
+        const qsizetype kept = strokes();
+        const auto scribble = [&] {
+            const QPointF middle(ink->width() / 2, ink->height() / 2);
+            tabletStroke(shell, ink, {middle, middle + QPointF(10, 0)});
+        };
+        check(press("Pen") && !shows(root, "Retry") && !shows(root, "PEN OFF"), "the pen is on while saves work");
+        shellDatabase->exec("PRAGMA query_only=ON");
+        scribble();
+        check(waitUntil([&] { return shows(root, "Retry"); })
+                  && shows(root, "Couldn't save your ink, so the pen is off.") && shows(root, "PEN OFF"),
+              "a failed save shows a toast with Retry");
+        check(strokes() == kept, "a stroke that is not saved is not shown");
+        check(press("Retry") && waitUntil([&] { return shows(root, "Retry"); }), "a retry that fails keeps the toast");
+        shellDatabase->exec("PRAGMA query_only=OFF");
+        scribble();
+        check(strokes() == kept, "the pen stays off until a save works");
+        check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
+              "a retry that works closes the toast");
+        check(strokes() == kept + 1, "the refused stroke comes back");
+        scribble();
+        check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
+        pass(before, "a failed save turns the pen off until a retry works");
+
+        before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
