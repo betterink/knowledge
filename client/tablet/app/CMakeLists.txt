@@ -14,7 +14,9 @@ qt_add_qml_module(knowledge-app
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp
-        page/InkGeometry.h page/PageInkCanvas.cpp page/PageInkCanvas.h connection/ConnectionStore.cpp connection/ConnectionStore.h
+        page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h page/PageInkCanvas.cpp page/PageInkCanvas.h
+        page/PageEvidence.cpp page/PageEvidence.h
+        connection/ConnectionStore.cpp connection/ConnectionStore.h
         storage/AppSchema.cpp storage/AppSchema.h storage/InstanceCache.cpp storage/InstanceCache.h
         conversion/ConversionRequest.cpp conversion/ConversionRequest.h
         conversion/ConversionOutbox.cpp conversion/ConversionOutbox.h

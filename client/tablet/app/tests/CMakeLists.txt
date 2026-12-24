@@ -34,6 +34,11 @@ target_link_libraries(ink-geometry-test PRIVATE rm::ink rm::testing Qt6::Core)
 target_compile_definitions(ink-geometry-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME ink-geometry COMMAND ink-geometry-test)
 
+add_executable(ink-crops-test ink_crops_test.cpp ../page/InkCrops.cpp ../page/InkCrops.h)
+target_include_directories(ink-crops-test PRIVATE ../page)
+target_link_libraries(ink-crops-test PRIVATE rm::ink rm::api rm::testing Qt6::Gui)
+add_test(NAME ink-crops COMMAND ink-crops-test)
+
 add_executable(vault-queries-test vault_queries_test.cpp ../workspace/stores/VaultEvents.cpp
                ../workspace/stores/VaultEvents.h ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h
                ../storage/AppSchema.cpp ../storage/AppSchema.h)
