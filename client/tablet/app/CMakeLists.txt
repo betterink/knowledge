@@ -18,6 +18,7 @@ qt_add_qml_module(knowledge-app
         storage/AppSchema.cpp storage/AppSchema.h storage/InstanceCache.cpp storage/InstanceCache.h
         conversion/ConversionRequest.cpp conversion/ConversionRequest.h
         conversion/ConversionOutbox.cpp conversion/ConversionOutbox.h
+        conversion/ConversionResults.cpp conversion/ConversionResults.h
     QML_FILES
         ui/Main.qml
         workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
