@@ -7,6 +7,9 @@
 #include <variant>
 #include <vector>
 
+class FileInkStates;
+class VaultEvents;
+
 // Sends one note's submissions and accepted edits to core and records the answers.
 // The ink state alone names the next step, so a restart resumes it.
 class ConversionOutbox : public QObject {
@@ -14,7 +17,9 @@ class ConversionOutbox : public QObject {
 public:
     // Deleted with ink; http must outlive it.
     ConversionOutbox(HttpClient &http, InkStore &ink);
-    // Skips every wait, as once core is reachable again.
+    // Gives each file's ink an outbox, first the files an earlier run left unsettled.
+    static void serve(FileInkStates &files, HttpClient &http, const VaultEvents &events);
+    // Ends every wait and starts the next ones short, as once core is reachable again.
     void hurry();
 private:
     // What core has yet to settle.
