@@ -185,8 +185,32 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
 }
 
 void InkStore::dispatch(const InkAction &action) {
-    InkState next = reduce(m_ink, action);
-    if (next == m_ink) return;
-    m_ink = std::move(next);
+    if (m_save) settle(reduce(m_unsaved.value_or(m_ink), action));
+}
+
+void InkStore::resave() {
+    if (m_unsaved) settle(*m_unsaved);
+}
+
+void InkStore::settle(InkState next) {
+    const bool changes = !(next == m_ink);
+    if (changes && !m_save(m_ink, next)) {
+        m_unsaved = std::move(next);
+        emit saveSettled();
+        return;
+    }
+    const bool recovered = m_unsaved.has_value();
+    m_unsaved.reset();
+    if (changes) {
+        m_ink = std::move(next);
+        emit changed();
+    }
+    if (recovered) emit saveSettled();
+}
+
+void InkStore::clear() {
+    m_unsaved.reset();
+    m_ink = {};
     emit changed();
+    emit saveSettled();
 }

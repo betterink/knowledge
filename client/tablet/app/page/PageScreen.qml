@@ -83,6 +83,10 @@ Rectangle {
                                                 && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
     }
+    // Core's ID for the file; looked up again when the workspace changes.
+    function fileId(workspace: string): string {
+        return screen.store.file(screen.path).id ?? ""
+    }
     // Embed to image URL; re-resolves when the workspace changes.
     function imageSources(workspace: string): var {
         return embed => {
@@ -128,6 +132,7 @@ Rectangle {
             variant: "meta"
             color: Tokens.ink2
             text: [
+                pageInk.inkStore.writable ? "" : "PEN OFF",
                 markdown.visible && screen.unplaced ? "[" + String(screen.unplaced).padStart(2, "0") + "] STROKES NOT PLACED" : "",
                 screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
             ].filter(Boolean).join(" · ")
@@ -192,11 +197,12 @@ Rectangle {
         visible: markdown.visible
         view: markdown
         workarea: screen.workarea
-        inkStore: screen.fileInkStates.forFile(screen.path)
+        inkStore: screen.fileInkStates.forFile(screen.fileId(screen.store.name))
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
         onDrawingChanged: screen.adopt()
+        onInkStoreChanged: screen.adopt()
     }
     Component {
         id: baseEmbed
