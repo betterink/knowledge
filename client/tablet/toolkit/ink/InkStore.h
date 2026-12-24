@@ -35,7 +35,8 @@ public:
     const InkState &state() const { return m_ink; }
     // A change that cannot be saved leaves state() as it was and waits for resave.
     void dispatch(const InkAction &action);
-    bool writable() const { return m_save && !m_unsaved; }
+    bool writable() const { return m_save && !unsaved(); }
+    bool unsaved() const { return m_unsaved.has_value(); }
     // Saves the refused changes again.
     Q_INVOKABLE void resave();
     // Forgets ink whose file is gone.
