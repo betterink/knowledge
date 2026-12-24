@@ -64,7 +64,7 @@ QVariantList InkStore::strokes() const {
             if (stroke.anchors[i]) anchors[qsizetype(i)] = toJson(*stroke.anchors[i]);
         if (!stroke.anchors.empty()) capture["anchors"] = anchors;
         const Phase &phase = m_ink.groups.at(stroke.groupId).phase;
-        capture["accepts"] = toName(accepts(phase));
+        capture["accepts"] = toName(accepts(m_ink, stroke.groupId));
         if (const auto *stale = std::get_if<Stale>(&phase)) capture["stale"] = toName(stale->reason);
         strokes << capture.toVariantMap();
     }

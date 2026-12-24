@@ -108,9 +108,6 @@ struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
 using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly>;
-// The new strokes a group in a phase takes.
-enum class Accepts { Nothing, Convertible, LocalOnly };
-Accepts accepts(const Phase &phase);
 
 // A stroke group; its strokes are those naming its id.
 struct Change {
@@ -173,7 +170,26 @@ struct Proposal {
     }
 };
 
-// A change core proposes; dropped once any contributor changes.
+struct Open {
+    friend bool operator==(Open, Open) { return true; }
+};
+// Possibly sent: only its receipt settles it.
+struct Applying {
+    ProposalId proposalId;
+    friend bool operator==(const Applying &a, const Applying &b) { return a.proposalId == b.proposalId; }
+};
+struct Dismissed {
+    friend bool operator==(Dismissed, Dismissed) { return true; }
+};
+// Core can no longer apply it.
+struct Outdated {
+    enum class Reason { Spent, Stale, Conflict, Dismissed, Superseded };
+    Reason reason;
+    friend bool operator==(const Outdated &a, const Outdated &b) { return a.reason == b.reason; }
+};
+using EditState = std::variant<Open, Applying, Dismissed, Outdated>;
+
+// A change core proposes; dropped once any contributor changes, unless Applying.
 struct Edit {
     EditId id;
     QString notePath;
@@ -181,9 +197,10 @@ struct Edit {
     std::vector<Member> contributors;
     // Several proposals are choices of which one applies.
     std::vector<Proposal> proposals;
+    EditState state;
     friend bool operator==(const Edit &a, const Edit &b) {
         return a.id == b.id && a.notePath == b.notePath && a.baseSourceHash == b.baseSourceHash
-               && a.contributors == b.contributors && a.proposals == b.proposals;
+               && a.contributors == b.contributors && a.proposals == b.proposals && a.state == b.state;
     }
 };
 
@@ -198,6 +215,10 @@ struct InkState {
                && a.edits == b.edits;
     }
 };
+
+// The new strokes a group takes.
+enum class Accepts { Nothing, Convertible, LocalOnly };
+Accepts accepts(const InkState &ink, const GroupId &group);
 
 struct Draw {
     InkStroke stroke;
@@ -258,6 +279,22 @@ struct Retry {
     GroupId groupId;
     int revision;
 };
+// Closes an edit unapplied and keeps its ink.
+struct Dismiss {
+    EditId editId;
+};
+// Recorded before the application goes to the network.
+struct Apply {
+    EditId editId;
+    ProposalId proposalId;
+};
+// Core's states of a proposal after an apply request.
+enum class ProposalState { Pending, Confirmed, Applied, Spent, Stale, Conflict, Dismissed, Superseded };
+struct Receipt {
+    ProposalId proposalId;
+    ProposalState state;
+    StrokeIds retiredStrokeIds;
+};
 // source[start, end) replaced by length UTF-16 units.
 struct Splice {
     qsizetype start, end, length;
@@ -269,6 +306,7 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Rebase>;
+using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Dismiss, Apply,
+                               Receipt, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);
