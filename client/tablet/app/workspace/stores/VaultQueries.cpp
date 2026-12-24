@@ -5,11 +5,17 @@
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
 
+namespace {
+
+QString encoded(const QString &text, const QByteArray &kept = {}) {
+    return QString::fromLatin1(QUrl::toPercentEncoding(text, kept));
+}
+
+} // namespace
+
 void VaultQueries::defineFiles(QueryClient &client) {
     client.define("file",
-                  {[](const QStringList &key) {
-                       return "v1/files/" + QString::fromLatin1(QUrl::toPercentEncoding(key.value(1), "/"));
-                   },
+                  {[](const QStringList &key) { return "v1/files/" + encoded(key.value(1), "/"); },
                    [](const QByteArray &body, QString *) {
                        const QString source = QString::fromUtf8(body);
                        return QVariantMap{
@@ -18,6 +24,43 @@ void VaultQueries::defineFiles(QueryClient &client) {
                            {"blocks", MarkdownParser::parse(source)},
                        };
                    }});
+}
+
+namespace {
+
+QStringList toList(const std::vector<QString> &values) { return {values.begin(), values.end()}; }
+
+QVariantMap toChanges(const api::NoteChanges &changes) {
+    QVariantList transformations;
+    for (const api::SourceTransformation &step : changes.transformations) {
+        QVariantList splices;
+        for (const api::OffsetSplice &splice : step.splices)
+            splices << QVariantMap{{"start", splice.start}, {"end", splice.end}, {"length", splice.length}};
+        transformations << QVariantMap{{"from", step.fromSourceHash},
+                                       {"to", step.toSourceHash},
+                                       {"splices", splices},
+                                       {"applied", toList(step.appliedProposalIds)}};
+    }
+    return {{"hash", changes.sourceHash},
+            {"transformations", transformations},
+            {"unavailable", toList(changes.unavailableHashes)},
+            {"conflicts", toList(changes.openConflictIds)}};
+}
+
+} // namespace
+
+void VaultQueries::defineChanges(QueryClient &client) {
+    client.define("changes", {[](const QStringList &key) {
+                                  QStringList from;
+                                  for (const QString &hash : key.mid(2))
+                                      from << "from=" + encoded(hash);
+                                  const QString url = "v1/changes/" + encoded(key.value(1), "/");
+                                  return from.isEmpty() ? url : url + "?" + from.join("&");
+                              },
+                              [](const QByteArray &body, QString *error) {
+                                  const auto changes = api::parse<api::NoteChanges>(body, error);
+                                  return changes ? QVariant(toChanges(*changes)) : QVariant();
+                              }});
 }
 
 static QString text(const api::PropertyValue &value);
@@ -99,13 +142,19 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
         client.invalidate({});
     };
     QObject::connect(&events, &VaultEvents::ready, &client, everything);
+    QObject::connect(&events, &VaultEvents::sourceChanged, &client,
+                     [&client](const QString &path) { client.invalidate({"changes", path}); });
     QObject::connect(&events, &VaultEvents::changed, &client,
                      [&client, workspaceDelay, everything](const std::optional<api::VaultChange> &change) {
                          if (!change) return everything();
-                         for (const auto &[path, version] : change->upserted)
+                         for (const auto &[path, version] : change->upserted) {
                              client.setVersion({"file", path}, version.hash);
-                         for (const QString &path : change->removed)
+                             client.invalidate({"changes", path});
+                         }
+                         for (const QString &path : change->removed) {
                              client.invalidate({"file", path});
+                             client.invalidate({"changes", path});
+                         }
                          for (const auto &[id, hash] : change->views)
                              client.setVersion({"view", id}, hash);
                          for (const QString &id : change->removedViews)

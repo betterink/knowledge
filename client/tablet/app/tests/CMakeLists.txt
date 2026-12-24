@@ -34,6 +34,13 @@ target_link_libraries(ink-geometry-test PRIVATE rm::ink rm::testing Qt6::Core)
 target_compile_definitions(ink-geometry-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME ink-geometry COMMAND ink-geometry-test)
 
+add_executable(vault-queries-test vault_queries_test.cpp ../workspace/stores/VaultEvents.cpp
+               ../workspace/stores/VaultEvents.h ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h
+               ../storage/AppSchema.cpp ../storage/AppSchema.h)
+target_include_directories(vault-queries-test PRIVATE ../workspace/stores ../storage)
+target_link_libraries(vault-queries-test PRIVATE rm::query rm::markdown rm::api rm::testing)
+add_test(NAME vault-queries COMMAND vault-queries-test)
+
 add_executable(connection-store-test connection_store_test.cpp)
 target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME connection-store COMMAND connection-store-test)
