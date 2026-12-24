@@ -1,7 +1,7 @@
 add_executable(workspace-store-test workspace_store_test.cpp ../workspace/stores/WorkspaceStore.cpp
                ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
-               ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h ../storage/AppSchema.cpp
-               ../storage/AppSchema.h)
+               ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h ../storage/InstanceCache.cpp
+               ../storage/InstanceCache.h)
 target_include_directories(workspace-store-test PRIVATE ../workspace/stores ../storage)
 target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
 target_compile_definitions(workspace-store-test PRIVATE FIXTURE="${PROJECT_SOURCE_DIR}/api/tests/workspace.json")
@@ -37,3 +37,7 @@ add_test(NAME ink-geometry COMMAND ink-geometry-test)
 add_executable(connection-store-test connection_store_test.cpp)
 target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME connection-store COMMAND connection-store-test)
+
+add_executable(instance-cache-test instance_cache_test.cpp)
+target_link_libraries(instance-cache-test PRIVATE knowledge-app rm::testing)
+add_test(NAME instance-cache COMMAND instance-cache-test)

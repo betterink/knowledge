@@ -1,4 +1,4 @@
-#include "AppSchema.h"
+#include "InstanceCache.h"
 #include "TestSupport.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir directory;
     QString error;
-    const auto db = Database::open(directory.filePath("knowledge.db"), AppSchema::migrations, &error);
+    const auto db = openInstanceCache(directory.path(), "aa11", &error);
     QFile fixture(FIXTURE);
     if (!db || !fixture.open(QIODevice::ReadOnly)) {
         qWarning() << error << fixture.errorString();

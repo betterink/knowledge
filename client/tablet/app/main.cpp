@@ -14,6 +14,7 @@
 #include "ConnectionStore.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "InstanceCache.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "VaultEvents.h"
@@ -94,14 +95,21 @@ int main(int argc, char **argv) {
         return 1;
     }
     QString server;
+    QString instanceId;
     std::unique_ptr<HttpClient> http;
     if (!connections->isEmpty()) {
         const Connection &connection = connections->first();
         server = connection.endpoints.first();
-        http = std::make_unique<HttpClient>(QUrl(server), 15000, connection.instanceId, connection.token);
+        instanceId = connection.instanceId;
+        http = std::make_unique<HttpClient>(QUrl(server), 15000, instanceId, connection.token);
+    }
+    const auto cache = openInstanceCache(dataPath, instanceId, &error);
+    if (!cache) {
+        qCritical().noquote() << "Cache for" << instanceId << "failed:" << error;
+        return 1;
     }
     VaultEvents vaultEvents(http.get());
-    QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
+    QueryClient queryClient(http.get(), *cache, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);
     VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);

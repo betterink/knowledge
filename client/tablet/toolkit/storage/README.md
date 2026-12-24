@@ -58,7 +58,7 @@ Use one statement per `exec` or `query` call and pass values as positional param
 
 ## How the tablet uses it
 
-The tablet opens `knowledge.db` in its application data directory and supplies the schema migrations at startup. `QueryClient` stores response bodies, hashes, and fetch timestamps in `query_cache`. On a later launch, it can load saved responses and serve cached content while the server is unavailable. Storage runs SQL synchronously and returns values to C++. Fetching, cache invalidation, and QML notifications belong to Query.
+The tablet opens `knowledge.db` in its application data directory and supplies the schema migrations at startup. It holds the paired connections. Each instance has its own query cache in `cache/<instance_id>.db`, where `QueryClient` stores response bodies, hashes, and fetch timestamps in `query_cache`. On a later launch, it can load saved responses and serve cached content while the server is unavailable. Storage runs SQL synchronously and returns values to C++. Fetching, cache invalidation, and QML notifications belong to Query.
 
 1. [Database API](Database.h)
 2. [Storage tests](tests/storage_test.cpp)
