@@ -174,7 +174,7 @@ Window {
                 Qt.callLater(unsavedToast.show, "Couldn't save your ink, so the pen is off.", resave)
             else unsavedToast.close()
         }
-        function onUnreadable() { toast.show("Couldn't read this page's ink, so the pen is off.", null) }
+        function onUnreadable() { toast.show("Couldn't read a page's saved ink, so its pen is off.", null) }
     }
     Connections {
         target: window.workspaceStore

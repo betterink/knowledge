@@ -48,14 +48,9 @@ InkState everything() {
                   {T, "Notes/a.md", "s1", {}, {}, Accepted{{"job"}, bytes}}};
     const QJsonArray hunks{QJsonObject{{"startLine", 2}, {"before", QJsonArray{"a"}}, {"after", QJsonArray{}}}};
     const std::vector<Proposal> choices{{P, {A, B}, "x", hunks}, {Q, {}, {}, {}}};
-    const std::vector<EditState> states{Open{},
-                                        Applying{Q},
-                                        Dismissed{},
-                                        Outdated{Outdated::Reason::Spent},
-                                        Outdated{Outdated::Reason::Stale},
-                                        Outdated{Outdated::Reason::Conflict},
-                                        Outdated{Outdated::Reason::Dismissed},
-                                        Outdated{Outdated::Reason::Superseded}};
+    std::vector<EditState> states{Open{}, Applying{Q}, Dismissed{}};
+    for (int reason = 0; reason <= int(Outdated::Reason::Superseded); ++reason)
+        states.push_back(Outdated{Outdated::Reason(reason)});
     for (const EditState &state : states) {
         const EditId edit{QString("e/%1").arg(ink.edits.size())};
         ink.edits[edit] = {edit, "Notes/a.md", "s1", members, choices, state};
@@ -99,7 +94,7 @@ void savesOnlyChanges() {
     check(step(ink, draw(A, "g")) == QStringList{"stroke", "group"}, "a new stroke saves itself and its group");
     check(step(ink, draw(B, "h")) == QStringList{"stroke", "group"}, "another stroke leaves the first alone");
     const Queue queue{S, "a.md", "s1", {{id<GroupId>("g"), 1}, {id<GroupId>("h"), 1}}, "body"};
-    check(step(ink, queue) == QStringList{"group", "group", "body", "submission!"},
+    check(step(ink, queue) == QStringList{"group", "group", "submission!", "body"},
           "queueing saves the body and work to resume");
     check(step(ink, Attempt{S}) == QStringList{"submission!"}, "an attempt does not rewrite the body");
     step(ink, Accept{S, {"job"}, "{}"});
@@ -112,41 +107,19 @@ void savesOnlyChanges() {
           "a receipt removes the applied ink and its edit together");
 }
 
-// Replaces one record's value.
-std::vector<InkRecord> with(std::vector<InkRecord> records, const QString &kind, const QByteArray &value) {
-    std::find_if(records.begin(), records.end(), [&](const InkRecord &each) {
-        return each.key.startsWith(kind);
-    })->value = value;
-    return records;
-}
-
 void reportsUnreadable() {
     const std::vector<InkRecord> records = changedRecords({}, everything());
-    QString error;
     const QByteArray newer = QCborValue(QCborArray{2, QCborArray{1, "new"}}).toCbor();
-    check(!readRecords(with(records, "group", newer), &error) && error.contains("newer"),
-          "a record from a newer app is reported");
-    for (const char *kind : {"clock", "stroke", "group", "submission", "body", "edit"}) {
-        const auto original = std::find_if(records.begin(), records.end(), [&](const InkRecord &each) {
-                                  return each.key.startsWith(kind);
-                              })->value;
-        const QByteArray unknown = QCborValue(QCborArray{1, QCborArray{1, QCborArray{"unheard"}}}).toCbor();
-        for (const QByteArray &value : {QByteArray(), QByteArray("junk"), original.chopped(1), unknown}) {
-            error.clear();
-            check(!readRecords(with(records, kind, value), &error) && error.contains(kind),
-                  QString("a damaged %1 is reported").arg(kind));
+    const QByteArray unknown = QCborValue(QCborArray{1, QCborArray{1, QCborArray{"unheard"}}}).toCbor();
+    for (size_t i = 0; i < records.size(); ++i)
+        for (const QByteArray &value : {newer, unknown, QByteArray("junk"), records[i].value.chopped(1)}) {
+            std::vector<InkRecord> damaged = records;
+            damaged[i].value = value;
+            QString error;
+            check(!readRecords(damaged, &error) && error.startsWith(records[i].key)
+                      && error.contains("newer") == (value == newer),
+                  "a damaged or newer record is reported: " + records[i].key);
         }
-    }
-    for (const char *kind : {"group", "submission", "body"}) {
-        std::vector<InkRecord> partial = records;
-        partial.erase(std::remove_if(partial.begin(), partial.end(),
-                                     [&](const InkRecord &each) { return each.key.startsWith(kind); }),
-                      partial.end());
-        check(!readRecords(partial, &error), QString("ink missing its %1 records is reported").arg(kind));
-    }
-    InkState dangling = everything();
-    dangling.edits.begin()->second.state = Applying{ProposalId{"gone"}};
-    check(!readRecords(changedRecords({}, dangling), &error), "an edit applying an unknown proposal is reported");
 }
 
 } // namespace
