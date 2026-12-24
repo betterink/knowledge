@@ -1,7 +1,7 @@
 #pragma once
 #include <QtCore/QByteArray>
 #include <QtCore/QJsonObject>
-#include <QtCore/QStringList>
+#include <QtCore/QString>
 #include <QtCore/QUuid>
 #include <map>
 #include <optional>
@@ -85,20 +85,6 @@ struct Queued {
     SubmissionId submissionId;
     friend bool operator==(const Queued &a, const Queued &b) { return a.submissionId == b.submissionId; }
 };
-struct Choosing {
-    ResultId resultId;
-    QStringList choices;
-    friend bool operator==(const Choosing &a, const Choosing &b) {
-        return a.resultId == b.resultId && a.choices == b.choices;
-    }
-};
-struct Compiling {
-    ResultId resultId;
-    QString choice;
-    friend bool operator==(const Compiling &a, const Compiling &b) {
-        return a.resultId == b.resultId && a.choice == b.choice;
-    }
-};
 struct Proposed {
     ProposalId proposalId;
     StrokeIds coveredStrokeIds;
@@ -106,22 +92,18 @@ struct Proposed {
         return a.proposalId == b.proposalId && a.coveredStrokeIds == b.coveredStrokeIds;
     }
 };
-struct Committing {
-    ProposalId proposalId;
-    friend bool operator==(const Committing &a, const Committing &b) { return a.proposalId == b.proposalId; }
-};
 struct Unresolved {
     friend bool operator==(Unresolved, Unresolved) { return true; }
 };
 struct Stale {
-    enum class Reason { TextDeleted, TextRewritten, SourceReplaced };
+    enum class Reason { TextDeleted, TextRewritten };
     Reason reason;
     friend bool operator==(const Stale &a, const Stale &b) { return a.reason == b.reason; }
 };
 struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
-using Phase = std::variant<Drafting, Queued, Choosing, Compiling, Proposed, Committing, Unresolved, Stale, LocalOnly>;
+using Phase = std::variant<Drafting, Queued, Proposed, Unresolved, Stale, LocalOnly>;
 // The new strokes a group in a phase takes.
 enum class Accepts { Nothing, Convertible, LocalOnly };
 Accepts accepts(const Phase &phase);
@@ -174,26 +156,13 @@ struct Submission {
     }
 };
 
-struct Confirmation {
-    GroupId groupId;
-    int revision;
-    StrokeIds coveredStrokeIds;
-    bool retired = false;
-    friend bool operator==(const Confirmation &a, const Confirmation &b) {
-        return a.groupId == b.groupId && a.revision == b.revision && a.coveredStrokeIds == b.coveredStrokeIds
-               && a.retired == b.retired;
-    }
-};
-
 struct InkState {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
-    std::map<ProposalId, Confirmation> confirmations;
     friend bool operator==(const InkState &a, const InkState &b) {
-        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox
-               && a.confirmations == b.confirmations;
+        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox;
     }
 };
 
@@ -235,23 +204,7 @@ struct DeliverResult {
     int revision;
     ResultId resultId;
     std::optional<Proposed> proposal;
-    QStringList choices;
     StrokeIds unresolvedStrokeIds;
-};
-struct Choose {
-    GroupId groupId;
-    ResultId resultId;
-    QString choice;
-};
-struct Confirm {
-    GroupId groupId;
-    int revision;
-    ProposalId proposalId;
-};
-struct Receipt {
-    ProposalId proposalId;
-    StrokeIds acknowledgedStrokeIds;
-    bool sourceLoaded = true;
 };
 // source[start, end) replaced by length UTF-16 units.
 struct Splice {
@@ -264,7 +217,6 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, DeliverResult, Choose, Confirm,
-                               Receipt, Rebase>;
+using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, DeliverResult, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);
