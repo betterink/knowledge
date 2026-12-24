@@ -3,6 +3,7 @@ package ink.knowledge.repository
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.repository.conversion.ApplicationTargets
 import ink.knowledge.repository.conversion.Applications
+import ink.knowledge.repository.conversion.ConflictResolutions
 import ink.knowledge.repository.conversion.Conflicts
 import ink.knowledge.repository.conversion.ConversionGroups
 import ink.knowledge.repository.conversion.ConversionJobs
@@ -33,6 +34,7 @@ private val tables =
         PublicationEdits,
         Conflicts,
         EditReceipts,
+        ConflictResolutions,
         SourceRevisions,
     )
 

@@ -3,23 +3,30 @@ package ink.knowledge.service.conversion
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
+import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
+import ink.knowledge.exceptions.StaleReviewException
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ApplicationReceipt
 import ink.knowledge.models.conversion.Choice
+import ink.knowledge.models.conversion.ConflictResolution
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.MergeConflict
 import ink.knowledge.models.conversion.OffsetSplice
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
+import ink.knowledge.models.conversion.ResolutionChoice
 import ink.knowledge.models.conversion.ReviewableEdit
 import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.StoredConflict
 import ink.knowledge.models.conversion.StoredPublication
+import ink.knowledge.models.conversion.StoredResolution
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PenSample
@@ -27,8 +34,10 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.conflict
+import ink.knowledge.repository.conversion.openConflict
 import ink.knowledge.repository.conversion.prepare
 import ink.knowledge.repository.conversion.publication
+import ink.knowledge.repository.conversion.recordResolution
 import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
@@ -38,10 +47,14 @@ import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.sql.DriverManager
@@ -50,11 +63,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ApplicationServiceTest {
     private val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
     private val root = VaultFactory.create().also { Files.writeString(it.resolve("Tasks.md"), tasks) }
-    private val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + ".write-recovery") }
+    private val vault = VaultFactory.properties(root)
     private val files = FileService(vault)
     private val directory = Files.createTempDirectory("conversions")
     private val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
@@ -291,6 +305,181 @@ class ApplicationServiceTest {
     }
 
     @Test
+    fun keepingTheDesktopVersionDismissesTheEditWithoutAWrite() {
+        val id = disputed()
+        val key = fileKey()
+        val receipt = service.resolve(id, decision("keep", ResolutionChoice.KEEP_CURRENT))
+        assertEquals(ProposalApplication("test", ProposalState.DISMISSED, emptyList()), receipt.proposals.single())
+        assertEquals(key, fileKey())
+        assertEquals(receipt, restarted().resolve(id, decision("keep", ResolutionChoice.KEEP_CURRENT)))
+        assertEquals(receipt.proposals, service.apply("test").proposals)
+    }
+
+    @Test
+    fun applyingMineReplacesOnlyTheDisputedLine() {
+        val id = disputed()
+        val decision = decision("mine", ResolutionChoice.APPLY_MINE)
+        val receipt = service.resolve(id, decision)
+        assertEquals(ProposalApplication("test", ProposalState.APPLIED, listOf("test-stroke")), receipt.proposals.single())
+        assertEquals(ticked("test") + "- [ ] review\n", appliedTasks())
+        assertEquals(files.version("Tasks.md").hash, receipt.resultingSourceHash)
+        Files.writeString(note, appliedTasks() + "later\n")
+        repeat(20) { assertEquals(receipt, restarted().resolve(id, decision)) }
+        assertEquals(ticked("test") + "- [ ] review\nlater\n", appliedTasks())
+    }
+
+    @Test
+    fun aResolutionMovesInkWithItsProposal() {
+        val id = disputed()
+        val reviewed = files.version("Tasks.md").hash
+        service.resolve(id, decision("mine", ResolutionChoice.APPLY_MINE))
+        val step =
+            repository
+                .transaction {
+                    SourceRevisions.transformations(
+                        "Tasks.md",
+                        setOf(reviewed),
+                        files.version("Tasks.md").hash,
+                    )
+                }.single()
+        assertEquals(reviewed to listOf("test"), step.fromSourceHash to step.appliedProposalIds)
+    }
+
+    @Test
+    fun editedTextStaysOnItsOwnLine() {
+        service.resolve(disputed(), decision("edit", ResolutionChoice.EDIT, "- [x] verified"))
+        assertEquals(tasks.replace("[ ] test", "[x] verified") + "- [ ] review\n", appliedTasks())
+    }
+
+    @Test
+    fun aNoteChangedSinceReviewIsComparedAgain() {
+        val id = disputed()
+        val stale = decision("stale", ResolutionChoice.APPLY_MINE)
+        val desktop = appliedTasks().replace("verify", "prove")
+        Files.writeString(note, desktop)
+        val refreshed = assertFailsWith<StaleReviewException> { service.resolve(id, stale) }.conflict
+        assertEquals(listOf("- [ ] test\n", "- [ ] prove\n", "- [x] test\n"), refreshed.excerpts())
+        assertEquals(files.version("Tasks.md").hash, refreshed.currentHash)
+        assertEquals(desktop, appliedTasks())
+        assertEquals(refreshed, service.conflict(id))
+        assertEquals(
+            ProposalState.APPLIED,
+            service
+                .resolve(id, decision("again", ResolutionChoice.APPLY_MINE))
+                .proposals
+                .single()
+                .state,
+        )
+    }
+
+    @Test
+    fun oneRequestIdCarriesOneDecision() {
+        val id = disputed()
+        val keep = decision("request", ResolutionChoice.KEEP_CURRENT)
+        service.resolve(id, keep)
+        assertFailsWith<ConflictException> { service.resolve(id, keep.copy(choice = ResolutionChoice.APPLY_MINE)) }
+        assertFailsWith<ConflictException> { service.resolve(id, keep.copy(requestId = "other")) }
+        assertFailsWith<NotFoundException> { service.resolve("missing", keep) }
+    }
+
+    @Test
+    fun aResolutionInterruptedAfterItsExchangeIsKept() {
+        val id = disputed()
+        val live = appliedTasks()
+        val decision = decision("mine", ResolutionChoice.APPLY_MINE)
+        val attempt = attempt(live.replace("[ ] verify", "[x] test"), test, live, StoredResolution(id, decision))
+        exchange(attempt, live)
+        restarted().recover()
+        assertEquals(
+            ProposalState.APPLIED,
+            service
+                .resolve(id, decision)
+                .proposals
+                .single()
+                .state,
+        )
+        assertEquals(attempt.candidate, appliedTasks())
+    }
+
+    @Test
+    fun aResolutionInterruptedBeforeItsExchangeCanRetry() {
+        val id = disputed()
+        val live = appliedTasks()
+        val decision = decision("mine", ResolutionChoice.APPLY_MINE)
+        attempt("never landed", test, live, StoredResolution(id, decision))
+        restarted().recover()
+        assertEquals(live, appliedTasks())
+        service.resolve(id, decision)
+        assertEquals(ticked("test") + "- [ ] review\n", appliedTasks())
+    }
+
+    @Test
+    fun aDisplacedDesktopEditCanBeRestored() {
+        insert(recognised(ship))
+        val attempt = attempt(ticked("ship"), ship)
+        val desktop = tasks.replace("ship", "sail")
+        Files.writeString(note, desktop)
+        exchange(attempt, desktop)
+        restarted().recover()
+        val receipt = service.resolve(conflicts().single().conflictId, decision("mine", ResolutionChoice.APPLY_MINE))
+        assertEquals(emptyList(), receipt.proposals)
+        assertEquals(desktop, appliedTasks())
+        assertEquals(
+            ProposalState.APPLIED,
+            service
+                .apply("ship")
+                .proposals
+                .single()
+                .state,
+        )
+    }
+
+    @Test
+    fun eachConflictLeavesOneCompanionThatStaysAsEdited() {
+        val id = disputed()
+        val companion = root.resolve("Tasks.conflict-$id.md")
+        val text = Files.readString(companion)
+        listOf("[[Tasks]]", "- [ ] verify\n", "- [x] test\n", "- [ ] test\n").forEach { assertTrue(it in text, it) }
+        Files.writeString(companion, "my notes")
+        repeat(20) { restarted().apply("test") }
+        restarted().recover()
+        assertEquals("my notes", Files.readString(companion))
+        assertEquals(listOf(companion), companions())
+        Files.delete(companion)
+        restarted().recover()
+        assertEquals(emptyList(), companions())
+    }
+
+    @Test
+    fun conflictsAndDecisionsAnnounceTheirNote() =
+        runBlocking {
+            val hints = async(start = CoroutineStart.UNDISPATCHED) { service.changes.take(2).toList() }
+            val id = disputed()
+            service.apply("test")
+            service.resolve(id, decision("keep", ResolutionChoice.KEEP_CURRENT))
+            assertEquals(listOf("Tasks.md", "Tasks.md"), withTimeout(5_000) { hints.await() })
+        }
+
+    @Test
+    fun aCompanionMissedByACrashIsWrittenAtStartup() {
+        repository.transaction {
+            insert("request", ConversionRequest("request", "Tasks.md", base, listOf(group(1))), listOf(Queued), tasks)
+            openConflict(
+                StoredConflict(
+                    "22222222-2222-4222-8222-222222222222",
+                    "request",
+                    "Tasks.md",
+                    tasks,
+                    ticked("ship"),
+                    tasks.replace("ship", "sail"),
+                ),
+            )
+        }
+        restarted().recover()
+        assertEquals(1, companions().size)
+    }
+
+    @Test
     fun concurrentChoicesApplyExactlyOne() =
         runBlocking {
             insert(recognised(choice))
@@ -349,14 +538,42 @@ class ApplicationServiceTest {
     private fun attempt(
         candidate: String,
         proposal: Proposal,
+        expected: String = tasks,
+        resolution: StoredResolution? = null,
     ) = StoredPublication(
         UUID.randomUUID().toString(),
         "request",
         "Tasks.md",
-        tasks,
+        expected,
         candidate,
         listOf(SelectedEdit(proposal.proposalId, proposal.proposalId)),
-    ).also { repository.transaction { prepare(it) } }
+    ).also {
+        repository.transaction {
+            prepare(it)
+            resolution?.let { decided -> recordResolution(decided.copy(publicationId = it.publicationId)) }
+        }
+    }
+
+    /** A desktop rename of the `test` task disputes its tick. */
+    private fun disputed(): String {
+        insert(recognised(test))
+        Files.writeString(note, tasks.replace("test", "verify") + "- [ ] review\n")
+        return checkNotNull(
+            service
+                .apply("test")
+                .proposals
+                .single()
+                .conflictId,
+        )
+    }
+
+    private fun decision(
+        requestId: String,
+        choice: ResolutionChoice,
+        edited: String? = null,
+    ) = ConflictResolution(requestId, files.version("Tasks.md").hash, choice, edited)
+
+    private fun MergeConflict.excerpts() = listOf(baseExcerpt, currentExcerpt, proposedExcerpt)
 
     private fun exchange(
         attempt: StoredPublication,
@@ -370,6 +587,8 @@ class ApplicationServiceTest {
                 val rows = connection.createStatement().executeQuery("SELECT conflict_id FROM conflicts")
                 generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
             }.mapNotNull { repository.transaction { conflict(it) } }
+
+    private fun companions() = Files.list(root).use { files -> files.filter { "conflict-" in it.fileName.toString() }.toList() }
 
     private fun fileKey() = Files.readAttributes(note, BasicFileAttributes::class.java).fileKey()
 

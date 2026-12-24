@@ -3,6 +3,7 @@ package ink.knowledge.service.vault
 import ink.knowledge.models.vault.NoteChanges
 import ink.knowledge.models.vault.ServedNote
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conversion.openConflictIds
 import ink.knowledge.repository.conversion.preparedPublications
 import ink.knowledge.repository.vault.NoteSources
 import ink.knowledge.repository.vault.SourceRevisions
@@ -39,7 +40,7 @@ class NoteService(
                 hash,
                 transformations,
                 unavailableHashes = (origins - hash - transformations.map { it.fromSourceHash }.toSet()).toList(),
-                openConflictIds = emptyList(),
+                openConflictIds = openConflictIds(path),
             )
         }
 }

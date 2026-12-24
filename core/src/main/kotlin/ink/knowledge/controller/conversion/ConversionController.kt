@@ -1,5 +1,6 @@
 package ink.knowledge.controller.conversion
 
+import ink.knowledge.models.conversion.ConflictResolution
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
@@ -35,6 +36,16 @@ fun Route.conversionController(
 
         post("/applications/{id}") {
             call.respond(withContext(Dispatchers.IO) { applications.apply(call.parameters["id"].orEmpty()) })
+        }
+
+        get("/conflicts/{id}") {
+            call.response.header(HttpHeaders.CacheControl, "no-store")
+            call.respond(withContext(Dispatchers.IO) { applications.conflict(call.parameters["id"].orEmpty()) })
+        }
+
+        post("/conflicts/{id}/resolve") {
+            val resolution = call.receive<ConflictResolution>()
+            call.respond(withContext(Dispatchers.IO) { applications.resolve(call.parameters["id"].orEmpty(), resolution) })
         }
     }
 }
