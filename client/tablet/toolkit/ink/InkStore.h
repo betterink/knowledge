@@ -18,6 +18,8 @@ public:
     explicit InkStore(QObject *parent = nullptr) : QObject(parent) {}
     QVariantList strokes() const;
     QVariant originMs() const { return m_ink.originMs ? QVariant(*m_ink.originMs) : QVariant(); }
+    // The revisions ink is placed on, once each.
+    Q_INVOKABLE QStringList outstanding() const;
     Q_INVOKABLE void startClock(qint64 ms) { dispatch(StartClock{ms}); }
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
     Q_INVOKABLE void erase(const QStringList &strokeIds);

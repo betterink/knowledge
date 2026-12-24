@@ -72,6 +72,14 @@ QVariantList InkStore::strokes() const {
     return strokes;
 }
 
+QStringList InkStore::outstanding() const {
+    QStringList hashes;
+    for (const auto &[id, stroke] : m_ink.strokes)
+        hashes << stroke.placedOn;
+    hashes.removeDuplicates();
+    return hashes;
+}
+
 void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool localOnly) {
     const StrokeId id{QUuid::fromString(capture["id"].toString())};
     std::vector<std::optional<Anchor>> anchors;

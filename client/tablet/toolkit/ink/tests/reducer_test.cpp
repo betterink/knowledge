@@ -321,6 +321,14 @@ void applications() {
           "an external edit to the same text stales a committing group");
     check(apply(ink, Rebase{"s1", "s2", edit, {key<ProposalId>("unknown")}}).groups.at(G).phase == rewritten,
           "an applied proposal with no confirmation is ignored");
+    // Core names proposals by SHA-256, which is no UUID.
+    const auto named = [](char digit) { return ProposalId{QString(64, digit)}; };
+    const InkState hashed =
+        apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{named('a'), {A, B}}, {}, {}}),
+              Confirm{G, 2, named('a')});
+    check(apply(hashed, Rebase{"s1", "s2", edit, {named('b')}}).groups.at(G).phase == rewritten
+              && in<Committing>(apply(hashed, Rebase{"s1", "s2", edit, {named('a')}})),
+          "proposals named by different hashes stay apart");
     const InkState some =
         apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A}}, {}, {}}), Confirm{G, 2, P});
     check(apply(some, applied).groups.at(G).phase == rewritten,
