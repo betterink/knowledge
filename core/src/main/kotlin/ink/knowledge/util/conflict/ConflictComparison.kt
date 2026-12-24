@@ -1,6 +1,8 @@
-package ink.knowledge.util.conversion.application
+package ink.knowledge.util.conflict
 
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.util.conversion.application.SourceVersion
+import ink.knowledge.util.conversion.application.overlappingEdits
 import ink.knowledge.util.conversion.markdown.applySplices
 
 /** One disputed region of the live note, `before + current + after`, in three versions. */

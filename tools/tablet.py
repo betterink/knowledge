@@ -112,6 +112,7 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     preview = commands.add_parser('preview', help='Build and run the macOS preview')
     preview.add_argument('--smoke-test', action='store_true')
+    preview.add_argument('--connection', type=Path, help='Connect with this JSON record and a throwaway database')
     commands.add_parser('test', help='Build and run native tests on macOS')
     commands.add_parser('format', help='Format C++ sources with clang-format')
     build = commands.add_parser('build', help='Build for the tablet in the SDK container')
@@ -126,7 +127,6 @@ def main():
         command.add_argument('--host', default='rm')
         if name == 'run':
             command.add_argument('--pen-input', choices=['none', 'evdevtablet'], default='none')
-            command.add_argument('--server', default='', help='Backend base URL')
     args = parser.parse_args()
     if args.command == 'preview':
         mac_build()
@@ -136,6 +136,8 @@ def main():
         if args.smoke_test:
             env.update(QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
             arguments.append('--smoke-test')
+        if args.connection:
+            arguments += ['--connection', args.connection]
         run(*arguments, env=env)
     elif args.command == 'test':
         mac_build()
@@ -151,7 +153,7 @@ def main():
         if args.command == 'deploy':
             deploy(args.host, args.app)
         elif args.command == 'run':
-            run('ssh', *SSH_OPTIONS, args.host, f'KNOWLEDGE_SERVER={shlex.quote(args.server)} '
+            run('ssh', *SSH_OPTIONS, args.host,
                 f'/home/root/{args.app}/current/run-on-tablet.sh ' + shlex.quote(args.pen_input))
         elif args.command == 'stop':
             run('ssh', *SSH_OPTIONS, args.host, f'systemctl stop {args.app}.service')

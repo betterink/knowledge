@@ -61,6 +61,7 @@ Item {
                 blocks: canvas.targets(false),
                 anchors: canvas.sampleAnchors()
             }, groupId, localOnly)
+            console.info("Ink group:", groupId, canvas.candidateIds(groupId).join(" "))
         }
     }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "ApiModels.h"
 #include "InkGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
@@ -46,6 +47,9 @@ public:
     Q_INVOKABLE QVariantList sampleAnchors() const;
     // The accepting group the samples join; empty starts one.
     Q_INVOKABLE QString groupFor(const QString &accepts) const;
+    // Source a group's ink touches now; none for local-only ink.
+    std::vector<api::TargetCandidate> candidates(const QString &groupId) const;
+    Q_INVOKABLE QStringList candidateIds(const QString &groupId) const;
     // Whether a sample lies on a block of kind.
     Q_INVOKABLE bool touches(const QString &kind) const;
     void paint(QPainter *painter) override;
