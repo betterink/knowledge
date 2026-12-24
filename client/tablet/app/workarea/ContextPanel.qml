@@ -19,6 +19,8 @@ Item {
     readonly property real inset: Tokens.dp(20)
     readonly property var headings: panel.blocks.filter(block => block.kind === "heading")
     readonly property var outgoing: panel.linked(panel.store.name)
+    // Edits waiting for a decision.
+    readonly property int undecided: panel.inkStore?.edits.filter(edit => edit.state === "open").length ?? 0
     // Header order; a zero count shows the empty text, except in Changes.
     readonly property var tabs: [
         { tab: ContextPanel.Tab.Comments, name: "Comments", icon: "message-square", count: 0, body: null,
@@ -29,7 +31,7 @@ Item {
           body: outgoingBody, empty: "This page links to no other pages." },
         { tab: ContextPanel.Tab.Outline, name: "Outline", icon: "list", count: panel.headings.length,
           body: outlineBody, empty: "This page has no headings." },
-        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare", count: 0,
+        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare", count: panel.undecided,
           body: changesBody, empty: "" }
     ]
     readonly property var current: panel.tabs.find(item => item.tab === panel.tab)
@@ -155,6 +157,7 @@ Item {
         id: changesBody
         ChangesList {
             inkStore: panel.inkStore
+            undecided: panel.undecided
             inset: panel.inset
         }
     }
