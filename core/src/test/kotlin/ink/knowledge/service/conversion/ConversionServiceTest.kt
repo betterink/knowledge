@@ -35,12 +35,12 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.noteSource
 import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +77,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val notes = NoteService(files, NoteSourceRepository(openDatabase(directory)))
+    private val notes = NoteService(files, ConversionRepository(openDatabase(directory)))
     private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =
@@ -382,7 +382,7 @@ class ConversionServiceTest {
     @Test
     fun submittedSourceIsRetained() {
         service.submit(tickRequest)
-        assertEquals(todo, NoteSourceRepository(openDatabase(directory)).find("Todo.md", tickRequest.baseSourceHash))
+        assertEquals(todo, openDatabase(directory).noteSource("Todo.md", tickRequest.baseSourceHash))
     }
 
     @Test
@@ -436,7 +436,7 @@ class ConversionServiceTest {
             service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
         }
         val database = openDatabase(directory)
-        assertEquals(null, NoteSourceRepository(database).find("Todo.md", hash))
+        assertEquals(null, database.noteSource("Todo.md", hash))
         assertEquals(null, ConversionRepository(database).transaction { jobByRequestId(request.requestId) })
     }
 

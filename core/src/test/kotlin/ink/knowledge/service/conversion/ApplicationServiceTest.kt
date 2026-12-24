@@ -10,6 +10,7 @@ import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.OffsetSplice
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
@@ -28,8 +29,12 @@ import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.conversion.conflict
 import ink.knowledge.repository.conversion.prepare
 import ink.knowledge.repository.conversion.publication
+import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.PublicationService
+import ink.knowledge.util.conversion.application.Leaf
+import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
@@ -202,6 +207,64 @@ class ApplicationServiceTest {
     }
 
     @Test
+    fun publishedEditsAreRecordedWhereTheyLandedWithTheirProposals() {
+        insert(recognised(ship, test))
+        service.apply("test")
+        val published = files.version("Tasks.md").hash
+        val desktop = "intro\n" + ticked("test")
+        Files.writeString(note, desktop)
+        repeat(2) { service.apply("ship") }
+        val box = desktop.indexOf("[ ] ship")
+        val chain = transformations(base, published)
+        assertEquals(listOf(listOf("test"), emptyList(), listOf("ship")), chain.map { it.appliedProposalIds })
+        assertEquals(listOf(OffsetSplice(0, 0, 6)), chain[1].splices)
+        assertEquals(listOf(OffsetSplice(box, box + 3, 3)), chain[2].splices)
+        assertEquals(files.version("Tasks.md").hash, chain.last().toSourceHash)
+    }
+
+    @Test
+    fun deletingOneRepeatedLineKeepsTheExactReviewedRange() {
+        val captured = "- [ ] ship\n- [ ] ship\n"
+        val delete = ship.copy(splices = listOf(Splice(11, 22, "")))
+        assertEquals(
+            delete.splices,
+            publishedSplices(captured, emptyList(), listOf(Leaf("ship", delete, false)), captured, "- [ ] ship\n"),
+        )
+    }
+
+    @Test
+    fun editTheDesktopMadeCarriesNoProposal() {
+        insert(recognised(ship))
+        repository.transaction { SourceRevisions.observe("Tasks.md", tasks) }
+        Files.writeString(note, ticked("ship"))
+        service.apply("ship")
+        assertEquals(listOf(emptyList()), transformations(base).map { it.appliedProposalIds })
+    }
+
+    @Test
+    fun displacedDesktopEditIsItsOwnRevision() {
+        insert(recognised(ship))
+        val attempt = attempt(ticked("ship"), ship)
+        val desktop = tasks.replace("test", "verify")
+        Files.writeString(note, desktop)
+        exchange(attempt, desktop)
+        restarted().recover()
+        val chain = transformations(base)
+        assertEquals(sha256(desktop.encodeToByteArray()), chain.first().toSourceHash)
+        assertEquals(listOf(emptyList(), listOf("ship")), chain.map { it.appliedProposalIds })
+    }
+
+    @Test
+    fun anUnsettledExchangeIsNeverRecordedAsADesktopEdit() {
+        insert(recognised(ship))
+        repository.transaction { SourceRevisions.observe("Tasks.md", tasks) }
+        exchange(attempt(ticked("ship"), ship), tasks)
+        assertEquals(listOf(base), changes(base).unavailableHashes)
+        restarted().recover()
+        assertEquals(listOf(listOf("ship")), transformations(base).map { it.appliedProposalIds })
+    }
+
+    @Test
     fun disabledPublicationKeepsEditsPending() {
         insert(recognised(ship))
         val readOnly = ApplicationService(files, repository, PublicationService(files, vault, ConversionProperties()))
@@ -276,6 +339,10 @@ class ApplicationServiceTest {
     fun unknownIdIsNotFound() {
         assertFailsWith<NotFoundException> { service.apply("missing") }
     }
+
+    private fun transformations(vararg origins: String) = changes(*origins).transformations
+
+    private fun changes(vararg origins: String) = NoteService(files, repository).changes("Tasks.md", origins.toSet())
 
     private fun restarted() = ApplicationService(files, ConversionRepository(openDatabase(directory)), publisher)
 

@@ -1,11 +1,12 @@
 package ink.knowledge.controller.workspace
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.repository.vault.NoteSourceRepository
+import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.noteSource
 import ink.knowledge.util.hash.sha256
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -82,7 +83,10 @@ class WorkspaceControllerTest {
         val root = VaultFactory.create()
         val files = FileService(VaultFactory.properties(root))
         val state = VaultFactory.state(root)
-        val notes = NoteService(files, NoteSourceRepository(openDatabase(Files.createTempDirectory("database"))))
+        val notes =
+            openDatabase(Files.createTempDirectory("database")).let {
+                NoteService(files, ConversionRepository(it))
+            }
         val server =
             embeddedServer(
                 Netty,
@@ -125,11 +129,24 @@ class WorkspaceControllerTest {
             val hash = sha256("edited".encodeToByteArray())
             assertEquals("\"$hash\"", client.get("/v1/files/A/Same.md").headers[HttpHeaders.ETag])
             client.get("/v1/files/Notes.base")
-            val sources = NoteSourceRepository(openDatabase(directory))
-            assertEquals("edited", sources.find("A/Same.md", hash))
-            assertEquals(null, sources.find("Notes.base", sha256(Files.readAllBytes(root.resolve("Notes.base")))))
+            val sources = openDatabase(directory)
+            assertEquals("edited", sources.noteSource("A/Same.md", hash))
+            assertEquals(null, sources.noteSource("Notes.base", sha256(Files.readAllBytes(root.resolve("Notes.base")))))
         }
     }
+
+    @Test
+    fun changesNeedAnIndexedMarkdownNote() =
+        withVault {
+            assertEquals(HttpStatusCode.BadRequest, client.get("/v1/changes/.obsidian/app.json").status)
+            assertEquals(HttpStatusCode.BadRequest, client.get("/v1/changes/Notes.base").status)
+            assertEquals(HttpStatusCode.NotFound, client.get("/v1/changes/Nope.md").status)
+            assertEquals(
+                """{"sourceHash":"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",""" +
+                    """"transformations":[],"unavailableHashes":["old"],"openConflictIds":[]}""",
+                client.get("/v1/changes/A/Same.md?from=old&from=old").bodyAsText(),
+            )
+        }
 
     @Test
     fun fileRangeReturnsPartialContent() {

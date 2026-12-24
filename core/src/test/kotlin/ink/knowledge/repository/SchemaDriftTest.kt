@@ -12,6 +12,7 @@ import ink.knowledge.repository.conversion.Publications
 import ink.knowledge.repository.device.Devices
 import ink.knowledge.repository.vault.FileIdentities
 import ink.knowledge.repository.vault.NoteSources
+import ink.knowledge.repository.vault.SourceRevisions
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
@@ -32,6 +33,7 @@ private val tables =
         PublicationEdits,
         Conflicts,
         EditReceipts,
+        SourceRevisions,
     )
 
 class SchemaDriftTest {

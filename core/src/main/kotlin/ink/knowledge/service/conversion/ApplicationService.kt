@@ -7,6 +7,7 @@ import ink.knowledge.models.conversion.ApplicationReceipt
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.SelectedEdit
+import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.StoredConflict
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredReceipt
@@ -19,6 +20,7 @@ import ink.knowledge.repository.conversion.preparedPublications
 import ink.knowledge.repository.conversion.publication
 import ink.knowledge.repository.conversion.receipts
 import ink.knowledge.repository.conversion.recordReceipts
+import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.application.ApplicationPlan
@@ -27,7 +29,9 @@ import ink.knowledge.util.conversion.application.alreadyHolds
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.leavesUnder
 import ink.knowledge.util.conversion.application.planApplication
+import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.decodeNote
+import ink.knowledge.util.conversion.markdown.sourceSplices
 import ink.knowledge.util.hash.sha256
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -110,6 +114,7 @@ class ApplicationService(
         repository.transaction {
             finish(publication.publicationId, if (exchanged) PublicationState.PUBLISHED else PublicationState.ABANDONED)
             if (exchanged) {
+                recordRevisions(publication, slot)
                 recordReceipts(
                     publication.jobId,
                     publication.edits.map { StoredReceipt(it, ReceiptState.APPLIED, publication.publicationId) },
@@ -118,6 +123,29 @@ class ApplicationService(
             conflict?.let { openConflict(it) }
         }
         return exchanged
+    }
+
+    /** Records what the exchange displaced, then the published edits. */
+    private fun ConversionRepository.Tx.recordRevisions(
+        publication: StoredPublication,
+        displaced: String,
+    ) = with(publication) {
+        val splices = if (displaced == expected) ownSplices(this) else sourceSplices(displaced, candidate)
+        SourceRevisions.observe(notePath, expected)
+        SourceRevisions.record(notePath, displaced, candidate, splices, edits.map { it.proposalId })
+    }
+
+    private fun ConversionRepository.Tx.ownSplices(publication: StoredPublication): List<Splice>? {
+        val target = checkNotNull(target(publication.edits.first().proposalId))
+        val landed = receipts(publication.jobId).filter { it.landed }.map { it.edit }
+        val leaves = target.groups.flatMap { it.outcome.leaves }
+        return publishedSplices(
+            target.source,
+            leaves.filter { it.selected() in landed },
+            leaves.filter { it.selected() in publication.edits },
+            publication.expected,
+            publication.candidate,
+        )
     }
 
     /** The external version an exchange replaced, unless the live note already holds it. */
