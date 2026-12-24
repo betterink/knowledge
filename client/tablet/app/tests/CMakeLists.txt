@@ -57,3 +57,7 @@ add_test(NAME instance-cache COMMAND instance-cache-test)
 add_executable(file-ink-states-test file_ink_states_test.cpp)
 target_link_libraries(file-ink-states-test PRIVATE knowledge-app rm::testing)
 add_test(NAME file-ink-states COMMAND file-ink-states-test)
+
+add_executable(changes-tab-test changes_tab_test.cpp)
+target_link_libraries(changes-tab-test PRIVATE knowledge-app rm::testing)
+add_test(NAME changes-tab COMMAND changes-tab-test)
