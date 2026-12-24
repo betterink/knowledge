@@ -2,6 +2,7 @@
 #include "QueryClient.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QObject>
+#include <QtCore/QSet>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
@@ -11,7 +12,8 @@ class WorkspaceStore : public QObject {
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
     Q_PROPERTY(QString name READ name NOTIFY changed)
-    // Node: {kind, path, name, label, format}. Files add modified (ms since epoch) and size (bytes);
+    // Node: {kind, path, name, label, format}. Files add id (kept through renames), modified (ms since epoch)
+    // and size (bytes);
     // folders add children and, when they have one, note (the folder note's node).
     Q_PROPERTY(QVariantMap root READ root NOTIFY changed)
     Q_PROPERTY(QVariantMap folders READ folders NOTIFY changed)
@@ -37,6 +39,7 @@ public:
     Q_INVOKABLE QVariantMap file(const QString &path) const;
     // Other files path's wikilinks reach, once each, in order.
     Q_INVOKABLE QVariantList outgoing(const QString &path) const;
+    QSet<QString> fileIds() const;
 signals:
     void changed();
     void syncChanged();

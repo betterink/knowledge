@@ -10,6 +10,7 @@ Window {
     id: window
     required property WorkspaceStore workspaceStore
     required property QueryClient queryClient
+    required property FileInkStates fileInkStates
     required property string server
     required property bool fullscreen
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
@@ -44,7 +45,6 @@ Window {
         property: "scale"
         value: Math.max(0.65, Math.min(surface.width, surface.height) / 900)
     }
-    FileInkStates { id: inkStates }
     WorkareaState {
         id: panels
         landscape: surface.landscape
@@ -102,7 +102,7 @@ Window {
                         store: window.workspaceStore
                         client: window.queryClient
                         workarea: panels
-                        fileInkStates: inkStates
+                        fileInkStates: window.fileInkStates
                         server: window.server
                         onPageOpened: node => window.openFile(node)
                         onFolderOpened: path => window.openFolder(path)
@@ -154,6 +154,27 @@ Window {
     Toast {
         id: toast
         parent: window.noteOpen ? workareaScreen.pane : workspaceScreen.pane
+    }
+    T.Action {
+        id: resave
+        text: "Retry"
+        onTriggered: window.fileInkStates.resave()
+    }
+    Toast {
+        id: unsavedToast
+        // Stays until the ink is saved.
+        duration: 0x7fffffff
+        parent: toast.parent
+    }
+    Connections {
+        target: window.fileInkStates
+        function onSavesSettled() {
+            // Retry closes the toast after it has run.
+            if (window.fileInkStates.unsaved)
+                Qt.callLater(unsavedToast.show, "Couldn't save your ink, so the pen is off.", resave)
+            else unsavedToast.close()
+        }
+        function onUnreadable() { toast.show("Couldn't read this page's ink, so the pen is off.", null) }
     }
     Connections {
         target: window.workspaceStore
