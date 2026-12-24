@@ -137,7 +137,9 @@ QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &pl
             open && length(*at - paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at)) <= tolerance;
         if (!connected) paths.emplaceBack();
         open = true;
-        paths.last().append({*at, samples[i].point.pressure});
+        InkPoint point = samples[i].point;
+        point.at = *at;
+        paths.last().append(point);
     }
     return paths;
 }

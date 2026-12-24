@@ -65,7 +65,8 @@ QList<geometry::Sample> capture(const QList<QPointF> &points, const Lines &lines
     QList<geometry::Sample> samples;
     for (const QPointF point : points) {
         const std::optional<Anchor> previous = samples.isEmpty() ? std::nullopt : samples.last().anchor;
-        samples.append({{point, 0.5}, geometry::anchorSample(point, previous, probeIn(lines), placeIn(lines))});
+        samples.append({{point, 0.5, double(samples.size())},
+                        geometry::anchorSample(point, previous, probeIn(lines), placeIn(lines))});
     }
     return samples;
 }
@@ -119,7 +120,8 @@ void followingText() {
     const auto moved = geometry::placeStroke(samples, placeIn({{0, 20, {30, 100}}}), 1);
     check(moved.size() == 1 && positions(moved.value(0)) == shifted(strike, {30, 100}),
           "a strike follows its word when the word moves");
-    check(moved.value(0).value(0).pressure == 0.5, "a placed sample keeps its pressure");
+    check(moved.value(0).value(5).pressure == 0.5 && moved.value(0).value(5).elapsedMs == 5,
+          "a placed sample keeps its pressure and time");
     const auto rewrapped = geometry::placeStroke(samples, placeIn({{0, 8, {0, 0}}, {8, 20, {0, 20}}}), 1);
     check(rewrapped.size() == 2, "a wrap through the word breaks the strike once");
     check(positions(rewrapped.value(0)) == QList<QPointF>{{52, 10}, {62, 10}, {72, 10}}
