@@ -1,5 +1,5 @@
 #include "ConversionOutbox.h"
-#include "ApiModels.h"
+#include "ConversionResults.h"
 #include <QtCore/QDebug>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -25,6 +25,15 @@ bool refused(const HttpResponse &response) {
 
 QString message(const HttpResponse &response) { return QJsonDocument::fromJson(response.body)["message"].toString(); }
 
+// Ends the wait for an accepted job that core no longer holds.
+Deliver lost(const InkState &ink, const SubmissionId &request) {
+    Deliver deliver{request, {}};
+    if (const Submission *entry = submission(ink, request))
+        for (const Member &member : entry->members)
+            deliver.results.push_back({member.groupId, member.revision, Rejected{"The server lost this conversion."}});
+    return deliver;
+}
+
 QString name(const SubmissionId &request) { return request.uuid.toString(QUuid::WithoutBraces); }
 
 } // namespace
@@ -45,21 +54,30 @@ void ConversionOutbox::hurry() {
 // Queued, so no step runs inside the dispatch that caused it.
 void ConversionOutbox::wake() { QMetaObject::invokeMethod(this, &ConversionOutbox::advance, Qt::QueuedConnection); }
 
+std::vector<ConversionOutbox::Owed> ConversionOutbox::owed() const {
+    std::vector<Owed> owed;
+    for (const auto &entry : m_ink.state().edits)
+        if (const auto *applying = std::get_if<Applying>(&entry.second.state)) owed.emplace_back(applying->proposalId);
+    for (const Submission &submission : m_ink.state().outbox)
+        owed.emplace_back(submission.requestId);
+    return owed;
+}
+
 void ConversionOutbox::advance() {
-    std::map<SubmissionId, Turn> turns;
-    for (const Submission &each : m_ink.state().outbox)
-        turns[each.requestId] = m_turns[each.requestId];
+    std::map<Owed, Turn> turns;
+    for (const Owed &each : owed())
+        turns[each] = m_turns[each];
     m_turns = std::move(turns);
     m_timer.stop();
-    std::vector<SubmissionId> due;
-    for (const auto &[request, turn] : m_turns) {
+    std::vector<Owed> due;
+    for (const auto &[each, turn] : m_turns) {
         if (turn.inFlight) continue;
         const int left = int(turn.next.remainingTime());
-        if (left <= 0) due.push_back(request);
+        if (left <= 0) due.push_back(each);
         else if (!m_timer.isActive() || left < m_timer.remainingTime()) m_timer.start(left);
     }
-    for (const SubmissionId &request : due)
-        send(request);
+    for (const Owed &each : due)
+        std::visit([this](const auto &id) { send(id); }, each);
 }
 
 void ConversionOutbox::send(const SubmissionId &request) {
@@ -76,19 +94,45 @@ void ConversionOutbox::send(const SubmissionId &request) {
     m_http.postJson("v1/conversions", entry->body, this, done);
 }
 
+// Core applies a proposal at most once, so a repeat returns the same receipt.
+void ConversionOutbox::send(const ProposalId &proposal) {
+    m_turns[proposal].inFlight = true;
+    qInfo().noquote() << "Application" << proposal.value << "sent";
+    m_http.postJson("v1/conversions/applications/" + proposal.value, {}, this,
+                    [this, proposal](const HttpResponse &response) { receive(proposal, response); });
+}
+
 void ConversionOutbox::receive(const SubmissionId &request, const HttpResponse &response) {
     QString error = response.error;
-    const auto job = response.ok() ? api::parse<api::ConversionJob>(response.body, &error) : std::nullopt;
-    if (job) m_ink.dispatch(Accept{request, JobId{job->jobId}, response.body});
-    else
+    const auto job = response.ok() ? readJob(response.body, &error) : std::nullopt;
+    if (job) {
+        m_ink.dispatch(Accept{request, job->id, response.body});
+        m_ink.dispatch(Deliver{request, job->finished});
+    } else {
         qWarning().noquote() << "Conversion" << name(request) << "got HTTP" << response.status << message(response)
                              << error;
-    if (refused(response)) m_ink.dispatch(Refuse{request, {response.status, message(response)}});
+    }
+    if (refused(response)) {
+        m_ink.dispatch(Refuse{request, {response.status, message(response)}});
+        m_ink.dispatch(lost(m_ink.state(), request));
+    }
     wait(request, job.has_value());
 }
 
-void ConversionOutbox::wait(const SubmissionId &request, bool answered) {
-    Turn &turn = m_turns[request];
+void ConversionOutbox::receive(const ProposalId &proposal, const HttpResponse &response) {
+    QString error = response.error;
+    auto receipt = response.ok() ? readReceipt(proposal, response.body, &error) : std::nullopt;
+    if (!receipt)
+        qWarning().noquote() << "Application" << proposal.value << "got HTTP" << response.status << message(response)
+                             << error;
+    // Core no longer holds the proposal or its note, so only a new reading helps.
+    if (refused(response)) receipt = Receipt{proposal, ProposalState::Stale, {}};
+    if (receipt) m_ink.dispatch(*receipt);
+    wait(proposal, receipt.has_value());
+}
+
+void ConversionOutbox::wait(const Owed &owed, bool answered) {
+    Turn &turn = m_turns[owed];
     turn.inFlight = false;
     turn.next = QDeadlineTimer(answered ? pollMs : turn.retryMs);
     turn.retryMs = answered ? Turn().retryMs : std::min(turn.retryMs * 2, maxRetryMs);
