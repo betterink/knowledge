@@ -1,11 +1,8 @@
 #pragma once
 #include "QueryClient.h"
 #include "VaultEvents.h"
-#include <QtCore/QStringList>
 
 namespace VaultQueries {
-// The app database schema; append only.
-extern const QStringList migrations;
 // {"file", path}: source, body hash and parsed blocks.
 void defineFiles(QueryClient &client);
 // {"changes", path, from...}: the note's hash, the transformations [{from, to, splices: [{start, end, length}],

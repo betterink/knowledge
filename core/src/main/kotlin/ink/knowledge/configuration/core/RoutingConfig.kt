@@ -1,6 +1,7 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.controller.conversion.conversionController
+import ink.knowledge.controller.device.deviceController
 import ink.knowledge.controller.device.pairingController
 import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.viewsController
@@ -47,11 +48,12 @@ suspend fun Application.configureRouting(instanceId: String) {
     routing {
         get("/health") { call.respond(health) }
         pairingController(instanceId, adminPort, devices, pairing)
+        deviceController(adminPort, devices)
         authenticate {
             conversionController(conversions, applications)
             workspaceController(state, fileService, notes)
             viewsController(state)
-            eventsController(state)
+            eventsController(state, devices)
         }
     }
 }

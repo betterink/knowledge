@@ -3,10 +3,15 @@
 #include <QtQml/QQmlApplicationEngine>
 #include <QtCore/QTimer>
 #include <QtCore/QDebug>
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QSysInfo>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 #include <QtQml/QQmlExtensionPlugin>
+#include "AppSchema.h"
+#include "ConnectionStore.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "Toolkit.h"
@@ -20,6 +25,30 @@
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
+
+namespace {
+
+// The connection a JSON file describes; error says why there is none.
+std::optional<Connection> readConnection(const QString &path, QString *error) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = file.errorString();
+        return std::nullopt;
+    }
+    const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+    const Connection connection{json["instance_id"].toString(),
+                                json["name"].toString(),
+                                json["token"].toString().toUtf8(),
+                                {},
+                                json["endpoints"].toVariant().toStringList()};
+    if (!connection.instanceId.isEmpty() && !connection.name.isEmpty() && !connection.token.isEmpty()
+        && !connection.endpoints.isEmpty() && !connection.endpoints.contains(QString()))
+        return connection;
+    *error = "needs instance_id, name, token and endpoints";
+    return std::nullopt;
+}
+
+} // namespace
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
@@ -36,21 +65,41 @@ int main(int argc, char **argv) {
     InkMarkdown::install();
     const bool fullscreen = app.arguments().contains("--fullscreen");
     const bool smokeTest = app.arguments().contains("--smoke-test");
-    // The smoke test gets a fresh database that no other build has migrated.
-    std::optional<QTemporaryDir> smokeData;
-    if (smokeTest) smokeData.emplace();
+    const qsizetype connectionFlag = app.arguments().indexOf("--connection");
+    // Development runs get a fresh database that no other build has migrated.
+    std::optional<QTemporaryDir> throwawayData;
+    if (smokeTest || connectionFlag >= 0) throwawayData.emplace();
     const QString dataPath =
-        smokeData ? smokeData->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        throwawayData ? throwawayData->path() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const QString databasePath = dataPath + "/knowledge.db";
     QString error;
-    const auto database = Database::open(databasePath, VaultQueries::migrations, &error);
+    const auto database = Database::open(databasePath, AppSchema::migrations, &error);
     if (!database) {
         qCritical().noquote() << "Database" << databasePath << "failed:" << error;
         return 1;
     }
     qInfo().noquote() << "Database:" << databasePath;
-    const QString server = qEnvironmentVariable("KNOWLEDGE_SERVER");
-    const auto http = server.isEmpty() ? nullptr : std::make_unique<HttpClient>(QUrl(server));
+    ConnectionStore connectionStore(*database);
+    if (connectionFlag >= 0) {
+        const QString file = app.arguments().value(connectionFlag + 1);
+        const auto connection = readConnection(file, &error);
+        if (!connection || !connectionStore.save(*connection)) {
+            qCritical().noquote() << "Connection" << file << "failed:" << (connection ? database->lastError() : error);
+            return 1;
+        }
+    }
+    const auto connections = connectionStore.list();
+    if (!connections) {
+        qCritical().noquote() << "Connections failed:" << database->lastError();
+        return 1;
+    }
+    QString server;
+    std::unique_ptr<HttpClient> http;
+    if (!connections->isEmpty()) {
+        const Connection &connection = connections->first();
+        server = connection.endpoints.first();
+        http = std::make_unique<HttpClient>(QUrl(server), 15000, connection.instanceId, connection.token);
+    }
     VaultEvents vaultEvents(http.get());
     QueryClient queryClient(http.get(), *database, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);

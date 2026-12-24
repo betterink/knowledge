@@ -15,6 +15,7 @@ import ink.knowledge.util.vault.decodeNoteOrNull
 
 internal fun validateConversion(
     request: ConversionRequest,
+    retained: (path: String, hash: String) -> String? = { _, _ -> null },
     read: (String) -> ByteArray,
 ): Map<String, String> {
     require(request.requestId.isNotBlank()) { "Conversion request ID is required" }
@@ -34,7 +35,8 @@ internal fun validateConversion(
         val captured =
             sources.getOrPut(path) {
                 val bytes = read(path)
-                CapturedSource(sha256(bytes), bytes.decodeNote(path))
+                retained(path, expectedHash)?.let { CapturedSource(expectedHash, it) }
+                    ?: CapturedSource(sha256(bytes), bytes.decodeNote(path))
             }
         if (!captured.hash.equals(expectedHash, ignoreCase = true)) {
             throw ConflictException("Source changed since capture: $path")

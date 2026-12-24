@@ -1,12 +1,14 @@
 package ink.knowledge.util.conversion
 
 import ink.knowledge.exceptions.ConflictException
+import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.page.FrontmatterTarget
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.hash.sha256
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,6 +46,42 @@ class ConversionValidationTest {
             validateConversion(request(word, property)) { changedNotes.getValue(it).encodeToByteArray() }
         }
     }
+
+    @Test
+    fun acceptsRetainedSourcesOfEveryChangedNote() {
+        val request = request(word, property)
+        assertEquals(notes, validateConversion(request, ::retained) { "changed".encodeToByteArray() })
+    }
+
+    @Test
+    fun acceptsRetainedSourcesOfNotesThatAreNoLongerUtf8() {
+        val request = request(word, property)
+        assertEquals(notes, validateConversion(request, ::retained) { byteArrayOf(0xE9.toByte()) })
+        assertFailsWith<IllegalArgumentException> { validateConversion(request) { byteArrayOf(0xE9.toByte()) } }
+    }
+
+    @Test
+    fun checksCurrentAccessOfEveryRetainedNote() {
+        notes.keys.forEach { denied ->
+            assertFailsWith<NotFoundException> {
+                validateConversion(request(word, property), ::retained) {
+                    if (it == denied) throw NotFoundException(it)
+                    "changed".encodeToByteArray()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rejectsTwoCapturesOfOneNote() {
+        val other = property.copy(frontmatterTarget = property.frontmatterTarget?.copy(notePath = "Home.md"))
+        assertFailsWith<ConflictException> { validateConversion(request(word, other), ::retained) { "changed".encodeToByteArray() } }
+    }
+
+    private fun retained(
+        path: String,
+        hash: String,
+    ): String? = notes[path]?.takeIf { sha256(it.encodeToByteArray()) == hash }
 
     private fun validate(vararg candidates: TargetCandidate) =
         validateConversion(request(*candidates)) { notes.getValue(it).encodeToByteArray() }

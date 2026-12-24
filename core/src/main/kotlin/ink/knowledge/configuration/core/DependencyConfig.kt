@@ -19,6 +19,7 @@ import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
+import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.service.vault.VaultWatcherService
 import ink.knowledge.service.workspace.WorkspaceService
@@ -53,6 +54,7 @@ fun Application.configureDependencies(
         provide(::DeviceService)
         provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)
+        provide(::PublicationService)
         provide(::NoteSourceRepository)
         provide(::NoteService)
         provide(::FileIdentityRepository)
