@@ -18,6 +18,7 @@ struct Block {
 struct InkPoint {
     QPointF at;
     qreal pressure = 0;
+    qreal elapsedMs = 0;
 };
 
 bool insidePolygon(QPointF point, const QList<QPointF> &polygon);
