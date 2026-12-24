@@ -83,8 +83,9 @@ struct Tab {
         window.show();
     }
 
-    void draw(const QString &group, const QString &stroke) {
-        ink.draw({{"id", text(id<StrokeId>(stroke).uuid)}, {"sourceHash", "s1"}}, text(id<GroupId>(group).uuid));
+    void draw(const QString &group, const QString &stroke, const QJsonArray &anchors = {}) {
+        ink.draw({{"id", text(id<StrokeId>(stroke).uuid)}, {"sourceHash", "s1"}, {"anchors", anchors}},
+                 text(id<GroupId>(group).uuid));
     }
     // Queues groups drawn with one stroke each, as Convert does.
     SubmissionId convert(const QStringList &groups) {
@@ -268,6 +269,74 @@ void sharedInk(const Setup &setup) {
     tab.shows({"Changes, 1", "To review", "[01]", "Two", "Accept", "Reject"},
               "applying one leaves the other to decide");
     check(tab.does("Accept", 0, {Apply{{"f"}, {"q"}}}), "the edit that is left can be accepted");
+    tab.ink.dispatch(Receipt{{"q"}, ProposalState::Stale, {}});
+    tab.shows({"Changes, 0", "Convert again", "[01]", "Two", "The note changed after this ink was read."},
+              "an outdated edit with no ink left offers nothing to convert");
+}
+
+void outdated(const Setup &setup) {
+    const std::pair<ProposalState, QString> reasons[]{
+        {ProposalState::Spent, "Another choice for this ink is already in the note."},
+        {ProposalState::Stale, "The note changed after this ink was read."},
+        {ProposalState::Conflict, "This text was also changed somewhere else, so the edit was not applied."},
+        {ProposalState::Dismissed, "The note's own text was kept instead of this edit."},
+        {ProposalState::Superseded, "This ink changed after it was read."}};
+    for (const auto &[state, reason] : reasons) {
+        Tab tab(setup.engine, setup.workspace);
+        tab.answer({{"a", edit("e", {proposal("p", {"a", "b"}, {hunk({"Old\n"}, {"New\n"})})})}, {"b", Merged{}}});
+        tab.ink.apply("e", "p");
+        tab.ink.dispatch(Receipt{{"p"}, state, {}});
+        tab.shows({"Changes, 0", "Convert again", "[01]", "Old", "New", reason, "Convert again"},
+                  "an outdated edit says why: " + reason);
+        check(tab.does("Convert again", 0, {Retry{id<GroupId>("a"), 1}, Retry{id<GroupId>("b"), 1}})
+                  && tab.reads() == QStringList{"Changes, 0", "Not converted", "[02]", "Tap Convert to send this ink."},
+              "converting an outdated edit again reopens all its ink");
+    }
+    Tab tab(setup.engine, setup.workspace);
+    tab.draw("a", "a");
+    tab.draw("a", "b");
+    const SubmissionId request = tab.convert({"a"});
+    const Proposal first = proposal("p", {"a"}, {}), second = proposal("q", {"b"}, {});
+    tab.ink.dispatch(Accept{request, {"job"}, "{}"});
+    tab.ink.dispatch(
+        Deliver{request, {{id<GroupId>("a"), 2, Recognised{{"r"}, {{{"e"}, {first}}, {{"f"}, {second}}}, {}}}}});
+    tab.ink.apply("e", "p");
+    tab.ink.dispatch(Receipt{{"p"}, ProposalState::Stale, {}});
+    check(tab.reads().contains("The note changed after this ink was read.") && tab.buttons("Convert again").isEmpty(),
+          "ink still under review elsewhere cannot be converted again yet");
+}
+
+void again(const Setup &setup) {
+    Tab tab(setup.engine, setup.workspace);
+    const QJsonObject anchor{{"kind", "text"}, {"affinity", "after"}, {"offset", 4}, {"dx", 0}, {"dy", 0}};
+    tab.draw("deleted", "deleted", {anchor});
+    tab.ink.rebase("s1", "s2", {QJsonObject{{"start", 0}, {"end", 8}, {"length", 0}}}, {});
+    tab.answer({{"unread", Unresolved{}}});
+    tab.answer({{"unfit", Rejected{"incompatible_operation"}}});
+    tab.answer({{"unknown", Rejected{"Too many strokes."}}});
+    tab.answer({{"dismissed", rewrite("dismissed")}});
+    tab.ink.dismiss("dismissed");
+    tab.ink.dispatch(Refuse{tab.convert({"refused"}), {409, "Source changed since capture"}});
+    const std::pair<QString, QString> reasons[]{
+        {"deleted", "The text under this ink was deleted. Draw it again to convert it."},
+        {"refused", "The server refused this ink (Source changed since capture). Tap Convert to send it again."},
+        {"unread", "This ink couldn't be read as an edit."},
+        {"unfit", "This mark doesn't fit the text it was drawn on."},
+        {"unknown", "Too many strokes."},
+        {"dismissed", "You rejected the edit for this ink."}};
+    const QStringList reads = tab.reads();
+    check(reads.mid(0, 3) == QStringList{"Changes, 0", "Convert again", "[06]"}, "ink without an edit is not counted");
+    const auto strokes = tab.ink.state().strokes;
+    for (const auto &[group, reason] : reasons) {
+        const qsizetype at = tab.reads().indexOf(reason);
+        const bool offered = at >= 0 && tab.reads().value(at + 1) == "Convert again";
+        check(at >= 0 && offered == (group != "deleted" && group != "refused"),
+              "ink says why and what is next: " + reason);
+        if (!offered) continue;
+        const int index = int(tab.reads().mid(3, at - 2).count("Convert again"));
+        check(tab.does("Convert again", index, {Retry{id<GroupId>(group), 1}}), "only its own ink reopens: " + reason);
+    }
+    check(tab.ink.state().strokes == strokes, "converting again keeps every stroke");
 }
 
 void changesUnderATap(const Setup &setup) {
@@ -288,9 +357,12 @@ void changesUnderATap(const Setup &setup) {
     tab.draw("a", "added");
     const InkState changed = tab.ink.state();
     tab.send(QEvent::MouseButtonRelease, accept);
+    tab.settled("Convert again");
     check(tab.ink.state() == changed && changed.edits.empty(), "an edit whose ink changed under a tap is not applied");
-    tab.shows({"Changes, 0", "Not converted", "[01]", "Tap Convert to send this ink."},
-              "the edit is gone and its changed ink waits for Convert");
+    tab.shows({"Changes, 0", "Convert again", "[01]", "No edit is left for this ink.", "Convert again", "Not converted",
+               "[01]", "Tap Convert to send this ink."},
+              "the changed ink waits for Convert and the rest can be converted again");
+    check(tab.does("Convert again", 0, {Retry{id<GroupId>("b"), 1}}), "the unchanged ink reopens");
 }
 
 void longLists(const Setup &setup, int width) {
@@ -374,6 +446,8 @@ int main(int argc, char **argv) {
     choices(setup);
     noteOrder(setup);
     sharedInk(setup);
+    outdated(setup);
+    again(setup);
     changesUnderATap(setup);
     longLists(setup, 380);
     longLists(setup, 300);

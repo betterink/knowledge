@@ -3,7 +3,7 @@ import QtQuick
 import Ink.Design
 import Ink.Strokes
 
-// Edits to decide on, then ink still waiting.
+// Edits to decide on, then ink to convert again and ink still waiting.
 Flickable {
     id: changes
     required property InkStore inkStore
@@ -17,12 +17,54 @@ Flickable {
     // Strings compare by value, so unrelated ink holds up no tap.
     readonly property string review: JSON.stringify(
         changes.edits.filter(edit => edit.state === "open" || edit.state === "applying"))
+    readonly property string again: JSON.stringify(changes.outdatedRows().concat(changes.closedRows()))
     readonly property int converting: changes.groups.filter(group => group.phase === "queued").length
     readonly property int unsent: changes.groups.filter(group => group.phase === "drafting" && !group.refusal).length
     readonly property real rowWidth: changes.width - 2 * changes.inset
+    readonly property var reasons: ({
+        spent: "Another choice for this ink is already in the note.",
+        stale: "The note changed after this ink was read.",
+        conflict: "This text was also changed somewhere else, so the edit was not applied.",
+        dismissed: "The note's own text was kept instead of this edit.",
+        superseded: "This ink changed after it was read.",
+        textDeleted: "The text under this ink was deleted. Draw it again to convert it.",
+        textRewritten: "The text under this ink was rewritten. Draw it again to convert it.",
+        unresolved: "This ink couldn't be read as an edit.",
+        unsupported_target: "This part of the note can't be edited with ink.",
+        incompatible_operation: "This mark doesn't fit the text it was drawn on.",
+        unknown_candidate: "The text this ink points at wasn't found."
+    })
 
     function startLine(edit: var): int {
         return edit.proposals[0].hunks[0]?.startLine ?? 0
+    }
+    // Edits core can no longer apply, as convert-again rows.
+    function outdatedRows(): var {
+        const retryable = member => changes.groups.some(group => group.id === member.id && group.retryable)
+        return changes.edits.filter(edit => edit.state === "outdated").map(edit => ({
+            proposals: edit.proposals, members: edit.contributors, reason: changes.reasons[edit.reason],
+            // Another applied edit may have taken all its ink.
+            retryable: edit.contributors.length > 0 && edit.contributors.every(retryable)
+        }))
+    }
+    // Groups left without an edit, as convert-again rows.
+    function closedRows(): var {
+        const inEdit = (group, state) => changes.edits.some(
+            edit => edit.state === state && edit.contributors.some(member => member.id === group.id))
+        const reason = group => {
+            if (group.refusal) return "The server refused this ink (" + (group.refusal.message || group.refusal.status)
+                + "). Tap Convert to send it again."
+            if (group.phase === "delivered") return inEdit(group, "dismissed") ? "You rejected the edit for this ink."
+                : "No edit is left for this ink."
+            return changes.reasons[group.reason ?? group.phase] ?? group.reason
+        }
+        return changes.groups.filter(group => (group.retryable || group.refusal || group.phase === "stale")
+                                     && !inEdit(group, "outdated")).map(group => ({
+            proposals: [], members: [group], retryable: group.retryable, reason: reason(group)
+        }))
+    }
+    function retry(members: var) {
+        for (const member of members) changes.inkStore.retry(member.id, member.revision)
     }
 
     contentHeight: column.height + 2 * Tokens.space16
@@ -32,6 +74,7 @@ Flickable {
     pixelAligned: true
     onInkStoreChanged: changes.contentY = 0
     onReviewChanged: settle.restart()
+    onAgainChanged: settle.restart()
 
     component Line: InkText {
         width: changes.rowWidth
@@ -148,6 +191,35 @@ Flickable {
                         verticalAlignment: Text.AlignVCenter
                         color: Tokens.ink2
                         text: "Applying…"
+                    }
+                }
+            }
+        }
+        Section {
+            text: "Convert again"
+            count: closed.count
+            visible: closed.count > 0
+            Repeater {
+                id: closed
+                model: JSON.parse(changes.again)
+                Entry {
+                    id: ended
+                    required property var modelData
+                    Repeater {
+                        model: ended.modelData.proposals
+                        Preview {
+                            required property var modelData
+                            proposal: modelData
+                        }
+                    }
+                    Line {
+                        color: Tokens.ink2
+                        text: ended.modelData.reason
+                    }
+                    Button {
+                        visible: ended.modelData.retryable
+                        text: "Convert again"
+                        onClicked: changes.retry(ended.modelData.members)
                     }
                 }
             }
