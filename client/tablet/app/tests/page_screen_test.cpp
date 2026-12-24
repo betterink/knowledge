@@ -1,4 +1,5 @@
 #include "FileInkStates.h"
+#include "InkDatabase.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
@@ -107,7 +108,7 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
                             link("My Page|summary", pagePath, "EMBED")};
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
-static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
+static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
     QJsonArray children{
@@ -118,6 +119,9 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
         image,
     };
     if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
+    for (const auto &[path, body] : files.asKeyValueRange())
+        if (path.endsWith(".md") && !QStringList{pagePath, longPath, "Notes/Other.md"}.contains(path))
+            children.append(markdownPage(path, body, {}));
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
                             {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
     const QJsonObject archive{
@@ -171,7 +175,7 @@ struct FakeVault {
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
         const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
-        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved)
+        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
                                 : path == "/v1/views"   ? index()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
@@ -662,11 +666,19 @@ int main(int argc, char **argv) {
 
     QQmlEngine engine;
     WorkareaState workarea;
-    FileInkStates fileInkStates;
+    const auto inkDatabase = openInkDatabase(directory.path(), "aa11", &error);
+    if (!inkDatabase) {
+        qWarning() << error;
+        return 2;
+    }
+    FileInkStates fileInkStates(*inkDatabase);
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
     const auto open = [&](QueryClient &client, const QString &path) {
+        // Ink needs the file's ID from the listing.
+        if (store.file(path).isEmpty()) store.refresh();
+        if (!waitUntil([&] { return !store.file(path).isEmpty(); })) qFatal() << path << "is not listed";
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\n"
                           "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
@@ -896,11 +908,14 @@ int main(int argc, char **argv) {
         int before = failures;
         vault.files[pagePath] = page;
         queries.setVersion({"file", pagePath}, sha256(page));
+        const auto shellDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates shellInk(*shellDatabase);
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"fileInkStates", QVariant::fromValue(&shellInk)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false}}));
         if (!main) qFatal() << component.errors();
