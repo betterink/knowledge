@@ -14,9 +14,17 @@ class InkStore : public QObject {
     QML_ELEMENT
     Q_PROPERTY(QVariantList strokes READ strokes NOTIFY changed)
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
+    // {id, revision, phase}, with reason or refusal when the phase has one.
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    // {id, state, proposals}, with proposalId while applying and reason once outdated.
+    Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
 public:
     explicit InkStore(QObject *parent = nullptr) : QObject(parent) {}
+    const InkState &state() const { return m_ink; }
+    void dispatch(const InkAction &action);
     QVariantList strokes() const;
+    QVariantList groups() const;
+    QVariantList edits() const;
     QVariant originMs() const { return m_ink.originMs ? QVariant(*m_ink.originMs) : QVariant(); }
     // The revisions ink is placed on, once each.
     Q_INVOKABLE QStringList outstanding() const;
@@ -28,6 +36,5 @@ public:
 signals:
     void changed();
 private:
-    void dispatch(const InkAction &action);
     InkState m_ink;
 };
