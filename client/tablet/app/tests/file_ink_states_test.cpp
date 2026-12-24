@@ -251,6 +251,7 @@ void followsTheVault() {
         core.list({{"new", "b2.md"}, {note, "Moved/renamed.md"}});
         session.refresh();
         check(!session.holds("c") && session.holds(note), "removing a file deletes its ink and no other");
+        check(session.files.forFile("c")->state() == InkState{}, "a removed file's open page shows no ink");
     }
     // The next run learns of a removal the last one never saw.
     core.list({{"new", "b2.md"}});
