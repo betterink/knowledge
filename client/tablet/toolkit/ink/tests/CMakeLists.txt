@@ -1,4 +1,4 @@
-foreach(name reducer store)
+foreach(name reducer store codec)
     add_executable(ink-${name}-test ${name}_test.cpp)
     target_link_libraries(ink-${name}-test PRIVATE rm::ink rm::testing)
     add_test(NAME ink-${name} COMMAND ink-${name}-test)
