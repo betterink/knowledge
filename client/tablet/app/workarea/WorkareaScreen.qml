@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 import Ink.Design
+import Ink.Strokes
 
 // Open-page shell: tool rail, page pane, tree and context panels.
 Item {
@@ -11,6 +12,8 @@ Item {
     // The shown page's path and drawn blocks; empty with none.
     required property string path
     required property var blocks
+    // The shown page's ink; null with none.
+    required property InkStore inkStore
     // Pages fill the pane between the rail and docked panels.
     default property alias content: pane.data
     readonly property alias pane: pane
@@ -189,6 +192,7 @@ Item {
             store: screen.workspace.store
             path: screen.path
             blocks: screen.blocks
+            inkStore: screen.inkStore
             onCloseRequested: screen.workarea.toggleContext()
             // A choice made over the page closes the panel.
             onHeadingChosen: heading => {
