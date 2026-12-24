@@ -2,7 +2,6 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 tablet := "python3 tools/tablet.py"
 mac_build := "build/tablet-mac"
-server_url := env("KNOWLEDGE_SERVER", "https://127.0.0.1:8080")
 
 # List recipes
 default:
@@ -77,9 +76,9 @@ workspace-check:
 tablet-test:
     {{tablet}} test
 
-# Open the preview window against KNOWLEDGE_SERVER (default localhost:8080)
-preview server=server_url:
-    KNOWLEDGE_SERVER={{server}} {{tablet}} preview
+# Open the preview window
+preview:
+    {{tablet}} preview
 
 # Backend on a vault plus preview window; stops the backend on exit.
 # vault defaults to VAULT_PATH in .env, else a seeded fixture.
@@ -101,7 +100,11 @@ demo vault="":
     export VERIFY_RUN
     trap '.claude/skills/verify-core/verify.sh stop' EXIT
     echo "Vault: $(cat "$VERIFY_RUN/root")"
-    KNOWLEDGE_SERVER="https://127.0.0.1:$(cat "$VERIFY_RUN/port")" {{tablet}} preview
+    url="https://127.0.0.1:$(cat "$VERIFY_RUN/port")"
+    connection="$VERIFY_RUN/instance/connection.json"
+    (umask 077 && curl -sf --insecure "$url/health" | jq --rawfile token "$VERIFY_RUN/token" --arg url "$url" \
+        '{instance_id, name: "demo", token: ($token | rtrimstr("\n")), endpoints: [$url]}' > "$connection")
+    {{tablet}} preview --connection "$connection"
 
 # Lint and format
 
@@ -129,8 +132,8 @@ deploy app="knowledge":
     {{tablet}} deploy --app {{app}}
 
 # Run on the tablet; stops Xochitl for the session
-run server=server_url app="knowledge":
-    {{tablet}} run --app {{app}} --pen-input evdevtablet --server {{server}}
+run app="knowledge":
+    {{tablet}} run --app {{app}} --pen-input evdevtablet
 
 stop app="knowledge":
     {{tablet}} stop --app {{app}}

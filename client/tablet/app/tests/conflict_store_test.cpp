@@ -1,6 +1,6 @@
 #include "ConflictStore.h"
+#include "InstanceCache.h"
 #include "TestSupport.h"
-#include "VaultQueries.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDebug>
 #include <QtCore/QJsonDocument>
@@ -77,8 +77,8 @@ struct Fixture {
     QStringList outcomes;
     QVariantMap refreshed;
     explicit Fixture(const QString &path)
-        : db(Database::open(path, VaultQueries::migrations, &error)), client(&http, *db, 1 << 20, 5),
-          store(&http, client, 5), conflict(&client, {"conflict", "c 1"}) {
+        : db(openInstanceCache(path, "aa11", &error)), client(&http, *db, 1 << 20, 5), store(&http, client, 5),
+          conflict(&client, {"conflict", "c 1"}) {
         client.define("changes", {[this](const QStringList &key) {
                                       ++changesFetched;
                                       return key.join('/');
@@ -182,9 +182,9 @@ void changedNote(const QString &path) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const QTemporaryDir directory;
-    decisions(directory.filePath("decisions.db"));
-    retries(directory.filePath("retries.db"));
-    changedNote(directory.filePath("changed.db"));
+    decisions(directory.filePath("decisions"));
+    retries(directory.filePath("retries"));
+    changedNote(directory.filePath("changed"));
     if (failures) return 1;
     qInfo() << "PASS: a conflict decision keeps one request ID until answered, refetches its note once resolved, and"
                " is made again when the note changed";

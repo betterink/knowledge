@@ -35,11 +35,12 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.vault.NoteSourceRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.noteSource
 import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,8 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
+    private val notes = NoteService(files, ConversionRepository(openDatabase(directory)))
+    private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =
         InkGroup(
@@ -379,7 +382,49 @@ class ConversionServiceTest {
     @Test
     fun submittedSourceIsRetained() {
         service.submit(tickRequest)
-        assertEquals(todo, NoteSourceRepository(openDatabase(directory)).find("Todo.md", tickRequest.baseSourceHash))
+        assertEquals(todo, openDatabase(directory).noteSource("Todo.md", tickRequest.baseSourceHash))
+    }
+
+    @Test
+    fun delayedInkUsesTheOriginalSnapshotAfterRestart() {
+        notes.serve("Todo.md")
+        Files.writeString(root.resolve("Todo.md"), "changed\n")
+        val restored = restarted()
+        val job = restored.submit(tickRequest)
+        repeat(20) { assertEquals(job, restored.submit(tickRequest)) }
+        assertTrue(runBlocking { restored.recognizeNext() })
+        assertFalse(runBlocking { restored.recognizeNext() })
+        assertEquals("Note source:\n$todo", prompts.single())
+        val proposal = restored.status(job.jobId).proposal()
+        assertEquals(tickRequest.baseSourceHash, proposal.baseSourceHash)
+        assertEquals(listOf(todo), proposal.hunks.single().before)
+    }
+
+    @Test
+    fun delayedCommandPreviewsTheCapturedSource() {
+        notes.serve("Week.md")
+        Files.writeString(root.resolve("Week.md"), "changed\n")
+        val proposal = service.submit(fridayDelete).proposal()
+        assertEquals("Ship, review Friday.\n", applySplices(week, proposal.splices))
+        assertEquals(listOf(week), proposal.hunks.single().before)
+    }
+
+    @Test
+    fun unknownBaseLeavesTheRequestAvailable() {
+        Files.writeString(root.resolve("Todo.md"), "changed\n")
+        notes.serve("Todo.md")
+        assertFailsWith<ConflictException> { service.submit(tickRequest) }
+        assertFalse(runBlocking { service.recognizeNext() })
+        Files.writeString(root.resolve("Todo.md"), todo)
+        assertEquals(listOf(Queued), service.submit(tickRequest).outcomes())
+    }
+
+    @Test
+    fun retainedSourcesCannotBypassAccessOrCrossNoteBoundaries() {
+        notes.serve("Week.md")
+        assertFailsWith<ConflictException> { service.submit(fridayDelete.copy(notePath = "Todo.md")) }
+        Files.move(root.resolve("Week.md"), root.resolve("Moved.md"))
+        assertFailsWith<NotFoundException> { service.submit(fridayDelete) }
     }
 
     @Test
@@ -391,7 +436,7 @@ class ConversionServiceTest {
             service.submit(request.copy(notePath = "Todo.md", baseSourceHash = hash))
         }
         val database = openDatabase(directory)
-        assertEquals(null, NoteSourceRepository(database).find("Todo.md", hash))
+        assertEquals(null, database.noteSource("Todo.md", hash))
         assertEquals(null, ConversionRepository(database).transaction { jobByRequestId(request.requestId) })
     }
 
@@ -425,6 +470,7 @@ class ConversionServiceTest {
                     ) = reply(
                         prompt.user
                             .mapNotNull { (it as? Part.Text)?.text }
+                            .also { prompts += it.first() }
                             .filter { it.startsWith("Group ") }
                             .map { it.lines().first().removePrefix("Group ") },
                     )

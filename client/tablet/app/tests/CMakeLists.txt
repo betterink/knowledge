@@ -1,7 +1,8 @@
 add_executable(workspace-store-test workspace_store_test.cpp ../workspace/stores/WorkspaceStore.cpp
                ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
-               ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h)
-target_include_directories(workspace-store-test PRIVATE ../workspace/stores)
+               ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h ../storage/InstanceCache.cpp
+               ../storage/InstanceCache.h)
+target_include_directories(workspace-store-test PRIVATE ../workspace/stores ../storage)
 target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
 target_compile_definitions(workspace-store-test PRIVATE FIXTURE="${PROJECT_SOURCE_DIR}/api/tests/workspace.json")
 add_test(NAME workspace-store COMMAND workspace-store-test)
@@ -24,23 +25,32 @@ add_test(NAME navigation-history COMMAND navigation-history-test)
 
 add_executable(page-screen-test page_screen_test.cpp)
 target_link_libraries(page-screen-test PRIVATE knowledge-app rm::testing)
+target_compile_definitions(page-screen-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME page-screen COMMAND page-screen-test)
-set_tests_properties(page-screen PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 add_executable(ink-geometry-test ink_geometry_test.cpp ../page/InkGeometry.cpp ../page/InkGeometry.h)
 target_include_directories(ink-geometry-test PRIVATE ../page)
 target_link_libraries(ink-geometry-test PRIVATE rm::ink rm::testing Qt6::Core)
+target_compile_definitions(ink-geometry-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME ink-geometry COMMAND ink-geometry-test)
 
 add_executable(vault-queries-test vault_queries_test.cpp ../workspace/stores/VaultEvents.cpp
-               ../workspace/stores/VaultEvents.h ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h)
-target_include_directories(vault-queries-test PRIVATE ../workspace/stores)
+               ../workspace/stores/VaultEvents.h ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h
+               ../storage/AppSchema.cpp ../storage/AppSchema.h)
+target_include_directories(vault-queries-test PRIVATE ../workspace/stores ../storage)
 target_link_libraries(vault-queries-test PRIVATE rm::query rm::markdown rm::api rm::testing)
 add_test(NAME vault-queries COMMAND vault-queries-test)
 
 add_executable(conflict-store-test conflict_store_test.cpp ../workspace/stores/ConflictStore.cpp
-               ../workspace/stores/ConflictStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
-               ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h)
-target_include_directories(conflict-store-test PRIVATE ../workspace/stores)
-target_link_libraries(conflict-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
+               ../workspace/stores/ConflictStore.h ../storage/InstanceCache.cpp ../storage/InstanceCache.h)
+target_include_directories(conflict-store-test PRIVATE ../workspace/stores ../storage)
+target_link_libraries(conflict-store-test PRIVATE rm::query rm::api rm::testing Qt6::Qml)
 add_test(NAME conflict-store COMMAND conflict-store-test)
+
+add_executable(connection-store-test connection_store_test.cpp)
+target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
+add_test(NAME connection-store COMMAND connection-store-test)
+
+add_executable(instance-cache-test instance_cache_test.cpp)
+target_link_libraries(instance-cache-test PRIVATE knowledge-app rm::testing)
+add_test(NAME instance-cache COMMAND instance-cache-test)
