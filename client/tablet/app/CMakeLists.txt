@@ -6,7 +6,7 @@ qt_add_qml_module(knowledge-app
     STATIC
     PLUGIN_TARGET knowledge-app
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/KnowledgeApp
-    DEPENDENCIES QtQuick
+    DEPENDENCIES QtQuick Ink.Strokes
     # Where qmllint and qmlcachegen find toolkit modules.
     IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design ${PROJECT_BINARY_DIR}/toolkit/markdown
         ${PROJECT_BINARY_DIR}/toolkit/query ${PROJECT_BINARY_DIR}/toolkit/ink
@@ -21,6 +21,7 @@ qt_add_qml_module(knowledge-app
         conversion/ConversionRequest.cpp conversion/ConversionRequest.h
         conversion/ConversionOutbox.cpp conversion/ConversionOutbox.h
         conversion/ConversionResults.cpp conversion/ConversionResults.h
+        conversion/PageConversion.cpp conversion/PageConversion.h
         storage/InkDatabase.cpp storage/InkDatabase.h
     QML_FILES
         ui/Main.qml
