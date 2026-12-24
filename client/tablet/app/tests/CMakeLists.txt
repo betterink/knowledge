@@ -54,6 +54,18 @@ add_executable(instance-cache-test instance_cache_test.cpp)
 target_link_libraries(instance-cache-test PRIVATE knowledge-app rm::testing)
 add_test(NAME instance-cache COMMAND instance-cache-test)
 
+add_executable(conversion-request-test conversion_request_test.cpp)
+target_link_libraries(conversion-request-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-request COMMAND conversion-request-test)
+
+add_executable(conversion-outbox-test conversion_outbox_test.cpp)
+target_link_libraries(conversion-outbox-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-outbox COMMAND conversion-outbox-test)
+
+add_executable(conversion-results-test conversion_results_test.cpp)
+target_link_libraries(conversion-results-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-results COMMAND conversion-results-test)
+
 add_executable(file-ink-states-test file_ink_states_test.cpp)
 target_link_libraries(file-ink-states-test PRIVATE knowledge-app rm::testing)
 add_test(NAME file-ink-states COMMAND file-ink-states-test)
