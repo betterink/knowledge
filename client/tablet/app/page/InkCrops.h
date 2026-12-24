@@ -28,8 +28,8 @@ struct DrawnGroup {
 struct PageImage {
     QImage image;
     QPointF offset; // Its top left in content coordinates.
-    qreal pixelsPerUnit;
-    bool atTop, atBottom; // No page is hidden past that edge.
+    qreal pixelsPerUnit = 1;
+    bool atTop = false, atBottom = false; // No page is hidden past that edge.
 };
 
 // One segment per sample, as wide as its pressure; a lone press draws a dot.

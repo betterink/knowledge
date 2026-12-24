@@ -3,9 +3,20 @@
 #include "InkGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtGui/QColor>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickPaintedItem>
+
+// How a page laid out its blocks at one moment.
+struct PageLayout {
+    QString source;
+    qreal columnWidth;
+    // Where a block and each visible item in it draws, by block ID.
+    QHash<QString, QList<QRectF>> blocks;
+};
+// Whether every block laid out in both draws alike.
+bool agree(const PageLayout &a, const PageLayout &b);
 
 // Page ink in content coordinates, anchored to the labels under it.
 class PageInkCanvas : public QQuickPaintedItem {
@@ -51,6 +62,9 @@ public:
     std::vector<api::TargetCandidate> candidates(const QString &groupId) const;
     // A group's ink and candidates now; none unless all its ink is laid out.
     std::optional<DrawnGroup> drawn(const QString &groupId) const;
+    PageLayout layout() const;
+    QStringList groupIds() const;
+    QSet<QString> strokeIds(const QString &groupId) const;
     Q_INVOKABLE QStringList candidateIds(const QString &groupId) const;
     // Whether a sample lies on a block of kind.
     Q_INVOKABLE bool touches(const QString &kind) const;

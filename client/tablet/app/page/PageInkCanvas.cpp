@@ -190,6 +190,13 @@ QHash<QString, api::BlockKind> blockKinds(const Page &page) {
     return kinds;
 }
 
+// Where item and each visible item in it draws, within its parent.
+void addRects(const QQuickItem *item, QList<QRectF> &rects) {
+    rects.append({item->position(), item->size()});
+    for (const QQuickItem *child : item->childItems())
+        if (child->isVisible()) addRects(child, rects);
+}
+
 // The wire's kind and its name.
 std::pair<api::TargetKind, QString> onWire(TargetKind kind) {
     switch (kind) {
@@ -203,6 +210,15 @@ std::pair<api::TargetKind, QString> onWire(TargetKind kind) {
 }
 
 } // namespace
+
+bool agree(const PageLayout &a, const PageLayout &b) {
+    if (a.source != b.source || a.columnWidth != b.columnWidth) return false;
+    for (auto block = a.blocks.begin(); block != a.blocks.end(); ++block) {
+        const auto other = b.blocks.find(block.key());
+        if (other != b.blocks.end() && *other != *block) return false;
+    }
+    return true;
+}
 
 PageInkCanvas::PageInkCanvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
@@ -367,6 +383,30 @@ std::optional<DrawnGroup> PageInkCanvas::drawn(const QString &groupId) const {
     std::stable_sort(group.strokes.begin(), group.strokes.end(),
                      [&](const DrawnStroke &a, const DrawnStroke &b) { return startMs(a) < startMs(b); });
     return group;
+}
+
+PageLayout PageInkCanvas::layout() const {
+    PageLayout layout{m_source, 0, {}};
+    for (const Slot &slot : laidOut(m_content)) {
+        const QQuickItem *item = slot.loaders.first();
+        layout.columnWidth = slot.rect.width();
+        addRects(item, layout.blocks[item->property("block").toMap().value("id").toString()]);
+    }
+    return layout;
+}
+
+QStringList PageInkCanvas::groupIds() const {
+    QStringList ids;
+    for (const PageStroke &stroke : m_strokes)
+        if (!ids.contains(stroke.groupId)) ids.append(stroke.groupId);
+    return ids;
+}
+
+QSet<QString> PageInkCanvas::strokeIds(const QString &groupId) const {
+    QSet<QString> ids;
+    for (const PageStroke &stroke : m_strokes)
+        if (stroke.groupId == groupId) ids.insert(stroke.id);
+    return ids;
 }
 
 QStringList PageInkCanvas::candidateIds(const QString &groupId) const {
