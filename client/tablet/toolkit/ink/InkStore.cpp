@@ -103,6 +103,7 @@ QVariantList InkStore::groups() const {
         QVariantMap group = std::visit(Describe{}, change.phase);
         group["id"] = id.uuid.toString(QUuid::WithoutBraces);
         group["revision"] = change.revision;
+        group["retryable"] = retryable(m_ink, change);
         groups << group;
     }
     return groups;
@@ -111,11 +112,15 @@ QVariantList InkStore::groups() const {
 QVariantList InkStore::edits() const {
     QVariantList edits;
     for (const auto &[id, edit] : m_ink.edits) {
-        QVariantList proposals;
+        QVariantList contributors, proposals;
+        for (const Member &member : edit.contributors)
+            contributors << QVariantMap{{"id", member.groupId.uuid.toString(QUuid::WithoutBraces)},
+                                        {"revision", member.revision}};
         for (const Proposal &proposal : edit.proposals)
             proposals << toMap(proposal);
         QVariantMap described = std::visit(Describe{}, edit.state);
         described["id"] = id.value;
+        described["contributors"] = contributors;
         described["proposals"] = proposals;
         edits << described;
     }

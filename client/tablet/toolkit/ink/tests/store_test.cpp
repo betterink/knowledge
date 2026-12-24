@@ -131,6 +131,7 @@ void review() {
                   {"id", group},
                   {"revision", 1},
                   {"phase", "drafting"},
+                  {"retryable", false},
                   {"refusal", QVariantMap{{"status", 409}, {"message", "Source changed since capture"}}}}},
           "a refused group shows its cause");
 
@@ -148,15 +149,48 @@ void review() {
                             {"label", "x"},
                             {"strokeIds", QStringList{stroke}},
                             {"hunks", QVariantList{QVariantMap{{"startLine", 2}}}}};
-    check(
-        store.edits().at(0)
-            == QVariantMap{{"id", "e"}, {"state", "applying"}, {"proposalId", "p"}, {"proposals", QVariantList{shown}}},
-        "an applying edit names its proposal and preview");
+    const QVariantMap contributor{{"id", group}, {"revision", 1}};
+    check(store.edits().at(0)
+              == QVariantMap{{"id", "e"},
+                             {"state", "applying"},
+                             {"proposalId", "p"},
+                             {"contributors", QVariantList{contributor}},
+                             {"proposals", QVariantList{shown}}},
+          "an applying edit names its proposal, contributors and preview");
     const QVariantMap outdated = store.edits().at(1).toMap();
     check(outdated.value("state") == "outdated" && outdated.value("reason") == "conflict",
           "a conflicted edit is outdated with the reason");
     store.dispatch(Dismiss{{"e"}});
     check(notifications == 11, "each dispatch that changes the ink notifies once");
+}
+
+// One group's edit applied, reopened, dismissed and converted again.
+void decide() {
+    InkStore store;
+    const GroupId drawn{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const StrokeId stroke{QUuid("0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69")};
+    const SubmissionId request{QUuid::createUuidV5(QUuid(), QString("request"))};
+    const QString group = drawn.uuid.toString(QUuid::WithoutBraces);
+    store.draw({{"id", stroke.uuid.toString(QUuid::WithoutBraces)}, {"sourceHash", "s1"}}, group);
+    store.dispatch(Queue{request, "note.md", "s1", {{drawn, 1}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    const Recognised answer{{"r"}, {{{"e"}, {Proposal{{"p"}, {stroke}, {}, {}}}}}, {}};
+    store.dispatch(Deliver{request, {{drawn, 1, answer}}});
+    const auto state = [&] { return store.edits().value(0).toMap().value("state"); };
+    const auto retryable = [&] { return store.groups().at(0).toMap().value("retryable").toBool(); };
+    store.apply("e", "p");
+    store.dismiss("e");
+    store.retry(group, 1);
+    check(state() == "applying" && !retryable(), "an applying edit can be neither dismissed nor retried");
+    store.dispatch(Receipt{{"p"}, ProposalState::Pending, {}});
+    store.dismiss("e");
+    check(state() == "dismissed" && retryable(), "a group whose edits are all closed can be retried");
+    store.retry(group, 2);
+    check(store.state().groups.at(drawn).revision == 1, "a retry of another revision is ignored");
+    store.retry(group, 1);
+    check(store.state().groups.at(drawn).revision == 2 && store.edits().isEmpty() && !retryable(),
+          "a retry reopens the group at its next revision");
 }
 
 } // namespace
@@ -178,5 +212,6 @@ int main(int argc, char **argv) {
         return 1;
     }
     review();
+    decide();
     return failures ? 1 : 0;
 }
