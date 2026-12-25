@@ -2,12 +2,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 import Ink.Design
+import Ink.Query
 import "../page/blocks.js" as Blocks
 
 // Comments, links, outline and changes of the shown page.
 Item {
     id: panel
     required property WorkspaceStore store
+    required property QueryClient client
+    required property ConflictStore conflictStore
     required property string path
     // The blocks the shown page draws.
     required property var blocks
@@ -15,6 +18,9 @@ Item {
     property int tab: ContextPanel.Tab.Comments
     readonly property real inset: Tokens.dp(20)
     readonly property var headings: panel.blocks.filter(block => block.kind === "heading")
+    readonly property var conflicts: changes.data?.conflicts ?? []
+    // The conflict under review; empty lists them.
+    property string reviewing
     readonly property var outgoing: panel.linked(panel.store.name)
     // Header order; a zero count shows the empty text.
     readonly property var tabs: [
@@ -26,13 +32,22 @@ Item {
           body: outgoingBody, empty: "This page links to no other pages." },
         { tab: ContextPanel.Tab.Outline, name: "Outline", icon: "list", count: panel.headings.length,
           body: outlineBody, empty: "This page has no headings." },
-        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare", count: 0, body: null,
-          empty: "No changes on this page." }
+        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare", count: panel.conflicts.length,
+          body: panel.reviewing ? reviewBody : changesBody, empty: "No changes on this page." }
     ]
     readonly property var current: panel.tabs.find(item => item.tab === panel.tab)
     signal closeRequested()
     signal headingChosen(string heading)
     signal pageOpened(var node)
+
+    onPathChanged: panel.reviewing = ""
+    onConflictsChanged: if (!panel.conflicts.includes(panel.reviewing)) panel.reviewing = ""
+
+    Query {
+        id: changes
+        client: panel.client
+        key: panel.visible && panel.path ? ["changes", panel.path] : []
+    }
 
     // The page's linked files; re-reads when the workspace changes.
     function linked(workspace: string): var {
@@ -145,6 +160,35 @@ Item {
                 text: Blocks.plainText(heading.modelData)
                 onClicked: panel.headingChosen(heading.text)
             }
+        }
+    }
+    Component {
+        id: changesBody
+        Entries {
+            id: conflicts
+            model: panel.conflicts
+            delegate: Entry {
+                id: change
+                required property string modelData
+                width: conflicts.width
+                text: conflict.data?.proposed.trim().split("\n")[0] || "Conflicting edit"
+                onClicked: panel.reviewing = change.modelData
+                Query {
+                    id: conflict
+                    client: panel.client
+                    key: ["conflict", change.modelData]
+                }
+            }
+        }
+    }
+    Component {
+        id: reviewBody
+        ConflictReview {
+            client: panel.client
+            store: panel.conflictStore
+            conflictId: panel.reviewing
+            inset: panel.inset
+            onCloseRequested: panel.reviewing = ""
         }
     }
     Component {
