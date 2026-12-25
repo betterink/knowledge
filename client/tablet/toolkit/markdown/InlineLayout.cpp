@@ -1,5 +1,6 @@
 #include "InlineLayout.h"
 #include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QSGTextNode>
 #include <algorithm>
@@ -112,6 +113,10 @@ QTextLine InlineLayout::lineShowing(int render, Affinity affinity) const {
     return {};
 }
 
+void InlineLayout::draw(QPainter *painter) const {
+    painter->setPen(m_color);
+    m_layout.draw(painter, {m_padding, topPadding()});
+}
 PaintedLine InlineLayout::painted(const QTextLine &line) const {
     const qsizetype first = m_document.map.source(line.textStart(), Affinity::After);
     const QRectF text = line.naturalTextRect();

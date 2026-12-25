@@ -1,4 +1,6 @@
 #include "PageEvidence.h"
+#include "PagePicture.h"
+#include <QtGui/QGuiApplication>
 #include <QtQuick/QQuickWindow>
 #include <utility>
 
@@ -36,6 +38,17 @@ void PageEvidence::settle() {
     for (const QString &id : m_canvas->groupIds())
         if (!m_captures.contains(id))
             if (const auto group = m_canvas->drawn(id)) groups.append(*group);
+    // The e-paper renderer crashes on an item grab.
+    if (!groups.isEmpty() && QGuiApplication::platformName() == "epaper") {
+        m_busy = true;
+        const qreal pixelsPerUnit = window->effectiveDevicePixelRatio();
+        return encode({pagePicture(m_view, pixelsPerUnit),
+                       {m_view->property("contentX").toReal(), m_view->property("contentY").toReal()},
+                       pixelsPerUnit,
+                       m_view->property("atYBeginning").toBool(),
+                       m_view->property("atYEnd").toBool()},
+                      layout, groups);
+    }
     if (!groups.isEmpty()) m_grab = m_view->grabToImage();
     if (!m_grab) return emit settled();
     m_busy = true;

@@ -11,6 +11,7 @@
 #include "InstanceCache.h"
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
+#include "PagePicture.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
@@ -738,6 +739,8 @@ QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name
     const QDir dir(QDir(CORPUS).filePath(name));
     QHash<QString, QString> ids, groups;
     const PageImage bare = pageImage(markdownView(screen));
+    check(alike(pagePicture(markdownView(screen), bare.pixelsPerUnit), bare.image),
+          name + " is pictured as the screen shows it");
     std::map<QString, std::vector<api::Stroke>> drawn;
     const QJsonArray actions = QJsonDocument::fromJson(readInput(dir, "request.json"))["actions"].toArray();
     for (const QJsonValue &action : actions) {
