@@ -74,14 +74,12 @@ toolkit/examples/markdown-gallery/main.cpp misc-use-anonymous-namespace grab
 toolkit/examples/markdown-gallery/main.cpp misc-use-anonymous-namespace read
 toolkit/examples/markdown-gallery/main.cpp misc-use-anonymous-namespace serve
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace apply
-toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace committingAB
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace draw
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace drawing
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace erasing
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace id
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace in
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace localOnly
-toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace receipts
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace results
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace revision
 toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace sentAB

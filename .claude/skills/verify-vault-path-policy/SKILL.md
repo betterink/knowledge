@@ -7,7 +7,7 @@ description: Bounded exhaustive check that core's FileService never serves a fil
 
 ## Property
 
-1. **Containment.** If `FileService.read(path)` returns bytes, the file it read is a regular file inside the vault, not under an excluded folder (`.git`, `.obsidian`, `.claude`, `.trash`), and in a known `FileFormat`.
+1. **Containment.** If `FileService.read(path)` returns bytes, the file it read is a regular file inside the vault, not under an excluded folder (`.git`, `.obsidian`, `.claude`, `.trash`, `.write-recovery`), and in a known `FileFormat`.
 2. **No 500s.** Every path either returns bytes or throws `NotFoundException` (404) or `IllegalArgumentException` (400).
 
 Harm if broken: `GET /v1/files/...` leaks host files, or `.git`/`.claude` contents, to any client.
@@ -16,8 +16,8 @@ Harm if broken: `GET /v1/files/...` leaks host files, or `.git`/`.claude` conten
 
 There is no formal verifier in this project's JVM toolchain, and adding one would be a new dependency. The check is a bounded exhaustive test that runs the real `FileService` against a real filesystem, using only `kotlin.test`.
 
-1. Inputs: every `/`-joined sequence of 1 to 4 tokens from `"" . .. A Same.md .claude .CLAUDE CLAUDE.md Escape.md LinkDir secret.md Hidden Up vault`. That is 41,370 paths.
-2. Vault: `VaultFactory.create()` plus `.claude/CLAUDE.md`, `Escape.md` (a file symlink to `../outside/secret.md`), `LinkDir` (a directory symlink to `../outside`), `Hidden` (a symlink to `.claude`) and `Up` (a symlink to the vault's parent).
+1. Inputs: every `/`-joined sequence of 1 to 4 tokens from `"" . .. A Same.md .claude .CLAUDE CLAUDE.md .write-recovery Escape.md LinkDir secret.md Hidden Up vault`. That is 54,240 paths.
+2. Vault: `VaultFactory.create()` plus `.claude/CLAUDE.md`, `.write-recovery/secret.md`, `Escape.md` (a file symlink to `../outside/secret.md`), `LinkDir` (a directory symlink to `../outside`), `Hidden` (a symlink to `.claude`) and `Up` (a symlink to the vault's parent).
 3. Oracle: the allowed set is every non-symlink regular file under the vault with no excluded path segment and a known format. A served path passes if `Files.isSameFile` matches one of them, so case-insensitive filesystem aliases such as `.CLAUDE` are caught.
 
 Not covered:
@@ -36,12 +36,12 @@ Not covered:
 | Excluded set | `core/src/main/resources/application.conf`: `vault.excluded` |
 | The check | `core/src/test/kotlin/ink/knowledge/service/vault/FileServicePathPolicyTest.kt` |
 
-Last confirmed in sync: commit `1ca7a0b` on 2026-11-26. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
+Last confirmed in sync: commit `0803cc3` on 2026-12-23. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
 
 ## Does a change touch this?
 
 ```sh
-git diff 1ca7a0b --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
+git diff 0803cc3 --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
 ```
 
 Any output means rerun the check.

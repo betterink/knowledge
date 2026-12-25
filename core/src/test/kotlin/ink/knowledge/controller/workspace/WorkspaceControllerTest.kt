@@ -1,7 +1,8 @@
 package ink.knowledge.controller.workspace
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conflict.ConflictRepository
+import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.util.factory.AppFactory
@@ -85,7 +86,7 @@ class WorkspaceControllerTest {
         val state = VaultFactory.state(root)
         val notes =
             openDatabase(Files.createTempDirectory("database")).let {
-                NoteService(files, ConversionRepository(it))
+                NoteService(files, PublicationRepository(it), ConflictRepository(it))
             }
         val server =
             embeddedServer(
