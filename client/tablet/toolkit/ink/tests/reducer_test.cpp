@@ -58,11 +58,6 @@ static InkState sentAB(const Slots &anchors = {}) {
     return ink;
 }
 
-// Group G proposed over a and b, then confirmed.
-static InkState committingAB(const Slots &anchors = {}) {
-    return apply(apply(sentAB(anchors), DeliverResult{G, 2, R, Proposed{P, {A, B}}, {}, {}}), Confirm{G, 2, P});
-}
-
 static void drawing() {
     InkState ink = apply({}, draw("a"));
     check(in<Drafting>(ink) && revision(ink) == 1, "an unknown group starts Drafting at revision 1");
@@ -84,47 +79,19 @@ static void erasing() {
 
 static void results() {
     const InkState sent = sentAB();
-    const DeliverResult result{G, 2, R, Proposed{P, {A}}, {}, {B}};
+    const DeliverResult result{G, 2, R, Proposed{P, {A}}, {B}};
     const InkState ink = apply(sent, result);
     const GroupId child = ink.strokes.at(B).groupId;
     check(in<Proposed>(ink) && child != G && in<Drafting>(ink, child),
           "unresolved strokes split into a Drafting child");
     check(reduce(sent, result) == ink && reduce(ink, result).groups.size() == 2,
           "a duplicate result creates one child");
-    const DeliverResult another{G, 2, key<ResultId>("other"), Proposed{P, {A}}, {}, {B}};
+    const DeliverResult another{G, 2, key<ResultId>("other"), Proposed{P, {A}}, {B}};
     check(apply(sent, another).strokes.at(B).groupId != child, "each result derives its own child");
     const SubmissionId again = id<SubmissionId>("again");
     const InkState resent = send(apply(apply(sent, draw("c")), queue({{G, 3}}, again)), again);
     check(reduce(resent, result) == resent, "a result for a superseded revision is suppressed");
-    check(in<Unresolved>(apply(sent, DeliverResult{G, 2, R, {}, {}, {A, B}})),
-          "a result offering nothing is Unresolved");
-
-    const InkState choosing = apply(sent, DeliverResult{G, 2, R, {}, {"heading", "list"}, {}});
-    check(reduce(choosing, Choose{G, key<ResultId>("other"), "list"}) == choosing,
-          "a choice for another result is ignored");
-    check(in<Compiling>(apply(choosing, Choose{G, R, "list"})), "a choice for the current result compiles");
-    check(reduce(ink, Confirm{G, 2, key<ProposalId>("other")}) == ink, "confirming another proposal is ignored");
-    check(reduce(ink, Confirm{G, 1, P}) == ink, "confirming another revision is ignored");
-    check(in<Committing>(apply(ink, Confirm{G, 2, P})), "confirming the current proposal commits");
-}
-
-static void receipts() {
-    const InkState done = apply(committingAB(), Receipt{P, {A, B}});
-    check(done.groups.empty() && done.strokes.empty(), "a receipt retiring every stroke removes the group");
-
-    const InkState edited = apply(committingAB(), draw("c"));
-    const InkState ink = apply(edited, Receipt{P, {A, C}});
-    check(ink.strokes.size() == 2 && !ink.strokes.count(A) && in<Drafting>(ink),
-          "a receipt retires only acknowledged covered strokes");
-    check(reduce(ink, Receipt{P, {A, B, C}}) == ink, "a second receipt for a proposal is a no-op");
-
-    const GroupId other = id<GroupId>("other"), base = id<GroupId>("base"), elsewhere = id<GroupId>("elsewhere");
-    InkState mixed = apply(apply(edited, draw("d", other)), draw("e", base, "s1", true));
-    mixed = apply(apply(mixed, draw("f", elsewhere, "s2")), Receipt{P, {A, B}, false});
-    check(!mixed.strokes.count(A) && in<Stale>(mixed) && in<Stale>(mixed, other), "an unloaded source stales its ink");
-    check(in<LocalOnly>(mixed, base) && in<Drafting>(mixed, elsewhere),
-          "other sources and base cells keep their phase");
-    check(in<Stale>(apply(mixed, draw("g", other)), other), "editing Stale ink keeps it Stale");
+    check(in<Unresolved>(apply(sent, DeliverResult{G, 2, R, {}, {A, B}})), "a result offering nothing is Unresolved");
 }
 
 namespace {
@@ -175,14 +142,14 @@ void outbox() {
     const InkState edited = apply(attempted, draw("c"));
     check(in<Drafting>(edited) && in<Queued>(edited, H) && edited.outbox == attempted.outbox,
           "editing an attempted member keeps the submission for the other");
-    const InkState delivered = apply(apply(edited, Accept{S, J, "job"}), DeliverResult{H, 1, R, {}, {"list"}, {}});
-    check(in<Choosing>(delivered, H) && delivered.outbox.empty(),
+    const DeliverResult result{H, 1, R, Proposed{P, {B}}, {}};
+    const InkState delivered = apply(apply(edited, Accept{S, J, "job"}), result);
+    check(in<Proposed>(delivered, H) && delivered.outbox.empty(),
           "the other member's result applies and retires the submission");
-    check(reduce(attempted, DeliverResult{H, 1, R, {}, {"list"}, {}}) == attempted,
-          "a result before acceptance is ignored");
+    check(reduce(attempted, result) == attempted, "a result before acceptance is ignored");
 
-    const InkState half = apply(accepted, DeliverResult{G, 1, R, {}, {"list"}, {}});
-    check(in<Choosing>(half) && half.outbox.size() == 1, "a submission stays while any member waits");
+    const InkState half = apply(accepted, DeliverResult{G, 1, R, Proposed{P, {A}}, {}});
+    check(in<Proposed>(half) && half.outbox.size() == 1, "a submission stays while any member waits");
     check(apply(half, Erase{{B}}).outbox.empty(), "erasing the last waiting member retires the submission");
 }
 
@@ -197,15 +164,13 @@ namespace {
 
 void accepting() {
     const InkState one = apply({}, draw("a"));
-    for (const Phase &phase : {Phase(Drafting{}), Phase(Queued{S}), Phase(Choosing{R, {"list"}}),
-                               Phase(Compiling{R, "list"}), Phase(Proposed{P, {A}}), Phase(Unresolved{})}) {
+    for (const Phase &phase : {Phase(Drafting{}), Phase(Queued{S}), Phase(Proposed{P, {A}}), Phase(Unresolved{})}) {
         InkState ink = one;
         ink.groups.at(G).phase = phase;
         check(accepts(phase) == Accepts::Convertible && in<Drafting>(apply(ink, draw("b"))),
               "an open group takes a stroke and returns to Drafting");
     }
-    check(accepts(Committing{P}) == Accepts::Nothing && accepts(Stale{}) == Accepts::Nothing,
-          "a group being confirmed or stale takes no stroke");
+    check(accepts(Stale{}) == Accepts::Nothing, "a stale group takes no stroke");
     check(accepts(LocalOnly{}) == Accepts::LocalOnly, "a local-only group takes only local-only strokes");
 }
 
@@ -291,42 +256,27 @@ void revisions() {
           "A to C and B to C reach C in either order");
 }
 
-// Group G committing proposal P while other ink stays queued.
+// Group G proposed as P while other ink stays queued.
 void applications() {
     const GroupId other = id<GroupId>("other");
     const StrokeId D = id<StrokeId>("d");
-    InkState ink = apply(committingAB({text(10)}), draw("d", other, "s1", false, {text(30)}));
+    const InkState proposed = apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A, B}}, {}});
+    InkState ink = apply(proposed, draw("d", other, "s1", false, {text(30)}));
     ink = apply(ink, queue({{other, 1}}, id<SubmissionId>("other")));
     const std::vector<Splice> edit{{8, 14, 3}};
-    const Rebase applied{"s1", "s2", edit, {P}};
 
-    const InkState rebasedFirst = apply(ink, applied);
-    check(in<Committing>(rebasedFirst) && in<Queued>(rebasedFirst, other),
+    const InkState applied = apply(ink, Rebase{"s1", "s2", edit, {P}});
+    check(in<Proposed>(applied) && in<Queued>(applied, other) && applied.strokes.at(D).anchors == Slots{text(27)},
           "a rebase naming the applied proposal stales neither its strokes nor other ink");
-    const InkState receiptFirst = apply(ink, Receipt{P, {A, B}});
-    const InkState done = apply(rebasedFirst, Receipt{P, {A, B}});
-    check(in<Queued>(receiptFirst, other) && done == apply(receiptFirst, applied) && done.strokes.size() == 1
-              && done.strokes.at(D).anchors == Slots{text(27)} && in<Queued>(done, other),
-          "a receipt and its rebase reach one state in either order");
-
-    const InkState partial = apply(rebasedFirst, Receipt{P, {A}});
-    check(partial == apply(apply(ink, Receipt{P, {A}}), applied) && in<Drafting>(partial) && partial.strokes.count(B),
-          "a partial receipt keeps the unretired stroke in either order");
-    check(reduce(partial, Receipt{P, {A, B}}) == partial, "a repeated receipt retires nothing more");
-    const GroupId later = id<GroupId>("later");
-    const InkState unloaded = apply(apply(rebasedFirst, draw("f", later)), Receipt{P, {A, B}, false});
-    check(in<Stale>(unloaded, other) && in<Drafting>(unloaded, later), "an unloaded source stales ink placed on it");
-
-    check(apply(ink, Rebase{"s1", "s2", edit}).groups.at(G).phase == rewritten,
-          "an external edit to the same text stales a committing group");
+    const InkState external = apply(ink, Rebase{"s1", "s2", edit});
+    check(external.groups.at(G).phase == rewritten && in<Stale>(apply(external, draw("c"))),
+          "an external edit to the same text stales a proposed group, and editing keeps it Stale");
     check(apply(ink, Rebase{"s1", "s2", edit, {key<ProposalId>("unknown")}}).groups.at(G).phase == rewritten,
-          "an applied proposal with no confirmation is ignored");
-    const InkState some =
-        apply(apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A}}, {}, {}}), Confirm{G, 2, P});
-    check(apply(some, applied).groups.at(G).phase == rewritten,
-          "a stroke the confirmation does not cover still stales its group");
-    const InkState proposed = apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A, B}}, {}, {}});
-    check(apply(proposed, Rebase{"s1", "s2", {{8, 14, 0}}}).groups.at(G).phase == deleted,
+          "applying another proposal stales the ink");
+    const InkState some = apply(sentAB({text(10)}), DeliverResult{G, 2, R, Proposed{P, {A}}, {}});
+    check(apply(some, Rebase{"s1", "s2", edit, {P}}).groups.at(G).phase == rewritten,
+          "a stroke the applied proposal does not cover still stales its group");
+    check(apply(ink, Rebase{"s1", "s2", {{8, 14, 0}}}).groups.at(G).phase == deleted,
           "an external deletion stales a pending proposal");
 }
 
@@ -336,7 +286,6 @@ int main() {
     drawing();
     erasing();
     results();
-    receipts();
     outbox();
     localOnly();
     accepting();
@@ -344,8 +293,7 @@ int main() {
     revisions();
     applications();
     if (failures) return 1;
-    qInfo()
-        << "PASS: drawing, erasing, results, choices, confirmations, receipts, stale sources, outbox, local-only ink,"
-        << "accepted strokes, rebases, revisions, applications";
+    qInfo() << "PASS: drawing, erasing, results, outbox, local-only ink,"
+            << "accepted strokes, rebases, revisions, applications";
     return 0;
 }

@@ -36,7 +36,6 @@ QString toName(Stale::Reason reason) {
     switch (reason) {
     case Stale::Reason::TextDeleted: return "textDeleted";
     case Stale::Reason::TextRewritten: return "textRewritten";
-    case Stale::Reason::SourceReplaced: return "sourceReplaced";
     }
     Q_UNREACHABLE_RETURN(QString());
 }

@@ -129,7 +129,7 @@ void apply(InkState &ink, const DeliverResult &result) {
     const auto *queued = change ? std::get_if<Queued>(&change->phase) : nullptr;
     const Submission *entry = queued ? submission(ink, queued->submissionId) : nullptr;
     if (!entry || !std::holds_alternative<Accepted>(entry->dispatch)) return;
-    if (!result.proposal && result.choices.isEmpty()) return setPhase(ink, *change, Unresolved{});
+    if (!result.proposal) return setPhase(ink, *change, Unresolved{});
     const GroupId child{QUuid::createUuidV5(QUuid(), "unresolved:" + result.resultId.value)};
     for (const StrokeId &id : result.unresolvedStrokeIds) {
         const auto stroke = ink.strokes.find(id);
@@ -137,44 +137,7 @@ void apply(InkState &ink, const DeliverResult &result) {
         stroke->second.groupId = child;
         ink.groups.emplace(child, Change{child, 1, Drafting{}});
     }
-    setPhase(ink, *change,
-             result.proposal ? Phase(*result.proposal) : Phase(Choosing{result.resultId, result.choices}));
-}
-
-void apply(InkState &ink, const Choose &choose) {
-    const auto group = ink.groups.find(choose.groupId);
-    if (group == ink.groups.end()) return;
-    const auto *choosing = std::get_if<Choosing>(&group->second.phase);
-    if (choosing && choosing->resultId == choose.resultId)
-        setPhase(ink, group->second, Compiling{choose.resultId, choose.choice});
-}
-
-void apply(InkState &ink, const Confirm &confirm) {
-    Change *change = current(ink, confirm.groupId, confirm.revision);
-    const auto *proposed = change ? std::get_if<Proposed>(&change->phase) : nullptr;
-    if (!proposed || proposed->proposalId != confirm.proposalId) return;
-    ink.confirmations[confirm.proposalId] = {change->id, change->revision, proposed->coveredStrokeIds};
-    setPhase(ink, *change, Committing{confirm.proposalId});
-}
-
-// Retires acknowledged strokes the proposal covered, once.
-void apply(InkState &ink, const Receipt &receipt) {
-    const auto confirmation = ink.confirmations.find(receipt.proposalId);
-    if (confirmation == ink.confirmations.end() || confirmation->second.retired) return;
-    confirmation->second.retired = true;
-    StrokeIds retired;
-    std::set<QString> sources;
-    for (const StrokeId &id : receipt.acknowledgedStrokeIds) {
-        const auto stroke = ink.strokes.find(id);
-        if (stroke == ink.strokes.end() || !confirmation->second.coveredStrokeIds.count(id)) continue;
-        retired.insert(id);
-        sources.insert(stroke->second.placedOn);
-    }
-    removeStrokes(ink, retired);
-    if (receipt.sourceLoaded) return;
-    for (const auto &entry : ink.strokes)
-        if (sources.count(entry.second.placedOn))
-            stale(ink, ink.groups.at(entry.second.groupId), Stale::Reason::SourceReplaced);
+    setPhase(ink, *change, *result.proposal);
 }
 
 // Moves offset with its unit; returns the splice removing that unit.
@@ -202,11 +165,9 @@ const Splice *move(Anchor &anchor, const std::vector<Splice> &splices) {
 }
 
 // Whether an applied proposal covered the stroke.
-bool covered(const InkState &ink, const std::set<ProposalId> &applied, const StrokeId &id) {
-    return std::any_of(applied.begin(), applied.end(), [&](const ProposalId &proposal) {
-        const auto confirmation = ink.confirmations.find(proposal);
-        return confirmation != ink.confirmations.end() && confirmation->second.coveredStrokeIds.count(id);
-    });
+bool covered(const InkState &ink, const std::set<ProposalId> &applied, const InkStroke &stroke) {
+    const auto *proposed = std::get_if<Proposed>(&ink.groups.at(stroke.groupId).phase);
+    return proposed && applied.count(proposed->proposalId) && proposed->coveredStrokeIds.count(stroke.id);
 }
 
 void apply(InkState &ink, const Rebase &rebase) {
@@ -218,7 +179,7 @@ void apply(InkState &ink, const Rebase &rebase) {
         stroke.placedOn = rebase.to;
         for (std::optional<Anchor> &anchor : stroke.anchors) {
             const Splice *removing = anchor ? move(*anchor, rebase.splices) : nullptr;
-            if (removing && !covered(ink, rebase.applied, id)) lost[stroke.groupId] |= removing->length > 0;
+            if (removing && !covered(ink, rebase.applied, stroke)) lost[stroke.groupId] |= removing->length > 0;
         }
     }
     for (const auto &[group, rewritten] : lost)
@@ -229,8 +190,7 @@ void apply(InkState &ink, const Rebase &rebase) {
 
 Accepts accepts(const Phase &phase) {
     if (std::holds_alternative<LocalOnly>(phase)) return Accepts::LocalOnly;
-    const bool closed = std::holds_alternative<Committing>(phase) || std::holds_alternative<Stale>(phase);
-    return closed ? Accepts::Nothing : Accepts::Convertible;
+    return std::holds_alternative<Stale>(phase) ? Accepts::Nothing : Accepts::Convertible;
 }
 
 InkState reduce(InkState ink, const InkAction &action) {
