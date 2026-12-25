@@ -14,6 +14,7 @@ Item {
     required property string sourceHash
 
     required property InkStore inkStore
+    readonly property alias evidence: captures
     property string captureId
     property var selection: []
     readonly property int tool: workarea.tool
@@ -39,7 +40,10 @@ Item {
     }
 
     onSourceHashChanged: ink.resetOverlay()
-    onToolChanged: ink.resetOverlay()
+    onToolChanged: {
+        ink.resetOverlay()
+        captures.settle()
+    }
     onPathChanged: ink.resetOverlay()
 
     function finish() {
@@ -86,6 +90,31 @@ Item {
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
+    }
+
+    PageEvidence {
+        id: captures
+        inkCanvas: canvas
+        view: ink.view
+        drawing: ink.drawing
+    }
+    // As long as a pause that splits stroke groups.
+    Timer {
+        id: idle
+        interval: 1500
+        onTriggered: captures.settle()
+    }
+    Connections {
+        target: canvas
+        function onChanged() {
+            idle.restart()
+        }
+    }
+    Connections {
+        target: ink.view
+        function onMovementStarted() {
+            captures.settle()
+        }
     }
 
     PageStrokeSurface {
