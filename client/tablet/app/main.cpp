@@ -17,6 +17,7 @@
 #include "InstanceCache.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
+#include "ConflictStore.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -115,12 +116,14 @@ int main(int argc, char **argv) {
     VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
     WorkspaceStore workspaceStore(queryClient);
+    ConflictStore conflictStore(http.get(), queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
         {"queryClient", QVariant::fromValue(&queryClient)},
+        {"conflictStore", QVariant::fromValue(&conflictStore)},
         {"server", server},
         {"fullscreen", fullscreen},
     });
