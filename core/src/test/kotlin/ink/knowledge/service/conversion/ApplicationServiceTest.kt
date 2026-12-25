@@ -25,11 +25,11 @@ import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PenSample
 import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
+import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.conflict
-import ink.knowledge.repository.conversion.prepare
-import ink.knowledge.repository.conversion.publication
+import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.SourceRevisions
+import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.PublicationService
@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.sql.DriverManager
@@ -58,7 +59,10 @@ class ApplicationServiceTest {
     private val files = FileService(vault)
     private val directory = Files.createTempDirectory("conversions")
     private val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
-    private val repository = ConversionRepository(openDatabase(directory))
+    private val database = openDatabase(directory)
+    private val repository = ConversionRepository(database)
+    private val publications = PublicationRepository(database)
+    private val conflicts = ConflictRepository(database)
     private val note = root.resolve("Tasks.md")
     private val service = restarted()
     private val base = files.version("Tasks.md").hash
@@ -153,7 +157,7 @@ class ApplicationServiceTest {
         exchange(attempt, tasks)
         val desktop = ticked("ship") + "- [ ] review\n"
         Files.writeString(note, desktop)
-        restarted().recover()
+        recover()
         val receipt = service.apply("ship")
         assertEquals(ProposalState.APPLIED, receipt.proposals.single().state)
         assertEquals(sha256(ticked("ship").encodeToByteArray()), receipt.resultingSourceHash)
@@ -164,8 +168,8 @@ class ApplicationServiceTest {
     fun preparedAttemptWithoutAnExchangeIsAbandonedAndRetried() {
         insert(recognised(ship))
         val attempt = attempt(ticked("ship"), ship)
-        restarted().recover()
-        assertEquals(PublicationState.ABANDONED, repository.transaction { publication(attempt.publicationId) }?.state)
+        recover()
+        assertEquals(PublicationState.ABANDONED, publications.publication(attempt.publicationId)?.state)
         assertEquals(tasks, appliedTasks())
         service.apply("ship")
         assertEquals(ticked("ship"), appliedTasks())
@@ -178,7 +182,7 @@ class ApplicationServiceTest {
         val desktop = tasks.replace("ship", "sail")
         Files.writeString(note, desktop)
         exchange(attempt, desktop)
-        restarted().recover()
+        recover()
         val conflict = conflicts().single()
         assertEquals(listOf(tasks, desktop, ticked("ship")), listOf(conflict.base, conflict.proposed, conflict.observed))
         assertEquals(desktop, publisher.slot(attempt.publicationId)?.decodeToString())
@@ -248,7 +252,7 @@ class ApplicationServiceTest {
         val desktop = tasks.replace("test", "verify")
         Files.writeString(note, desktop)
         exchange(attempt, desktop)
-        restarted().recover()
+        recover()
         val chain = transformations(base)
         assertEquals(sha256(desktop.encodeToByteArray()), chain.first().toSourceHash)
         assertEquals(listOf(emptyList(), listOf("ship")), chain.map { it.appliedProposalIds })
@@ -260,14 +264,14 @@ class ApplicationServiceTest {
         repository.transaction { SourceRevisions.observe("Tasks.md", tasks) }
         exchange(attempt(ticked("ship"), ship), tasks)
         assertEquals(listOf(base), changes(base).unavailableHashes)
-        restarted().recover()
+        recover()
         assertEquals(listOf(listOf("ship")), transformations(base).map { it.appliedProposalIds })
     }
 
     @Test
     fun disabledPublicationKeepsEditsPending() {
         insert(recognised(ship))
-        val readOnly = ApplicationService(files, repository, PublicationService(files, vault, ConversionProperties()))
+        val readOnly = restarted(PublicationService(files, vault, ConversionProperties()))
         assertEquals(ProposalApplication("ship", ProposalState.PENDING, emptyList()), readOnly.apply("ship").proposals.single())
         assertEquals(tasks, appliedTasks())
     }
@@ -342,9 +346,25 @@ class ApplicationServiceTest {
 
     private fun transformations(vararg origins: String) = changes(*origins).transformations
 
-    private fun changes(vararg origins: String) = NoteService(files, repository).changes("Tasks.md", origins.toSet())
+    private fun changes(vararg origins: String) = NoteService(files, publications).changes("Tasks.md", origins.toSet())
 
-    private fun restarted() = ApplicationService(files, ConversionRepository(openDatabase(directory)), publisher)
+    private fun restarted(exchange: PublicationService = publisher) =
+        openDatabase(directory).let {
+            ApplicationService(
+                files,
+                ConversionRepository(it),
+                PublicationRepository(it),
+                ConflictRepository(it),
+                journal(it, exchange),
+            )
+        }
+
+    private fun recover() = journal(openDatabase(directory), publisher).recover()
+
+    private fun journal(
+        database: Database,
+        exchange: PublicationService,
+    ) = JournalService(files, ConversionRepository(database), PublicationRepository(database), ConflictRepository(database), exchange)
 
     private fun attempt(
         candidate: String,
@@ -356,7 +376,7 @@ class ApplicationServiceTest {
         tasks,
         candidate,
         listOf(SelectedEdit(proposal.proposalId, proposal.proposalId)),
-    ).also { repository.transaction { prepare(it) } }
+    ).also { publications.prepare(it) }
 
     private fun exchange(
         attempt: StoredPublication,
@@ -369,7 +389,7 @@ class ApplicationServiceTest {
             .use { connection ->
                 val rows = connection.createStatement().executeQuery("SELECT conflict_id FROM conflicts")
                 generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
-            }.mapNotNull { repository.transaction { conflict(it) } }
+            }.mapNotNull { conflicts.find(it) }
 
     private fun fileKey() = Files.readAttributes(note, BasicFileAttributes::class.java).fileKey()
 
