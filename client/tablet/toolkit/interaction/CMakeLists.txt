@@ -1,5 +1,6 @@
 add_library(rm-interaction STATIC
     StrokeSurface.cpp StrokeSurface.h Toolkit.h
+    DeviceOrientation.cpp DeviceOrientation.h
     TabletNavigation.cpp TabletNavigation.h
     EpaperDisplayControl.cpp EpaperDisplayControl.h)
 add_library(rm::interaction ALIAS rm-interaction)

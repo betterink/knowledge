@@ -53,6 +53,9 @@ Window {
         id: panels
         landscape: surface.landscape
     }
+    DeviceOrientation {
+        onQuarterTurnsChanged: surface.quarterTurns = quarterTurns
+    }
     Toolkit.RotatedSurface {
         id: surface
         WorkspaceScreen {
