@@ -66,3 +66,7 @@ add_test(NAME conversion-request COMMAND conversion-request-test)
 add_executable(conversion-outbox-test conversion_outbox_test.cpp)
 target_link_libraries(conversion-outbox-test PRIVATE knowledge-app rm::testing)
 add_test(NAME conversion-outbox COMMAND conversion-outbox-test)
+
+add_executable(conversion-results-test conversion_results_test.cpp)
+target_link_libraries(conversion-results-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-results COMMAND conversion-results-test)
