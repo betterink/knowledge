@@ -1,3 +1,4 @@
+#include "ConflictStore.h"
 #include "FileInkStates.h"
 #include "InkDatabase.h"
 #include "InkDesign.h"
@@ -173,10 +174,12 @@ struct FakeVault {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+        const bool changes = path.startsWith("/v1/changes/");
+        const bool found = path == "/v1/workspace" || changes || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
         const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
                                 : path == "/v1/views"   ? index()
+                                : changes               ? unchanged()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
@@ -185,6 +188,13 @@ struct FakeVault {
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
+    }
+    static QByteArray unchanged() {
+        return QJsonDocument(QJsonObject{{"sourceHash", "h"},
+                                         {"transformations", QJsonArray()},
+                                         {"unavailableHashes", QJsonArray()},
+                                         {"openConflictIds", QJsonArray()}})
+            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -658,9 +668,11 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
+    VaultQueries::defineChanges(queries);
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
     WorkspaceStore store(queries);
+    ConflictStore conflictStore(&http, queries);
     // Skip the startup and ready workspace fetches.
     if (!waitUntil([&] { return vault.requests["/v1/workspace"] == 2 && store.property("name") == "vault"; })) return 3;
 
@@ -916,6 +928,7 @@ int main(int argc, char **argv) {
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
                                                    {"fileInkStates", QVariant::fromValue(&shellInk)},
+                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false}}));
         if (!main) qFatal() << component.errors();
@@ -1288,7 +1301,7 @@ int main(int argc, char **argv) {
         check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
                   && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
               "the tabs count no comments, backlinks or changes, one linked page and two headings");
-        check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
+        check(vault.requests[longRequest] == longFetches, "the panel does not refetch the page");
         vault.files[longPath] = longPage + "\n## Added\n";
         vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
         check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,

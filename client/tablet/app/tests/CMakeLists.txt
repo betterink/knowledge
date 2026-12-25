@@ -41,6 +41,16 @@ target_include_directories(vault-queries-test PRIVATE ../workspace/stores ../sto
 target_link_libraries(vault-queries-test PRIVATE rm::query rm::markdown rm::api rm::testing)
 add_test(NAME vault-queries COMMAND vault-queries-test)
 
+add_executable(conflict-store-test conflict_store_test.cpp ../workspace/stores/ConflictStore.cpp
+               ../workspace/stores/ConflictStore.h ../storage/InstanceCache.cpp ../storage/InstanceCache.h)
+target_include_directories(conflict-store-test PRIVATE ../workspace/stores ../storage)
+target_link_libraries(conflict-store-test PRIVATE rm::query rm::api rm::testing Qt6::Qml)
+add_test(NAME conflict-store COMMAND conflict-store-test)
+
+add_executable(conflict-review-test conflict_review_test.cpp)
+target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conflict-review COMMAND conflict-review-test)
+
 add_executable(connection-store-test connection_store_test.cpp)
 target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME connection-store COMMAND connection-store-test)
@@ -52,3 +62,15 @@ add_test(NAME instance-cache COMMAND instance-cache-test)
 add_executable(file-ink-states-test file_ink_states_test.cpp)
 target_link_libraries(file-ink-states-test PRIVATE knowledge-app rm::testing)
 add_test(NAME file-ink-states COMMAND file-ink-states-test)
+
+add_executable(conversion-request-test conversion_request_test.cpp)
+target_link_libraries(conversion-request-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-request COMMAND conversion-request-test)
+
+add_executable(conversion-outbox-test conversion_outbox_test.cpp)
+target_link_libraries(conversion-outbox-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-outbox COMMAND conversion-outbox-test)
+
+add_executable(conversion-results-test conversion_results_test.cpp)
+target_link_libraries(conversion-results-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-results COMMAND conversion-results-test)

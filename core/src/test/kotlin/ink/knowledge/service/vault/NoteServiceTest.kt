@@ -3,7 +3,8 @@ package ink.knowledge.service.vault
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.models.conversion.OffsetSplice
 import ink.knowledge.models.conversion.SourceTransformation
-import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.conflict.ConflictRepository
+import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.factory.noteSource
 import ink.knowledge.util.hash.sha256
@@ -94,7 +95,10 @@ class NoteServiceTest {
 
     private fun edit(markdown: String) = Files.writeString(root.resolve("Week.md"), markdown).let { changes() }
 
-    private fun service() = NoteService(FileService(VaultFactory.properties(root)), ConversionRepository(openDatabase(directory)))
+    private fun service() =
+        openDatabase(directory).let {
+            NoteService(FileService(VaultFactory.properties(root)), PublicationRepository(it), ConflictRepository(it))
+        }
 
     private companion object {
         const val WEEK = "Ship **Friday**, review Friday.\n"

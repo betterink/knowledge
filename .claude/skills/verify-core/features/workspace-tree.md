@@ -5,7 +5,7 @@ The workspace endpoint returns the whole vault as a tree of folders and typed fi
 ## Sub-features
 
 1. `tree-kinds` maps `.md` to `page`, `.excalidraw.md` to `diagram`, `.base` to `base`, images/pdf/video to `attachment`, directories to `folder`.
-2. `tree-exclusions` omits excluded folders (`.git`, `.obsidian`, `.claude`, `.trash`), unknown formats and symlinks.
+2. `tree-exclusions` omits excluded folders (`.git`, `.obsidian`, `.claude`, `.trash`, `.write-recovery`), unknown formats and symlinks.
 3. `tree-title` uses the first H1 outside frontmatter and fences, else the file name.
 4. `tree-folder-note` sets `folderNote` when a folder holds a page with the folder's name.
 5. `tree-order` lists subfolders first, then files, each sorted case-insensitively by name.
