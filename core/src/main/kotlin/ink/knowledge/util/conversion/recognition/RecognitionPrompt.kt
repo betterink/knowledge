@@ -49,7 +49,7 @@ private fun InkGroup.parts(): List<Part> =
 
 private fun TargetCandidate.line() =
     (
-        listOf(id, "$kind", "$start..$end", Json.encodeToString(markdown)) +
+        listOfNotNull(id, "$kind", blockKind?.let { "in $it" }, "$start..$end", Json.encodeToString(markdown)) +
             bounds.map { box -> "box=${listOf(box.x, box.y, box.width, box.height).joinToString(",") { it.fixed() }}" }
     ).joinToString(" ")
 
@@ -73,7 +73,7 @@ You read handwritten ink that a writer drew over a rendered Markdown note, and e
 1. The note source in Markdown.
 2. Every ink group of this request. A group is ink the tablet clustered together. The writer may have meant one edit by it, several edits, part of an edit that continues in another group, or no edit at all. Each group comes with:
    - its crop region in content units and the crop scale;
-   - its candidates, the places in the note this ink could refer to, one per line: ID, kind, start..end, source slice, bounding boxes. start and end are UTF-16 offsets into the note source. Each box is x,y,width,height in content units with y pointing down;
+   - its candidates, the places in the note this ink could refer to, one per line: ID, kind, "in" and the type of its block when known, start..end, source slice, bounding boxes. start and end are UTF-16 offsets into the note source. Each box is x,y,width,height in content units with y pointing down;
    - two images of the crop region: the page as rendered, then the ink alone;
    - its stroke IDs.
 3. Measurements of the strokes against the candidates and against each other.

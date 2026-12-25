@@ -24,6 +24,7 @@ import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PenSample
 import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
+import ink.knowledge.models.page.BlockKind
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.service.ai.AiService
@@ -65,7 +66,18 @@ class RecognitionServiceTest {
     private val margin =
         group(
             "margin",
-            listOf(TargetCandidate("gap", "block", TargetKind.GAP, 7, 7, "", listOf(ContentRect(38.0, 4.0, 2.0, 16.0)))),
+            listOf(
+                TargetCandidate(
+                    "gap",
+                    "block",
+                    TargetKind.GAP,
+                    7,
+                    7,
+                    "",
+                    listOf(ContentRect(38.0, 4.0, 2.0, 16.0)),
+                    blockKind = BlockKind.LIST_ITEM,
+                ),
+            ),
             Stroke("w1", listOf(PenSample(300.0, 10.0, 900, 0.5), PenSample(340.0, 20.0, 990, 0.5))),
         )
     private val groups = listOf(mark, margin)
@@ -80,6 +92,7 @@ class RecognitionServiceTest {
             listOf(source, "mark", "margin", "thursday", "monday", "gap", "m1", "m2", "w1", measureInk(groups).toPromptText())
                 .forEach { assertTrue(it in text, it) }
             assertTrue("""thursday WORD 7..15 "Thursday" box=40.00,4.00,40.00,16.00""" in text, text)
+            assertTrue("""gap GAP in LIST_ITEM 7..7 "" box=38.00,4.00,2.00,16.00""" in text, text)
             val images = prompt.user.filterIsInstance<Part.Image>()
             assertEquals(List(4) { "image/png" }, images.map { it.mediaType })
             listOf("page-mark", "ink-mark", "page-margin", "ink-margin").zip(images).forEach { (name, image) ->

@@ -2,8 +2,8 @@ package ink.knowledge.controller.vault
 
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.device.DevicePrincipal
-import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.device.DeviceService
+import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.util.takeUntil
 import io.ktor.server.auth.principal
@@ -19,7 +19,7 @@ import kotlin.time.Duration.Companion.seconds
 
 fun Route.eventsController(
     state: VaultStateService,
-    applications: ApplicationService,
+    journal: JournalService,
     devices: DeviceService,
 ) {
     route("/v1") {
@@ -28,7 +28,7 @@ fun Route.eventsController(
             // Beats the tablet's 15s idle timeout
             heartbeat { period = 10.seconds }
             val sources =
-                launch(start = CoroutineStart.UNDISPATCHED) { applications.changes.collect { send(ServerSentEvent(it, event = "source")) } }
+                launch(start = CoroutineStart.UNDISPATCHED) { journal.changes.collect { send(ServerSentEvent(it, event = "source")) } }
             state.changes
                 .onSubscription {
                     // Subscribed, so no change after this revision is missed

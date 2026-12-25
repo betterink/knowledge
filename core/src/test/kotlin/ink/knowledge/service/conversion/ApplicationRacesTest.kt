@@ -5,30 +5,30 @@ import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
-import ink.knowledge.models.conversion.ConflictResolution
+import ink.knowledge.models.conflict.ConflictResolution
+import ink.knowledge.models.conflict.ResolutionChoice
+import ink.knowledge.models.conflict.StoredConflict
+import ink.knowledge.models.conflict.StoredResolution
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Recognised
-import ink.knowledge.models.conversion.ResolutionChoice
 import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Splice
-import ink.knowledge.models.conversion.StoredConflict
 import ink.knowledge.models.conversion.StoredPublication
-import ink.knowledge.models.conversion.StoredResolution
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PngImage
+import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.conversion.openConflict
-import ink.knowledge.repository.conversion.prepare
-import ink.knowledge.repository.conversion.publication
-import ink.knowledge.repository.conversion.recordResolution
-import ink.knowledge.repository.conversion.unexportedConflicts
+import ink.knowledge.repository.publication.PublicationRepository
+import ink.knowledge.service.conflict.ConflictService
+import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.factory.VaultFactory
+import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -203,7 +203,7 @@ class ApplicationRacesTest {
             val conflict = disputed()
             val live = Files.readString(note)
             MOVE(note)
-            assertFailsWith<NotFoundException> { restarted().conflict(conflict) }
+            assertFailsWith<NotFoundException> { restarted().compare(conflict) }
             assertSettled(TASKS, live)
             assertFalse(Files.exists(note))
             Files.move(note.resolveSibling("Moved.md"), note)
@@ -256,7 +256,7 @@ class ApplicationRacesTest {
         Race().run {
             insert("Other.md", "other")
             val id = UUID.randomUUID().toString()
-            repository.transaction { openConflict(StoredConflict(id, "Other.md", "Other.md", TASKS, TICKED, DESKTOP)) }
+            conflicts.open(StoredConflict(id, "Other.md", "Other.md", TASKS, TICKED, DESKTOP))
             Files.move(root.resolve("Other.md"), root.resolve("Real.md"))
             Files.createSymbolicLink(root.resolve("Other.md"), root.resolve("Real.md"))
             assertEquals(
@@ -267,7 +267,7 @@ class ApplicationRacesTest {
                     .single()
                     .state,
             )
-            assertEquals(1, repository.transaction { unexportedConflicts() }.size)
+            assertEquals(1, conflicts.unexported().size)
         }
 
     private companion object {
@@ -294,8 +294,33 @@ class ApplicationRacesTest {
         /** Returns once the thread waits for a note lock. */
         fun Thread.awaitLock() =
             async {
-                while (state != Thread.State.BLOCKED || "ApplicationService" !in stackTrace.first().className) Thread.onSpinWait()
+                while (state != Thread.State.BLOCKED || "JournalService" !in stackTrace.first().className) Thread.onSpinWait()
             }.finished()
+    }
+
+    /** The services one server run shares. */
+    private class Services(
+        files: FileService,
+        database: Database,
+        exchange: PublicationService,
+    ) {
+        private val conversions = ConversionRepository(database)
+        private val publications = PublicationRepository(database)
+        private val conflicts = ConflictRepository(database)
+        private val journal = JournalService(files, conversions, publications, conflicts, exchange)
+        private val applications = ApplicationService(files, conversions, publications, conflicts, journal)
+        private val resolver = ConflictService(files, conversions, publications, conflicts, journal)
+
+        fun apply(id: String) = applications.apply(id)
+
+        fun resolve(
+            id: String,
+            resolution: ConflictResolution,
+        ) = resolver.resolve(id, resolution)
+
+        fun compare(id: String) = resolver.compare(id)
+
+        fun recover() = journal.recover()
     }
 
     /** One vault whose helper pauses once on the armed side of an exchange. */
@@ -308,7 +333,10 @@ class ApplicationRacesTest {
         private val files = FileService(vault)
         private val directory = Files.createTempDirectory("races")
         private val helper = directory.resolve("helper.sh")
-        val repository = ConversionRepository(openDatabase(directory))
+        private val database = openDatabase(directory)
+        private val publications = PublicationRepository(database)
+        val repository = ConversionRepository(database)
+        val conflicts = ConflictRepository(database)
         val applications = restarted()
 
         init {
@@ -331,7 +359,7 @@ class ApplicationRacesTest {
         }
 
         /** A new service on the same journal and vault. */
-        fun restarted() = ApplicationService(files, ConversionRepository(openDatabase(directory)), publisher())
+        fun restarted() = Services(files, openDatabase(directory), publisher())
 
         fun runs(): Int =
             directory
@@ -388,9 +416,9 @@ class ApplicationRacesTest {
             resolution: StoredResolution? = null,
             path: String = "Tasks.md",
         ) = StoredPublication(UUID.randomUUID().toString(), path, path, expected, candidate, listOf(SelectedEdit(edit, edit))).also {
-            repository.transaction {
-                prepare(it)
-                resolution?.let { decided -> recordResolution(decided.copy(publicationId = it.publicationId)) }
+            publications.transaction {
+                publications.prepare(it)
+                resolution?.let { decided -> conflicts.recordResolution(decided.copy(publicationId = it.publicationId)) }
             }
         }
 
@@ -405,7 +433,7 @@ class ApplicationRacesTest {
             Files.writeString(slot(attempt), attempt.candidate)
         }
 
-        fun state(attempt: StoredPublication) = repository.transaction { publication(attempt.publicationId) }?.state
+        fun state(attempt: StoredPublication) = publications.publication(attempt.publicationId)?.state
 
         /** A desktop rename of the `test` task disputes its tick. */
         fun disputed(): String {

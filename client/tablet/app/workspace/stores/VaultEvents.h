@@ -16,6 +16,8 @@ signals:
     void ready(qint64 revision);
     // nullopt when the change was unreadable; assume anything changed.
     void changed(const std::optional<api::VaultChange> &change);
+    // The note's conflicts or receipts changed; its bytes may not have.
+    void sourceChanged(const QString &path);
 private:
     void listen();
     HttpClient *m_http;

@@ -39,11 +39,8 @@ fi
 systemctl_path=$(command -v systemctl)
 systemctl reset-failed "$name.service" 2>/dev/null || true
 set --
-if test -n "${KNOWLEDGE_SERVER:-}"; then
-    set -- --setenv=KNOWLEDGE_SERVER="$KNOWLEDGE_SERVER"
-fi
 if test "$pen_input" = evdevtablet; then
-    set -- "$@" --setenv=QT_QPA_GENERIC_PLUGINS=evdevtablet --setenv=QT_LOGGING_RULES=qt.qpa.input=true
+    set -- --setenv=QT_QPA_GENERIC_PLUGINS=evdevtablet --setenv=QT_LOGGING_RULES=qt.qpa.input=true
 fi
 systemd-run --collect --unit="$name" \
     --property=Type=exec \

@@ -1,4 +1,4 @@
-package ink.knowledge.util.conversion.application
+package ink.knowledge.util.conflict
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
