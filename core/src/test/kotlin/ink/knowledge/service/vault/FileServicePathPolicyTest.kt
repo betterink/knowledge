@@ -21,6 +21,8 @@ class FileServicePathPolicyTest {
         Files.writeString(outside.resolve("secret.md"), "secret")
         Files.createDirectories(root.resolve(".claude"))
         Files.writeString(root.resolve(".claude/CLAUDE.md"), "excluded")
+        Files.createDirectories(root.resolve(".write-recovery"))
+        Files.writeString(root.resolve(".write-recovery/secret.md"), "displaced")
         Files.createSymbolicLink(root.resolve("Escape.md"), outside.resolve("secret.md"))
         Files.createSymbolicLink(root.resolve("LinkDir"), outside)
         Files.createSymbolicLink(root.resolve("Hidden"), root.resolve(".claude"))
@@ -76,6 +78,7 @@ class FileServicePathPolicyTest {
                 ".claude",
                 ".CLAUDE",
                 "CLAUDE.md",
+                ".write-recovery",
                 "Escape.md",
                 "LinkDir",
                 "secret.md",

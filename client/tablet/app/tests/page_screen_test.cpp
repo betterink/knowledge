@@ -1,8 +1,14 @@
+#include "ConversionOutbox.h"
+#include "ConversionRequest.h"
+#include "FakeCore.h"
+#include "ConflictStore.h"
 #include "FileInkStates.h"
+#include "InkDatabase.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
 #include "InstanceCache.h"
+#include "PageEvidence.h"
 #include "PageInkCanvas.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
@@ -24,6 +30,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QPolygonF>
 #include <QtGui/QTabletEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -38,6 +45,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <vector>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -107,7 +115,7 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
                             link("My Page|summary", pagePath, "EMBED")};
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
-static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
+static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
     QJsonArray children{
@@ -118,6 +126,9 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
         image,
     };
     if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
+    for (const auto &[path, body] : files.asKeyValueRange())
+        if (path.endsWith(".md") && !QStringList{pagePath, longPath, "Notes/Other.md"}.contains(path))
+            children.append(markdownPage(path, body, {}));
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
                             {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
     const QJsonObject archive{
@@ -169,10 +180,12 @@ struct FakeVault {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+        const bool changes = path.startsWith("/v1/changes/");
+        const bool found = path == "/v1/workspace" || changes || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
-        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved)
+        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
                                 : path == "/v1/views"   ? index()
+                                : changes               ? unchanged()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
@@ -181,6 +194,13 @@ struct FakeVault {
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
+    }
+    static QByteArray unchanged() {
+        return QJsonDocument(QJsonObject{{"sourceHash", "h"},
+                                         {"transformations", QJsonArray()},
+                                         {"unavailableHashes", QJsonArray()},
+                                         {"openConflictIds", QJsonArray()}})
+            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -567,11 +587,132 @@ bool aligned(const QJsonArray &drawn, const QJsonArray &asked) {
                       });
 }
 
-// Draws a corpus case; returns what its best answer misses.
+// The page view without ink, as it draws now.
+PageImage pageImage(QQuickItem *view) {
+    const auto frame = view->grabToImage();
+    if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return {};
+    const QImage image = frame->image();
+    return {image,
+            {view->property("contentX").toReal(), view->property("contentY").toReal()},
+            image.width() / view->width(),
+            view->property("atYBeginning").toBool(),
+            view->property("atYEnd").toBool()};
+}
+
+QImage decoded(const api::PngImage &crop) {
+    return QImage::fromData(QByteArray::fromBase64(crop.pngBase64.toLatin1()), "PNG")
+        .convertToFormat(QImage::Format_RGB32);
+}
+
+bool same(const std::vector<api::Stroke> &strokes, const std::vector<api::Stroke> &drawn) {
+    const auto sampled = [](const api::PenSample &a, const api::PenSample &b) {
+        return std::abs(a.x - b.x) < 1e-6 && std::abs(a.y - b.y) < 1e-6 && a.elapsedMs == b.elapsedMs
+               && std::abs(a.pressure - b.pressure) < 1e-6;
+    };
+    return std::equal(
+        strokes.begin(), strokes.end(), drawn.begin(), drawn.end(), [&](const api::Stroke &a, const api::Stroke &b) {
+            return a.id == b.id
+                   && std::equal(a.samples.begin(), a.samples.end(), b.samples.begin(), b.samples.end(), sampled);
+        });
+}
+
+// Where the group's strokes run on its crops, in pixels.
+QList<QPolygonF> onCrop(const api::InkGroup &group) {
+    const api::CaptureFrame &frame = group.capture;
+    QList<QPolygonF> paths;
+    for (const api::Stroke &stroke : group.strokes) {
+        QPolygonF path;
+        for (const api::PenSample &sample : stroke.samples)
+            path << QPointF(sample.x - frame.region.x, sample.y - frame.region.y) * frame.pixelsPerUnit;
+        paths << path;
+    }
+    return paths;
+}
+
+// Whether crop has ink on every sample and none away from the strokes.
+bool showsOnly(const QImage &crop, const api::InkGroup &group) {
+    QImage expected(crop.size(), QImage::Format_RGB32);
+    expected.fill(Qt::white);
+    QPainter painter(&expected);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(Qt::black, 9 * group.capture.pixelsPerUnit, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    for (const QPolygonF &path : onCrop(group)) {
+        painter.drawPolyline(path);
+        painter.drawPoint(path.first());
+        for (const QPointF &at : path) {
+            const QPoint pixel(qFloor(at.x()), qFloor(at.y()));
+            if (!crop.valid(pixel) || qGray(crop.pixel(pixel)) > 192) return false;
+        }
+    }
+    painter.end();
+    for (int y = 0; y < crop.height(); ++y)
+        for (int x = 0; x < crop.width(); ++x)
+            if (qGray(crop.pixel(x, y)) < 255 && qGray(expected.pixel(x, y)) == 255) return false;
+    return true;
+}
+
+bool hasContrast(const QImage &image) {
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 1; x < image.width(); ++x)
+            if (std::abs(qGray(image.pixel(x, y)) - qGray(image.pixel(x - 1, y))) > 64) return true;
+    return false;
+}
+
+// Whether two images match but for a GPU's rounding.
+bool alike(const QImage &a, const QImage &b) {
+    if (a.size() != b.size()) return false;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            if (std::abs(qGray(a.pixel(x, y)) - qGray(b.pixel(x, y))) > 8) return false;
+    return true;
+}
+
+// What core would misread in a group drawn as strokes on the bare page.
+QStringList faults(const api::InkGroup &group, const std::vector<api::Stroke> &drawn, const PageImage &bare) {
+    const api::CaptureFrame &frame = group.capture;
+    const auto pixels = [&](const api::ContentRect &rect, QPointF origin) {
+        return QRectF((rect.x - origin.x()) * frame.pixelsPerUnit, (rect.y - origin.y()) * frame.pixelsPerUnit,
+                      rect.width * frame.pixelsPerUnit, rect.height * frame.pixelsPerUnit)
+            .toRect();
+    };
+    const QImage ink = decoded(frame.inkCrop), page = decoded(frame.pageCrop);
+    const QPointF origin(frame.region.x, frame.region.y);
+    QStringList faults;
+    if (!same(group.strokes, drawn)) faults << "strokes differ from the pen input";
+    if (ink.isNull() || ink.size() != page.size() || ink.size() != pixels(frame.region, origin).size())
+        faults << "crops differ in size from the region";
+    if (!showsOnly(ink, group)) faults << "the ink crop is not the group's strokes";
+    QImage under(page.size(), QImage::Format_RGB32);
+    under.fill(Qt::white);
+    QImage view = bare.image;
+    view.setDevicePixelRatio(1);
+    QPainter(&under).drawImage(-pixels(frame.region, bare.offset).topLeft(), view);
+    if (!alike(page, under)) faults << "the page crop is not the page under the ink";
+    for (const api::TargetCandidate &candidate : group.candidates)
+        if (candidate.kind == api::TargetKind::WORD
+            && !hasContrast(page.copy(pixels(candidate.bounds.front(), origin))))
+            faults << "no text at " + candidate.id;
+    return faults;
+}
+
+// Settles the page's ink and waits for its captures; meanwhile runs before the frame they grab.
+void settle(QQuickItem *ink, const std::function<void()> &meanwhile = [] {}) {
+    auto *evidence = ink->findChild<PageEvidence *>();
+    bool done = false;
+    const auto watch = QObject::connect(evidence, &PageEvidence::settled, [&done] { done = true; });
+    evidence->settle();
+    meanwhile();
+    check(waitUntil([&done] { return done; }), "settling ends");
+    QObject::disconnect(watch);
+}
+
+// Draws a corpus case; returns what its groups and best answer miss.
 QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     const QDir dir(QDir(CORPUS).filePath(name));
     QHash<QString, QString> ids, groups;
+    const PageImage bare = pageImage(markdownView(screen));
+    std::map<QString, std::vector<api::Stroke>> drawn;
     const QJsonArray actions = QJsonDocument::fromJson(readInput(dir, "request.json"))["actions"].toArray();
     for (const QJsonValue &action : actions) {
         const QJsonArray candidates = action["candidates"].toArray();
@@ -581,11 +722,25 @@ QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name
                 QString("%1:%2:%3").arg(each["kind"].toString()).arg(each["start"].toInt()).arg(each["end"].toInt());
         for (const QJsonValue &stroke : action["strokes"].toArray()) {
             QJsonArray points;
-            for (const QJsonValue &sample : stroke["samples"].toArray())
+            api::Stroke input;
+            for (const QJsonValue &sample : stroke["samples"].toArray()) {
                 points.append(QJsonArray{sample["x"], sample["y"], sample["elapsedMs"], sample["pressure"]});
-            const QString id = drawStroke(window, ink, points);
-            groups[stroke["id"].toString()] = record(ink, id).value("groupId").toString();
+                input.samples.push_back({sample["x"].toDouble() + bare.offset.x(),
+                                         sample["y"].toDouble() + bare.offset.y(), sample["elapsedMs"].toInteger(),
+                                         sample["pressure"].toDouble()});
+            }
+            input.id = drawStroke(window, ink, points);
+            const QString group = record(ink, input.id).value("groupId").toString();
+            groups[stroke["id"].toString()] = group;
+            drawn[group].push_back(input);
         }
+    }
+    settle(ink);
+    for (const auto &[group, strokes] : drawn) {
+        const auto evidence = ink->findChild<PageEvidence *>()->evidence(group, 7);
+        QStringList wrong = evidence ? faults(*evidence, strokes, bare) : QStringList{"no evidence"};
+        if (evidence && (evidence->groupId != group || evidence->revision != 7)) wrong << "another group or revision";
+        check(wrong.isEmpty(), name + " " + group + " shows core what was drawn: " + wrong.join(", "));
     }
     QList<QStringList> answers;
     const QJsonDocument expected = QJsonDocument::fromJson(readInput(dir, "expected.json"));
@@ -654,19 +809,29 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
+    VaultQueries::defineChanges(queries);
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
     WorkspaceStore store(queries);
+    ConflictStore conflictStore(&http, queries);
     // Skip the startup and ready workspace fetches.
     if (!waitUntil([&] { return vault.requests["/v1/workspace"] == 2 && store.property("name") == "vault"; })) return 3;
 
     QQmlEngine engine;
     WorkareaState workarea;
-    FileInkStates fileInkStates;
+    const auto inkDatabase = openInkDatabase(directory.path(), "aa11", &error);
+    if (!inkDatabase) {
+        qWarning() << error;
+        return 2;
+    }
+    FileInkStates fileInkStates(*inkDatabase);
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
     const auto open = [&](QueryClient &client, const QString &path) {
+        // Ink needs the file's ID from the listing.
+        if (store.file(path).isEmpty()) store.refresh();
+        if (!waitUntil([&] { return !store.file(path).isEmpty(); })) qFatal() << path << "is not listed";
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\n"
                           "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
@@ -896,11 +1061,30 @@ int main(int argc, char **argv) {
         int before = failures;
         vault.files[pagePath] = page;
         queries.setVersion({"file", pagePath}, sha256(page));
+        const auto shellDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates shellInk(*shellDatabase);
+        // Reads nothing in any ink it is sent.
+        FakeCore core;
+        core.answer = [](const CoreRequest &request) {
+            const auto sent = QJsonDocument::fromJson(request.body);
+            QJsonArray groups;
+            for (const QJsonValue &group : sent["actions"].toArray())
+                groups << QJsonObject{{"groupId", group["groupId"]},
+                                      {"revision", group["revision"]},
+                                      {"outcome", QJsonObject{{"kind", "unresolved"}, {"strokeIds", QJsonArray()}}}};
+            const QJsonObject job{{"jobId", "job"}, {"requestId", sent["requestId"]}, {"groups", groups}};
+            return CoreAnswer{202, QJsonDocument(job).toJson()};
+        };
+        HttpClient coreHttp(core.url());
+        const VaultEvents coreEvents(nullptr);
+        ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"fileInkStates", QVariant::fromValue(&shellInk)},
+                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false}}));
         if (!main) qFatal() << component.errors();
@@ -1126,6 +1310,89 @@ int main(int argc, char **argv) {
         pass(before, "the rail captures tablet ink, block selection and whole-stroke erasure");
 
         before = failures;
+        const auto strokes = [&] { return recorded(ink).size(); };
+        const qsizetype kept = strokes();
+        const auto scribble = [&] {
+            const QPointF middle(ink->width() / 2, ink->height() / 2);
+            tabletStroke(shell, ink, {middle, middle + QPointF(10, 0)});
+        };
+        check(press("Pen") && !shows(root, "Retry") && !shows(root, "PEN OFF"), "the pen is on while saves work");
+        shellDatabase->exec("PRAGMA query_only=ON");
+        scribble();
+        check(waitUntil([&] { return shows(root, "Retry"); })
+                  && shows(root, "Couldn't save your ink, so the pen is off.") && shows(root, "PEN OFF"),
+              "a failed save shows a toast with Retry");
+        check(strokes() == kept, "a stroke that is not saved is not shown");
+        check(press("Retry") && waitUntil([&] { return shows(root, "Retry"); }), "a retry that fails keeps the toast");
+        shellDatabase->exec("PRAGMA query_only=OFF");
+        scribble();
+        check(strokes() == kept, "the pen stays off until a save works");
+        check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
+              "a retry that works closes the toast");
+        check(strokes() == kept + 1, "the refused stroke comes back");
+        scribble();
+        check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
+        pass(before, "a failed save turns the pen off until a retry works");
+
+        before = failures;
+        const auto pageStore = [&] {
+            return page()->findChild<QQuickItem *>("pageInk")->property("inkStore").value<InkStore *>();
+        };
+        const auto count = [&] {
+            return QString("[%1]").arg(convertible(pageStore()->state()).size(), 2, 10, QChar('0'));
+        };
+        check(core.requests.isEmpty() && count() != "[00]" && enabled("Convert") && shows(root, count()),
+              "the rail counts the ink groups to convert");
+        std::map<QString, std::map<QString, QVariantList>> drawnInk, sentInk;
+        for (const QVariant &each : recorded(ink)) {
+            const QVariantMap stroke = each.toMap();
+            QVariantList &points = drawnInk[stroke["groupId"].toString()][stroke["id"].toString()];
+            for (const QVariant &sample : stroke["points"].toList())
+                points << sample.toMap()["x"].toDouble() << sample.toMap()["y"].toDouble();
+        }
+        check(press("Convert") && waitUntil([&] { return !core.requests.isEmpty(); }), "Convert sends the ink to core");
+        const auto sent = api::parse<api::ConversionRequest>(core.requests.value(0).body);
+        check(sent && sent->notePath == pagePath && sent->baseSourceHash == sha256(::page),
+              "the request names the note and the version under the ink");
+        for (const auto &action : sent ? sent->actions : decltype(sent->actions)())
+            if (const auto *group = std::get_if<api::InkGroup>(&action)) {
+                const auto png = QByteArray::fromBase64(group->capture.pageCrop.pngBase64.toLatin1());
+                check(!QImage::fromData(png).isNull(), "each group carries a picture of the page");
+                for (const api::Stroke &stroke : group->strokes)
+                    for (const auto &sample : stroke.samples)
+                        sentInk[group->groupId][stroke.id] << sample.x << sample.y;
+            }
+        check(sentInk == drawnInk, "core gets every stroke as it was drawn");
+        check(waitUntil([&] { return pageStore()->state().outbox.empty(); }) && core.requests.size() == 1
+                  && !enabled("Convert") && !shows(root, "[00]"),
+              "ink that core has read leaves the count");
+        pass(before, "Convert sends the page's ink to core once");
+
+        before = failures;
+        check(press("Pointer") && press("Long") && waitUntil([&] { return page() && status(page()) == "shown"; }),
+              "a long page opens");
+        auto *longInk = page()->findChild<QQuickItem *>("pageInk");
+        check(press("Pen") && waitUntil([&] { return blockAt(page(), 2); }) && !enabled("Convert"),
+              "a page without ink has nothing to convert");
+        const QPointF onText = blockAt(page(), 2)->mapToItem(longInk, QPointF(20, 10));
+        penStroke(shell, longInk, along(onText, onText + QPointF(40, 0)), 90000);
+        QMetaObject::invokeMethod(markdownView(page()), "positionViewAtEnd");
+        waitUntil([] { return false; }, 100);
+        const QString unseen = "1 mark wasn't sent. Scroll until you see all of your ink, then tap Convert again.";
+        check(press("Convert") && waitUntil([&] { return shows(root, unseen); }),
+              "ink the page cannot show is reported");
+        check(core.requests.size() == 1 && pageStore()->state().outbox.empty() && enabled("Convert"),
+              "it is not sent and stays convertible");
+        QMetaObject::invokeMethod(markdownView(page()), "positionViewAtBeginning");
+        waitUntil([] { return false; }, 100);
+        check(press("Convert") && waitUntil([&] { return core.requests.size() == 2; }),
+              "it is sent once it shows again");
+        check(waitUntil([&] { return pageStore()->state().outbox.empty(); }), "core has read it");
+        pageStore()->erase(strokeIds(longInk));
+        check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
+        pass(before, "Convert reports ink that has no picture and never sends it");
+
+        before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
@@ -1273,7 +1540,7 @@ int main(int argc, char **argv) {
         check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
                   && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
               "the tabs count no comments, backlinks or changes, one linked page and two headings");
-        check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
+        check(vault.requests[longRequest] == longFetches, "the panel does not refetch the page");
         vault.files[longPath] = longPage + "\n## Added\n";
         vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
         check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,
@@ -1869,6 +2136,8 @@ int main(int argc, char **argv) {
         const QRectF base = baseBlock(screen.get())->mapRectToItem(ink, baseBlock(screen.get())->boundingRect());
         const QString local = draw(base.center(), base.center() + QPointF(30, 0));
         check(!local.isEmpty() && touched(ink, local).empty(), "ink over a Base embed names nothing");
+        settle(ink);
+        check(!ink->findChild<PageEvidence *>()->evidence(local, 1), "ink over a Base embed has no evidence");
         const QPointF beside(base.right() + 15, base.center().y());
         const QString besideBlocks = named(touched(ink, draw(beside, beside + QPointF(20, 0))), "BLOCK");
         check(!besideBlocks.isEmpty() && besideBlocks != idOf("BLOCK", "![[Tasks.base]]"),
@@ -1940,6 +2209,182 @@ int main(int argc, char **argv) {
         check(nested != under.end() && nested->second.blockKind == Kind::PARAGRAPH,
               "a quote's paragraph keeps its own block type");
         pass(before, "each candidate names the type of its block");
+    }
+    {
+        int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const QString path = "Notes/Settled.md";
+        QString source = "Alpha bravo charlie delta echo.\n\nGolf hotel india.\n";
+        for (int i = 1; i <= 60; ++i)
+            source += "\nFiller " + QString::number(i) + ".\n";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        auto *view = markdownView(screen.get());
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        auto *evidence = ink->findChild<PageEvidence *>();
+        check(waitUntil([&] { return labelOver(screen.get(), source.indexOf("india")); }), "the page is laid out");
+        const PageImage bare = pageImage(view);
+        const auto strike = [&](const QString &word, quint64 start) {
+            const qsizetype at = source.indexOf(word);
+            const QRectF rect = wordIn(labelOver(screen.get(), at), ink, at, at + word.size());
+            return penStroke(window, ink,
+                             along({rect.left() + 2, rect.center().y()}, {rect.right() - 2, rect.center().y()}), start);
+        };
+        const auto wrong = [&](const QString &group, const PageImage &page) {
+            const auto now = evidence->evidence(group, 1);
+            return now ? faults(*now, now->strokes, page) : QStringList{"no evidence"};
+        };
+        const QString group = strike("bravo", 1000).value("groupId").toString();
+        check(!group.isEmpty() && !evidence->evidence(group, 1), "ink just drawn has no evidence");
+        check(waitUntil([&] { return evidence->evidence(group, 1).has_value(); }) && wrong(group, bare).isEmpty(),
+              "ink settles by itself after a pause: " + wrong(group, bare).join(", "));
+        pass(before, "a pause captures the group just drawn");
+
+        before = failures;
+        const QString joined = strike("charlie", 1500).value("id").toString();
+        check(record(ink, joined).value("groupId") == group && !evidence->evidence(group, 2),
+              "a stroke that joins a group ends its evidence");
+        settle(ink);
+        check(evidence->evidence(group, 2) && evidence->evidence(group, 2)->strokes.size() == 2,
+              "the group settles again with both strokes");
+        QMetaObject::invokeMethod(ink->property("inkStore").value<QObject *>(), "erase",
+                                  Q_ARG(QStringList, QStringList{joined}));
+        check(!evidence->evidence(group, 3), "erasing a stroke ends its group's evidence");
+        settle(ink);
+        check(wrong(group, bare).isEmpty() && evidence->evidence(group, 3)->strokes.size() == 1,
+              "the group settles again without the erased stroke");
+        pass(before, "a changed group has no evidence until it settles again");
+
+        before = failures;
+        const QString kept = evidence->evidence(group, 3)->capture.pageCrop.pngBase64;
+        const QString jumped = strike("india", 60000).value("groupId").toString();
+        QMetaObject::invokeMethod(view, "positionViewAtEnd");
+        settle(ink);
+        check(view->property("contentY").toReal() > 1000 && !labelOver(screen.get(), source.indexOf("india")),
+              "the first paragraphs are no longer laid out");
+        check(evidence->evidence(group, 3) && evidence->evidence(group, 3)->capture.pageCrop.pngBase64 == kept,
+              "a settled group keeps its evidence off screen");
+        check(jumped != group && !evidence->evidence(jumped, 1), "ink that left the view unsettled has no evidence");
+        QMetaObject::invokeMethod(view, "positionViewAtBeginning");
+        check(waitUntil([&] { return evidence->evidence(jumped, 1).has_value(); }) && wrong(jumped, bare).isEmpty(),
+              "ink shown again settles by itself: " + wrong(jumped, bare).join(", "));
+        const QString scrolled = strike("echo", 120000).value("groupId").toString();
+        QMetaObject::invokeMethod(view, "flick", Q_ARG(double, 0), Q_ARG(double, -2500));
+        check(waitUntil([&] { return view->property("contentY").toReal() > bare.offset.y() + 100; })
+                  && waitUntil([&] { return evidence->evidence(scrolled, 1).has_value(); }, 1000)
+                  && wrong(scrolled, bare).isEmpty(),
+              "ink settles as the page starts to scroll: " + wrong(scrolled, bare).join(", "));
+        QMetaObject::invokeMethod(view, "cancelFlick");
+        QMetaObject::invokeMethod(view, "positionViewAtBeginning");
+        const QString moved = strike("delta", 150000).value("groupId").toString();
+        const qreal from = view->property("contentY").toReal();
+        settle(ink, [&] {
+            const auto scroll = [view, from] { view->setProperty("contentY", from + 30); };
+            QObject::connect(&window, &QQuickWindow::frameSwapped, view, scroll, Qt::SingleShotConnection);
+        });
+        check(view->property("contentY").toReal() == from + 30 && wrong(moved, bare).isEmpty(),
+              "a capture uses the scroll position of its own frame: " + wrong(moved, bare).join(", "));
+        pass(before, "evidence outlives the view of its ink; ink never settled has none");
+
+        before = failures;
+        QMetaObject::invokeMethod(view, "positionViewAtBeginning");
+        const QString held = strike("hotel", 180000).value("groupId").toString();
+        settle(ink, [&] { tabletSample(window, ink, {300, 500}, QEvent::TabletPress, 240000, 0.5); });
+        check(!evidence->evidence(held, 1), "nothing is captured once the pen is down");
+        tabletSample(window, ink, {305, 500}, QEvent::TabletRelease, 240010, 0);
+        workarea.setTool(WorkareaState::Tool::Pointer);
+        check(waitUntil([&] { return evidence->evidence(held, 1).has_value(); }, 1000), "a tool change settles ink");
+        pass(before, "a pen stroke holds capture off and a tool change settles it");
+
+        before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const QString wide = strike("Golf", 300000).value("groupId").toString();
+        const qreal column = labelOver(screen.get(), source.indexOf("Golf"))->width();
+        settle(ink, [&] { screen->setWidth(900); });
+        check(!wide.isEmpty() && wrong(wide, bare).isEmpty(),
+              "a page that widens before the frame is captured to scale: " + wrong(wide, bare).join(", "));
+        const QString wider = strike("hotel", 400000).value("groupId").toString();
+        settle(ink, [&] {
+            const auto widen = [&screen] { screen->setWidth(1200); };
+            QObject::connect(&window, &QQuickWindow::frameSwapped, view, widen, Qt::SingleShotConnection);
+        });
+        check(screen->width() == 1200 && !wider.isEmpty() && wrong(wider, bare).isEmpty(),
+              "a page that widens after the frame is captured to scale: " + wrong(wider, bare).join(", "));
+        check(labelOver(screen.get(), source.indexOf("Golf"))->width() == column, "the text column kept its width");
+        screen->setWidth(300);
+        check(!evidence->evidence(held, 1) && !evidence->evidence(group, 3), "a new width ends all evidence");
+        settle(ink, [&] { screen->setWidth(260); });
+        const PageImage narrow = pageImage(view);
+        check(wrong(group, narrow).isEmpty() && wrong(held, narrow).isEmpty(),
+              "a width that changes during the grab is captured: "
+                  + (wrong(group, narrow) + wrong(held, narrow)).join(", "));
+        screen->setWidth(300);
+        check(!evidence->evidence(held, 1) && !evidence->evidence(group, 3), "no capture passes for the other width");
+        settle(ink);
+        check(evidence->evidence(group, 3).has_value(), "the group settles at the new width");
+        const QString hash = ink->property("sourceHash").toString();
+        const QJsonObject added{{"start", source.size()}, {"end", source.size()}, {"length", 8}};
+        source += "\nAdded.\n";
+        const QString to = sha256(source.toUtf8());
+        vault.files[path] = source.toUtf8();
+        queries.setVersion({"file", path}, to);
+        check(waitUntil([&] { return ink->property("source") == source; }) && !evidence->evidence(group, 3),
+              "another revision of the note ends all evidence");
+        QMetaObject::invokeMethod(ink->property("inkStore").value<QObject *>(), "rebase", Q_ARG(QString, hash),
+                                  Q_ARG(QString, to), Q_ARG(QJsonArray, QJsonArray{added}),
+                                  Q_ARG(QStringList, QStringList()));
+        check(ink->property("strokes").toList().size() > 1 && !evidence->evidence(group, 3),
+              "ink carried to another revision needs new evidence");
+        settle(ink);
+        const PageImage revised = pageImage(view);
+        check(wrong(group, revised).isEmpty(),
+              "carried ink settles on its new revision: " + wrong(group, revised).join(", "));
+        pass(before, "evidence never outlives the layout or the note it shows");
+    }
+    {
+        const int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        // One image as tall as its placeholder and one taller.
+        for (const int height : {48, 160}) {
+            QImage image(200, height, QImage::Format_RGB32);
+            image.fill(Qt::gray);
+            QBuffer png(&vault.files["Notes/image.png"]);
+            check(png.open(QIODevice::WriteOnly) && image.save(&png, "PNG"), "the image encodes");
+            // Drops Qt's copy of the last image.
+            window.releaseResources();
+            vault.holdImage = true;
+            const QString source = QString("![[image.png]]\n\nAlpha bravo %1.\n").arg(height);
+            vault.files[pagePath] = source.toUtf8();
+            queries.setVersion({"file", pagePath}, sha256(source.toUtf8()));
+            const auto screen = open(queries, pagePath);
+            auto *ink = screen->findChild<QQuickItem *>("pageInk");
+            auto *evidence = ink->findChild<PageEvidence *>();
+            const qsizetype at = source.indexOf("bravo");
+            check(waitUntil([&] {
+                      return ink->property("source") == source && !vault.held.isEmpty() && labelOver(screen.get(), at);
+                  }),
+                  "the paragraph shows before its image");
+            const QRectF word = wordIn(labelOver(screen.get(), at), ink, at, at + 5);
+            const QString group =
+                penStroke(window, ink, along(word.center() - QPointF(15, 0), word.center() + QPointF(15, 0)))
+                    .value("groupId")
+                    .toString();
+            settle(ink);
+            const auto early = evidence->evidence(group, 1);
+            const auto wrong = [&](const std::optional<api::InkGroup> &settled) {
+                const PageImage page = pageImage(markdownView(screen.get()));
+                return settled ? faults(*settled, settled->strokes, page) : QStringList{"no evidence"};
+            };
+            check(wrong(early).isEmpty(), "ink settles while an image loads: " + wrong(early).join(", "));
+            vault.release();
+            check(waitUntil([&] { return !evidence->evidence(group, 1); }),
+                  QString("a late image %1 high ends the evidence it is missing from").arg(height));
+            settle(ink);
+            const auto late = evidence->evidence(group, 1);
+            check(wrong(late).isEmpty() && late->capture.pageCrop.pngBase64 != early->capture.pageCrop.pngBase64,
+                  QString("both crops show the page with its image %1 high: ").arg(height) + wrong(late).join(", "));
+        }
+        pass(before, "a late image never leaves crops of two pages");
     }
     {
         const int before = failures;
