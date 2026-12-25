@@ -8,6 +8,7 @@ import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.Recognised
 import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.ReviewableEdit
+import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
 
@@ -16,7 +17,9 @@ internal data class Leaf(
     val editId: String,
     val proposal: Proposal,
     val choice: Boolean,
-)
+) {
+    val selected get() = SelectedEdit(editId, proposal.proposalId)
+}
 
 internal val GroupOutcome.leaves: List<Leaf>
     get() =
