@@ -58,3 +58,7 @@ add_test(NAME connection-store COMMAND connection-store-test)
 add_executable(instance-cache-test instance_cache_test.cpp)
 target_link_libraries(instance-cache-test PRIVATE knowledge-app rm::testing)
 add_test(NAME instance-cache COMMAND instance-cache-test)
+
+add_executable(conversion-request-test conversion_request_test.cpp)
+target_link_libraries(conversion-request-test PRIVATE knowledge-app rm::testing)
+add_test(NAME conversion-request COMMAND conversion-request-test)
