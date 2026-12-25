@@ -18,6 +18,7 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InstanceCache.h"
+#include "TabletNavigation.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "VaultEvents.h"
@@ -50,6 +51,17 @@ std::optional<Connection> readConnection(const QString &path, QString *error) {
         return connection;
     *error = "needs instance_id, name, token and endpoints";
     return std::nullopt;
+}
+
+void prepareWindow(QQuickWindow &window, EpaperDisplayControl &displayControl, bool fullscreen) {
+    // Pen taps reach buttons as mouse events; a drawing page takes its own first.
+    (new TabletNavigation(&window, nullptr))->setParent(&window);
+    QObject::connect(&window, &QQuickWindow::afterRendering, &displayControl, &EpaperDisplayControl::initialize,
+                     static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    if (!fullscreen || !window.screen()) return;
+    // Minimal embedded QPA backends need explicit geometry.
+    window.setGeometry(window.screen()->geometry());
+    window.showFullScreen();
 }
 
 } // namespace
@@ -135,22 +147,16 @@ int main(int argc, char **argv) {
         {"fileInkStates", QVariant::fromValue(&fileInkStates)},
         {"server", server},
         {"fullscreen", fullscreen},
+        {"displayControl", QVariant::fromValue(&displayControl)},
+    });
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &app, [&](QObject *root) {
+        if (auto *window = qobject_cast<QQuickWindow *>(root)) prepareWindow(*window, displayControl, fullscreen);
     });
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
     engine.loadFromModule("KnowledgeApp", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    if (window) {
-        QObject::connect(window, &QQuickWindow::afterRendering, &displayControl, &EpaperDisplayControl::initialize,
-                         static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
-        if (fullscreen && window->screen()) {
-            // Minimal embedded QPA backends need explicit geometry.
-            window->setGeometry(window->screen()->geometry());
-            window->showFullScreen();
-        }
-    }
     if (smokeTest) QTimer::singleShot(500, &app, &QCoreApplication::quit);
     const int result = app.exec();
     displayControl.shutdown();

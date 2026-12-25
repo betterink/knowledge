@@ -1,5 +1,6 @@
 #include "ConversionOutbox.h"
 #include "ConversionRequest.h"
+#include "EpaperDisplayControl.h"
 #include "FakeCore.h"
 #include "FileInkStates.h"
 #include "InkDatabase.h"
@@ -1273,13 +1274,15 @@ int main(int argc, char **argv) {
         const VaultEvents coreEvents(nullptr);
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         QQmlComponent component(&engine);
+        EpaperDisplayControl display;
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
                                                    {"fileInkStates", QVariant::fromValue(&shellInk)},
                                                    {"server", vault.url().toString()},
-                                                   {"fullscreen", false}}));
+                                                   {"fullscreen", false},
+                                                   {"displayControl", QVariant::fromValue(&display)}}));
         if (!main) qFatal() << component.errors();
         QQuickWindow &shell = *qobject_cast<QQuickWindow *>(main.get());
         QQuickItem *root = shell.contentItem();

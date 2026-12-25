@@ -13,6 +13,10 @@ Window {
     required property FileInkStates fileInkStates
     required property string server
     required property bool fullscreen
+    required property DisplayControl displayControl
+    // The display holds its fast pen mode while a page takes ink.
+    readonly property bool inking: noteOpen && panels.tool !== WorkareaState.Tool.Pointer
+    onInkingChanged: displayControl.setCanvasActive(inking)
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
     readonly property string folderPath: noteOpen
         ? history.path.slice(0, Math.max(0, history.path.lastIndexOf("/"))) : history.path
