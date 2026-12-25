@@ -2,6 +2,8 @@ package ink.knowledge.evaluation
 
 import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.recognition.Recognition
+import ink.knowledge.models.conversion.recognition.UnsupportedRequest
 import ink.knowledge.util.conversion.ink.measureInk
 import ink.knowledge.util.conversion.ink.toPromptText
 import kotlinx.coroutines.runBlocking
@@ -24,26 +26,50 @@ class RecognitionReportTest {
     fun theReportListsFamiliesThenTheTotalThenTagsThenEveryCaseNotCorrect() {
         val results = run { wrongTarget() }
         val lines = results.report().lines()
-        val table = lines.take(30)
+        val table = lines.take(32)
         val incorrect = results.filter { it.score.verdict != RecognitionVerdict.CORRECT }
         assertEquals(results.report(), run { wrongTarget() }.report())
         assertEquals(listOf("family") + results.map { it.case.family }.distinct() + "total", table.map { it.substringBefore(' ') })
         assertEquals(1, table.map { it.substringBeforeLast("  ").length }.toSet().size)
         assertEquals(
-            "family                     cases correct asked needless_ask wrong incomplete error wrong-target coverage mean-ms max-ms  dropped",
+            "family                     cases correct asked needless_ask wrong incomplete error wrong-target unsupported coverage mean-ms max-ms  dropped",
             lines[0],
         )
         assertEquals(
-            "total                         56       6     0            0    50          0     0           50      92%       0      0  -",
-            lines[29],
+            "total                         60       8     0            0    52          0     0           52           4      90%       0      0  -",
+            lines[31],
         )
         assertEquals(
             "repeated-word-0 WRONG MODEL expected replace_range \"Friday\"@51 \"Sunday\" actual replace_range \"Friday\"@36 \"Sunday\"",
             lines.first { it.startsWith("repeated-word-0 ") },
         )
         val tags = results.flatMap { it.case.tags() }.distinct().sorted()
-        assertEquals(tags, lines.subList(30, 30 + tags.size).map { it.substringBefore(' ') })
-        assertEquals(incorrect.map { it.case.request.requestId }, lines.drop(30 + tags.size).dropLast(1).map { it.substringBefore(' ') })
+        assertEquals(tags, lines.subList(32, 32 + tags.size).map { it.substringBefore(' ') })
+        val reported = results.filter { it.case.unsupported }
+        assertEquals(
+            (incorrect + reported).map { it.case.request.requestId },
+            lines.drop(32 + tags.size).dropLast(1).map { it.substringBefore(' ') },
+        )
+    }
+
+    @Test
+    fun theReportSaysWhichUnsupportedRequestsWereReportedMissedOrNeedless() {
+        val cases = recognitionCases(1, 1).filter { it.family in setOf("swap-loop", "task-tick") }
+        val request = UnsupportedRequest("swap them", listOf("Notes", "from"), listOf("s0"))
+
+        fun lines(vararg requests: UnsupportedRequest) =
+            runBlocking { recognitionRun(cases, { 0 }) { _, _ -> Recognition(emptyList(), requests.toList()) } }
+                .report()
+                .lines()
+                .filter { " UNSUPPORTED " in it }
+        assertEquals(
+            listOf(
+                "swap-loop-0 UNSUPPORTED REPORTED \"swap them\" [Notes, from]",
+                "task-tick-0 UNSUPPORTED NEEDLESS \"swap them\" [Notes, from]",
+            ),
+            lines(request),
+        )
+        assertEquals(listOf("swap-loop-0 UNSUPPORTED MISSED"), lines())
     }
 
     @Test
@@ -51,7 +77,7 @@ class RecognitionReportTest {
         val dropped = run { unknownId() }.report().lines()
         val asked = run { asking() }.report().lines()
         val failed = run { failing }.report().lines()
-        assertTrue(dropped[29].endsWith("  REJECTED=68 NO_READING=68"))
+        assertTrue(dropped[31].endsWith("  REJECTED=72 NO_READING=72"))
         assertEquals(
             "repeated-word-0 NEEDLESS_ASK MODEL expected replace_range \"Friday\"@51 \"Sunday\" " +
                 "actual replace_range \"Friday\"@51 \"Sunday\" / replace_range \"Friday\"@36 \"Sunday\"",
@@ -70,12 +96,12 @@ class RecognitionReportTest {
                 Files.createTempFile("recognition", ".jsonl").also { file -> run { unknownId() }.writeJsonLines(file) }.readLines()
             }
         assertEquals(files[0], files[1])
-        assertEquals(56, files[0].size)
+        assertEquals(60, files[0].size)
         val line = ApiJson.parseToJsonElement(files[0].first { it.startsWith("""{"requestId":"task-tick-0",""") }).jsonObject
         val case = recognitionCases(1, 2).first { it.request.requestId == "task-tick-0" }
         assertEquals(
             listOf("requestId", "family", "tags", "verdict", "wrong", "stage", "latencyMs", "source", "request", "measurements") +
-                listOf("answer", "explanation", "dropped", "outcomes", "error"),
+                listOf("answer", "explanation", "unsupported", "dropped", "outcomes", "error"),
             line.keys.toList(),
         )
         assertEquals(

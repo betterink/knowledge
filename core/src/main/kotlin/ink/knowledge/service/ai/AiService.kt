@@ -18,6 +18,8 @@ class AiService(
     private val properties: AiProperties,
     private val backends: Map<AiProperties.Provider, AiBackend>,
 ) {
+    fun model(role: ModelRole): String = properties.route(role).model
+
     suspend fun complete(
         role: ModelRole,
         prompt: Prompt,

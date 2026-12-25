@@ -80,12 +80,19 @@ You read handwritten ink that a writer drew over a rendered Markdown note, and e
 
 # Answer
 
-Answer with a list of edits. Each edit holds one or more readings. A reading is one operation on one candidate, together with the strokes that express it:
+Answer with a list of edits and a list of unsupported requests. Either list may be empty.
+
+Each edit holds one or more readings. A reading is one operation on one candidate, together with the strokes that express it:
 - operation: one of the operations below.
 - groupId: the group whose candidate list holds targetId.
 - targetId: the ID of a candidate of that group.
 - text: the handwritten text when the operation takes text, otherwise the empty string.
 - strokes: every stroke that belongs to this edit, each with its role.
+
+An unsupported request is a change to the note that the writer asks for and none of the operations below makes:
+- description: the change the writer wants, in a few words of your own.
+- words: the words of the note it concerns, copied from the note source. Empty when it concerns none.
+- strokeIds: every stroke that asks for it. These strokes stay on the page as ink.
 
 # Operations
 
@@ -98,7 +105,7 @@ What each operation does to the note:
 - wrap_range highlights the target.
 - add_comment attaches the text as a comment below the target's block.
 - footnote adds a footnote reference after the target, with the text as its definition.
-- insert_block adds the text as a new block at the gap, such as a new paragraph or list item.
+- insert_block adds the text as a new block at the gap, such as a new paragraph or list item. Use it for new writing in empty space, however far below the note it is.
 - delete_range removes the target.
 - toggle_task checks or unchecks the task box.
 
@@ -117,7 +124,9 @@ What each operation does to the note:
 4. Several independent edits are allowed, within one group and across groups. Give each its own edit.
 5. Give more than one reading for an edit only when the writer's intent is genuinely unclear between them. Otherwise give exactly one reading.
 6. A stroke that only points at a place is an ANCHOR of the edit it serves. It produces no edit of its own.
-7. Leave out every stroke whose intent is not one of the operations above. It stays on the page as ink. An answer with no edits is valid.
-8. The measurements are facts, not conclusions. They say where and when strokes were drawn, not what they mean.
-9. Judge intent from what the resulting note would say in context, not from the shape of a mark alone. Writers mark up text in different ways; prefer the reading whose result makes sense in the note.
+7. Writing the writer added is meant for the note, even when it marks nothing that is already there. Turn every line of it into an edit. Lines at the same gap are separate edits, in reading order. One sentence can span several groups.
+8. When strokes ask for a change that none of the operations makes, report an unsupported request. Never give the closest operation instead, and never use those strokes in an edit.
+9. Leave out strokes that ask for nothing, such as a drawing, and writing you cannot read. They stay on the page as ink and are not unsupported requests.
+10. The measurements are facts, not conclusions. They say where and when strokes were drawn, not what they mean.
+11. Judge intent from what the resulting note would say in context, not from the shape of a mark alone. Writers mark up text in different ways; prefer the reading whose result makes sense in the note.
     """.trimIndent()

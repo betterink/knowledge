@@ -5,6 +5,7 @@ import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.RejectionReason
+import ink.knowledge.models.conversion.recognition.UnsupportedRequest
 import ink.knowledge.util.conversion.ink.measureInk
 import ink.knowledge.util.conversion.ink.toPromptText
 import kotlinx.serialization.Serializable
@@ -13,7 +14,8 @@ import kotlin.io.path.writeLines
 
 private const val FAMILY_WIDTH = 26
 private val columns =
-    listOf("cases") + RecognitionVerdict.entries.map { it.name.lowercase() } + listOf("wrong-target", "coverage", "mean-ms", "max-ms")
+    listOf("cases") + RecognitionVerdict.entries.map { it.name.lowercase() } +
+        listOf("wrong-target", "unsupported", "coverage", "mean-ms", "max-ms")
 
 /** A row per family, in total and per tag, then every case not correct. */
 internal fun List<RecognitionResult>.report(): String =
@@ -29,8 +31,23 @@ internal fun List<RecognitionResult>.report(): String =
                 val expected = result.case.expected().joinToString(" or ") { result.case.rendered(it.map(::listOf)) }
                 val actual = result.error ?: result.case.rendered(result.score.actual)
                 "${result.case.request.requestId} ${result.score.verdict} ${result.score.stage ?: "-"} expected $expected actual $actual"
-            }
+            } +
+            mapNotNull { it.unsupportedLine() }
     ).joinToString("") { "$it\n" }
+
+/** What was reported unsupported, or that a request went unreported. */
+private fun RecognitionResult.unsupportedLine(): String? {
+    val requests = explanation?.unsupported.orEmpty()
+    val verdict =
+        when {
+            requests.isEmpty() -> "MISSED".takeIf { case.unsupported && error == null }
+            case.unsupported -> "REPORTED"
+            else -> "NEEDLESS"
+        }
+    return verdict?.let {
+        "${case.request.requestId} UNSUPPORTED $it ${requests.joinToString(" + ") { "\"${it.description}\" ${it.words}" }}".trim()
+    }
+}
 
 /** One JSON line per case in [file]: its input, answer and reading. */
 internal fun List<RecognitionResult>.writeJsonLines(file: Path) {
@@ -52,6 +69,7 @@ internal fun List<RecognitionResult>.writeJsonLines(file: Path) {
                     result.explanation?.edits?.map { edit ->
                         edit.readings.map { ReadingLine(it.groupId, it.operation, it.strokes.associate { (id, role) -> id to role.name }) }
                     },
+                    result.explanation?.unsupported,
                     result.dropped.map { DroppedLine(it.edit, it.reading, it.reason.name, it.rejection) },
                     result.outcomes,
                     result.error,
@@ -68,6 +86,12 @@ private fun List<RecognitionResult>.counted(name: String): String {
             RecognitionVerdict.entries.map { verdict -> count { it.score.verdict == verdict } } +
             listOf(
                 count { it.score.wrong == RecognitionWrong.TARGET },
+                count {
+                    it.explanation
+                        ?.unsupported
+                        .orEmpty()
+                        .isNotEmpty()
+                },
                 "${count { it.score.actual.isNotEmpty() } * 100 / size}%",
                 sumOf { it.latencyMs } / size,
                 maxOf { it.latencyMs },
@@ -109,6 +133,7 @@ private data class CaseLine(
     val measurements: String,
     val answer: RecognitionAnswer,
     val explanation: List<List<ReadingLine>>?,
+    val unsupported: List<UnsupportedRequest>?,
     val dropped: List<DroppedLine>,
     val outcomes: Map<String, GroupOutcome>,
     val error: String?,

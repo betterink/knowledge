@@ -2,6 +2,7 @@ package ink.knowledge.service.conversion
 
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
+import ink.knowledge.models.ApiJson
 import ink.knowledge.models.conversion.ConversionGroupStatus
 import ink.knowledge.models.conversion.ConversionJob
 import ink.knowledge.models.conversion.ConversionRequest
@@ -13,6 +14,8 @@ import ink.knowledge.models.conversion.Queued
 import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
+import ink.knowledge.models.conversion.recognition.Recognition
+import ink.knowledge.models.conversion.recognition.UnsupportedRecord
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.vault.NoteSources
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.slf4j.LoggerFactory
+import java.time.Instant
 import java.util.UUID
 
 private val log = LoggerFactory.getLogger(ConversionService::class.java)
@@ -99,6 +103,7 @@ class ConversionService(
         try {
             recognition
                 .recognize(groups, source)
+                .also { if (it.unsupported.isNotEmpty()) log.info("Unsupported ${it.unsupportedRecord(request)}") }
                 .outcomes(groups, source, request)
                 .also { if (it.dropped.isNotEmpty()) log.info("Request ${request.requestId} dropped ${it.dropped}") }
                 .outcomes
@@ -107,6 +112,9 @@ class ConversionService(
             log.warn("Recognition failed for request ${request.requestId}; recording its groups unresolved", e)
             null
         }
+
+    private fun Recognition.unsupportedRecord(request: ConversionRequest): String =
+        ApiJson.encodeToString(UnsupportedRecord("${Instant.now()}", recognition.model, request.requestId, unsupported))
 
     private fun retained(
         path: String,

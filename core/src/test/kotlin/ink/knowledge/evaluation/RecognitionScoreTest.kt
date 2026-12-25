@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
 
 class RecognitionScoreTest {
     private val cases = recognitionCases(3, 2)
-    private val noEdits = setOf("swap-loop", "margin-doodle")
+    private val noEdits = setOf("swap-loop", "margin-doodle", "move-arrow")
     private val loneTarget = "task-tick"
 
     private fun run(
@@ -69,7 +69,7 @@ class RecognitionScoreTest {
     @Test
     fun aMovedEditIsWrongByItsTarget() {
         val results = run(cases.wrongTarget()).filterNot { it.case.family in noEdits + loneTarget }
-        assertEquals(25, results.map { it.case.family }.toSet().size)
+        assertEquals(26, results.map { it.case.family }.toSet().size)
         assertTrue("repeated-word" in results.map { it.case.family })
         results.forEach {
             assertEquals(
