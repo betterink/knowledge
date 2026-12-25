@@ -1,6 +1,7 @@
 #include "FileInkStates.h"
 #include "InkCodec.h"
 #include <QtCore/QDebug>
+#include <algorithm>
 
 FileInkStates::FileInkStates(Database &db, QObject *parent) : QObject(parent), m_db(db) {}
 
@@ -13,7 +14,9 @@ InkStore *FileInkStates::forFile(const QString &fileId) {
     };
     auto *store = new InkStore(std::move(ink).value_or(InkState{}), usable ? save : SaveInk(), this);
     m_stores.insert(fileId, store);
+    connect(store, &InkStore::saveSettled, this, &FileInkStates::savesSettled);
     if (usable) emit opened(fileId, store);
+    else if (!fileId.isEmpty()) emit unreadable(fileId);
     return store;
 }
 
@@ -52,4 +55,14 @@ QStringList FileInkStates::unsettled() const {
     for (const QVariantList &row : rows.value_or(QList<QVariantList>()))
         fileIds << row[0].toString();
     return fileIds;
+}
+
+bool FileInkStates::unsaved() const {
+    return std::any_of(m_stores.begin(), m_stores.end(), [](const InkStore *store) { return store->unsaved(); });
+}
+
+void FileInkStates::resave() {
+    const QList<InkStore *> stores = m_stores.values();
+    for (InkStore *store : stores)
+        store->resave();
 }

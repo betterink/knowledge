@@ -105,6 +105,33 @@ void keepsFilesAndInstancesApart() {
     check(FileInkStates(*home).forFile(note)->state().strokes.size() == 1, "the first instance keeps its ink");
 }
 
+void reportsAFullDisk() {
+    const QTemporaryDir directory;
+    const auto db = open(directory.path());
+    FileInkStates files(*db);
+    InkStore *store = files.forFile(note);
+    store->dispatch(draw(A));
+    int settled = 0;
+    QObject::connect(&files, &FileInkStates::savesSettled, [&] { ++settled; });
+
+    db->exec("PRAGMA max_page_count=1");
+    Draw large = draw(B);
+    large.stroke.capture["points"] = QString(100'000, 'x');
+    const InkState before = store->state();
+    store->dispatch(large);
+    check(store->state() == before && !store->writable() && files.unsaved() && settled == 1,
+          "a full disk refuses the stroke, stops the pen and says so");
+    check(files.forFile("other-id")->writable(), "other files keep their pen until they fail too");
+    files.resave();
+    check(files.unsaved() && settled == 2, "saving again on a full disk fails again");
+
+    db->exec("PRAGMA max_page_count=1000000");
+    files.resave();
+    check(store->state().strokes.size() == 2 && store->writable() && !files.unsaved(),
+          "once there is room the refused stroke is saved");
+    check(FileInkStates(*open(directory.path())).forFile(note)->state() == store->state(), "and is on disk");
+}
+
 void leavesUnreadableInkAlone() {
     for (const QByteArray &damage : {QByteArray::fromHex("820280"), QByteArray("junk")}) {
         const QTemporaryDir directory;
@@ -114,10 +141,13 @@ void leavesUnreadableInkAlone() {
         const auto rows = [&] { return *db->query("SELECT * FROM ink ORDER BY position"); };
         const auto before = rows();
         FileInkStates files(*db);
+        QStringList unreadable;
+        QObject::connect(&files, &FileInkStates::unreadable, [&](const QString &fileId) { unreadable << fileId; });
         InkStore *store = files.forFile(note);
         store->dispatch(draw(B));
         store->dispatch(StartClock{5});
-        check(!store->writable() && store->state() == InkState{}, "newer or damaged ink takes no more ink");
+        check(unreadable == QStringList{note} && !store->writable() && store->state() == InkState{},
+              "newer or damaged ink is reported and takes no pen");
         check(rows() == before, "newer or damaged ink is never overwritten");
     }
 }
@@ -129,6 +159,7 @@ int main(int argc, char **argv) {
     if (argc == 3) crashAfter(app.arguments().at(1), app.arguments().at(2).toInt());
     resumesAfterACrash();
     keepsFilesAndInstancesApart();
+    reportsAFullDisk();
     leavesUnreadableInkAlone();
     return failures ? 1 : 0;
 }

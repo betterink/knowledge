@@ -158,6 +158,27 @@ Window {
         id: toast
         parent: window.noteOpen ? workareaScreen.pane : workspaceScreen.pane
     }
+    T.Action {
+        id: resave
+        text: "Retry"
+        onTriggered: window.fileInkStates.resave()
+    }
+    Toast {
+        id: unsavedToast
+        // Stays until the ink is saved.
+        duration: 0x7fffffff
+        parent: toast.parent
+    }
+    Connections {
+        target: window.fileInkStates
+        function onSavesSettled() {
+            // Retry closes the toast after it has run.
+            if (window.fileInkStates.unsaved)
+                Qt.callLater(unsavedToast.show, "Couldn't save your ink, so the pen is off.", resave)
+            else unsavedToast.close()
+        }
+        function onUnreadable() { toast.show("Couldn't read a page's saved ink, so its pen is off.", null) }
+    }
     Connections {
         target: window.workspaceStore
         function onChanged() { history.reconcile(window.exists) }
