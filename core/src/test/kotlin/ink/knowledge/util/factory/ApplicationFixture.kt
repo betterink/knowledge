@@ -39,7 +39,7 @@ import java.util.UUID
 abstract class ApplicationFixture {
     protected val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
     protected val root = VaultFactory.create().also { Files.writeString(it.resolve("Tasks.md"), tasks) }
-    protected val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + ".write-recovery") }
+    protected val vault = VaultFactory.properties(root)
     protected val files = FileService(vault)
     protected val directory = Files.createTempDirectory("conversions")
     protected val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))

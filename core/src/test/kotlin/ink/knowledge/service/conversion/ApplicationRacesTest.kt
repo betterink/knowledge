@@ -329,7 +329,7 @@ class ApplicationRacesTest {
     ) {
         val root = VaultFactory.create().also { Files.writeString(it.resolve("Tasks.md"), TASKS) }
         val note: Path = root.resolve("Tasks.md")
-        private val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + STAGE) }
+        private val vault = VaultFactory.properties(root)
         private val files = FileService(vault)
         private val directory = Files.createTempDirectory("races")
         private val helper = directory.resolve("helper.sh")
