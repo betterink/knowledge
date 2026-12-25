@@ -4,7 +4,7 @@ import Ink.Design
 Item {
     id: thematicBreak
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     implicitHeight: Tokens.space32
     Rule {
         width: thematicBreak.width

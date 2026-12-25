@@ -6,7 +6,7 @@ import Ink.Design
 Item {
     id: task
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     readonly property Item checkbox: box
     readonly property real indent: task.block.level * Tokens.space24
     implicitHeight: label.implicitHeight

@@ -3,17 +3,13 @@ import QtQuick
 import Ink.Design
 
 // Wire-schema blocks drawn one component per kind. Hosts set blocks, or source to parse markdown text.
-ListView {
+BlockView {
     id: markdown
     // Maps with kind, id, start and end plus the kind's fields. A new list keeps the first visible block on top.
     property var blocks: []
     // Markdown text; setting it replaces blocks, whose offsets index into it.
     property string source
-    // Host components by kind; they add to or replace builtins. Each gets required block and view.
-    property var components: ({})
-    // The image URL for an embed block, or "" to show its placeholder.
-    property var embedSource: embed => ""
-    readonly property var builtins: ({
+    builtins: ({
         heading: heading,
         paragraph: paragraph,
         listItem: listItem,
@@ -26,16 +22,6 @@ ListView {
         embed: embed,
         unsupported: unsupported
     })
-    // kind is wikilink, tag or url. start is the wikilink's source offset, else -1.
-    signal linkActivated(string kind, string value, int start)
-
-    function componentFor(kind: string): Component {
-        return markdown.components[kind] ?? markdown.builtins[kind] ?? markdown.builtins.unsupported
-    }
-    function openLink(href: string) {
-        const link = InlineText.link(href)
-        if (link.kind) markdown.linkActivated(link.kind, link.value, link.start)
-    }
 
     leftMargin: Tokens.space24
     rightMargin: Tokens.space24

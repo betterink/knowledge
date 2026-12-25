@@ -14,7 +14,7 @@ qt_add_qml_module(rm-markdown
         InlineText.cpp InlineText.h MarkdownParser.cpp MarkdownParser.h TargetCandidates.cpp TargetCandidates.h
         third_party/md4c/md4c.c third_party/md4c/md4c.h
     QML_FILES
-        MarkdownView.qml BlockLoader.qml InlineLabel.qml
+        BlockView.qml MarkdownView.qml BlockLoader.qml InlineLabel.qml
         HeadingBlock.qml ParagraphBlock.qml ListItemBlock.qml TaskBlock.qml QuoteBlock.qml CalloutBlock.qml
         CodeBlock.qml TableBlock.qml ThematicBreakBlock.qml EmbedBlock.qml UnsupportedBlock.qml)
 add_library(rm::markdown ALIAS rm-markdown)

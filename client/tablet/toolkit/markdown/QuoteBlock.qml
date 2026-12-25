@@ -6,7 +6,7 @@ import Ink.Design
 Item {
     id: quote
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     implicitHeight: column.implicitHeight
     Rule {
         vertical: true
