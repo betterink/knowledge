@@ -34,6 +34,7 @@ Rectangle {
     }
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
+    readonly property alias conversion: conversion
     readonly property alias inkStore: pageInk.inkStore
     readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
     readonly property var columns: ({
@@ -173,6 +174,15 @@ Rectangle {
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
+    }
+    PageConversion {
+        id: conversion
+        inkStore: pageInk.inkStore
+        evidence: pageInk.evidence
+        notePath: screen.path
+        sourceHash: pageInk.sourceHash
+        onLeftOut: groups => toast.show((groups === 1 ? "1 mark wasn't sent." : groups + " marks weren't sent.")
+                                        + " Scroll until you see all of your ink, then tap Convert again.", null)
     }
     Component {
         id: baseEmbed

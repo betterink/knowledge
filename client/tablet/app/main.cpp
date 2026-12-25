@@ -12,6 +12,7 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include "AppSchema.h"
 #include "ConnectionStore.h"
+#include "ConversionOutbox.h"
 #include "FileInkStates.h"
 #include "InkDatabase.h"
 #include "InkDesign.h"
@@ -125,6 +126,7 @@ int main(int argc, char **argv) {
     WorkspaceStore workspaceStore(queryClient);
     FileInkStates fileInkStates(*inkDatabase);
     fileInkStates.follow(workspaceStore);
+    if (http) ConversionOutbox::serve(fileInkStates, *http, vaultEvents);
     ConflictStore conflictStore(http.get(), queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;

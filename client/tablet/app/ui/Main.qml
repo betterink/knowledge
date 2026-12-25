@@ -74,10 +74,12 @@ Window {
             conflictStore: window.conflictStore
             path: window.page?.path ?? ""
             blocks: window.page?.blocks ?? []
+            convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
+            onConvertRequested: window.page?.conversion.convert()
             onRotateRequested: surface.rotate()
             onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()

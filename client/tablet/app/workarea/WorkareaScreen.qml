@@ -15,6 +15,8 @@ Item {
     // The shown page's path and drawn blocks; empty with none.
     required property string path
     required property var blocks
+    // The shown page's ink groups that Convert would send.
+    required property int convertible
     // The shown page's ink; null with none.
     required property InkStore inkStore
     // Pages fill the pane between the rail and docked panels.
@@ -22,6 +24,7 @@ Item {
     readonly property alias pane: pane
     signal fileOpened(var node)
     signal headingChosen(string heading)
+    signal convertRequested()
     signal rotateRequested()
     signal aboutRequested()
     signal exitRequested()
@@ -93,6 +96,26 @@ Item {
                 icon.name: "eraser"
                 checked: screen.workarea.tool === WorkareaState.Tool.Eraser
                 onClicked: screen.workarea.tool = WorkareaState.Tool.Eraser
+            }
+            Item {
+                width: Tokens.target
+                height: Tokens.space16
+            }
+            Column {
+                IconButton {
+                    text: "Convert"
+                    icon.name: "scan-text"
+                    icon.color: enabled ? Tokens.ink : Tokens.ink3
+                    enabled: screen.convertible > 0
+                    onClicked: screen.convertRequested()
+                }
+                InkText {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: screen.convertible > 0
+                    variant: "meta"
+                    color: Tokens.ink3
+                    text: "[" + String(screen.convertible).padStart(2, "0") + "]"
+                }
             }
         }
         LocationMark {

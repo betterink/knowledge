@@ -1,3 +1,6 @@
+#include "ConversionOutbox.h"
+#include "ConversionRequest.h"
+#include "FakeCore.h"
 #include "ConflictStore.h"
 #include "FileInkStates.h"
 #include "InkDatabase.h"
@@ -1060,6 +1063,21 @@ int main(int argc, char **argv) {
         queries.setVersion({"file", pagePath}, sha256(page));
         const auto shellDatabase = openInkDatabase({}, {}, &error);
         FileInkStates shellInk(*shellDatabase);
+        // Reads nothing in any ink it is sent.
+        FakeCore core;
+        core.answer = [](const CoreRequest &request) {
+            const auto sent = QJsonDocument::fromJson(request.body);
+            QJsonArray groups;
+            for (const QJsonValue &group : sent["actions"].toArray())
+                groups << QJsonObject{{"groupId", group["groupId"]},
+                                      {"revision", group["revision"]},
+                                      {"outcome", QJsonObject{{"kind", "unresolved"}, {"strokeIds", QJsonArray()}}}};
+            const QJsonObject job{{"jobId", "job"}, {"requestId", sent["requestId"]}, {"groups", groups}};
+            return CoreAnswer{202, QJsonDocument(job).toJson()};
+        };
+        HttpClient coreHttp(core.url());
+        const VaultEvents coreEvents(nullptr);
+        ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
@@ -1315,6 +1333,64 @@ int main(int argc, char **argv) {
         scribble();
         check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
         pass(before, "a failed save turns the pen off until a retry works");
+
+        before = failures;
+        const auto pageStore = [&] {
+            return page()->findChild<QQuickItem *>("pageInk")->property("inkStore").value<InkStore *>();
+        };
+        const auto count = [&] {
+            return QString("[%1]").arg(convertible(pageStore()->state()).size(), 2, 10, QChar('0'));
+        };
+        check(core.requests.isEmpty() && count() != "[00]" && enabled("Convert") && shows(root, count()),
+              "the rail counts the ink groups to convert");
+        std::map<QString, std::map<QString, QVariantList>> drawnInk, sentInk;
+        for (const QVariant &each : recorded(ink)) {
+            const QVariantMap stroke = each.toMap();
+            QVariantList &points = drawnInk[stroke["groupId"].toString()][stroke["id"].toString()];
+            for (const QVariant &sample : stroke["points"].toList())
+                points << sample.toMap()["x"].toDouble() << sample.toMap()["y"].toDouble();
+        }
+        check(press("Convert") && waitUntil([&] { return !core.requests.isEmpty(); }), "Convert sends the ink to core");
+        const auto sent = api::parse<api::ConversionRequest>(core.requests.value(0).body);
+        check(sent && sent->notePath == pagePath && sent->baseSourceHash == sha256(::page),
+              "the request names the note and the version under the ink");
+        for (const auto &action : sent ? sent->actions : decltype(sent->actions)())
+            if (const auto *group = std::get_if<api::InkGroup>(&action)) {
+                const auto png = QByteArray::fromBase64(group->capture.pageCrop.pngBase64.toLatin1());
+                check(!QImage::fromData(png).isNull(), "each group carries a picture of the page");
+                for (const api::Stroke &stroke : group->strokes)
+                    for (const auto &sample : stroke.samples)
+                        sentInk[group->groupId][stroke.id] << sample.x << sample.y;
+            }
+        check(sentInk == drawnInk, "core gets every stroke as it was drawn");
+        check(waitUntil([&] { return pageStore()->state().outbox.empty(); }) && core.requests.size() == 1
+                  && !enabled("Convert") && !shows(root, "[00]"),
+              "ink that core has read leaves the count");
+        pass(before, "Convert sends the page's ink to core once");
+
+        before = failures;
+        check(press("Pointer") && press("Long") && waitUntil([&] { return page() && status(page()) == "shown"; }),
+              "a long page opens");
+        auto *longInk = page()->findChild<QQuickItem *>("pageInk");
+        check(press("Pen") && waitUntil([&] { return blockAt(page(), 2); }) && !enabled("Convert"),
+              "a page without ink has nothing to convert");
+        const QPointF onText = blockAt(page(), 2)->mapToItem(longInk, QPointF(20, 10));
+        penStroke(shell, longInk, along(onText, onText + QPointF(40, 0)), 90000);
+        QMetaObject::invokeMethod(markdownView(page()), "positionViewAtEnd");
+        waitUntil([] { return false; }, 100);
+        const QString unseen = "1 mark wasn't sent. Scroll until you see all of your ink, then tap Convert again.";
+        check(press("Convert") && waitUntil([&] { return shows(root, unseen); }),
+              "ink the page cannot show is reported");
+        check(core.requests.size() == 1 && pageStore()->state().outbox.empty() && enabled("Convert"),
+              "it is not sent and stays convertible");
+        QMetaObject::invokeMethod(markdownView(page()), "positionViewAtBeginning");
+        waitUntil([] { return false; }, 100);
+        check(press("Convert") && waitUntil([&] { return core.requests.size() == 2; }),
+              "it is sent once it shows again");
+        check(waitUntil([&] { return pageStore()->state().outbox.empty(); }), "core has read it");
+        pageStore()->erase(strokeIds(longInk));
+        check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
+        pass(before, "Convert reports ink that has no picture and never sends it");
 
         before = failures;
         const auto at = [&](const QString &path) {
