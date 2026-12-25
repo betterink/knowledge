@@ -12,6 +12,7 @@ import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
+import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.VaultStateService
@@ -36,6 +37,7 @@ suspend fun Application.configureRouting(instanceId: String) {
     val conversions = dependencies.resolve<ConversionService>()
     val applications = dependencies.resolve<ApplicationService>()
     val conflicts = dependencies.resolve<ConflictService>()
+    val journal = dependencies.resolve<JournalService>()
     val adminPort =
         environment.config
             .property("admin.port")
@@ -57,7 +59,7 @@ suspend fun Application.configureRouting(instanceId: String) {
             conflictController(conflicts)
             workspaceController(state, fileService, notes)
             viewsController(state)
-            eventsController(state, devices)
+            eventsController(state, journal, devices)
         }
     }
 }

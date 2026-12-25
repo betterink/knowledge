@@ -48,7 +48,8 @@ abstract class ApplicationFixture {
     protected val publications = PublicationRepository(database)
     protected val conflicts = ConflictRepository(database)
     protected val note = root.resolve("Tasks.md")
-    protected val service = restarted()
+    protected val journal = journal(database, publisher)
+    protected val service = ApplicationService(files, repository, publications, conflicts, journal)
     protected val base = files.version("Tasks.md").hash
     protected val ship = tick("ship")
     protected val test = tick("test")
@@ -108,6 +109,8 @@ abstract class ApplicationFixture {
                 val rows = connection.createStatement().executeQuery("SELECT conflict_id FROM conflicts")
                 generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
             }.mapNotNull { conflicts.find(it) }
+
+    protected fun companions() = Files.list(root).use { files -> files.filter { "conflict-" in it.fileName.toString() }.toList() }
 
     protected fun fileKey() = Files.readAttributes(note, BasicFileAttributes::class.java).fileKey()
 

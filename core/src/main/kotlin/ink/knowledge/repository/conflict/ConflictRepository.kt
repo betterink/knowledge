@@ -8,6 +8,7 @@ import ink.knowledge.models.conflict.StoredResolution
 import ink.knowledge.repository.conversion.ConversionJobs
 import ink.knowledge.repository.publication.Publications
 import org.jetbrains.exposed.v1.core.Op
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -42,18 +43,25 @@ class ConflictRepository(
 
     fun find(id: String): StoredConflict? =
         transaction(database) {
-            Conflicts.selectAll().where { Conflicts.conflictId eq id }.singleOrNull()?.let {
-                StoredConflict(
-                    it[Conflicts.conflictId],
-                    it[Conflicts.jobId],
-                    it[Conflicts.notePath],
-                    it[Conflicts.base],
-                    it[Conflicts.proposed],
-                    it[Conflicts.observed],
-                    ConflictState.valueOf(it[Conflicts.state].uppercase()),
-                )
-            }
+            Conflicts
+                .selectAll()
+                .where { Conflicts.conflictId eq id }
+                .singleOrNull()
+                ?.let(::conflict)
         }
+
+    /** Open conflicts without a companion note. */
+    fun unexported(): List<StoredConflict> =
+        transaction(database) {
+            Conflicts
+                .selectAll()
+                .where { (Conflicts.exported eq false) and (Conflicts.state eq ConflictState.OPEN.name.lowercase()) }
+                .map(::conflict)
+        }
+
+    fun markExported(conflictId: String) {
+        transaction(database) { Conflicts.update({ Conflicts.conflictId eq conflictId }) { it[exported] = true } }
+    }
 
     fun openIds(notePath: String): List<String> =
         transaction(database) {
@@ -104,6 +112,17 @@ class ConflictRepository(
         }
 }
 
+private fun conflict(row: ResultRow) =
+    StoredConflict(
+        row[Conflicts.conflictId],
+        row[Conflicts.jobId],
+        row[Conflicts.notePath],
+        row[Conflicts.base],
+        row[Conflicts.proposed],
+        row[Conflicts.observed],
+        ConflictState.valueOf(row[Conflicts.state].uppercase()),
+    )
+
 internal object Conflicts : Table("conflicts") {
     val conflictId = text("conflict_id")
     val jobId = text("job_id").references(ConversionJobs.jobId)
@@ -112,6 +131,7 @@ internal object Conflicts : Table("conflicts") {
     val proposed = text("proposed")
     val observed = text("observed")
     val state = text("state").check { it inList listOf("open", "resolved") }
+    val exported = bool("exported").default(false)
 
     override val primaryKey = PrimaryKey(conflictId)
 

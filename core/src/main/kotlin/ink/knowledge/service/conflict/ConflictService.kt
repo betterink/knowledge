@@ -81,7 +81,7 @@ class ConflictService(
         val decision = StoredResolution(conflict.conflictId, resolution)
         if (candidate == current) {
             val state = if (resolution.choice == ResolutionChoice.KEEP_CURRENT) ReceiptState.DISMISSED else ReceiptState.SATISFIED
-            return publications.transaction {
+            publications.transaction {
                 conflicts.recordResolution(decision)
                 conflicts.close(conflict.conflictId)
                 publications.settleReceipts(
@@ -90,6 +90,7 @@ class ConflictService(
                     held.map { StoredReceipt(it, state, conflictId = conflict.conflictId) },
                 )
             }
+            return journal.announce(conflict.notePath)
         }
         if (!journal.enabled) throw ConflictException("Publication is disabled")
         val publication =
