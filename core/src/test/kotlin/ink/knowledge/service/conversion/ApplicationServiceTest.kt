@@ -4,73 +4,31 @@ import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.exceptions.NotFoundException
-import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ApplicationReceipt
-import ink.knowledge.models.conversion.Choice
-import ink.knowledge.models.conversion.ConversionRequest
-import ink.knowledge.models.conversion.GroupOutcome
-import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.OffsetSplice
-import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
-import ink.knowledge.models.conversion.Recognised
-import ink.knowledge.models.conversion.ReviewableEdit
-import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Splice
-import ink.knowledge.models.conversion.StoredPublication
-import ink.knowledge.models.geometry.ContentRect
-import ink.knowledge.models.ink.CaptureFrame
-import ink.knowledge.models.ink.PenSample
-import ink.knowledge.models.ink.PngImage
-import ink.knowledge.models.ink.Stroke
-import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
-import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.SourceRevisions
-import ink.knowledge.service.publication.JournalService
-import ink.knowledge.service.vault.FileService
-import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.conversion.application.Leaf
 import ink.knowledge.util.conversion.application.publishedSplices
-import ink.knowledge.util.conversion.markdown.applySplices
-import ink.knowledge.util.factory.VaultFactory
+import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
-import java.nio.file.attribute.BasicFileAttributes
 import java.sql.DriverManager
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
-class ApplicationServiceTest {
-    private val tasks = "- [ ] ship\n- [ ] test\n- [ ] deploy\n"
-    private val root = VaultFactory.create().also { Files.writeString(it.resolve("Tasks.md"), tasks) }
-    private val vault = VaultFactory.properties(root).let { it.copy(excluded = it.excluded + ".write-recovery") }
-    private val files = FileService(vault)
-    private val directory = Files.createTempDirectory("conversions")
-    private val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
-    private val database = openDatabase(directory)
-    private val repository = ConversionRepository(database)
-    private val publications = PublicationRepository(database)
-    private val conflicts = ConflictRepository(database)
-    private val note = root.resolve("Tasks.md")
-    private val service = restarted()
-    private val base = files.version("Tasks.md").hash
-    private val ship = tick("ship")
-    private val test = tick("test")
-    private val deploy = tick("deploy")
-    private val choice = Ambiguous("choice", listOf(Choice("test", test), Choice("deploy", deploy)))
-
+class ApplicationServiceTest : ApplicationFixture() {
     @Test
     fun acceptAllAppliesEveryUnambiguousEditInOneWriteAndLeavesTheChoicePending() {
         insert(recognised(ship, choice))
@@ -183,7 +141,7 @@ class ApplicationServiceTest {
         Files.writeString(note, desktop)
         exchange(attempt, desktop)
         recover()
-        val conflict = conflicts().single()
+        val conflict = recorded().single()
         assertEquals(listOf(tasks, desktop, ticked("ship")), listOf(conflict.base, conflict.proposed, conflict.observed))
         assertEquals(desktop, publisher.slot(attempt.publicationId)?.decodeToString())
     }
@@ -205,9 +163,9 @@ class ApplicationServiceTest {
         val receipt = service.apply("all")
         assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT), receipt.proposals.map { it.state })
         assertEquals(ticked("ship").replace("test", "verify") + "- [ ] review\n", appliedTasks())
-        assertEquals(receipt.proposals.last().conflictId, conflicts().single().conflictId)
+        assertEquals(receipt.proposals.last().conflictId, recorded().single().conflictId)
         assertEquals(receipt, restarted().apply("all"))
-        assertEquals(1, conflicts().size)
+        assertEquals(1, recorded().size)
     }
 
     @Test
@@ -343,89 +301,4 @@ class ApplicationServiceTest {
     fun unknownIdIsNotFound() {
         assertFailsWith<NotFoundException> { service.apply("missing") }
     }
-
-    private fun transformations(vararg origins: String) = changes(*origins).transformations
-
-    private fun changes(vararg origins: String) = NoteService(files, publications).changes("Tasks.md", origins.toSet())
-
-    private fun restarted(exchange: PublicationService = publisher) =
-        openDatabase(directory).let {
-            ApplicationService(
-                files,
-                ConversionRepository(it),
-                PublicationRepository(it),
-                ConflictRepository(it),
-                journal(it, exchange),
-            )
-        }
-
-    private fun recover() = journal(openDatabase(directory), publisher).recover()
-
-    private fun journal(
-        database: Database,
-        exchange: PublicationService,
-    ) = JournalService(files, ConversionRepository(database), PublicationRepository(database), ConflictRepository(database), exchange)
-
-    private fun attempt(
-        candidate: String,
-        proposal: Proposal,
-    ) = StoredPublication(
-        UUID.randomUUID().toString(),
-        "request",
-        "Tasks.md",
-        tasks,
-        candidate,
-        listOf(SelectedEdit(proposal.proposalId, proposal.proposalId)),
-    ).also { publications.prepare(it) }
-
-    private fun exchange(
-        attempt: StoredPublication,
-        live: String,
-    ) = publisher.publish("Tasks.md", attempt.publicationId, live.encodeToByteArray(), attempt.candidate.encodeToByteArray())
-
-    private fun conflicts() =
-        DriverManager
-            .getConnection("jdbc:sqlite:${directory.resolve("knowledge.db")}")
-            .use { connection ->
-                val rows = connection.createStatement().executeQuery("SELECT conflict_id FROM conflicts")
-                generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
-            }.mapNotNull { conflicts.find(it) }
-
-    private fun fileKey() = Files.readAttributes(note, BasicFileAttributes::class.java).fileKey()
-
-    private fun recognised(vararg edits: ReviewableEdit) = Recognised("all", edits.toList(), emptyList())
-
-    private fun tick(label: String): Proposal {
-        val box = tasks.indexOf("[ ] $label")
-        val splices = listOf(Splice(box, box + 3, "[x]"))
-        return Proposal(
-            label,
-            base,
-            listOf("$label-stroke"),
-            splices,
-            sha256(applySplices(tasks, splices).encodeToByteArray()),
-            emptyList(),
-        )
-    }
-
-    private fun ticked(vararg labels: String) = labels.fold(tasks) { note, label -> note.replace("[ ] $label", "[x] $label") }
-
-    private fun insert(
-        outcome: GroupOutcome,
-        requestId: String = "request",
-        revision: Long = 1,
-    ) = ConversionRepository(openDatabase(directory)).transaction {
-        insert(requestId, ConversionRequest(requestId, "Tasks.md", base, listOf(group(revision))), listOf(outcome), tasks)
-    }
-
-    private fun group(revision: Long) =
-        InkGroup(
-            "ink",
-            revision,
-            emptyList(),
-            listOf(Stroke("stroke", listOf(PenSample(0.0, 0.0, 0, 0.5)))),
-            CaptureFrame(ContentRect(0.0, 0.0, 1.0, 1.0), 1.0, PngImage("ink"), PngImage("page")),
-        )
-
-    private fun appliedTasks() = Files.readString(note)
 }

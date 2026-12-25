@@ -12,3 +12,10 @@ data class StoredConflict(
     val observed: String,
     val state: ConflictState = ConflictState.OPEN,
 )
+
+/** A reviewer's decision, and the attempt that writes it. */
+data class StoredResolution(
+    val conflictId: String,
+    val resolution: ConflictResolution,
+    val publicationId: String? = null,
+)

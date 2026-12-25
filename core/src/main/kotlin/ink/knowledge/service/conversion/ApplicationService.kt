@@ -4,8 +4,6 @@ import ink.knowledge.enums.conversion.ReceiptState
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conversion.ApplicationReceipt
-import ink.knowledge.models.conversion.ProposalApplication
-import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredReceipt
 import ink.knowledge.models.conversion.StoredTarget
@@ -16,12 +14,11 @@ import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.util.conflict.conflictId
 import ink.knowledge.util.conversion.application.ApplicationPlan
-import ink.knowledge.util.conversion.application.Leaf
+import ink.knowledge.util.conversion.application.application
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.leavesUnder
 import ink.knowledge.util.conversion.application.planApplication
 import ink.knowledge.util.conversion.decodeNote
-import ink.knowledge.util.hash.sha256
 import java.util.UUID
 
 /** Publishes reviewed proposals into vault notes, each edit at most once. */
@@ -102,44 +99,12 @@ class ApplicationService(
         val target = target(id)
         val leaves = target.group.outcome.leavesUnder(id)
         val recorded = publications.receipts(target.jobId).associateBy { it.edit.editId }
-        val publicationId = leaves.mapNotNull { recorded[it.editId]?.publicationId }.distinct().singleOrNull()
         return ApplicationReceipt(
             id,
             leaves.map { target.application(it, recorded[it.editId]) },
-            publicationId?.let { publications.publication(it) }?.let { sha256(it.candidate.encodeToByteArray()) },
+            journal.publishedHash(leaves.mapNotNull { recorded[it.editId] }),
         )
     }
-
-    /** One receipt answers for every choice of its edit; an earlier isolated copy needs a fresh preview. */
-    private fun StoredTarget.application(
-        leaf: Leaf,
-        receipt: StoredReceipt?,
-    ): ProposalApplication {
-        val state =
-            when {
-                receipt != null && receipt.edit != leaf.selected -> ProposalState.SPENT
-                receipt != null -> receipt.state.reported
-                applications.any { it.editId == leaf.editId } -> ProposalState.STALE
-                superseded -> ProposalState.SUPERSEDED
-                else -> ProposalState.PENDING
-            }
-        return ProposalApplication(
-            leaf.proposal.proposalId,
-            state,
-            leaf.proposal.strokeIds
-                .takeIf { state == ProposalState.APPLIED }
-                .orEmpty(),
-            receipt?.conflictId?.takeIf { state == ProposalState.CONFLICT },
-        )
-    }
-
-    private val ReceiptState.reported
-        get() =
-            when (this) {
-                ReceiptState.APPLIED, ReceiptState.SATISFIED -> ProposalState.APPLIED
-                ReceiptState.CONFLICT -> ProposalState.CONFLICT
-                ReceiptState.DISMISSED -> ProposalState.DISMISSED
-            }
 
     private companion object {
         const val ATTEMPTS = 3
