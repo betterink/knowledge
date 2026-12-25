@@ -1,0 +1,140 @@
+#include "ConversionOutbox.h"
+#include "ConversionResults.h"
+#include <QtCore/QDebug>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <algorithm>
+#include <optional>
+
+namespace {
+
+constexpr int pollMs = 1000;
+constexpr int maxRetryMs = 60000;
+
+const Submission *submission(const InkState &ink, const SubmissionId &request) {
+    const auto entry = std::find_if(ink.outbox.begin(), ink.outbox.end(),
+                                    [&](const Submission &each) { return each.requestId == request; });
+    return entry != ink.outbox.end() ? &*entry : nullptr;
+}
+
+// Core answers a known request before checking it, so a 4xx means it holds no job.
+// A 401 says nothing about the request.
+bool refused(const HttpResponse &response) {
+    return response.error.isEmpty() && response.status / 100 == 4 && response.status != 401;
+}
+
+QString message(const HttpResponse &response) { return QJsonDocument::fromJson(response.body)["message"].toString(); }
+
+// Ends the wait for an accepted job that core no longer holds.
+Deliver lost(const InkState &ink, const SubmissionId &request) {
+    Deliver deliver{request, {}};
+    if (const Submission *entry = submission(ink, request))
+        for (const Member &member : entry->members)
+            deliver.results.push_back({member.groupId, member.revision, Rejected{"The server lost this conversion."}});
+    return deliver;
+}
+
+QString name(const SubmissionId &request) { return request.uuid.toString(QUuid::WithoutBraces); }
+
+} // namespace
+
+ConversionOutbox::ConversionOutbox(HttpClient &http, InkStore &ink) : QObject(&ink), m_http(http), m_ink(ink) {
+    m_timer.setSingleShot(true);
+    connect(&m_timer, &QTimer::timeout, this, &ConversionOutbox::advance);
+    connect(&ink, &InkStore::changed, this, &ConversionOutbox::wake);
+    wake();
+}
+
+void ConversionOutbox::hurry() {
+    for (auto &entry : m_turns)
+        entry.second.next = {};
+    wake();
+}
+
+// Queued, so no step runs inside the dispatch that caused it.
+void ConversionOutbox::wake() { QMetaObject::invokeMethod(this, &ConversionOutbox::advance, Qt::QueuedConnection); }
+
+std::vector<ConversionOutbox::Owed> ConversionOutbox::owed() const {
+    std::vector<Owed> owed;
+    for (const auto &entry : m_ink.state().edits)
+        if (const auto *applying = std::get_if<Applying>(&entry.second.state)) owed.emplace_back(applying->proposalId);
+    for (const Submission &submission : m_ink.state().outbox)
+        owed.emplace_back(submission.requestId);
+    return owed;
+}
+
+void ConversionOutbox::advance() {
+    std::map<Owed, Turn> turns;
+    for (const Owed &each : owed())
+        turns[each] = m_turns[each];
+    m_turns = std::move(turns);
+    m_timer.stop();
+    std::vector<Owed> due;
+    for (const auto &[each, turn] : m_turns) {
+        if (turn.inFlight) continue;
+        const int left = int(turn.next.remainingTime());
+        if (left <= 0) due.push_back(each);
+        else if (!m_timer.isActive() || left < m_timer.remainingTime()) m_timer.start(left);
+    }
+    for (const Owed &each : due)
+        std::visit([this](const auto &id) { send(id); }, each);
+}
+
+void ConversionOutbox::send(const SubmissionId &request) {
+    m_turns[request].inFlight = true;
+    m_ink.dispatch(Attempt{request});
+    const Submission *entry = submission(m_ink.state(), request);
+    // An attempt that was not saved must not reach core.
+    if (!entry || std::holds_alternative<Pending>(entry->dispatch)) return wait(request, false);
+    const auto done = [this, request](const HttpResponse &response) { receive(request, response); };
+    if (const auto *accepted = std::get_if<Accepted>(&entry->dispatch))
+        return m_http.get("v1/conversions/" + accepted->jobId.value, this, done);
+    qInfo().noquote() << "Conversion" << name(request) << "sent:" << entry->members.size() << "groups,"
+                      << entry->body.size() << "bytes";
+    m_http.postJson("v1/conversions", entry->body, this, done);
+}
+
+// Core applies a proposal at most once, so a repeat returns the same receipt.
+void ConversionOutbox::send(const ProposalId &proposal) {
+    m_turns[proposal].inFlight = true;
+    qInfo().noquote() << "Application" << proposal.value << "sent";
+    m_http.postJson("v1/conversions/applications/" + proposal.value, {}, this,
+                    [this, proposal](const HttpResponse &response) { receive(proposal, response); });
+}
+
+void ConversionOutbox::receive(const SubmissionId &request, const HttpResponse &response) {
+    QString error = response.error;
+    const auto job = response.ok() ? readJob(response.body, &error) : std::nullopt;
+    if (job) {
+        m_ink.dispatch(Accept{request, job->id, response.body});
+        m_ink.dispatch(Deliver{request, job->finished});
+    } else {
+        qWarning().noquote() << "Conversion" << name(request) << "got HTTP" << response.status << message(response)
+                             << error;
+    }
+    if (refused(response)) {
+        m_ink.dispatch(Refuse{request, {response.status, message(response)}});
+        m_ink.dispatch(lost(m_ink.state(), request));
+    }
+    wait(request, job.has_value());
+}
+
+void ConversionOutbox::receive(const ProposalId &proposal, const HttpResponse &response) {
+    QString error = response.error;
+    auto receipt = response.ok() ? readReceipt(proposal, response.body, &error) : std::nullopt;
+    if (!receipt)
+        qWarning().noquote() << "Application" << proposal.value << "got HTTP" << response.status << message(response)
+                             << error;
+    // Core no longer holds the proposal or its note, so only a new reading helps.
+    if (refused(response)) receipt = Receipt{proposal, ProposalState::Stale, {}};
+    if (receipt) m_ink.dispatch(*receipt);
+    wait(proposal, receipt.has_value());
+}
+
+void ConversionOutbox::wait(const Owed &owed, bool answered) {
+    Turn &turn = m_turns[owed];
+    turn.inFlight = false;
+    turn.next = QDeadlineTimer(answered ? pollMs : turn.retryMs);
+    turn.retryMs = answered ? Turn().retryMs : std::min(turn.retryMs * 2, maxRetryMs);
+    wake();
+}

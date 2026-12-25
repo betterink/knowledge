@@ -66,6 +66,10 @@ Rectangle {
                                                 && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
     }
+    // Core's ID for the file; looked up again when the workspace changes.
+    function fileId(workspace: string): string {
+        return screen.store.file(screen.path).id ?? ""
+    }
     // Embed to image URL; re-resolves when the workspace changes.
     function imageSources(workspace: string): var {
         return embed => {
@@ -102,7 +106,8 @@ Rectangle {
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
-            text: screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
+            text: [pageInk.inkStore.writable ? "" : "PEN OFF",
+                   screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""].filter(Boolean).join(" · ")
         }
         IconButton {
             id: contextButton
@@ -164,7 +169,7 @@ Rectangle {
         visible: markdown.visible
         view: markdown
         workarea: screen.workarea
-        inkStore: screen.fileInkStates.forFile(screen.path)
+        inkStore: screen.fileInkStates.forFile(screen.fileId(screen.store.name))
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""

@@ -1,6 +1,9 @@
 package ink.knowledge.models.conversion
 
 import ink.knowledge.models.ApiJson
+import ink.knowledge.models.conflict.ConflictResolution
+import ink.knowledge.models.conflict.MergeConflict
+import ink.knowledge.models.conflict.ResolutionChoice
 import ink.knowledge.models.vault.NoteChanges
 import kotlin.test.Test
 import kotlin.test.assertEquals

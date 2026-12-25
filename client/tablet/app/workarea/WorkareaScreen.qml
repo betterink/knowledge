@@ -3,12 +3,15 @@ import QtQuick
 import QtQuick.Templates as T
 import Ink.Design
 import Ink.Strokes
+import Ink.Query
 
 // Open-page shell: tool rail, page pane, tree and context panels.
 Item {
     id: screen
     required property WorkspaceScreen workspace
     required property WorkareaState workarea
+    required property QueryClient client
+    required property ConflictStore conflictStore
     // The shown page's path and drawn blocks; empty with none.
     required property string path
     required property var blocks
@@ -190,6 +193,8 @@ Item {
             width: context.width
             height: context.height
             store: screen.workspace.store
+            client: screen.client
+            conflictStore: screen.conflictStore
             path: screen.path
             blocks: screen.blocks
             inkStore: screen.inkStore

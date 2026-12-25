@@ -1,14 +1,19 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Templates as T
 import Ink.Design
+import Ink.Query
 import Ink.Strokes
 
-// Edits to decide on, then ink to convert again and ink still waiting.
+// Conflicts and edits to decide on, then ink to convert again and ink still waiting.
 Flickable {
     id: changes
     required property InkStore inkStore
     // Edits waiting for a decision.
     required property int undecided
+    required property QueryClient client
+    // IDs of the note's open conflicts.
+    required property var conflicts
     required property real inset
     // In note order; IDs settle edits on one line.
     readonly property var edits: [...(changes.inkStore?.edits ?? [])].sort(
@@ -34,6 +39,8 @@ Flickable {
         incompatible_operation: "This mark doesn't fit the text it was drawn on.",
         unknown_candidate: "The text this ink points at wasn't found."
     })
+
+    signal conflictChosen(string id)
 
     function startLine(edit: var): int {
         return edit.proposals[0].hunks[0]?.startLine ?? 0
@@ -139,6 +146,35 @@ Flickable {
         x: changes.inset
         y: Tokens.space16
         spacing: Tokens.space32
+        Section {
+            text: "Conflicts"
+            count: changes.conflicts.length
+            visible: changes.conflicts.length > 0
+            Repeater {
+                model: changes.conflicts
+                T.AbstractButton {
+                    id: disputed
+                    required property string modelData
+                    width: changes.rowWidth
+                    height: Tokens.target
+                    text: conflict.data?.proposed.trim().split("\n")[0] || "Conflicting edit"
+                    background: Rectangle {
+                        color: disputed.down ? Tokens.wash : Tokens.paper
+                    }
+                    contentItem: InkText {
+                        variant: "nav"
+                        verticalAlignment: Text.AlignVCenter
+                        text: disputed.text
+                    }
+                    onClicked: changes.conflictChosen(disputed.modelData)
+                    Query {
+                        id: conflict
+                        client: changes.client
+                        key: ["conflict", disputed.modelData]
+                    }
+                }
+            }
+        }
         Section {
             text: "To review"
             count: changes.undecided

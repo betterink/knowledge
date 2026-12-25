@@ -41,6 +41,7 @@ template <class Item> static QVariantMap toNode(const QString &kind, const Item 
 
 template <class Item> static QVariantMap toFile(const QString &kind, const Item &item, const QString &label) {
     QVariantMap node = toNode(kind, item, label);
+    node["id"] = item.version.id;
     node["modified"] = item.version.modified;
     node["size"] = item.version.size;
     return node;
@@ -159,6 +160,13 @@ QVariantList WorkspaceStore::backlinks(const QString &path) const {
 
 QVariantMap WorkspaceStore::file(const QString &path) const {
     return workspace().value("files").toMap().value(path).toMap();
+}
+
+QSet<QString> WorkspaceStore::fileIds() const {
+    QSet<QString> ids;
+    for (const QVariant &file : workspace().value("files").toMap())
+        ids.insert(file.toMap().value("id").toString());
+    return ids;
 }
 
 QVariantList WorkspaceStore::outgoing(const QString &path) const {

@@ -12,6 +12,7 @@ data class StoredTarget(
     val applications: List<StoredApplication>,
 ) {
     val group = groups.single { it.groupId == groupId }
+    val superseded get() = group.revision < group.latestRevision
 }
 
 /** The one recorded apply outcome of an edit. */
