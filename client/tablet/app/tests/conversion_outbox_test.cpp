@@ -31,17 +31,26 @@ void idle(int ms) {
     waitUntil([] { return false; }, ms);
 }
 
-// Holds one job per request ID, like core, with every group queued.
+// Holds one job per request ID and applies each proposal once, like core.
 struct Jobs {
     FakeCore core;
     HttpClient http{core.url()};
     QHash<QByteArray, QByteArray> bodies;
-    // Replies to lose after core has stored the job.
+    // By group ID; a group without an outcome is queued.
+    QHash<QString, QJsonObject> outcomes;
+    QSet<QByteArray> applied;
+    // Replies to lose after core has done its part.
     int lost = 0;
     Jobs() {
         core.answer = [this](const CoreRequest &request) { return answer(request); };
     }
     CoreAnswer answer(const CoreRequest &request) {
+        const QByteArray applications = "/v1/conversions/applications/";
+        if (request.path.startsWith(applications)) {
+            const QByteArray id = request.path.mid(applications.size());
+            applied << id;
+            return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, receipt(id)};
+        }
         if (request.method == "POST") {
             const auto json = QJsonDocument::fromJson(request.body);
             bodies[json["requestId"].toString().toUtf8()] = request.body;
@@ -52,12 +61,17 @@ struct Jobs {
                 return {200, job(QJsonDocument::fromJson(body))};
         return {404, R"({"status":404,"message":"Conversion job not found"})"};
     }
-    static QByteArray job(const QJsonDocument &request) {
+    // Every proposal in these tests covers stroke A.
+    static QByteArray receipt(const QByteArray &id) {
+        return R"({"applicationId":")" + id + R"(","proposals":[{"proposalId":")" + id
+               + R"(","state":"applied","retiredStrokeIds":[")" + text(A.uuid).toUtf8() + R"("]}]})";
+    }
+    QByteArray job(const QJsonDocument &request) const {
         QJsonArray groups;
         for (const QJsonValue &action : request["actions"].toArray())
             groups << QJsonObject{{"groupId", action["groupId"]},
                                   {"revision", action["revision"]},
-                                  {"outcome", QJsonObject{{"kind", "queued"}}}};
+                                  {"outcome", outcomes.value(action["groupId"].toString(), {{"kind", "queued"}})}};
         const QString requestId = request["requestId"].toString();
         return QJsonDocument(QJsonObject{{"jobId", "job-" + requestId}, {"requestId", requestId}, {"groups", groups}})
             .toJson(QJsonDocument::Compact);
@@ -171,6 +185,116 @@ void stops() {
     QObject::disconnect(withdrawn);
 }
 
+// Core's result of one edit, p, over these strokes.
+QJsonObject edit(const std::vector<StrokeId> &strokes) {
+    QJsonArray ids;
+    for (const StrokeId &id : strokes)
+        ids << text(id.uuid);
+    const QJsonObject proposed{{"kind", "proposed"},   {"proposalId", "p"},       {"baseSourceHash", hash},
+                               {"strokeIds", ids},     {"splices", QJsonArray()}, {"resultHash", "r"},
+                               {"hunks", QJsonArray()}};
+    return {{"kind", "recognised"},
+            {"recognitionId", "n"},
+            {"edits", QJsonArray{proposed}},
+            {"unresolvedStrokeIds", QJsonArray()}};
+}
+
+template <class T> bool in(const InkStore &ink, const GroupId &group) {
+    return std::holds_alternative<T>(ink.state().groups.at(group).phase);
+}
+template <class T> bool editIs(const InkStore &ink) {
+    const auto edit = ink.state().edits.find(EditId{"p"});
+    return edit != ink.state().edits.end() && std::holds_alternative<T>(edit->second.state);
+}
+
+void delivers() {
+    InkStore ink;
+    drawBoth(ink);
+    Jobs jobs;
+    convert(ink, {evidence(G, {A, B}), evidence(H, {C})});
+    new ConversionOutbox(jobs.http, ink);
+    jobs.outcomes[text(G.uuid)] = edit({A});
+    check(waitUntil([&] { return editIs<Open>(ink); }) && in<Delivered>(ink, G) && in<Queued>(ink, H),
+          "a finished group is delivered while another waits");
+    jobs.outcomes[text(H.uuid)] = {{"kind", "unresolved"}, {"strokeIds", QJsonArray{text(C.uuid)}}};
+    check(waitUntil([&] { return in<Unresolved>(ink, H); }) && ink.state().outbox.empty(),
+          "the last result retires the submission");
+    const qsizetype before = jobs.core.requests.size();
+    idle(1300);
+    check(jobs.core.requests.size() == before, "a finished job is not polled");
+}
+
+void changedInFlight() {
+    InkStore ink;
+    drawBoth(ink);
+    Jobs jobs;
+    convert(ink, {evidence(G, {A, B}), evidence(H, {C})});
+    new ConversionOutbox(jobs.http, ink);
+    waitUntil([&] { return dispatched<Accepted>(ink); });
+    ink.erase({text(B.uuid)});
+    // Core read the ink as sent; its edit joins A with C.
+    jobs.outcomes[text(G.uuid)] = {{"kind", "merged"}, {"groupId", text(H.uuid)}};
+    jobs.outcomes[text(H.uuid)] = edit({A, C});
+    check(waitUntil([&] { return ink.state().outbox.empty(); }) && ink.state().edits.empty(),
+          "an edit of ink that changed since is never offered");
+    check(in<Drafting>(ink, G) && in<Unresolved>(ink, H), "the changed ink can be converted again");
+}
+
+void loses() {
+    InkStore ink;
+    drawBoth(ink);
+    Jobs jobs;
+    convert(ink, {evidence(G, {A, B})});
+    new ConversionOutbox(jobs.http, ink);
+    waitUntil([&] { return dispatched<Accepted>(ink); });
+    jobs.bodies.clear();
+    check(waitUntil([&] { return in<Rejected>(ink, G); }) && ink.state().outbox.empty(),
+          "a job core no longer holds ends the wait");
+}
+
+// Ink whose edit p was accepted, before anything was sent for it.
+void accept(InkStore &ink) {
+    const SubmissionId request = id<SubmissionId>("s");
+    drawBoth(ink);
+    ink.dispatch(Queue{request, path, hash, {{G, 2}}, "body"});
+    ink.dispatch(Attempt{request});
+    ink.dispatch(Accept{request, JobId{"job"}, "job"});
+    ink.dispatch(
+        Deliver{request, {{G, 2, Recognised{ResultId{"n"}, {{EditId{"p"}, {{ProposalId{"p"}, {A}, {}, {}}}}}, {}}}}});
+    ink.dispatch(Apply{EditId{"p"}, ProposalId{"p"}});
+}
+
+void applies() {
+    InkStore ink;
+    accept(ink);
+    Jobs jobs;
+    jobs.lost = 1;
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return jobs.applied.size() == 1; }), "an accepted edit is sent, also after a restart");
+    draw(ink, id<StrokeId>("d"), G);
+    check(editIs<Applying>(ink) && convertible(ink.state()) == std::set<GroupId>{H},
+          "after a lost reply the edit's ink waits, even when it changed");
+    check(waitUntil([&] { return ink.state().edits.empty(); }), "the application is sent again");
+    check(jobs.core.requests.size() == 2 && jobs.core.requests[0].path == "/v1/conversions/applications/p"
+              && jobs.core.requests[1].path == jobs.core.requests[0].path && jobs.applied.size() == 1,
+          "both sends name the one proposal");
+    check(!ink.state().strokes.count(A) && ink.state().strokes.count(B)
+              && convertible(ink.state()) == std::set<GroupId>{G, H},
+          "the receipt removes the written ink and frees the rest");
+}
+
+void refusedApplication() {
+    InkStore ink;
+    accept(ink);
+    Jobs jobs;
+    jobs.core.answer = [](const CoreRequest &) { return CoreAnswer{404, R"({"message":"Not found"})"}; };
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return editIs<Outdated>(ink); }) && ink.state().strokes.size() == 3,
+          "an edit core cannot apply is outdated and keeps its ink");
+    idle(1300);
+    check(jobs.core.requests.size() == 1, "it is not sent again");
+}
+
 void waitsOffline() {
     InkStore ink;
     drawBoth(ink);
@@ -201,6 +325,11 @@ int main(int argc, char **argv) {
     resumes();
     stops();
     waitsOffline();
+    delivers();
+    changedInFlight();
+    loses();
+    applies();
+    refusedApplication();
     if (failures == 0) std::puts("PASS: conversion outbox");
     return failures;
 }
