@@ -88,9 +88,9 @@ toolkit/ink/tests/reducer_test.cpp misc-use-anonymous-namespace sentAB
 toolkit/interaction/StrokeSurface.cpp misc-use-anonymous-namespace clockNs
 toolkit/interaction/tests/canvas_test.cpp misc-use-internal-linkage TestSurface
 toolkit/interaction/tests/canvas_test.cpp readability-function-size main
-toolkit/interaction/tests/display_test.cpp misc-use-internal-linkage TestControl
-toolkit/interaction/tests/display_test.cpp readability-function-cognitive-complexity main
-toolkit/interaction/tests/display_test.cpp readability-function-size main
+toolkit/display/tests/display_test.cpp misc-use-internal-linkage TestControl
+toolkit/display/tests/display_test.cpp readability-function-cognitive-complexity main
+toolkit/display/tests/display_test.cpp readability-function-size main
 toolkit/interaction/tests/navigation_test.cpp misc-use-internal-linkage TestWindow
 toolkit/interaction/tests/rotation_test.cpp misc-use-anonymous-namespace toWindow
 toolkit/interaction/tests/rotation_test.cpp readability-function-size main
