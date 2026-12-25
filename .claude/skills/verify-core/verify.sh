@@ -86,7 +86,7 @@ cmd_launch() {
   basename "$vault" > "$run/vault"
   echo "$vault" > "$run/root"
   keychain
-  PORT="$p" VAULT_ROOT="$vault" IDENTITY_DIR="$run/instance/identity" CONVERSION_WRITE_ROOT="$run/instance/applied" \
+  PORT="$p" VAULT_ROOT="$vault" IDENTITY_DIR="$run/instance/identity" \
     nohup "$BIN" > "$run/instance/server.log" 2>&1 &
   echo $! > "$run/pid"
   for _ in $(seq 1 60); do

@@ -36,7 +36,6 @@ QString toName(Stale::Reason reason) {
     switch (reason) {
     case Stale::Reason::TextDeleted: return "textDeleted";
     case Stale::Reason::TextRewritten: return "textRewritten";
-    case Stale::Reason::SourceReplaced: return "sourceReplaced";
     }
     Q_UNREACHABLE_RETURN(QString());
 }
@@ -50,7 +49,83 @@ QString toName(Accepts accepts) {
     Q_UNREACHABLE_RETURN(QString());
 }
 
+QString toName(Outdated::Reason reason) {
+    switch (reason) {
+    case Outdated::Reason::Spent: return "spent";
+    case Outdated::Reason::Stale: return "stale";
+    case Outdated::Reason::Conflict: return "conflict";
+    case Outdated::Reason::Dismissed: return "dismissed";
+    case Outdated::Reason::Superseded: return "superseded";
+    }
+    Q_UNREACHABLE_RETURN(QString());
+}
+
+// A phase or edit state as QML sees it.
+struct Describe {
+    QVariantMap operator()(const Drafting &drafting) const {
+        if (!drafting.refusal) return {{"phase", "drafting"}};
+        const QVariantMap refusal{{"status", drafting.refusal->status}, {"message", drafting.refusal->message}};
+        return {{"phase", "drafting"}, {"refusal", refusal}};
+    }
+    QVariantMap operator()(const Queued &) const { return {{"phase", "queued"}}; }
+    QVariantMap operator()(const Delivered &) const { return {{"phase", "delivered"}}; }
+    QVariantMap operator()(const Unresolved &) const { return {{"phase", "unresolved"}}; }
+    QVariantMap operator()(const Rejected &rejected) const {
+        return {{"phase", "rejected"}, {"reason", rejected.reason}};
+    }
+    QVariantMap operator()(const Stale &stale) const { return {{"phase", "stale"}, {"reason", toName(stale.reason)}}; }
+    QVariantMap operator()(const LocalOnly &) const { return {{"phase", "localOnly"}}; }
+    QVariantMap operator()(const Open &) const { return {{"state", "open"}}; }
+    QVariantMap operator()(const Applying &applying) const {
+        return {{"state", "applying"}, {"proposalId", applying.proposalId.value}};
+    }
+    QVariantMap operator()(const Dismissed &) const { return {{"state", "dismissed"}}; }
+    QVariantMap operator()(const Outdated &outdated) const {
+        return {{"state", "outdated"}, {"reason", toName(outdated.reason)}};
+    }
+};
+
+QVariantMap toMap(const Proposal &proposal) {
+    QStringList strokeIds;
+    for (const StrokeId &id : proposal.strokeIds)
+        strokeIds << id.uuid.toString(QUuid::WithoutBraces);
+    return {{"id", proposal.id.value},
+            {"label", proposal.label},
+            {"strokeIds", strokeIds},
+            {"hunks", proposal.hunks.toVariantList()}};
+}
+
 } // namespace
+
+QVariantList InkStore::groups() const {
+    QVariantList groups;
+    for (const auto &[id, change] : m_ink.groups) {
+        QVariantMap group = std::visit(Describe{}, change.phase);
+        group["id"] = id.uuid.toString(QUuid::WithoutBraces);
+        group["revision"] = change.revision;
+        group["retryable"] = retryable(m_ink, change);
+        groups << group;
+    }
+    return groups;
+}
+
+QVariantList InkStore::edits() const {
+    QVariantList edits;
+    for (const auto &[id, edit] : m_ink.edits) {
+        QVariantList contributors, proposals;
+        for (const Member &member : edit.contributors)
+            contributors << QVariantMap{{"id", member.groupId.uuid.toString(QUuid::WithoutBraces)},
+                                        {"revision", member.revision}};
+        for (const Proposal &proposal : edit.proposals)
+            proposals << toMap(proposal);
+        QVariantMap described = std::visit(Describe{}, edit.state);
+        described["id"] = id.value;
+        described["contributors"] = contributors;
+        described["proposals"] = proposals;
+        edits << described;
+    }
+    return edits;
+}
 
 QVariantList InkStore::strokes() const {
     QVariantList strokes;
@@ -65,7 +140,7 @@ QVariantList InkStore::strokes() const {
             if (stroke.anchors[i]) anchors[qsizetype(i)] = toJson(*stroke.anchors[i]);
         if (!stroke.anchors.empty()) capture["anchors"] = anchors;
         const Phase &phase = m_ink.groups.at(stroke.groupId).phase;
-        capture["accepts"] = toName(accepts(phase));
+        capture["accepts"] = toName(accepts(m_ink, stroke.groupId));
         if (const auto *stale = std::get_if<Stale>(&phase)) capture["stale"] = toName(stale->reason);
         strokes << capture.toVariantMap();
     }
@@ -107,8 +182,32 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
 }
 
 void InkStore::dispatch(const InkAction &action) {
-    InkState next = reduce(m_ink, action);
-    if (next == m_ink) return;
-    m_ink = std::move(next);
+    if (m_save) settle(reduce(m_unsaved.value_or(m_ink), action));
+}
+
+void InkStore::resave() {
+    if (m_unsaved) settle(*m_unsaved);
+}
+
+void InkStore::settle(InkState next) {
+    const bool changes = !(next == m_ink);
+    if (changes && !m_save(m_ink, next)) {
+        m_unsaved = std::move(next);
+        emit saveSettled();
+        return;
+    }
+    const bool recovered = m_unsaved.has_value();
+    m_unsaved.reset();
+    if (changes) {
+        m_ink = std::move(next);
+        emit changed();
+    }
+    if (recovered) emit saveSettled();
+}
+
+void InkStore::clear() {
+    m_unsaved.reset();
+    m_ink = {};
     emit changed();
+    emit saveSettled();
 }

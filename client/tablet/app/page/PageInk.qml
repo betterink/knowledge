@@ -91,7 +91,7 @@ Item {
     PageStrokeSurface {
         id: input
         anchors.fill: parent
-        enabled: ink.tool !== WorkareaState.Tool.Pointer && !ink.view.moving
+        enabled: ink.tool !== WorkareaState.Tool.Pointer && !ink.view.moving && ink.inkStore.writable
         captureOnly: true
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
