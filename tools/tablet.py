@@ -42,7 +42,7 @@ def check_docker():
     return executable
 
 
-def build_tablet(url=None):
+def build_tablet(url=None, theatre=None):
     executable = check_docker()
     architecture = 'aarch64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
     if not url:
@@ -53,7 +53,8 @@ def build_tablet(url=None):
     target = 'linux/arm64' if architecture == 'aarch64' else 'linux/amd64'
     run(executable, 'build', '--progress=plain', '--platform', target, '--build-arg', f'SDK_URL={url}',
         '--build-arg', f'SDK_HOST_ARCH={architecture}', '-t', 'knowledge-sdk:local', DEPLOY)
-    run(executable, 'run', '--rm', '--platform', target, '-v', f'{ROOT}:/workspace', 'knowledge-sdk:local')
+    mount = ['-v', f'{theatre.resolve(strict=True)}:/theatre:ro', '-e', 'THEATRE_DIR=/theatre'] if theatre else []
+    run(executable, 'run', '--rm', '--platform', target, '-v', f'{ROOT}:/workspace', *mount, 'knowledge-sdk:local')
 
 
 def package(binary, name):
@@ -117,6 +118,7 @@ def main():
     commands.add_parser('format', help='Format C++ sources with clang-format')
     build = commands.add_parser('build', help='Build for the tablet in the SDK container')
     build.add_argument('--sdk-url', help='Override the recorded SDK candidate')
+    build.add_argument('--theatre', type=Path, help='Theatre checkout, for a build that loads QML from its server')
     package_parser = commands.add_parser('package', help='Package an SDK-built AArch64 executable')
     package_parser.add_argument('--binary', required=True)
     for command in (preview, package_parser):
@@ -145,7 +147,7 @@ def main():
     elif args.command == 'format':
         run('cmake', '-DMODE=fix', '-P', TABLET / 'cmake/ClangFormat.cmake')
     elif args.command == 'build':
-        build_tablet(args.sdk_url)
+        build_tablet(args.sdk_url, args.theatre)
     elif args.command == 'package':
         package(args.binary, args.app)
     else:

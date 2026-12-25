@@ -24,6 +24,9 @@
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
+#ifdef KNOWLEDGE_THEATRE
+#include "Session.h"
+#endif
 #include <memory>
 #include <optional>
 
@@ -152,11 +155,21 @@ int main(int argc, char **argv) {
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &app, [&](QObject *root) {
         if (auto *window = qobject_cast<QQuickWindow *>(root)) prepareWindow(*window, displayControl, fullscreen);
     });
-    QObject::connect(
-        &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
-        Qt::QueuedConnection);
-    engine.loadFromModule("KnowledgeApp", "Main");
-    if (engine.rootObjects().isEmpty()) return 1;
+#ifdef KNOWLEDGE_THEATRE
+    std::optional<theatre::Session> session;
+    if (const QUrl theatreServer(qEnvironmentVariable("THEATRE_SERVER")); !theatreServer.isEmpty()) {
+        app.setQuitOnLastWindowClosed(false);
+        session.emplace(engine, theatreServer, QStringList{"KnowledgeApp", "Ink.Design", "Ink.Markdown"});
+        session->load("KnowledgeApp", "Main");
+    } else
+#endif
+    {
+        QObject::connect(
+            &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
+            Qt::QueuedConnection);
+        engine.loadFromModule("KnowledgeApp", "Main");
+        if (engine.rootObjects().isEmpty()) return 1;
+    }
     if (smokeTest) QTimer::singleShot(500, &app, &QCoreApplication::quit);
     const int result = app.exec();
     displayControl.shutdown();
