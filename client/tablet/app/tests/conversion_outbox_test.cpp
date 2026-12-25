@@ -2,7 +2,10 @@
 #include "ConversionFixtures.h"
 #include "ConversionRequest.h"
 #include "FakeCore.h"
+#include "FileInkStates.h"
+#include "InkDatabase.h"
 #include "TestSupport.h"
+#include "VaultEvents.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -185,6 +188,22 @@ void stops() {
     QObject::disconnect(withdrawn);
 }
 
+void forgetsRemovedFiles() {
+    InkStore ink;
+    drawBoth(ink);
+    Jobs jobs;
+    // The file leaves the vault while core has the request.
+    jobs.core.answer = [&](const CoreRequest &request) {
+        ink.clear();
+        return jobs.answer(request);
+    };
+    convert(ink, {evidence(G, {A, B})});
+    new ConversionOutbox(jobs.http, ink);
+    idle(1500);
+    check(jobs.core.requests.size() == 1 && ink.state().outbox.empty() && ink.state().groups.empty(),
+          "a removed file's answer is dropped and its job is not polled");
+}
+
 // Core's result of one edit, p, over these strokes.
 QJsonObject edit(const std::vector<StrokeId> &strokes) {
     QJsonArray ids;
@@ -310,9 +329,74 @@ void waitsOffline() {
         draw(ink, StrokeId{QUuid::createUuid()}, H);
     }
     check(jobs.core.requests.size() == 3, "each failed try doubles the wait");
+    // Core returns just too late for the try it then drops.
+    jobs.core.answer = [&](const CoreRequest &) {
+        outbox->hurry();
+        return CoreAnswer{};
+    };
+    outbox->hurry();
+    check(waitUntil([&] { return jobs.core.requests.size() == 5; }, 2000),
+          "a try that fails as core returns is soon repeated");
+    idle(100);
     jobs.core.answer = [&](const CoreRequest &request) { return jobs.answer(request); };
     outbox->hurry();
     check(waitUntil([&] { return dispatched<Accepted>(ink); }, 500), "a reachable core gets the submission at once");
+}
+
+void waitsForSaves() {
+    InkStore drawn;
+    drawBoth(drawn);
+    convert(drawn, {evidence(G, {A, B})});
+    bool full = true;
+    InkStore ink(drawn.state(), [&full](const InkState &, const InkState &) { return !full; });
+    Jobs jobs;
+    auto *outbox = new ConversionOutbox(jobs.http, ink);
+    idle(300);
+    check(jobs.core.requests.isEmpty() && dispatched<Pending>(ink), "an attempt that is not saved is not sent");
+    full = false;
+    outbox->hurry();
+    check(waitUntil([&] { return jobs.count("POST") == 1; }), "it is sent once it can be saved");
+    waitUntil([&] { return dispatched<Accepted>(ink); });
+
+    InkStore accepted(drawn.state(), [&full](const InkState &, const InkState &) { return !full; });
+    accepted.dispatch(Attempt{drawn.state().outbox.front().requestId});
+    full = true;
+    Jobs others;
+    new ConversionOutbox(others.http, accepted);
+    idle(3700);
+    check(others.count("POST") == 3 && others.bodies.size() == 1 && dispatched<Attempted>(accepted),
+          "a job that is not saved is asked for again, ever less often");
+    accepted.resave();
+    check(dispatched<Attempted>(accepted), "a save that fails again changes nothing");
+    full = false;
+    accepted.resave();
+    check(dispatched<Accepted>(accepted), "the answer is kept once saving works");
+}
+
+void servesFiles() {
+    QString error;
+    const auto db = openInkDatabase({}, {}, &error);
+    if (!db) qFatal("%s", qPrintable(error));
+    {
+        FileInkStates before(*db);
+        drawBoth(*before.forFile("sent"));
+        drawBoth(*before.forFile("drawn"));
+        convert(*before.forFile("sent"), {evidence(G, {A, B})});
+    }
+    Jobs jobs;
+    jobs.core.answer = [](const CoreRequest &) { return CoreAnswer{}; };
+    VaultEvents events(nullptr);
+    FileInkStates files(*db);
+    ConversionOutbox::serve(files, jobs.http, events);
+    check(waitUntil([&] { return jobs.core.requests.size() == 2; }),
+          "a restart sends what an earlier run left, before its note is opened");
+    idle(100);
+    jobs.core.answer = [&](const CoreRequest &request) { return jobs.answer(request); };
+    emit events.ready(0);
+    check(waitUntil([&] { return dispatched<Accepted>(*files.forFile("sent")); }, 500), "core's return ends the wait");
+    convert(*files.forFile("drawn"), {evidence(H, {C})});
+    check(waitUntil([&] { return dispatched<Accepted>(*files.forFile("drawn")); }),
+          "a file opened later is served too");
 }
 
 } // namespace
@@ -324,12 +408,15 @@ int main(int argc, char **argv) {
     refusals();
     resumes();
     stops();
+    forgetsRemovedFiles();
     waitsOffline();
     delivers();
     changedInFlight();
     loses();
     applies();
     refusedApplication();
+    waitsForSaves();
+    servesFiles();
     if (failures == 0) std::puts("PASS: conversion outbox");
     return failures;
 }

@@ -1,5 +1,7 @@
 #include "ConversionOutbox.h"
 #include "ConversionResults.h"
+#include "FileInkStates.h"
+#include "VaultEvents.h"
 #include <QtCore/QDebug>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -45,9 +47,17 @@ ConversionOutbox::ConversionOutbox(HttpClient &http, InkStore &ink) : QObject(&i
     wake();
 }
 
+void ConversionOutbox::serve(FileInkStates &files, HttpClient &http, const VaultEvents &events) {
+    connect(&files, &FileInkStates::opened, &files, [&http, &events](const QString &, InkStore *ink) {
+        connect(&events, &VaultEvents::ready, new ConversionOutbox(http, *ink), &ConversionOutbox::hurry);
+    });
+    for (const QString &fileId : files.unsettled())
+        files.forFile(fileId);
+}
+
 void ConversionOutbox::hurry() {
     for (auto &entry : m_turns)
-        entry.second.next = {};
+        entry.second = {entry.second.inFlight};
     wake();
 }
 
@@ -116,7 +126,8 @@ void ConversionOutbox::receive(const SubmissionId &request, const HttpResponse &
         m_ink.dispatch(Refuse{request, {response.status, message(response)}});
         m_ink.dispatch(lost(m_ink.state(), request));
     }
-    wait(request, job.has_value());
+    // An answer that could not be saved is asked for again.
+    wait(request, job && !m_ink.unsaved());
 }
 
 void ConversionOutbox::receive(const ProposalId &proposal, const HttpResponse &response) {
@@ -128,7 +139,8 @@ void ConversionOutbox::receive(const ProposalId &proposal, const HttpResponse &r
     // Core no longer holds the proposal or its note, so only a new reading helps.
     if (refused(response)) receipt = Receipt{proposal, ProposalState::Stale, {}};
     if (receipt) m_ink.dispatch(*receipt);
-    wait(proposal, receipt.has_value());
+    // Still owed only when no receipt was saved.
+    wait(proposal, false);
 }
 
 void ConversionOutbox::wait(const Owed &owed, bool answered) {
