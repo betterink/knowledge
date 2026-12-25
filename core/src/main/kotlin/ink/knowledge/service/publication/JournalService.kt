@@ -18,6 +18,7 @@ import ink.knowledge.util.conversion.application.alreadyHolds
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.markdown.sourceSplices
+import ink.knowledge.util.hash.sha256
 import java.util.concurrent.ConcurrentHashMap
 
 /** Journals each note exchange and records its outcome once. */
@@ -51,6 +52,15 @@ class JournalService(
         return reconcile(publication)
     }
 
+    /** The note hash the one publication behind [receipts] produced. */
+    fun publishedHash(receipts: List<StoredReceipt>): String? =
+        receipts
+            .mapNotNull { it.publicationId }
+            .distinct()
+            .singleOrNull()
+            ?.let(publications::publication)
+            ?.let { sha256(it.candidate.encodeToByteArray()) }
+
     private fun lock(path: String): Any = noteLocks.computeIfAbsent(path) { Any() }
 
     /** True when the slot proves the exchange happened. */
@@ -60,12 +70,16 @@ class JournalService(
         val conflict = slot?.takeIf { exchanged && it != publication.expected }?.let { publication.displaced(it) }
         publications.transaction {
             publications.finish(publication.publicationId, if (exchanged) PublicationState.PUBLISHED else PublicationState.ABANDONED)
-            if (exchanged) {
-                recordRevisions(publication, slot)
-                publications.recordReceipts(
-                    publication.jobId,
-                    publication.edits.map { StoredReceipt(it, ReceiptState.APPLIED, publication.publicationId) },
-                )
+            val decided = conflicts.resolutionByPublication(publication.publicationId)?.conflictId
+            val receipts = publication.edits.map { StoredReceipt(it, ReceiptState.APPLIED, publication.publicationId, decided) }
+            if (exchanged) recordRevisions(publication, slot)
+            when {
+                !exchanged -> conflicts.discardResolution(publication.publicationId)
+                decided != null -> {
+                    conflicts.close(decided)
+                    publications.settleReceipts(decided, publication.jobId, receipts)
+                }
+                else -> publications.recordReceipts(publication.jobId, receipts)
             }
             conflict?.let(conflicts::open)
         }
@@ -83,7 +97,8 @@ class JournalService(
     }
 
     private fun ownSplices(publication: StoredPublication): List<Splice>? {
-        val target = checkNotNull(conversions.transaction { target(publication.edits.first().proposalId) })
+        val edit = publication.edits.firstOrNull() ?: return sourceSplices(publication.expected, publication.candidate)
+        val target = checkNotNull(conversions.transaction { target(edit.proposalId) })
         val landed = publications.receipts(publication.jobId).filter { it.landed }.map { it.edit }
         val leaves = target.groups.flatMap { it.outcome.leaves }
         return publishedSplices(

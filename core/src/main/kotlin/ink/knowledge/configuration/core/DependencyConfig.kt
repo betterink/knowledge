@@ -13,6 +13,7 @@ import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.ai.AnthropicService
 import ink.knowledge.service.ai.OpenRouterService
 import ink.knowledge.service.ai.SelfHostedService
+import ink.knowledge.service.conflict.ConflictService
 import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
@@ -64,6 +65,7 @@ fun Application.configureDependencies(
         provide(::ConflictRepository)
         provide(::JournalService)
         provide(::ApplicationService)
+        provide(::ConflictService)
         provide(::ConversionService)
         provide(::RecognitionService)
         provide(::WorkspaceService)

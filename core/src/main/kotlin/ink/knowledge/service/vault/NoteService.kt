@@ -2,6 +2,7 @@ package ink.knowledge.service.vault
 
 import ink.knowledge.models.vault.NoteChanges
 import ink.knowledge.models.vault.ServedNote
+import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.NoteSources
 import ink.knowledge.repository.vault.SourceRevisions
@@ -11,6 +12,7 @@ import ink.knowledge.util.vault.decodeNoteOrNull
 class NoteService(
     private val files: FileService,
     private val publications: PublicationRepository,
+    private val conflicts: ConflictRepository,
 ) {
     /** Reads the note at [path] and records the version it returns. */
     fun serve(path: String): ServedNote =
@@ -38,7 +40,7 @@ class NoteService(
                 hash,
                 transformations,
                 unavailableHashes = (origins - hash - transformations.map { it.fromSourceHash }.toSet()).toList(),
-                openConflictIds = emptyList(),
+                openConflictIds = conflicts.openIds(path),
             )
         }
 }

@@ -14,6 +14,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -91,6 +92,16 @@ class PublicationRepository(
                 this[EditReceipts.conflictId] = it.conflictId
             }
         }
+    }
+
+    /** Replaces the receipts [conflictId] held with its outcome. */
+    fun settleReceipts(
+        conflictId: String,
+        jobId: String,
+        receipts: List<StoredReceipt>,
+    ) = transaction {
+        EditReceipts.deleteWhere { EditReceipts.conflictId eq conflictId }
+        recordReceipts(jobId, receipts)
     }
 
     fun receipts(jobId: String): List<StoredReceipt> =
