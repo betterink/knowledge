@@ -99,7 +99,7 @@ A class built per call is a util, not a service. `models/`, `util/` and `enums/`
 
 ## Self-hosting
 
-The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only.
+The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only by default.
 
 1. `cp .env.example .env`
 2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_MULTIMODAL_MODEL`, and optionally `AI_MULTIMODAL_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses. The backend starts without them, logs which are missing, and AI calls for an unconfigured role fail with 503.
@@ -118,5 +118,20 @@ Check `docker compose logs discovery` and run `avahi-browse -r _knowledge._tcp` 
 Compose keeps the TLS key, certificate and SQLite database in the `backend-identity` volume, which survives `docker compose down`. Keep the same Compose project name across redeployments. Use a separate project name for each deployment on a shared Docker host. The `CONTAINER_USER` must stay consistent so it can read the private keystore.
 
 The tablet accepts only the certificate of the instance it is paired with. `just demo` hands the preview a ready-made connection to its own backend.
+
+### Writing to the vault
+
+By default, applied conversions stay pending and the vault is never changed. To let them edit notes:
+
+1. Back up the vault and try a copy of it first. Publication needs a filesystem that can atomically exchange two files. Notes stay pending where it cannot.
+2. Set `CONTAINER_USER` to the vault owner's `UID:GID`, `VAULT_READ_ONLY=false` and `CONVERSION_PUBLICATION_HELPER=/usr/local/bin/vault-exchange` in `.env`.
+3. Run `docker compose up -d --build --wait`.
+
+The backend keeps each replaced version in `.write-recovery` inside the vault and writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
+
+To return to read-only:
+
+1. Run `docker compose restart backend` and check `docker compose logs backend` for `Publication stays unsettled`. The restart settles interrupted edits, which needs a writable vault.
+2. Remove both settings from `.env` and run `docker compose up -d --wait`. Receipts and open conflicts are kept.
 
 The index updates on file events and on a full rescan every `VAULT_RESCAN_SECONDS` (default 60). `GET /v1/events` streams each change as a server-sent event with consecutive revisions. A client that sees a revision gap has missed changes and reloads `/v1/manifest` or `/v1/workspace`.
