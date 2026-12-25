@@ -74,6 +74,7 @@ Window {
             conflictStore: window.conflictStore
             path: window.page?.path ?? ""
             blocks: window.page?.blocks ?? []
+            inkStore: window.page?.inkStore ?? null
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)

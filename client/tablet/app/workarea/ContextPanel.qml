@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 import Ink.Design
+import Ink.Strokes
 import Ink.Query
 import "../page/blocks.js" as Blocks
 
@@ -14,6 +15,8 @@ Item {
     required property string path
     // The blocks the shown page draws.
     required property var blocks
+    // The shown page's ink; null with no page.
+    required property InkStore inkStore
     enum Tab { Comments, Backlinks, Outgoing, Outline, Changes }
     property int tab: ContextPanel.Tab.Comments
     readonly property real inset: Tokens.dp(20)
@@ -22,7 +25,9 @@ Item {
     // The conflict under review; empty lists them.
     property string reviewing
     readonly property var outgoing: panel.linked(panel.store.name)
-    // Header order; a zero count shows the empty text.
+    // Edits waiting for a decision.
+    readonly property int undecided: panel.inkStore?.edits.filter(edit => edit.state === "open").length ?? 0
+    // Header order; a zero count shows the empty text, except in Changes.
     readonly property var tabs: [
         { tab: ContextPanel.Tab.Comments, name: "Comments", icon: "message-square", count: 0, body: null,
           empty: "No comments on this page." },
@@ -32,8 +37,8 @@ Item {
           body: outgoingBody, empty: "This page links to no other pages." },
         { tab: ContextPanel.Tab.Outline, name: "Outline", icon: "list", count: panel.headings.length,
           body: outlineBody, empty: "This page has no headings." },
-        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare", count: panel.conflicts.length,
-          body: panel.reviewing ? reviewBody : changesBody, empty: "No changes on this page." }
+        { tab: ContextPanel.Tab.Changes, name: "Changes", icon: "git-compare",
+          count: panel.conflicts.length + panel.undecided, body: panel.reviewing ? reviewBody : changesBody, empty: "" }
     ]
     readonly property var current: panel.tabs.find(item => item.tab === panel.tab)
     signal closeRequested()
@@ -134,16 +139,17 @@ Item {
         x: panel.inset
         y: Tokens.headerHeight + Tokens.space16
         width: panel.width - 2 * panel.inset
-        visible: panel.current.count === 0
+        visible: !body.active
         color: Tokens.ink3
         wrapMode: Text.Wrap
         text: panel.current.empty
     }
     Loader {
+        id: body
         y: Tokens.headerHeight + Tokens.hairline
         width: panel.width
         height: panel.height - y
-        active: panel.current.count > 0
+        active: panel.current.count > 0 || panel.current.tab === ContextPanel.Tab.Changes
         sourceComponent: panel.current.body
     }
     Component {
@@ -164,21 +170,13 @@ Item {
     }
     Component {
         id: changesBody
-        Entries {
-            id: conflicts
-            model: panel.conflicts
-            delegate: Entry {
-                id: change
-                required property string modelData
-                width: conflicts.width
-                text: conflict.data?.proposed.trim().split("\n")[0] || "Conflicting edit"
-                onClicked: panel.reviewing = change.modelData
-                Query {
-                    id: conflict
-                    client: panel.client
-                    key: ["conflict", change.modelData]
-                }
-            }
+        ChangesList {
+            inkStore: panel.inkStore
+            undecided: panel.undecided
+            client: panel.client
+            conflicts: panel.conflicts
+            inset: panel.inset
+            onConflictChosen: id => panel.reviewing = id
         }
     }
     Component {

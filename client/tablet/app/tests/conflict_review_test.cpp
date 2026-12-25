@@ -2,6 +2,7 @@
 #include "InstanceCache.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "InkStore.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultQueries.h"
@@ -19,6 +20,7 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <algorithm>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
@@ -108,9 +110,16 @@ struct Panel {
     bool shows(const QString &text) const {
         return waitUntil([&] { return showing(text) != nullptr; });
     }
+    // Whether a list that just moved still ignores taps.
+    bool settling() const {
+        const auto items = descendants(item);
+        return std::any_of(items.begin(), items.end(), [](const QQuickItem *each) {
+            return each->inherits("QQuickMouseArea") && each->isVisible() && each->property("enabled").toBool();
+        });
+    }
     // Taps visible text after a frame lays it out.
     bool press(const QString &text) {
-        if (!shows(text) || window.grabWindow().isNull()) return false;
+        if (!shows(text) || !waitUntil([&] { return !settling(); }) || window.grabWindow().isNull()) return false;
         QQuickItem *target = showing(text);
         const QPointF at = target->mapToScene(QPointF(target->width() / 2, target->height() / 2));
         QMouseEvent down(QEvent::MouseButtonPress, at, at, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
@@ -198,7 +207,8 @@ int main(int argc, char **argv) {
                                                {"client", QVariant::fromValue(&queries)},
                                                {"conflictStore", QVariant::fromValue(&conflicts)},
                                                {"path", "a.md"},
-                                               {"blocks", QVariantList()}}));
+                                               {"blocks", QVariantList()},
+                                               {"inkStore", QVariant::fromValue<InkStore *>(nullptr)}}));
     if (!item) qFatal() << component.errors();
     {
         Panel panel(server, qobject_cast<QQuickItem *>(item.get()));
