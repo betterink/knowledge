@@ -18,7 +18,7 @@ import kotlin.test.assertFalse
 
 class JournalServiceTest {
     private val note = VaultFactory.create().resolve("Tasks.md").also { Files.writeString(it, "desktop\n") }
-    private val vault = VaultFactory.properties(note.parent).let { it.copy(excluded = it.excluded + ".write-recovery") }
+    private val vault = VaultFactory.properties(note.parent)
     private val files = FileService(vault)
     private val database = openDatabase(Files.createTempDirectory("journal"))
     private val conversions = ConversionRepository(database)
