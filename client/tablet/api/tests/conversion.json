@@ -18,7 +18,8 @@
           "bounds": [
             { "x": 10.0, "y": 5.0, "width": 1.0, "height": 1.0 }
           ],
-          "frontmatterTarget": null
+          "frontmatterTarget": null,
+          "blockKind": "PARAGRAPH"
         }
       ],
       "strokes": [
@@ -60,7 +61,8 @@
             "notePath": "Notes/Pet.md",
             "baseSourceHash": "f142ab9d5efd2bb615727e55e06b3baa16c804bcccd093c4281d15fc8f69ecaf",
             "propertyKey": "species"
-          }
+          },
+          "blockKind": null
         }
       ],
       "command": {
@@ -83,7 +85,8 @@
           "bounds": [
             { "x": 10.0, "y": 5.0, "width": 1.0, "height": 1.0 }
           ],
-          "frontmatterTarget": null
+          "frontmatterTarget": null,
+          "blockKind": "PARAGRAPH"
         },
         {
           "id": "g",
@@ -95,7 +98,8 @@
           "bounds": [
             { "x": 10.0, "y": 5.0, "width": 1.0, "height": 1.0 }
           ],
-          "frontmatterTarget": null
+          "frontmatterTarget": null,
+          "blockKind": "PARAGRAPH"
         }
       ],
       "command": {
@@ -119,7 +123,8 @@
           "bounds": [
             { "x": 10.0, "y": 5.0, "width": 1.0, "height": 1.0 }
           ],
-          "frontmatterTarget": null
+          "frontmatterTarget": null,
+          "blockKind": "TASK"
         }
       ],
       "command": {

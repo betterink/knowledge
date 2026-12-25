@@ -31,6 +31,10 @@ void VaultEvents::listen() {
                                              .arg(change->views.size())
                                              .arg(change->removedViews.size());
                 emit changed(change);
+            } else if (event.type == "source") {
+                const QString path = QString::fromUtf8(event.data);
+                qInfo().noquote() << "Vault source changed:" << path;
+                emit sourceChanged(path);
             }
         },
         [this](const QString &error) {

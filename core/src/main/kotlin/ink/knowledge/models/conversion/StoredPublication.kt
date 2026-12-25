@@ -1,6 +1,5 @@
 package ink.knowledge.models.conversion
 
-import ink.knowledge.enums.conversion.ConflictState
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.enums.conversion.ReceiptState
 
@@ -32,22 +31,6 @@ data class StoredReceipt(
         require((state == ReceiptState.APPLIED) == (publicationId != null))
         require(state != ReceiptState.CONFLICT || conflictId != null)
     }
+
+    val landed get() = state == ReceiptState.APPLIED || state == ReceiptState.SATISFIED
 }
-
-/** A reviewer's decision, and the attempt that writes it. */
-data class StoredResolution(
-    val conflictId: String,
-    val resolution: ConflictResolution,
-    val publicationId: String? = null,
-)
-
-/** Whole versions of a note whose edits need a decision. */
-data class StoredConflict(
-    val conflictId: String,
-    val jobId: String,
-    val notePath: String,
-    val base: String,
-    val proposed: String,
-    val observed: String,
-    val state: ConflictState = ConflictState.OPEN,
-)

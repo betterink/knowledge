@@ -1,20 +1,19 @@
-package ink.knowledge.repository.conversion
+package ink.knowledge.repository.publication
 
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.enums.conversion.ReceiptState
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.SelectedEdit
-import ink.knowledge.models.conversion.StoredConflict
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredReceipt
+import ink.knowledge.repository.conversion.ConversionRepository
 import org.flywaydb.core.Flyway
 import java.nio.file.Files
 import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 
 class PublicationRepositoryTest {
     private val directory = Files.createTempDirectory("publications")
@@ -58,15 +57,6 @@ class PublicationRepositoryTest {
     }
 
     @Test
-    fun aRetriedConflictKeepsItsFirstVersions() {
-        val conflict = StoredConflict("conflict", "job", "Tasks.md", "base", "mine", "theirs")
-        journal { openConflict(conflict) }
-        journal { openConflict(conflict.copy(observed = "later")) }
-        assertEquals(conflict, journal { conflict("conflict") })
-        assertNull(journal { conflict("missing") })
-    }
-
-    @Test
     fun upgradingKeepsCopiesOutOfVerifiedReceipts() {
         val legacy = Files.createTempDirectory("legacy")
         val url = "jdbc:sqlite:${legacy.resolve("knowledge.db")}"
@@ -82,8 +72,8 @@ class PublicationRepositoryTest {
                 it.execute("INSERT INTO applications VALUES ('edit', 'old', 'ship', 'applied')")
             }
         }
-        val upgraded = ConversionRepository(openDatabase(legacy))
-        assertEquals(emptyList(), upgraded.transaction { receipts("old") + preparedPublications() })
+        val upgraded = PublicationRepository(openDatabase(legacy))
+        assertEquals(emptyList(), upgraded.receipts("old") + upgraded.preparedPublications())
         DriverManager.getConnection(url).use { connection ->
             connection.createStatement().use {
                 val row = it.executeQuery("SELECT edit_id, proposal_id, state FROM applications")
@@ -93,8 +83,10 @@ class PublicationRepositoryTest {
     }
 
     init {
-        journal { insert("job", ConversionRequest("request", "Tasks.md", "base", emptyList()), emptyList(), "before") }
+        ConversionRepository(openDatabase(directory)).transaction {
+            insert("job", ConversionRequest("request", "Tasks.md", "base", emptyList()), emptyList(), "before")
+        }
     }
 
-    private fun <T> journal(block: ConversionRepository.Tx.() -> T): T = ConversionRepository(openDatabase(directory)).transaction(block)
+    private fun <T> journal(block: PublicationRepository.() -> T): T = PublicationRepository(openDatabase(directory)).block()
 }
