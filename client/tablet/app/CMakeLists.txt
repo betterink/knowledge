@@ -15,11 +15,11 @@ qt_add_qml_module(knowledge-app
         workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workspace/stores/ConflictStore.cpp workspace/stores/ConflictStore.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
-        page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h
-        page/InkGeometry.cpp page/InkGeometry.h page/PageInkCanvas.cpp page/PageInkCanvas.h
+        page/PageStrokeSurface.h page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp page/InkGeometry.h
+        page/InkCrops.cpp page/InkCrops.h page/PageInkCanvas.cpp page/PageInkCanvas.h
         connection/ConnectionStore.cpp connection/ConnectionStore.h storage/AppSchema.cpp storage/AppSchema.h
-        storage/InstanceCache.cpp storage/InstanceCache.h storage/InkDatabase.cpp storage/InkDatabase.h
-        conversion/ConversionRequest.cpp conversion/ConversionRequest.h
+        storage/InstanceCache.cpp storage/InstanceCache.h page/FileInkStates.cpp
+        storage/InkDatabase.cpp storage/InkDatabase.h conversion/ConversionRequest.cpp conversion/ConversionRequest.h
         conversion/ConversionOutbox.cpp conversion/ConversionOutbox.h
         conversion/ConversionResults.cpp conversion/ConversionResults.h
     QML_FILES

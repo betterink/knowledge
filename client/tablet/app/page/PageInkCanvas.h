@@ -1,5 +1,5 @@
 #pragma once
-#include "ApiModels.h"
+#include "InkCrops.h"
 #include "InkGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
@@ -49,6 +49,8 @@ public:
     Q_INVOKABLE QString groupFor(const QString &accepts) const;
     // Source a group's ink touches now; none for local-only ink.
     std::vector<api::TargetCandidate> candidates(const QString &groupId) const;
+    // A group's ink and candidates now; none unless all its ink is laid out.
+    std::optional<DrawnGroup> drawn(const QString &groupId) const;
     Q_INVOKABLE QStringList candidateIds(const QString &groupId) const;
     // Whether a sample lies on a block of kind.
     Q_INVOKABLE bool touches(const QString &kind) const;
@@ -81,7 +83,6 @@ private:
     QList<PageStroke> m_strokes;
     QPointer<QQuickItem> m_content;
     QList<geometry::Sample> m_samples;
-    QList<qreal> m_elapsed;
     // Placed paths of the strokes, then of the samples.
     QList<QList<geometry::InkPoint>> m_paths, m_samplePaths;
     QVariantList m_selection;

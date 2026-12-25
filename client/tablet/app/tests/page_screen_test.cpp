@@ -26,6 +26,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtGui/QPolygonF>
 #include <QtGui/QTabletEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -40,6 +41,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <vector>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -581,11 +583,112 @@ bool aligned(const QJsonArray &drawn, const QJsonArray &asked) {
                       });
 }
 
-// Draws a corpus case; returns what its best answer misses.
+// The page view without ink, as it draws now.
+PageImage pageImage(QQuickItem *view) {
+    const auto frame = view->grabToImage();
+    if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return {};
+    const QImage image = frame->image();
+    return {image,
+            {view->property("contentX").toReal(), view->property("contentY").toReal()},
+            image.width() / view->width(),
+            view->property("atYBeginning").toBool(),
+            view->property("atYEnd").toBool()};
+}
+
+QImage decoded(const api::PngImage &crop) {
+    return QImage::fromData(QByteArray::fromBase64(crop.pngBase64.toLatin1()), "PNG")
+        .convertToFormat(QImage::Format_RGB32);
+}
+
+bool same(const std::vector<api::Stroke> &strokes, const std::vector<api::Stroke> &drawn) {
+    const auto sampled = [](const api::PenSample &a, const api::PenSample &b) {
+        return std::abs(a.x - b.x) < 1e-6 && std::abs(a.y - b.y) < 1e-6 && a.elapsedMs == b.elapsedMs
+               && std::abs(a.pressure - b.pressure) < 1e-6;
+    };
+    return std::equal(
+        strokes.begin(), strokes.end(), drawn.begin(), drawn.end(), [&](const api::Stroke &a, const api::Stroke &b) {
+            return a.id == b.id
+                   && std::equal(a.samples.begin(), a.samples.end(), b.samples.begin(), b.samples.end(), sampled);
+        });
+}
+
+// Where the group's strokes run on its crops, in pixels.
+QList<QPolygonF> onCrop(const api::InkGroup &group) {
+    const api::CaptureFrame &frame = group.capture;
+    QList<QPolygonF> paths;
+    for (const api::Stroke &stroke : group.strokes) {
+        QPolygonF path;
+        for (const api::PenSample &sample : stroke.samples)
+            path << QPointF(sample.x - frame.region.x, sample.y - frame.region.y) * frame.pixelsPerUnit;
+        paths << path;
+    }
+    return paths;
+}
+
+// Whether crop has ink on every sample and none away from the strokes.
+bool showsOnly(const QImage &crop, const api::InkGroup &group) {
+    QImage expected(crop.size(), QImage::Format_RGB32);
+    expected.fill(Qt::white);
+    QPainter painter(&expected);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(Qt::black, 9 * group.capture.pixelsPerUnit, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    for (const QPolygonF &path : onCrop(group)) {
+        painter.drawPolyline(path);
+        painter.drawPoint(path.first());
+        for (const QPointF &at : path) {
+            const QPoint pixel(qFloor(at.x()), qFloor(at.y()));
+            if (!crop.valid(pixel) || qGray(crop.pixel(pixel)) > 192) return false;
+        }
+    }
+    painter.end();
+    for (int y = 0; y < crop.height(); ++y)
+        for (int x = 0; x < crop.width(); ++x)
+            if (qGray(crop.pixel(x, y)) < 255 && qGray(expected.pixel(x, y)) == 255) return false;
+    return true;
+}
+
+bool hasContrast(const QImage &image) {
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 1; x < image.width(); ++x)
+            if (std::abs(qGray(image.pixel(x, y)) - qGray(image.pixel(x - 1, y))) > 64) return true;
+    return false;
+}
+
+// What core would misread in a group drawn as strokes on the bare page.
+QStringList faults(const api::InkGroup &group, const std::vector<api::Stroke> &drawn, const PageImage &bare) {
+    const api::CaptureFrame &frame = group.capture;
+    const auto pixels = [&](const api::ContentRect &rect, QPointF origin) {
+        return QRectF((rect.x - origin.x()) * frame.pixelsPerUnit, (rect.y - origin.y()) * frame.pixelsPerUnit,
+                      rect.width * frame.pixelsPerUnit, rect.height * frame.pixelsPerUnit)
+            .toRect();
+    };
+    const QImage ink = decoded(frame.inkCrop), page = decoded(frame.pageCrop);
+    const QPointF origin(frame.region.x, frame.region.y);
+    QStringList faults;
+    if (!same(group.strokes, drawn)) faults << "strokes differ from the pen input";
+    if (ink.isNull() || ink.size() != page.size() || ink.size() != pixels(frame.region, origin).size())
+        faults << "crops differ in size from the region";
+    if (!showsOnly(ink, group)) faults << "the ink crop is not the group's strokes";
+    QImage under(page.size(), QImage::Format_RGB32);
+    under.fill(Qt::white);
+    QImage view = bare.image;
+    view.setDevicePixelRatio(1);
+    QPainter(&under).drawImage(-pixels(frame.region, bare.offset).topLeft(), view);
+    if (page != under) faults << "the page crop is not the page under the ink";
+    for (const api::TargetCandidate &candidate : group.candidates)
+        if (candidate.kind == api::TargetKind::WORD
+            && !hasContrast(page.copy(pixels(candidate.bounds.front(), origin))))
+            faults << "no text at " + candidate.id;
+    return faults;
+}
+
+// Draws a corpus case; returns what its groups and best answer miss.
 QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     const QDir dir(QDir(CORPUS).filePath(name));
     QHash<QString, QString> ids, groups;
+    const PageImage bare = pageImage(markdownView(screen));
+    std::map<QString, std::vector<api::Stroke>> drawn;
     const QJsonArray actions = QJsonDocument::fromJson(readInput(dir, "request.json"))["actions"].toArray();
     for (const QJsonValue &action : actions) {
         const QJsonArray candidates = action["candidates"].toArray();
@@ -595,11 +698,25 @@ QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name
                 QString("%1:%2:%3").arg(each["kind"].toString()).arg(each["start"].toInt()).arg(each["end"].toInt());
         for (const QJsonValue &stroke : action["strokes"].toArray()) {
             QJsonArray points;
-            for (const QJsonValue &sample : stroke["samples"].toArray())
+            api::Stroke input;
+            for (const QJsonValue &sample : stroke["samples"].toArray()) {
                 points.append(QJsonArray{sample["x"], sample["y"], sample["elapsedMs"], sample["pressure"]});
-            const QString id = drawStroke(window, ink, points);
-            groups[stroke["id"].toString()] = record(ink, id).value("groupId").toString();
+                input.samples.push_back({sample["x"].toDouble() + bare.offset.x(),
+                                         sample["y"].toDouble() + bare.offset.y(), sample["elapsedMs"].toInteger(),
+                                         sample["pressure"].toDouble()});
+            }
+            input.id = drawStroke(window, ink, points);
+            const QString group = record(ink, input.id).value("groupId").toString();
+            groups[stroke["id"].toString()] = group;
+            drawn[group].push_back(input);
         }
+    }
+    const PageImage page = pageImage(markdownView(screen));
+    for (const auto &[group, strokes] : drawn) {
+        const auto placed = ink->findChild<PageInkCanvas *>()->drawn(group);
+        const auto evidence = placed ? inkGroup(*placed, page) : std::nullopt;
+        const QStringList wrong = evidence ? faults(*evidence, strokes, bare) : QStringList{"no evidence"};
+        check(wrong.isEmpty(), name + " " + group + " shows core what was drawn: " + wrong.join(", "));
     }
     QList<QStringList> answers;
     const QJsonDocument expected = QJsonDocument::fromJson(readInput(dir, "expected.json"));

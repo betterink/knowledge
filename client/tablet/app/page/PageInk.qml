@@ -65,6 +65,13 @@ Item {
         }
     }
 
+    // Without its own paper, a grab of the view can be black on black.
+    Rectangle {
+        parent: ink.view
+        anchors.fill: parent
+        z: -1
+        color: Tokens.paper
+    }
     PageInkCanvas {
         id: canvas
         anchors.fill: parent
