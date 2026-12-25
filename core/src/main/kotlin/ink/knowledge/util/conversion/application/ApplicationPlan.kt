@@ -52,7 +52,7 @@ internal fun publishedSplices(
 ): List<Splice>? {
     val earlier = published.filterNot { it.overlaps(applied) }
     val external = sourceSplices(captured.with(earlier), expected)
-    val placed = applied.splices.map { edit -> external?.let { edit.after(earlier.splices)?.after(it) } }
+    val placed = applied.placed.map { edit -> external?.let { edit.splice.after(earlier.placed.before(edit))?.after(it) } }
     return placed.filterNotNull().takeIf { it.size == placed.size && applySplices(expected, it) == candidate }
         ?: sourceSplices(expected, candidate)
 }
@@ -80,7 +80,23 @@ private fun Leaf.overlaps(others: List<Leaf>): Boolean =
 
 private fun String.with(leaves: List<Leaf>): String = applySplices(this, leaves.splices)
 
-private val List<Leaf>.splices get() = flatMap { it.proposal.splices }.sortedWith(compareBy(Splice::start, Splice::end))
+private val List<Leaf>.splices get() = placed.map(PlacedSplice::splice)
+
+private val List<Leaf>.placed
+    get() =
+        flatMap { leaf -> leaf.proposal.splices.map { PlacedSplice(it, leaf.proposal.position) } }
+            .sortedWith(compareBy({ it.splice.start }, { it.splice.end }, PlacedSplice::position))
+
+/** A splice with the reading order of its edit. */
+private data class PlacedSplice(
+    val splice: Splice,
+    val position: Int,
+)
+
+/** Leaves out insertions at the offset of [edit] that read after it. */
+private fun List<PlacedSplice>.before(edit: PlacedSplice): List<Splice> =
+    filterNot { it.splice.start == edit.splice.end && it.splice.end == edit.splice.start && it.position > edit.position }
+        .map(PlacedSplice::splice)
 
 /** This splice once [edits] are in place; null when they touch the same text. */
 private fun Splice.after(edits: List<Splice>): Splice? {
