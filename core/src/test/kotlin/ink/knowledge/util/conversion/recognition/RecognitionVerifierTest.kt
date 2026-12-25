@@ -157,13 +157,13 @@ class RecognitionVerifierTest {
     }
 
     @Test
-    fun editsOverlapWhenTheyShareACharacterOrTheSameRange() {
+    fun editsOverlapWhenTheyReplaceASharedCharacter() {
         val insert = InsertText("gap", "now")
         listOf(
             Triple(insert, replace, false),
             Triple(replace, insert, false),
             Triple(highlight, replace, false),
-            Triple(insert, InsertText("gap", "then"), true),
+            Triple(insert, InsertText("gap", "then"), false),
             Triple(replace, ReplaceRange("monday", "Sunday"), true),
             Triple(ReplaceRange("tail", "wait"), insert, true),
             Triple(replace, ReplaceRange("tail", "wait"), true),
@@ -173,6 +173,14 @@ class RecognitionVerifierTest {
             assertEquals(dropped, verified.dropped, "$first $second")
             assertEquals(if (overlap) 1 else 2, assertIs<Recognised>(verified.outcomes.getValue("a")).edits.size, "$first $second")
         }
+    }
+
+    @Test
+    fun editsKeepTheirReadingOrderAcrossGroups() {
+        val verified = verify(two, edit(InsertText("gap", "now").by("w1")), edit(InsertText("gap", "then").by("m1")))
+        val proposals = verified.outcomes.mapValues { (_, outcome) -> assertIs<Proposal>(assertIs<Recognised>(outcome).edits.single()) }
+        assertEquals(mapOf("a" to 1, "b" to 0), proposals.mapValues { it.value.position })
+        assertEquals(emptyList(), verified.dropped)
     }
 
     @Test

@@ -2,6 +2,7 @@ package ink.knowledge.util.conversion.application
 
 import ink.knowledge.models.conversion.Proposal
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.util.conversion.markdown.applySplices
 import java.nio.charset.CharacterCodingException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,6 +94,35 @@ class ApplicationPlanTest {
     }
 
     @Test
+    fun keepsLinesAtOneOffsetInReadingOrderHoweverTheyAreAccepted() {
+        val written = tasks + "\none\n" + "\ntwo\n" + "\nthree\n"
+        val (one, two, three) = listOf("one", "two", "three").mapIndexed { at, text -> line(at, text) }
+        assertEquals(written, plan(listOf(three, one, two)).source)
+        listOf(listOf(one, two, three), listOf(three, two, one), listOf(two, three, one)).forEach { order ->
+            val note =
+                order.foldIndexed(tasks) { at, note, next ->
+                    val earlier = order.take(at)
+                    plan(listOf(next), note, earlier).source.also { source ->
+                        val splices = checkNotNull(publishedSplices(tasks, earlier, listOf(next), note, source))
+                        assertEquals(source, applySplices(note, splices))
+                    }
+                }
+            assertEquals(written, note)
+        }
+    }
+
+    @Test
+    fun placesARepeatedLineWhereItWasWritten() {
+        val (first, second) = listOf(line(0, "same"), line(1, "same"))
+        val note = plan(listOf(second)).source
+        val both = plan(listOf(first), note, listOf(second)).source
+        assertEquals(
+            listOf(Splice(tasks.length, tasks.length, "\nsame\n")),
+            publishedSplices(tasks, listOf(second), listOf(first), note, both),
+        )
+    }
+
+    @Test
     fun rejectsACurrentNoteThatIsNotUtf8() {
         assertFailsWith<CharacterCodingException> { planApplication(tasks, emptyList(), listOf(ship), byteArrayOf(-1)) }
     }
@@ -104,6 +134,13 @@ class ApplicationPlanTest {
     ) = planApplication(tasks, published, selected, current.encodeToByteArray())
 
     private fun tick(label: String) = tasks.indexOf("[ ] $label").let { leaf(label, Splice(it, it + 3, "[x]")) }
+
+    private fun line(
+        position: Int,
+        text: String,
+    ) = leaf("$text$position", Splice(tasks.length, tasks.length, "\n$text\n")).let {
+        it.copy(proposal = it.proposal.copy(position = position))
+    }
 
     private fun leaf(
         id: String,
