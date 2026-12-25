@@ -2,6 +2,7 @@ package ink.knowledge.service.publication
 
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.enums.conversion.ReceiptState
+import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conversion.Splice
@@ -13,12 +14,18 @@ import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.PublicationService
+import ink.knowledge.util.conflict.companionNote
+import ink.knowledge.util.conflict.compareVersions
 import ink.knowledge.util.conflict.conflictId
 import ink.knowledge.util.conversion.application.alreadyHolds
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.markdown.sourceSplices
 import ink.knowledge.util.hash.sha256
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.ConcurrentHashMap
 
 /** Journals each note exchange and records its outcome once. */
@@ -30,6 +37,10 @@ class JournalService(
     private val exchange: PublicationService,
 ) {
     private val noteLocks = ConcurrentHashMap<String, Any>()
+    private val changed = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Notes whose receipts or conflicts changed. */
+    val changes: SharedFlow<String> = changed.asSharedFlow()
 
     val enabled get() = exchange.enabled
 
@@ -40,11 +51,19 @@ class JournalService(
     ): T =
         synchronized(lock(path)) {
             publications.preparedPublications().filter { it.notePath == path }.forEach(::reconcile)
-            block()
+            block().also { exportConflicts() }
         }
 
     /** Settles attempts a previous run left without an outcome. */
-    fun recover() = publications.preparedPublications().forEach { synchronized(lock(it.notePath)) { reconcile(it) } }
+    fun recover() {
+        publications.preparedPublications().forEach { synchronized(lock(it.notePath)) { reconcile(it) } }
+        exportConflicts()
+    }
+
+    /** Tells listeners that the receipts or conflicts of [path] changed. */
+    fun announce(path: String) {
+        changed.tryEmit(path)
+    }
 
     /** Exchanges a prepared [publication]; false when the note stayed as it was. */
     fun publish(publication: StoredPublication): Boolean {
@@ -62,6 +81,20 @@ class JournalService(
             ?.let { sha256(it.candidate.encodeToByteArray()) }
 
     private fun lock(path: String): Any = noteLocks.computeIfAbsent(path) { Any() }
+
+    /** Writes each open conflict once beside its note; a failed export waits for the next call. */
+    private fun exportConflicts() =
+        conflicts.unexported().forEach { conflict ->
+            val title = FileFormat.stripSuffix(conflict.notePath)
+            val note = with(conflict) { compareVersions(base, proposed, observed) }.companionNote(title)
+            val exported =
+                try {
+                    exchange.createCompanion(conflict.notePath, conflict.conflictId, note.encodeToByteArray())
+                } catch (_: NotFoundException) {
+                    false
+                }
+            if (exported) conflicts.markExported(conflict.conflictId)
+        }
 
     /** True when the slot proves the exchange happened. */
     private fun reconcile(publication: StoredPublication): Boolean {
@@ -83,6 +116,7 @@ class JournalService(
             }
             conflict?.let(conflicts::open)
         }
+        announce(publication.notePath)
         return exchanged
     }
 

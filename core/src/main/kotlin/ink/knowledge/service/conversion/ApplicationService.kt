@@ -83,16 +83,20 @@ class ApplicationService(
     private fun recordReview(
         target: StoredTarget,
         plan: ApplicationPlan,
-    ) = publications.transaction {
-        publications.recordReceipts(target.jobId, plan.satisfied.map { StoredReceipt(it.selected, ReceiptState.SATISFIED) })
-        plan.held.forEach { held ->
-            val id = conflictId(*held.leaves.map { it.proposal.proposalId }.toTypedArray())
-            conflicts.open(StoredConflict(id, target.jobId, target.notePath, held.base, held.proposed, plan.source))
-            publications.recordReceipts(
-                target.jobId,
-                held.leaves.map { StoredReceipt(it.selected, ReceiptState.CONFLICT, conflictId = id) },
-            )
+    ) {
+        if (plan.satisfied.isEmpty() && plan.held.isEmpty()) return
+        publications.transaction {
+            publications.recordReceipts(target.jobId, plan.satisfied.map { StoredReceipt(it.selected, ReceiptState.SATISFIED) })
+            plan.held.forEach { held ->
+                val id = conflictId(*held.leaves.map { it.proposal.proposalId }.toTypedArray())
+                conflicts.open(StoredConflict(id, target.jobId, target.notePath, held.base, held.proposed, plan.source))
+                publications.recordReceipts(
+                    target.jobId,
+                    held.leaves.map { StoredReceipt(it.selected, ReceiptState.CONFLICT, conflictId = id) },
+                )
+            }
         }
+        journal.announce(target.notePath)
     }
 
     private fun receipt(id: String): ApplicationReceipt {

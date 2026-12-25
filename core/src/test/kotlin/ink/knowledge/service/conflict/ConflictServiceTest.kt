@@ -7,6 +7,7 @@ import ink.knowledge.exceptions.StaleReviewException
 import ink.knowledge.models.conflict.ConflictResolution
 import ink.knowledge.models.conflict.MergeConflict
 import ink.knowledge.models.conflict.ResolutionChoice
+import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conflict.StoredResolution
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
@@ -15,13 +16,20 @@ import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.util.factory.ApplicationFixture
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class ConflictServiceTest : ApplicationFixture() {
-    private val resolver = resolver()
+    private val resolver = ConflictService(files, repository, publications, conflicts, journal)
 
     @Test
     fun keepingTheDesktopVersionDismissesTheEditWithoutAWrite() {
@@ -151,6 +159,41 @@ class ConflictServiceTest : ApplicationFixture() {
                 .single()
                 .state,
         )
+    }
+
+    @Test
+    fun eachConflictLeavesOneCompanionThatStaysAsEdited() {
+        val id = disputed()
+        val companion = root.resolve("Tasks.conflict-$id.md")
+        val text = Files.readString(companion)
+        listOf("[[Tasks]]", "- [ ] verify\n", "- [x] test\n", "- [ ] test\n").forEach { assertTrue(it in text, it) }
+        Files.writeString(companion, "my notes")
+        repeat(20) { restarted().apply("test") }
+        recover()
+        assertEquals("my notes", Files.readString(companion))
+        assertEquals(listOf(companion), companions())
+        Files.delete(companion)
+        recover()
+        assertEquals(emptyList(), companions())
+    }
+
+    @Test
+    fun conflictsAndDecisionsAnnounceTheirNote() =
+        runBlocking {
+            val hints = async(start = CoroutineStart.UNDISPATCHED) { journal.changes.take(2).toList() }
+            val id = disputed()
+            service.apply("test")
+            resolver.resolve(id, decision("keep", ResolutionChoice.KEEP_CURRENT))
+            assertEquals(listOf("Tasks.md", "Tasks.md"), withTimeout(5_000) { hints.await() })
+        }
+
+    @Test
+    fun aCompanionMissedByACrashIsWrittenAtStartup() {
+        insert(recognised(ship))
+        val id = "22222222-2222-4222-8222-222222222222"
+        conflicts.open(StoredConflict(id, "request", "Tasks.md", tasks, ticked("ship"), tasks.replace("ship", "sail")))
+        recover()
+        assertEquals(1, companions().size)
     }
 
     /** A desktop rename of the `test` task disputes its tick. */
