@@ -1,11 +1,16 @@
 #include "FileInkStates.h"
 #include "InkDatabase.h"
+#include "InstanceCache.h"
 #include "TestSupport.h"
+#include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
 #include <QtCore/QTemporaryDir>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
 #include <csignal>
 
 namespace {
@@ -152,6 +157,110 @@ void leavesUnreadableInkAlone() {
     }
 }
 
+// Core's workspace listing; without a body it answers 500.
+struct FakeCore {
+    QTcpServer server;
+    QByteArray body;
+    int answers = 0;
+    FakeCore() {
+        server.listen(QHostAddress::LocalHost);
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                socket->readAll();
+                ++answers;
+                socket->write((body.isEmpty() ? "HTTP/1.1 500 Down" : "HTTP/1.1 200 OK")
+                              + QByteArray("\r\nConnection: close\r\nContent-Length: ")
+                              + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+    }
+    // Lists these files: path by ID.
+    void list(const QMap<QString, QString> &files) {
+        QJsonArray children;
+        for (const auto &[fileId, path] : files.asKeyValueRange())
+            children.append(
+                QJsonObject{{"kind", "page"},
+                            {"path", path},
+                            {"name", path},
+                            {"parent", ""},
+                            {"format", "MARKDOWN"},
+                            {"version", QJsonObject{{"id", fileId}, {"hash", "h"}, {"size", 1}, {"modified", 0}}},
+                            {"title", ""},
+                            {"links", QJsonArray{}}});
+        const QJsonObject root{{"path", ""},       {"name", "vault"},    {"parent", {}},
+                               {"folderNote", {}}, {"format", "FOLDER"}, {"children", children}};
+        body = QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson();
+    }
+};
+
+// One run of the app against a core.
+struct Session {
+    std::unique_ptr<Database> cache, ink;
+    HttpClient http;
+    QueryClient queries;
+    WorkspaceStore workspace;
+    FileInkStates files;
+    Session(const QTemporaryDir &directory, const FakeCore &core)
+        : cache(openInstanceCache(directory.path(), "aa11", nullptr)), ink(open(directory.path())),
+          http(QUrl(QString("http://127.0.0.1:%1/").arg(core.server.serverPort()))), queries(&http, *cache, 1 << 20, 1),
+          workspace(queries), files(*ink) {
+        files.follow(workspace);
+    }
+    void sync() {
+        waitUntil([&] { return workspace.syncState() != WorkspaceStore::SyncState::Syncing; });
+    }
+    void refresh() {
+        workspace.refresh();
+        sync();
+    }
+    bool holds(const QString &fileId) {
+        const auto rows = ink->query("SELECT COUNT(*) FROM ink WHERE file_id = ?", {fileId});
+        return rows->first().first().toInt() > 0 && !files.forFile(fileId)->state().strokes.empty();
+    }
+};
+
+void followsTheVault() {
+    const QTemporaryDir directory;
+    FakeCore core;
+    core.list({{note, "a.md"}, {"b", "b.md"}, {"c", "c.md"}});
+    {
+        Session session(directory, core);
+        session.sync();
+        check(session.workspace.file("a.md").value("id") == note, "the listing names each file's ID");
+        for (const QString &fileId : {note, QString("b"), QString("c")})
+            session.files.forFile(fileId)->dispatch(draw(A));
+        core.list({{note, "Moved/renamed.md"}, {"b", "b.md"}, {"c", "c.md"}});
+        session.refresh();
+        check(session.workspace.file("Moved/renamed.md").value("id") == note && session.holds(note),
+              "ink stays with a renamed file");
+
+        core.body.clear();
+        session.refresh();
+        check(session.workspace.syncState() == WorkspaceStore::SyncState::Offline && session.holds(note),
+              "a failed refresh deletes nothing");
+        core.list({});
+        session.refresh();
+        check(session.holds(note) && session.holds("b"), "an empty vault deletes nothing");
+        core.list({{note, "Moved/renamed.md"}, {"b", "b.md"}, {"c", "c.md"}});
+        session.refresh();
+        core.list({{"new", "b2.md"}, {note, "Moved/renamed.md"}, {"c", "c.md"}});
+        session.refresh();
+        check(session.holds("b"), "a file missing beside a new one may be that file, so its ink stays");
+        core.list({{"new", "b2.md"}, {note, "Moved/renamed.md"}});
+        session.refresh();
+        check(!session.holds("c") && session.holds(note), "removing a file deletes its ink and no other");
+        check(session.files.forFile("c")->state() == InkState{}, "a removed file's open page shows no ink");
+    }
+    // The next run learns of a removal the last one never saw.
+    core.list({{"new", "b2.md"}});
+    Session session(directory, core);
+    check(session.holds(note), "the saved listing deletes nothing");
+    session.sync();
+    check(!session.holds(note), "a file removed while the app was closed loses its ink");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -161,5 +270,6 @@ int main(int argc, char **argv) {
     keepsFilesAndInstancesApart();
     reportsAFullDisk();
     leavesUnreadableInkAlone();
+    followsTheVault();
     return failures ? 1 : 0;
 }

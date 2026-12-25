@@ -2,6 +2,9 @@
 #include "Database.h"
 #include "InkStore.h"
 #include <QtCore/QHash>
+#include <QtCore/QSet>
+
+class WorkspaceStore;
 
 // Every file's ink, saved under core's ID for the file, so it follows renames.
 class FileInkStates : public QObject {
@@ -19,6 +22,8 @@ public:
     bool unsaved() const;
     // Saves refused changes again.
     Q_INVOKABLE void resave();
+    // Deletes the ink of files that leave the vault.
+    void follow(const WorkspaceStore &workspace);
 signals:
     // A file's ink is in use for the first time; its store lives as long as this.
     void opened(const QString &fileId, InkStore *store);
@@ -28,6 +33,10 @@ signals:
 private:
     std::optional<InkState> read(const QString &fileId);
     bool save(const QString &fileId, const InkState &from, const InkState &to);
+    void reconcile(const QSet<QString> &listed);
+    void remove(const QString &fileId);
     Database &m_db;
     QHash<QString, InkStore *> m_stores;
+    // The files in core's last listing.
+    QSet<QString> m_listed;
 };

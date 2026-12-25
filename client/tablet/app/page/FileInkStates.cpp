@@ -1,5 +1,6 @@
 #include "FileInkStates.h"
 #include "InkCodec.h"
+#include "WorkspaceStore.h"
 #include <QtCore/QDebug>
 #include <algorithm>
 
@@ -65,4 +66,30 @@ void FileInkStates::resave() {
     const QList<InkStore *> stores = m_stores.values();
     for (InkStore *store : stores)
         store->resave();
+}
+
+void FileInkStates::follow(const WorkspaceStore &workspace) {
+    m_listed = workspace.fileIds();
+    connect(&workspace, &WorkspaceStore::syncChanged, this, [this, &workspace] {
+        // Only an answer from core says what the vault holds now.
+        if (workspace.syncState() == WorkspaceStore::SyncState::Synced) reconcile(workspace.fileIds());
+    });
+}
+
+// A new file may be a missing one that core could not match, and an empty vault may be the wrong one.
+void FileInkStates::reconcile(const QSet<QString> &listed) {
+    const QSet<QString> missing = m_listed - listed;
+    const bool removed = !listed.isEmpty() && m_listed.contains(listed);
+    m_listed = listed;
+    if (removed)
+        for (const QString &fileId : missing)
+            remove(fileId);
+}
+
+void FileInkStates::remove(const QString &fileId) {
+    if (!m_db.exec("DELETE FROM ink WHERE file_id = ?", {fileId})) {
+        qCritical().noquote() << "Ink of removed file" << fileId << "not deleted:" << m_db.lastError();
+        return;
+    }
+    if (InkStore *store = m_stores.value(fileId)) store->clear();
 }

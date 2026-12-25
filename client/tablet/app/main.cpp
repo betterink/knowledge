@@ -124,6 +124,7 @@ int main(int argc, char **argv) {
     VaultQueries::follow(vaultEvents, queryClient);
     WorkspaceStore workspaceStore(queryClient);
     FileInkStates fileInkStates(*inkDatabase);
+    fileInkStates.follow(workspaceStore);
     ConflictStore conflictStore(http.get(), queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;

@@ -162,6 +162,13 @@ QVariantMap WorkspaceStore::file(const QString &path) const {
     return workspace().value("files").toMap().value(path).toMap();
 }
 
+QSet<QString> WorkspaceStore::fileIds() const {
+    QSet<QString> ids;
+    for (const QVariant &file : workspace().value("files").toMap())
+        ids.insert(file.toMap().value("id").toString());
+    return ids;
+}
+
 QVariantList WorkspaceStore::outgoing(const QString &path) const {
     QVariantList nodes;
     for (const QString &target : workspace().value("outgoing").toMap().value(path).toStringList())

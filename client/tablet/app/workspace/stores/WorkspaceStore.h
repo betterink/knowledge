@@ -2,6 +2,7 @@
 #include "QueryClient.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QObject>
+#include <QtCore/QSet>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
@@ -37,6 +38,7 @@ public:
     Q_INVOKABLE QVariantMap file(const QString &path) const;
     // Other files path's wikilinks reach, once each, in order.
     Q_INVOKABLE QVariantList outgoing(const QString &path) const;
+    QSet<QString> fileIds() const;
 signals:
     void changed();
     void syncChanged();
