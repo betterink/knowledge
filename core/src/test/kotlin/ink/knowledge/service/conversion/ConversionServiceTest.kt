@@ -34,7 +34,9 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
@@ -77,7 +79,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val notes = NoteService(files, ConversionRepository(openDatabase(directory)))
+    private val notes = openDatabase(directory).let { NoteService(files, PublicationRepository(it), ConflictRepository(it)) }
     private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =

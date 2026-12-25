@@ -1,4 +1,6 @@
+#include "ConflictStore.h"
 #include "FileInkStates.h"
+#include "InkDatabase.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
@@ -107,7 +109,7 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
                             link("My Page|summary", pagePath, "EMBED")};
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
-static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
+static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
     QJsonArray children{
@@ -118,6 +120,9 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved) {
         image,
     };
     if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
+    for (const auto &[path, body] : files.asKeyValueRange())
+        if (path.endsWith(".md") && !QStringList{pagePath, longPath, "Notes/Other.md"}.contains(path))
+            children.append(markdownPage(path, body, {}));
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
                             {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
     const QJsonObject archive{
@@ -169,10 +174,12 @@ struct FakeVault {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+        const bool changes = path.startsWith("/v1/changes/");
+        const bool found = path == "/v1/workspace" || changes || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
-        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved)
+        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
                                 : path == "/v1/views"   ? index()
+                                : changes               ? unchanged()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
@@ -181,6 +188,13 @@ struct FakeVault {
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
+    }
+    static QByteArray unchanged() {
+        return QJsonDocument(QJsonObject{{"sourceHash", "h"},
+                                         {"transformations", QJsonArray()},
+                                         {"unavailableHashes", QJsonArray()},
+                                         {"openConflictIds", QJsonArray()}})
+            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -654,19 +668,29 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
+    VaultQueries::defineChanges(queries);
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
     WorkspaceStore store(queries);
+    ConflictStore conflictStore(&http, queries);
     // Skip the startup and ready workspace fetches.
     if (!waitUntil([&] { return vault.requests["/v1/workspace"] == 2 && store.property("name") == "vault"; })) return 3;
 
     QQmlEngine engine;
     WorkareaState workarea;
-    FileInkStates fileInkStates;
+    const auto inkDatabase = openInkDatabase(directory.path(), "aa11", &error);
+    if (!inkDatabase) {
+        qWarning() << error;
+        return 2;
+    }
+    FileInkStates fileInkStates(*inkDatabase);
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
     const auto open = [&](QueryClient &client, const QString &path) {
+        // Ink needs the file's ID from the listing.
+        if (store.file(path).isEmpty()) store.refresh();
+        if (!waitUntil([&] { return !store.file(path).isEmpty(); })) qFatal() << path << "is not listed";
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\n"
                           "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
@@ -896,11 +920,15 @@ int main(int argc, char **argv) {
         int before = failures;
         vault.files[pagePath] = page;
         queries.setVersion({"file", pagePath}, sha256(page));
+        const auto shellDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates shellInk(*shellDatabase);
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"fileInkStates", QVariant::fromValue(&shellInk)},
+                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false}}));
         if (!main) qFatal() << component.errors();
@@ -1126,6 +1154,31 @@ int main(int argc, char **argv) {
         pass(before, "the rail captures tablet ink, block selection and whole-stroke erasure");
 
         before = failures;
+        const auto strokes = [&] { return recorded(ink).size(); };
+        const qsizetype kept = strokes();
+        const auto scribble = [&] {
+            const QPointF middle(ink->width() / 2, ink->height() / 2);
+            tabletStroke(shell, ink, {middle, middle + QPointF(10, 0)});
+        };
+        check(press("Pen") && !shows(root, "Retry") && !shows(root, "PEN OFF"), "the pen is on while saves work");
+        shellDatabase->exec("PRAGMA query_only=ON");
+        scribble();
+        check(waitUntil([&] { return shows(root, "Retry"); })
+                  && shows(root, "Couldn't save your ink, so the pen is off.") && shows(root, "PEN OFF"),
+              "a failed save shows a toast with Retry");
+        check(strokes() == kept, "a stroke that is not saved is not shown");
+        check(press("Retry") && waitUntil([&] { return shows(root, "Retry"); }), "a retry that fails keeps the toast");
+        shellDatabase->exec("PRAGMA query_only=OFF");
+        scribble();
+        check(strokes() == kept, "the pen stays off until a save works");
+        check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
+              "a retry that works closes the toast");
+        check(strokes() == kept + 1, "the refused stroke comes back");
+        scribble();
+        check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
+        pass(before, "a failed save turns the pen off until a retry works");
+
+        before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
@@ -1273,7 +1326,7 @@ int main(int argc, char **argv) {
         check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
                   && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
               "the tabs count no comments, backlinks or changes, one linked page and two headings");
-        check(vault.requests[longRequest] == longFetches, "the panel fetches nothing of its own");
+        check(vault.requests[longRequest] == longFetches, "the panel does not refetch the page");
         vault.files[longPath] = longPage + "\n## Added\n";
         vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
         check(waitUntil([&] { return shows(root, "Outline, 3"); }) && vault.requests[longRequest] == longFetches + 1,

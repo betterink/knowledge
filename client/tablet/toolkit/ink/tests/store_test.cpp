@@ -193,6 +193,55 @@ void decide() {
           "a retry reopens the group at its next revision");
 }
 
+// A disk that fills up under an open store.
+void saving() {
+    const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const auto stroke = [&](const char *name) {
+        return Draw{{StrokeId{QUuid::createUuidV5(QUuid(), QString(name))}, group, "s1", {}, {}}};
+    };
+    InkState disk = reduce({}, stroke("before"));
+    bool full = false;
+    InkStore store(disk, [&](const InkState &from, const InkState &to) {
+        check(from == disk, "a save starts from what is on disk");
+        if (!full) disk = to;
+        return !full;
+    });
+    int changes = 0, settlements = 0;
+    QObject::connect(&store, &InkStore::changed, [&] {
+        ++changes;
+        check(store.state() == disk, "ink shows only once it is on disk");
+    });
+    QObject::connect(&store, &InkStore::saveSettled, [&] { ++settlements; });
+    check(store.writable() && store.state().strokes.size() == 1, "a store continues from its saved ink");
+
+    full = true;
+    const InkState saved = store.state();
+    store.dispatch(stroke("refused"));
+    store.dispatch(StartClock{5});
+    check(store.state() == saved && changes == 0, "a failed save leaves the ink unchanged");
+    check(!store.writable() && settlements == 2, "each failed save is reported and takes no more ink");
+    store.resave();
+    check(store.state() == saved && settlements == 3, "saving again can fail again");
+    full = false;
+    store.resave();
+    check(store.state().strokes.size() == 2 && store.state().originMs == 5 && changes == 1,
+          "every refused change is saved together");
+    check(store.writable() && settlements == 4, "a save that works takes ink again");
+
+    full = true;
+    store.dispatch(stroke("later"));
+    full = false;
+    store.dispatch(StartClock{5});
+    check(store.state().strokes.size() == 3 && store.writable(), "the next change brings a refused one with it");
+
+    disk = {};
+    store.clear();
+    check(store.state() == InkState{}, "a cleared store forgets its ink");
+    InkStore closed({}, nullptr);
+    closed.dispatch(stroke("nowhere"));
+    check(!closed.writable() && closed.state() == InkState{}, "a store without a save takes no ink");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -213,5 +262,6 @@ int main(int argc, char **argv) {
     }
     review();
     decide();
+    saving();
     return failures ? 1 : 0;
 }
