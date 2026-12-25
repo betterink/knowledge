@@ -9,6 +9,7 @@
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -177,6 +178,22 @@ void changedNote(const QString &path) {
           "a rejected request ID is not used again");
 }
 
+void followUp(const QString &path) {
+    Fixture fixture(path);
+    const QVariantMap shown = fixture.conflict.data().toMap();
+    fixture.server.replies = {{409, reused}, dropped, {200, receipt}};
+    bool followed = false;
+    QObject::connect(&fixture.store, &ConflictStore::sendingChanged, [&] {
+        if (fixture.store.sending().isEmpty() && !std::exchange(followed, true))
+            fixture.store.resolve(shown, Choice::ApplyMine);
+    });
+    fixture.store.resolve(shown, Choice::KeepCurrent);
+    check(waitUntil([&] { return fixture.outcomes.contains("resolved c 1"); }) && fixture.server.posts.size() == 3
+              && fixture.server.decision(1)["choice"] == "apply_mine"
+              && fixture.server.posts[1] == fixture.server.posts[2],
+          "a decision made as the last one settles is kept for its retry");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -185,6 +202,7 @@ int main(int argc, char **argv) {
     decisions(directory.filePath("decisions"));
     retries(directory.filePath("retries"));
     changedNote(directory.filePath("changed"));
+    followUp(directory.filePath("follow"));
     if (failures) return 1;
     qInfo() << "PASS: a conflict decision keeps one request ID until answered, refetches its note once resolved, and"
                " is made again when the note changed";
