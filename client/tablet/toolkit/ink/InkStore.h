@@ -18,6 +18,7 @@ class InkStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QVariantList strokes READ strokes NOTIFY changed)
+    Q_PROPERTY(int strokeCount READ strokeCount NOTIFY changed)
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
     // {id, revision, phase, retryable}, with reason or refusal when the phase has one.
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
@@ -33,6 +34,7 @@ public:
     InkStore(InkState ink, SaveInk save, QObject *parent = nullptr)
         : QObject(parent), m_ink(std::move(ink)), m_save(std::move(save)) {}
     const InkState &state() const { return m_ink; }
+    int strokeCount() const { return int(m_ink.strokes.size()); }
     // A change that cannot be saved leaves state() as it was and waits for resave.
     void dispatch(const InkAction &action);
     bool writable() const { return m_save && !unsaved(); }

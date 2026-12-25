@@ -573,7 +573,6 @@ QString drawStroke(QQuickWindow &window, QQuickItem *ink, const QJsonArray &poin
 
 QJsonArray draw(QQuickWindow &window, QQuickItem *ink, QQuickItem *view, const QJsonArray &drawing) {
     QJsonArray strokes;
-    QVariantList ordered;
     const QPointF offset(view->property("contentX").toDouble(), view->property("contentY").toDouble());
     for (const auto &stroke : drawing) {
         const auto points = stroke.toArray();
@@ -583,7 +582,6 @@ QJsonArray draw(QQuickWindow &window, QQuickItem *ink, QQuickItem *view, const Q
         const auto record = std::find_if(records.begin(), records.end(),
                                          [&](const QVariant &entry) { return entry.toMap()["id"] == id; });
         if (record == records.end()) qFatal("Stroke not recorded");
-        ordered.append(*record);
         QJsonArray samples;
         for (const auto &point : record->toMap()["points"].toList()) {
             auto sample = QJsonObject::fromVariantMap(point.toMap());
@@ -593,8 +591,6 @@ QJsonArray draw(QQuickWindow &window, QQuickItem *ink, QQuickItem *view, const Q
         }
         strokes.append(QJsonObject{{"id", "s" + QString::number(strokes.size() + 1)}, {"samples", samples}});
     }
-    // Paint overlapping strokes in pen order.
-    ink->findChild<PageInkCanvas *>()->setStrokes(ordered);
     return strokes;
 }
 
@@ -923,7 +919,7 @@ void movedAfterPenUp(const MovedInk &moved, QQuickItem *hidden) {
     moved.edit(fourth, {transformation(third, fourth, 0, 0, 5)});
     check(held && answered(fourth), "two newer revisions arrive while the pen is down");
     check(!waitUntil([&] { return moved.ink->property("sourceHash") != sha256(second); }, 300)
-              && list(moved.ink->property("strokes")).size() == kept,
+              && moved.ink->property("strokeCount").toInt() == kept,
           "neither the page nor its ink moves while the pen is down, on screen or on a hidden page");
     tabletSample(moved.window, moved.ink, points.last(), QEvent::TabletRelease, 5000 + points.size(), 0.0);
     const QString id = added(moved.ink, ids)["id"].toString();
@@ -950,14 +946,14 @@ void unplaced(const MovedInk &moved) {
     const QString label = QString("[%1] STROKES NOT PLACED").arg(count, 2, 10, QChar('0'));
     moved.edit(fifth);
     check(moved.shown(fifth) && moved.says(label) && recorded(moved.ink).size() == count
-              && list(moved.ink->property("strokes")).isEmpty(),
+              && moved.ink->property("strokeCount") == 0,
           "ink whose revision cannot be reached is kept, counted and not drawn");
     const QVariantMap placed = moved.strike(moved.word(1, z, z + 6));
     check(moved.says(label) && !placed.isEmpty(), "new ink is placed and not counted");
     moved.vault.steps[MovedInk::path] << transformation(fourth, fifth, 0, 0, 7);
     moved.vault.sourceChanged(MovedInk::path);
     check(waitUntil([&] { return !shows(moved.screen, label); }) && moved.vault.origins.contains(sha256(fourth))
-              && qsizetype(list(moved.ink->property("strokes")).size()) == count + 1,
+              && moved.ink->property("strokeCount").toInt() == count + 1,
           "unplaced ink is placed once its revision can be reached");
     pass(before, "ink that cannot be placed is counted until it can be");
 }
@@ -977,7 +973,7 @@ void revertedSource(const MovedInk &moved) {
                                          transformation(without, sixth, z, z, 7)};
     const int requests = moved.vault.requests["changes " + MovedInk::path.toUtf8()];
     moved.vault.sourceChanged(MovedInk::path);
-    check(waitUntil([&] { return list(moved.ink->property("strokes")).size() == recorded(moved.ink).size(); })
+    check(waitUntil([&] { return moved.ink->property("strokeCount").toInt() == recorded(moved.ink).size(); })
               && moved.vault.requests["changes " + MovedInk::path.toUtf8()] == requests + 1
               && !moved.now(strike).contains("stale") && onText(moved.now(strike), z, z + 6),
           "ink already on the final revision is left alone when the text was removed and restored");
@@ -2055,12 +2051,29 @@ int main(int argc, char **argv) {
             tokens->setProperty("scale", 1.0);
             turn(portrait);
             const qsizetype kept = recorded(ink).size();
-            const QPointF erase = wordIn(paragraph, ink, z, z + 6).center();
+            const QRectF struck = wordIn(paragraph, ink, z, z + 6);
+            const QPointF erase = struck.center(), rest(struck.width() / 2 - 4, 0);
+            const auto cut = [&] {
+                return waitUntil([&] { return alphaAt(ink, erase) == 0; }) && alphaAt(ink, erase - rest) > 0
+                       && alphaAt(ink, erase + rest) > 0;
+            };
+            const QVariantList before = recorded(ink);
+            workarea.setTool(WorkareaState::Tool::Eraser);
+            tabletSample(window, ink, erase - QPointF(0, 12), QEvent::TabletPress, 90000, 0.5);
+            tabletSample(window, ink, erase + QPointF(0, 12), QEvent::TabletMove, 90010, 0.5);
+            check(cut() && recorded(ink) == before, "ink goes from the page while the eraser is still down");
+            workarea.setTool(WorkareaState::Tool::Pen);
+            check(waitUntil([&] { return alphaAt(ink, erase) > 0; }) && recorded(ink) == before,
+                  "leaving the eraser before it lifts brings the ink back");
             workarea.setTool(WorkareaState::Tool::Eraser);
             tabletStroke(window, ink, along(erase - QPointF(0, 12), erase + QPointF(0, 12)));
-            check(record(ink, strike.value("id").toString()).isEmpty() && recorded(ink).size() == kept - 1
-                      && waitUntil([&] { return alphaAt(ink, erase) == 0; }),
-                  "the eraser removes the strike where it is drawn now and nothing else");
+            const QVariantList after = recorded(ink);
+            const auto pieces = std::count_if(after.begin(), after.end(), [&](const QVariant &each) {
+                return !before.contains(each) && each.toMap()["groupId"] == strike.value("groupId");
+            });
+            check(cut() && record(ink, strike.value("id").toString()).isEmpty() && pieces == 2
+                      && after.size() == kept + 1,
+                  "the eraser takes only the part of the strike it touches, where it is drawn now");
         }
         pass(before, "ink follows its text when the page turns; torn strokes rejoin, and layout never stales a group");
     }
@@ -2314,7 +2327,7 @@ int main(int argc, char **argv) {
         ids.sort();
         check(logged == ids, "pen-up logs the group and its candidate ids only: " + loggedGroup);
         workarea.setTool(WorkareaState::Tool::Eraser);
-        tabletStroke(window, ink, along(word.center() + QPointF(-9, 6), word.center() + QPointF(9, 6)));
+        tabletStroke(window, ink, along({word.left(), word.center().y() + 6}, {word.right(), word.center().y() + 6}));
         workarea.setTool(WorkareaState::Tool::Pen);
         check(recorded(ink).size() == 1 && named(touched(ink, edit), "WORD").isEmpty()
                   && !named(touched(ink, edit), "BLOCK").isEmpty(),
@@ -2534,7 +2547,7 @@ int main(int argc, char **argv) {
         QMetaObject::invokeMethod(ink->property("inkStore").value<QObject *>(), "rebase", Q_ARG(QString, hash),
                                   Q_ARG(QString, to), Q_ARG(QJsonArray, QJsonArray{added}),
                                   Q_ARG(QStringList, QStringList()));
-        check(ink->property("strokes").toList().size() > 1 && !evidence->evidence(group, 3),
+        check(ink->property("strokeCount").toInt() > 1 && !evidence->evidence(group, 3),
               "ink carried to another revision needs new evidence");
         settle(ink);
         const PageImage revised = pageImage(view);
