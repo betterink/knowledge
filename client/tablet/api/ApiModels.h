@@ -230,6 +230,7 @@ struct Proposed {
     std::vector<Splice> splices{};
     QString resultHash{};
     std::vector<PreviewHunk> hunks{};
+    int position{};
 };
 
 struct Queued {
