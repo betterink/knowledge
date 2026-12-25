@@ -40,8 +40,8 @@ BlockView {
     onSourceChanged: markdown.blocks = MarkdownParser.parse(markdown.source)
     onBlocksChanged: {
         const top = markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
-        const item = top >= 0 ? markdown.itemAtIndex(top) as BlockLoader : null
-        const anchor = item ? { id: item.block.id, index: top, offset: markdown.contentY - item.y } : null
+        const item = top >= 0 ? markdown.itemAtIndex(top) : null
+        const anchor = item ? { id: markdown.model[top].id, index: top, offset: markdown.contentY - item.y } : null
         markdown.model = markdown.blocks
         if (!anchor || markdown.count === 0) return
         const found = markdown.blocks.findIndex(block => block.id === anchor.id)

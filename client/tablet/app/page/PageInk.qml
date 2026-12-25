@@ -23,11 +23,11 @@ Item {
     readonly property var blocks: {
         const blocks = []
         for (const child of view.contentItem.children) {
-            const item = child as BlockLoader
-            if (item && item.height > 0)
+            const block = child["block"]
+            if (block && child.height > 0)
                 blocks.push({
-                    id: item.block.id, kind: item.block.kind, start: item.block.start, end: item.block.end,
-                    x: item.x, y: item.y, width: item.width, height: item.height
+                    id: block.id, kind: block.kind, start: block.start, end: block.end,
+                    x: child.x, y: child.y, width: child.width, height: child.height
                 })
         }
         return blocks

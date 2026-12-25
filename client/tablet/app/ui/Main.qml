@@ -98,12 +98,13 @@ Window {
                     anchors.fill: parent
                     active: kind === NavigationHistory.Note
                     visible: index === history.current
-                    Binding {
-                        window.page: entry.item as PageScreen
-                        when: entry.index === history.current
-                        restoreMode: Binding.RestoreNone
-                    }
                     sourceComponent: PageScreen {
+                        id: page
+                        Binding {
+                            window.page: page
+                            when: entry.index === history.current
+                            restoreMode: Binding.RestoreNone
+                        }
                         path: entry.path
                         label: entry.entryLabel
                         crumbs: workspaceScreen.breadcrumbs(path.slice(0, Math.max(0, path.lastIndexOf("/"))))
