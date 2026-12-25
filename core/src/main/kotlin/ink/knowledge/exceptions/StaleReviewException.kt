@@ -1,6 +1,6 @@
 package ink.knowledge.exceptions
 
-import ink.knowledge.models.conversion.MergeConflict
+import ink.knowledge.models.conflict.MergeConflict
 
 /** The note changed after review; [conflict] compares it again. */
 class StaleReviewException(

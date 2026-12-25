@@ -36,7 +36,7 @@ python3 tools/tablet.py test                  # Mac build and native tests
 python3 tools/tablet.py preview               # Mac preview window
 python3 tools/tablet.py build                 # SDK container build -> dist/<app>.tar.gz
 python3 tools/tablet.py deploy                # install to /home/root/knowledge
-python3 tools/tablet.py run --pen-input evdevtablet --server https://host:8080
+python3 tools/tablet.py run --pen-input evdevtablet
 python3 tools/tablet.py stop
 ```
 
@@ -44,7 +44,7 @@ python3 tools/tablet.py stop
 
 `run` stops Xochitl for a 10-minute session and restores it on exit. See `client/tablet/toolkit/interaction/DISPLAY.md` for display-bridge limitations.
 
-The app reads the backend URL from `KNOWLEDGE_SERVER` and stores its database at `/home/root/.local/share/knowledge/knowledge.db` on the tablet.
+The app connects to the default instance saved in its database, `/home/root/.local/share/knowledge/knowledge.db` on the tablet. A device cannot be paired until the pairing screen exists ([ENG-88](https://linear.app/dawad/issue/ENG-88)), so a deployed app has no instance to connect to.
 
 ## Recognition cases
 
@@ -117,6 +117,6 @@ Check `docker compose logs discovery` and run `avahi-browse -r _knowledge._tcp` 
 
 Compose keeps the TLS key, certificate and SQLite database in the `backend-identity` volume, which survives `docker compose down`. Keep the same Compose project name across redeployments. Use a separate project name for each deployment on a shared Docker host. The `CONTAINER_USER` must stay consistent so it can read the private keystore.
 
-Tablet certificate pinning is tracked in [ENG-85](https://linear.app/dawad/issue/ENG-85). `just demo` and the tablet currently require a certificate the client trusts.
+The tablet accepts only the certificate of the instance it is paired with. `just demo` hands the preview a ready-made connection to its own backend.
 
 The index updates on file events and on a full rescan every `VAULT_RESCAN_SECONDS` (default 60). `GET /v1/events` streams each change as a server-sent event with consecutive revisions. A client that sees a revision gap has missed changes and reloads `/v1/manifest` or `/v1/workspace`.
