@@ -26,6 +26,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** Journals each note exchange and records its outcome once. */
@@ -36,6 +38,7 @@ class JournalService(
     private val conflicts: ConflictRepository,
     private val exchange: PublicationService,
 ) {
+    private val log = LoggerFactory.getLogger(JournalService::class.java)
     private val noteLocks = ConcurrentHashMap<String, Any>()
     private val changed = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -50,13 +53,21 @@ class JournalService(
         block: () -> T,
     ): T =
         synchronized(lock(path)) {
-            publications.preparedPublications().filter { it.notePath == path }.forEach(::reconcile)
+            settle(path)
             block().also { exportConflicts() }
         }
 
     /** Settles attempts a previous run left without an outcome. */
     fun recover() {
-        publications.preparedPublications().forEach { synchronized(lock(it.notePath)) { reconcile(it) } }
+        publications.preparedPublications().map { it.notePath }.distinct().forEach { path ->
+            try {
+                synchronized(lock(path)) { settle(path) }
+            } catch (e: IllegalStateException) {
+                log.warn("Publication stays unsettled: unreadable slot", e)
+            } catch (e: IOException) {
+                log.warn("Publication stays unsettled: unreadable slot", e)
+            }
+        }
         exportConflicts()
     }
 
@@ -80,6 +91,8 @@ class JournalService(
             ?.let(publications::publication)
             ?.let { sha256(it.candidate.encodeToByteArray()) }
 
+    private fun settle(path: String) = publications.preparedPublications().filter { it.notePath == path }.forEach(::reconcile)
+
     private fun lock(path: String): Any = noteLocks.computeIfAbsent(path) { Any() }
 
     /** Writes each open conflict once beside its note; a failed export waits for the next call. */
@@ -92,20 +105,22 @@ class JournalService(
                     exchange.createCompanion(conflict.notePath, conflict.conflictId, note.encodeToByteArray())
                 } catch (_: NotFoundException) {
                     false
+                } catch (_: IllegalArgumentException) {
+                    false
                 }
             if (exported) conflicts.markExported(conflict.conflictId)
         }
 
     /** True when the slot proves the exchange happened. */
     private fun reconcile(publication: StoredPublication): Boolean {
-        val slot = exchange.slot(publication.publicationId)?.decodeToString()
-        val exchanged = slot != null && slot != publication.candidate
-        val conflict = slot?.takeIf { exchanged && it != publication.expected }?.let { publication.displaced(it) }
+        val slot = exchange.settle(publication.publicationId, publication.candidate.encodeToByteArray())?.decodeToString()
+        val exchanged = slot != null
+        val conflict = slot?.takeIf { it != publication.expected }?.let { publication.displaced(it) }
         publications.transaction {
             publications.finish(publication.publicationId, if (exchanged) PublicationState.PUBLISHED else PublicationState.ABANDONED)
             val decided = conflicts.resolutionByPublication(publication.publicationId)?.conflictId
             val receipts = publication.edits.map { StoredReceipt(it, ReceiptState.APPLIED, publication.publicationId, decided) }
-            if (exchanged) recordRevisions(publication, slot)
+            if (slot != null) recordRevisions(publication, slot)
             when {
                 !exchanged -> conflicts.discardResolution(publication.publicationId)
                 decided != null -> {
