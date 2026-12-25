@@ -41,6 +41,7 @@ template <class Item> static QVariantMap toNode(const QString &kind, const Item 
 
 template <class Item> static QVariantMap toFile(const QString &kind, const Item &item, const QString &label) {
     QVariantMap node = toNode(kind, item, label);
+    node["id"] = item.version.id;
     node["modified"] = item.version.modified;
     node["size"] = item.version.size;
     return node;

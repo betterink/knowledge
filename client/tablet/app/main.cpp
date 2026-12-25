@@ -12,6 +12,8 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include "AppSchema.h"
 #include "ConnectionStore.h"
+#include "FileInkStates.h"
+#include "InkDatabase.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InstanceCache.h"
@@ -109,6 +111,11 @@ int main(int argc, char **argv) {
         qCritical().noquote() << "Cache for" << instanceId << "failed:" << error;
         return 1;
     }
+    const auto inkDatabase = openInkDatabase(dataPath, instanceId, &error);
+    if (!inkDatabase) {
+        qCritical().noquote() << "Ink of" << instanceId << "failed:" << error;
+        return 1;
+    }
     VaultEvents vaultEvents(http.get());
     QueryClient queryClient(http.get(), *cache, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);
@@ -116,6 +123,7 @@ int main(int argc, char **argv) {
     VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
     WorkspaceStore workspaceStore(queryClient);
+    FileInkStates fileInkStates(*inkDatabase);
     ConflictStore conflictStore(http.get(), queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
@@ -123,6 +131,7 @@ int main(int argc, char **argv) {
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
         {"queryClient", QVariant::fromValue(&queryClient)},
+        {"fileInkStates", QVariant::fromValue(&fileInkStates)},
         {"conflictStore", QVariant::fromValue(&conflictStore)},
         {"server", server},
         {"fullscreen", fullscreen},
