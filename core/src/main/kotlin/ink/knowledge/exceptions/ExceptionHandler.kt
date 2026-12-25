@@ -17,6 +17,9 @@ fun Application.configureExceptionHandling() {
         exception<ConflictException> { call, cause ->
             call.respond(HttpStatusCode.Conflict, ErrorResponse(409, cause.message.orEmpty()))
         }
+        exception<StaleReviewException> { call, cause ->
+            call.respond(HttpStatusCode.PreconditionFailed, cause.conflict)
+        }
         exception<IllegalArgumentException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, cause.message.orEmpty()))
         }

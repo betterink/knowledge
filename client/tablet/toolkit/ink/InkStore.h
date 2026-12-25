@@ -19,9 +19,9 @@ class InkStore : public QObject {
     QML_ELEMENT
     Q_PROPERTY(QVariantList strokes READ strokes NOTIFY changed)
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
-    // {id, revision, phase}, with reason or refusal when the phase has one.
+    // {id, revision, phase, retryable}, with reason or refusal when the phase has one.
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
-    // {id, state, proposals}, with proposalId while applying and reason once outdated.
+    // {id, state, contributors, proposals}, with proposalId while applying and reason once outdated.
     Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
     // Whether new ink would be kept; false from a failed save until one succeeds.
     Q_PROPERTY(bool writable READ writable NOTIFY saveSettled)
@@ -50,6 +50,13 @@ public:
     Q_INVOKABLE void erase(const QStringList &strokeIds);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
+    Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
+        dispatch(Apply{{editId}, {proposalId}});
+    }
+    Q_INVOKABLE void dismiss(const QString &editId) { dispatch(Dismiss{{editId}}); }
+    Q_INVOKABLE void retry(const QString &groupId, int revision) {
+        dispatch(Retry{{QUuid::fromString(groupId)}, revision});
+    }
 signals:
     void changed();
     // A save failed, or succeeded after one that did.

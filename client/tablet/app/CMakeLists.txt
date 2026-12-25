@@ -10,25 +10,25 @@ qt_add_qml_module(knowledge-app
     # Where qmllint and qmlcachegen find toolkit modules.
     IMPORT_PATH ${PROJECT_BINARY_DIR}/toolkit/design ${PROJECT_BINARY_DIR}/toolkit/markdown
         ${PROJECT_BINARY_DIR}/toolkit/query ${PROJECT_BINARY_DIR}/toolkit/ink
-    SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
-        workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
+    SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h
+        workspace/stores/VaultEvents.cpp workspace/stores/VaultEvents.h
+        workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
+        workspace/stores/ConflictStore.cpp workspace/stores/ConflictStore.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
-        page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp
-        page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h page/PageInkCanvas.cpp page/PageInkCanvas.h
-        page/PageEvidence.cpp page/PageEvidence.h
-        connection/ConnectionStore.cpp connection/ConnectionStore.h
-        storage/AppSchema.cpp storage/AppSchema.h storage/InstanceCache.cpp storage/InstanceCache.h
+        page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h
+        page/InkGeometry.cpp page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h
+        page/PageInkCanvas.cpp page/PageInkCanvas.h page/PageEvidence.cpp page/PageEvidence.h
+        connection/ConnectionStore.cpp connection/ConnectionStore.h storage/AppSchema.cpp storage/AppSchema.h
+        storage/InstanceCache.cpp storage/InstanceCache.h
         conversion/ConversionRequest.cpp conversion/ConversionRequest.h
         conversion/ConversionOutbox.cpp conversion/ConversionOutbox.h
         conversion/ConversionResults.cpp conversion/ConversionResults.h
-        conversion/PageConversion.cpp conversion/PageConversion.h
-        storage/InkDatabase.cpp storage/InkDatabase.h
+        conversion/PageConversion.cpp conversion/PageConversion.h storage/InkDatabase.cpp storage/InkDatabase.h
     QML_FILES
-        ui/Main.qml
-        workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml workspace/screens/FolderTree.qml
-        workspace/screens/FolderView.qml
-        page/PageScreen.qml page/BaseBlock.qml page/PageInk.qml page/blocks.js
-        workarea/WorkareaScreen.qml workarea/ContextPanel.qml)
+        ui/Main.qml workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml
+        workspace/screens/FolderTree.qml workspace/screens/FolderView.qml page/PageScreen.qml page/BaseBlock.qml
+        page/PageInk.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
+        workarea/ConflictReview.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)

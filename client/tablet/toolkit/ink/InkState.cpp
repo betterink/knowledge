@@ -196,11 +196,7 @@ void apply(InkState &ink, const Deliver &deliver) {
 // Core never reads one revision twice, so a retry takes the next.
 void apply(InkState &ink, const Retry &retry) {
     Change *change = current(ink, retry.groupId, retry.revision);
-    if (!change) return;
-    const Phase &phase = change->phase;
-    if (std::holds_alternative<Unresolved>(phase) || std::holds_alternative<Rejected>(phase)
-        || (std::holds_alternative<Delivered>(phase) && !underReview(ink, *change)))
-        revise(ink, *change);
+    if (change && retryable(ink, *change)) revise(ink, *change);
 }
 
 Edit *openEdit(InkState &ink, const EditId &id) {
@@ -354,6 +350,12 @@ Accepts accepts(const InkState &ink, const GroupId &group) {
                                return applying(entry.second) && contributes(change, entry.second);
                            });
     return closed ? Accepts::Nothing : Accepts::Convertible;
+}
+
+bool retryable(const InkState &ink, const Change &change) {
+    const Phase &phase = change.phase;
+    return std::holds_alternative<Unresolved>(phase) || std::holds_alternative<Rejected>(phase)
+           || (std::holds_alternative<Delivered>(phase) && !underReview(ink, change));
 }
 
 InkState reduce(InkState ink, const InkAction &action) {

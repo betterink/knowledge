@@ -219,6 +219,8 @@ struct InkState {
 // The new strokes a group takes.
 enum class Accepts { Nothing, Convertible, LocalOnly };
 Accepts accepts(const InkState &ink, const GroupId &group);
+// Whether Retry reopens the group.
+bool retryable(const InkState &ink, const Change &change);
 
 struct Draw {
     InkStroke stroke;

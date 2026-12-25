@@ -1,4 +1,4 @@
-package ink.knowledge.models.conversion
+package ink.knowledge.models.conflict
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

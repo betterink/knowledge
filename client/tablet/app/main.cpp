@@ -20,6 +20,7 @@
 #include "InstanceCache.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
+#include "ConflictStore.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -126,6 +127,7 @@ int main(int argc, char **argv) {
     FileInkStates fileInkStates(*inkDatabase);
     fileInkStates.follow(workspaceStore);
     if (http) ConversionOutbox::serve(fileInkStates, *http, vaultEvents);
+    ConflictStore conflictStore(http.get(), queryClient);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;
@@ -133,6 +135,7 @@ int main(int argc, char **argv) {
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
         {"queryClient", QVariant::fromValue(&queryClient)},
         {"fileInkStates", QVariant::fromValue(&fileInkStates)},
+        {"conflictStore", QVariant::fromValue(&conflictStore)},
         {"server", server},
         {"fullscreen", fullscreen},
     });

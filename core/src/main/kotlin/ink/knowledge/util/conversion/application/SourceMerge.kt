@@ -47,7 +47,7 @@ internal fun mergeSources(
     return MergedSource(result.joinToString("") { versions[it.sequenceIndex].excerpt(it.begin, it.end) })
 }
 
-private class SourceVersion(
+internal class SourceVersion(
     bytes: ByteArray,
 ) {
     val text = bytes.decodeToString(throwOnInvalidSequence = true)
@@ -98,7 +98,7 @@ private fun reconcile(
     return if (conflicts.isEmpty()) MergedSource(applySplices(base.text, combined)) else ConflictedSource(conflicts)
 }
 
-private fun overlappingEdits(
+internal fun overlappingEdits(
     edits: List<Splice>,
     base: String,
     proposed: Set<Splice>,
