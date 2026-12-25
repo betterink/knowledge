@@ -3,7 +3,9 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
+#include "InstanceCache.h"
 #include "PageInkCanvas.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
@@ -20,7 +22,6 @@
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QtMath>
 #include <QtCore/QUuid>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
@@ -36,6 +37,7 @@
 #include <QtQuick/QQuickWindow>
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
@@ -64,9 +66,13 @@ static const QString viewId = "c0ffee";
 static const QByteArray viewRequest = "/v1/views/c0ffee";
 
 static int warnings = 0;
+namespace {
+QString loggedGroup;
+}
 
 // Counts QML and test warnings, skipping Qt's own categories.
 static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+    if (message.startsWith("Ink group:")) loggedGroup = message;
     if ((type == QtWarningMsg || type == QtCriticalMsg) && !QByteArray(context.category).startsWith("qt.")) ++warnings;
     std::fprintf(stderr, "%s\n", qPrintable(message));
 }
@@ -366,9 +372,9 @@ QVariantMap added(QQuickItem *ink, const QStringList &ids) {
 }
 
 // Draws a pen stroke and returns its record.
-QVariantMap penStroke(QQuickWindow &window, QQuickItem *ink, const QList<QPointF> &points) {
+QVariantMap penStroke(QQuickWindow &window, QQuickItem *ink, const QList<QPointF> &points, quint64 start = 1000) {
     const QStringList before = strokeIds(ink);
-    tabletStroke(window, ink, points);
+    tabletStroke(window, ink, points, start);
     return added(ink, before);
 }
 
@@ -388,6 +394,44 @@ InlineLayout *labelAt(QQuickItem *screen, int index) {
 // Where source [start, end) begins, in item coordinates.
 QRectF wordIn(InlineLayout *label, QQuickItem *item, qsizetype start, qsizetype end) {
     return label->mapRectToItem(item, label->fragments(start, end).value(0).toRectF());
+}
+
+// The label painting the source at start.
+InlineLayout *labelOver(QQuickItem *screen, qsizetype start) {
+    for (QQuickItem *item : descendants(markdownView(screen))) {
+        auto *label = qobject_cast<InlineLayout *>(item);
+        const auto span = label ? label->span() : std::nullopt;
+        if (span && span->start <= start && start < span->end) return label;
+    }
+    return nullptr;
+}
+
+using Candidates = std::map<QString, api::TargetCandidate>;
+
+// A group's candidates by id, each within core's range rules.
+Candidates touched(QQuickItem *ink, const QString &groupId) {
+    const QString source = ink->property("source").toString();
+    const auto splits = [&source](int at) {
+        return at > 0 && at < source.size() && source[at - 1].isHighSurrogate() && source[at].isLowSurrogate();
+    };
+    Candidates candidates;
+    for (const auto &each : ink->findChild<PageInkCanvas *>()->candidates(groupId))
+        check(
+            0 <= each.start && each.start <= each.end && each.end <= source.size() && !splits(each.start)
+                && !splits(each.end) && (each.start == each.end) == (each.kind == api::TargetKind::GAP)
+                && each.markdown == source.mid(each.start, each.end - each.start)
+                && (each.kind != api::TargetKind::TASK_BOX || QStringList{"[ ]", "[x]", "[X]"}.contains(each.markdown))
+                && !each.bounds.empty() && candidates.emplace(each.id, each).second,
+            "core accepts candidate " + each.id);
+    return candidates;
+}
+
+// The ids of one kind, in order.
+QString named(const Candidates &candidates, const QString &kind) {
+    QStringList ids;
+    for (const auto &[id, candidate] : candidates)
+        if (id.startsWith(kind + ":")) ids.append(id);
+    return ids.join(' ');
 }
 
 // The overlay's alpha at a point; -1 off the image.
@@ -517,6 +561,60 @@ QJsonArray draw(QQuickWindow &window, QQuickItem *ink, QQuickItem *view, const Q
     return strokes;
 }
 
+// Whether candidate lists agree, bounds within half a pixel.
+bool aligned(const QJsonArray &drawn, const QJsonArray &asked) {
+    const auto near = [](const QJsonValue &a, const QJsonValue &b) {
+        const QStringList edges{"x", "y", "width", "height"};
+        return std::all_of(edges.begin(), edges.end(), [&](const QString &edge) {
+            return std::abs(a[edge].toDouble() - b[edge].toDouble()) < 0.5;
+        });
+    };
+    return std::equal(drawn.begin(), drawn.end(), asked.begin(), asked.end(),
+                      [&](const QJsonValue &a, const QJsonValue &b) {
+                          const QJsonArray now = a["bounds"].toArray(), then = b["bounds"].toArray();
+                          return a["id"] == b["id"] && a["start"] == b["start"] && a["end"] == b["end"]
+                                 && std::equal(now.begin(), now.end(), then.begin(), then.end(), near);
+                      });
+}
+
+// Draws a corpus case; returns what its best answer misses.
+QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const QDir dir(QDir(CORPUS).filePath(name));
+    QHash<QString, QString> ids, groups;
+    const QJsonArray actions = QJsonDocument::fromJson(readInput(dir, "request.json"))["actions"].toArray();
+    for (const QJsonValue &action : actions) {
+        const QJsonArray candidates = action["candidates"].toArray();
+        check(aligned(targets(screen, ink), candidates), name + " is laid out as it was captured");
+        for (const QJsonValue &each : candidates)
+            ids[action["groupId"].toString() + each["id"].toString()] =
+                QString("%1:%2:%3").arg(each["kind"].toString()).arg(each["start"].toInt()).arg(each["end"].toInt());
+        for (const QJsonValue &stroke : action["strokes"].toArray()) {
+            QJsonArray points;
+            for (const QJsonValue &sample : stroke["samples"].toArray())
+                points.append(QJsonArray{sample["x"], sample["y"], sample["elapsedMs"], sample["pressure"]});
+            const QString id = drawStroke(window, ink, points);
+            groups[stroke["id"].toString()] = record(ink, id).value("groupId").toString();
+        }
+    }
+    QList<QStringList> answers;
+    const QJsonDocument expected = QJsonDocument::fromJson(readInput(dir, "expected.json"));
+    for (const QJsonValue &answer : expected["answer"]["acceptable"].toArray()) {
+        answers.emplaceBack();
+        for (const QJsonValue &edit : answer["edits"].toArray()) {
+            const QString target = ids[edit["groupId"].toString() + edit["operation"]["targetId"].toString()];
+            const QJsonArray strokes = edit["strokeIds"].toArray();
+            if (std::none_of(strokes.begin(), strokes.end(), [&](const QJsonValue &stroke) {
+                    return touched(ink, groups[stroke.toString()]).count(target);
+                }))
+                answers.last().append("misses " + target);
+        }
+    }
+    return answers.isEmpty() ? QStringList{"has no answer"}
+                             : *std::min_element(answers.begin(), answers.end(),
+                                                 [](const auto &a, const auto &b) { return a.size() < b.size(); });
+}
+
 void capture(const QDir &dir, QQuickWindow &window, QQuickItem *screen) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     auto *view = markdownView(screen);
@@ -549,13 +647,13 @@ void capture(const QDir &dir, QQuickWindow &window, QQuickItem *screen) {
 } // namespace
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     qInstallMessageHandler(collect);
     InkDesign::install(app);
     InkMarkdown::install();
     QTemporaryDir directory;
     QString error;
-    const auto db = Database::open(directory.filePath("knowledge.db"), VaultQueries::migrations, &error);
+    const auto db = openInstanceCache(directory.path(), "aa11", &error);
     if (!db) {
         qWarning() << error;
         return 2;
@@ -976,9 +1074,8 @@ int main(int argc, char **argv) {
                       && stroke.value("id") != reverse.value("id"),
                   "each pen stroke gets a distinct UUID");
             check(records().size() == 2 && !QUuid(stroke.value("groupId").toString()).isNull()
-                      && !QUuid(reverse.value("groupId").toString()).isNull()
-                      && stroke.value("groupId") != reverse.value("groupId"),
-                  "each pen stroke starts its own group");
+                      && stroke.value("groupId") == reverse.value("groupId"),
+                  "a stroke drawn over another joins its group");
             check(forwardPoints.size() == 3 && reversePoints.size() == 3,
                   "press, move and release each add one sample");
             if (forwardPoints.size() == 3 && reversePoints.size() == 3) {
@@ -1330,6 +1427,14 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return status(screen.get()) == "shown"; }) && ink && widen(600),
               "the Fridays page is laid out");
         const QRectF wide = label ? wordIn(label, ink, 24, 30) : QRectF();
+        const auto across = along(wide.center() - QPointF(8, 0), wide.center() + QPointF(8, 0));
+        const QString second = penStroke(window, ink, across).value("groupId").toString();
+        const Candidates drawn = touched(ink, second);
+        widen(230);
+        const Candidates moved = touched(ink, second);
+        check(named(drawn, "WORD") == "WORD:24:30" && named(moved, "WORD") == "WORD:24:30"
+                  && moved.at("WORD:24:30").bounds[0].y > drawn.at("WORD:24:30").bounds[0].y,
+              "a group names the same word where a new width puts it");
         for (const qreal width : {600.0, 230.0}) {
             check(widen(width), "the Fridays page lays out at each width");
             for (const qsizetype start : {7, 24}) {
@@ -1338,6 +1443,10 @@ int main(int argc, char **argv) {
                     window, ink, along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()}));
                 check(onText(stroke, start, start + 6) && !stroke.contains("layout"),
                       QString("a stroke over the Friday at %1 anchors inside it at width %2").arg(start).arg(width));
+                const Candidates under = touched(ink, stroke.value("groupId").toString());
+                check(named(under, "WORD") == QString("WORD:%1:%2").arg(start).arg(start + 6)
+                          && named(under, "BLOCK") == "BLOCK:0:31",
+                      QString("a strike names only the Friday at %1 at width %2").arg(start).arg(width));
             }
         }
         check(label && label->layout().lineCount() > 1 && wordIn(label, ink, 24, 30).top() > wide.top(),
@@ -1558,6 +1667,67 @@ int main(int argc, char **argv) {
     }
     {
         const int before = failures;
+        const QString groupingPath = "Notes/Grouping.md";
+        const QString prose = "Ship **Friday**, review Friday.",
+                      wrapped = "Carry a strike over the line it wraps onto.";
+        const qsizetype friday = 24, second = prose.size() + 2, wraps = second + wrapped.indexOf("wraps"),
+                        carried = second + wrapped.indexOf("over the");
+        vault.files[groupingPath] = (prose + "\n\n" + wrapped + "\n").toUtf8();
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, groupingPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        InlineLayout *upper = nullptr, *lower = nullptr;
+        const auto widen = [&](qreal width) {
+            screen->setWidth(width);
+            return waitUntil([&] {
+                upper = labelAt(screen.get(), 0);
+                lower = labelAt(screen.get(), 1);
+                const QQuickItem *first = blockAt(screen.get(), 0), *next = blockAt(screen.get(), 1);
+                return status(screen.get()) == "shown" && upper && lower
+                       && lower->width() == screen->property("textWidth").toReal()
+                       && next->y() == first->y() + first->height();
+            });
+        };
+        check(ink && widen(600), "the Grouping page is laid out");
+        if (ink && upper && lower) {
+            const auto group = [&](const QVariantMap &stroke) {
+                return record(ink, stroke.value("id").toString()).value("groupId").toString();
+            };
+            // A stroke along source [start, end), raised above it.
+            const auto over = [&](InlineLayout *label, qsizetype start, qsizetype end, qreal raised, quint64 at) {
+                const QRectF word = wordIn(label, ink, start, end);
+                const qreal y = word.center().y() - raised;
+                return penStroke(window, ink, along({word.left() + 2, y}, {word.right() - 2, y}), at);
+            };
+            const auto strike = over(upper, friday, friday + 6, 0, 10000);
+            const auto writing = over(upper, friday, friday + 6, 14, 14000);
+            const auto elsewhere = over(lower, wraps, wraps + 5, 0, 14100);
+            check(!group(strike).isEmpty() && group(writing) == group(strike),
+                  "writing above a strike joins it after a pause");
+            check(!group(elsewhere).isEmpty() && group(elsewhere) != group(strike),
+                  "an edit in another paragraph starts a group");
+            const QRectF wide = wordIn(upper, ink, friday, friday + 6);
+            workarea.setTool(WorkareaState::Tool::Eraser);
+            tabletStroke(window, ink, along(wide.center() - QPointF(5, 22), wide.center() + QPointF(5, -22)));
+            workarea.setTool(WorkareaState::Tool::Pen);
+            check(group(writing).isEmpty() && group(strike) == strike.value("groupId"),
+                  "erasing one stroke of a group leaves the other in it");
+
+            check(widen(230) && wordIn(upper, ink, friday, friday + 6).left() < wide.left() - 60,
+                  "the narrow width moves the struck word");
+            check(group(over(upper, friday, friday + 6, 14, 30000)) == group(strike),
+                  "a new stroke joins ink where it draws after a new layout");
+
+            const auto ending = over(lower, carried, carried + 4, 0, 40000);
+            const auto starting = over(lower, carried + 5, carried + 8, 0, 40200);
+            check(wordIn(lower, ink, carried + 5, carried + 8).top() > wordIn(lower, ink, carried, carried + 4).top()
+                      && !group(ending).isEmpty() && group(starting) == group(ending),
+                  "a strike carried onto the next line keeps its group");
+        }
+        pass(before, "related strokes share a group, wherever their ink draws now");
+    }
+    {
+        const int before = failures;
         workarea.setTool(WorkareaState::Tool::Pen);
         const auto screen = open(queries, boardPath);
         auto *ink = screen->findChild<QQuickItem *>("pageInk");
@@ -1574,6 +1744,14 @@ int main(int argc, char **argv) {
             const QRectF title = wordIn(heading, ink, 2, 7);
             const auto local = penStroke(window, ink, along(table - QPointF(20, 0), table + QPointF(20, 0)));
             const auto shared = penStroke(window, ink, along(title.topLeft(), title.bottomRight()));
+            const QPointF edge = base->mapToItem(ink, QPointF(20, 0));
+            QStringList groups;
+            for (const qreal y : {-4, 2, -4, 2})
+                groups.append(penStroke(window, ink, along(edge + QPointF(0, y), edge + QPointF(40, y)))
+                                  .value("groupId")
+                                  .toString());
+            check(groups[0] == groups[2] && groups[1] == groups[3] && groups[0] != groups[1],
+                  "ink over the Base embed and ink beside it join only their own kind");
             auto *store = ink->property("inkStore").value<QObject *>();
             const QJsonArray deleteAll{
                 QJsonObject{{"start", 0}, {"end", ink->property("source").toString().size()}, {"length", 0}}};
@@ -1638,6 +1816,164 @@ int main(int argc, char **argv) {
                   "the newer revision is shown once the pen lifts");
         }
         pass(before, "a revision that arrives mid-stroke is applied after release without losing the stroke");
+    }
+    {
+        const int before = failures;
+        const QString touchedPath = "Notes/Touched.md";
+        QString source = QString::fromUtf8("😀 Ship **Friday**\n\n- [ ] Tick me\n\n> Quoted words\n\n"
+                                           "> [!note] Titled\n> Called out\n\n![[Tasks.base]]\n");
+        for (int i = 1; i <= 40; ++i)
+            source += QString("\nFiller %1.\n").arg(i);
+        vault.files[touchedPath] = source.toUtf8();
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, touchedPath);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        QQuickItem *view = markdownView(screen.get());
+        check(waitUntil([&] { return status(screen.get()) == "shown" && baseBlock(screen.get()); }) && ink,
+              "the Touched page is shown");
+        quint64 clock = 0;
+        // A pen stroke's group, a minute after the last.
+        const auto draw = [&](QPointF from, QPointF to) {
+            return penStroke(window, ink, along(from, to), clock += 60000).value("groupId").toString();
+        };
+        const auto strike = [&](const QString &text) {
+            const qsizetype start = source.indexOf(text);
+            const QRectF at = wordIn(labelOver(screen.get(), start), ink, start, start + text.size());
+            return draw({at.left() + 2, at.center().y()}, {at.right() - 2, at.center().y()});
+        };
+        const auto idOf = [&](const QString &kind, const QString &text) {
+            const qsizetype start = source.indexOf(text);
+            return QString("%1:%2:%3").arg(kind).arg(start).arg(start + text.size());
+        };
+
+        const QString edit = strike("Friday");
+        const QRectF word = wordIn(labelOver(screen.get(), 10), ink, 10, 16);
+        const QPointF above(word.left() + 2, word.center().y() - 24);
+        clock -= 59000;
+        check(draw(above, above + QPointF(30, 0)) == edit && named(touched(ink, edit), "WORD") == "WORD:10:16",
+              "writing above a strike keeps the struck word");
+        QStringList logged = loggedGroup.split(' '), ids{"Ink", "group:", edit};
+        for (const auto &[id, candidate] : touched(ink, edit))
+            ids.append(id);
+        logged.sort();
+        ids.sort();
+        check(logged == ids, "pen-up logs the group and its candidate ids only: " + loggedGroup);
+        workarea.setTool(WorkareaState::Tool::Eraser);
+        tabletStroke(window, ink, along(word.center() + QPointF(-9, 6), word.center() + QPointF(9, 6)));
+        workarea.setTool(WorkareaState::Tool::Pen);
+        check(recorded(ink).size() == 1 && named(touched(ink, edit), "WORD").isEmpty()
+                  && !named(touched(ink, edit), "BLOCK").isEmpty(),
+              "erasing the strike drops the word only it touched");
+
+        auto *task = labelOver(screen.get(), source.indexOf("Tick"))->parentItem();
+        const auto *box = task->property("checkbox").value<QQuickItem *>();
+        const QRectF square = box->mapRectToItem(ink, {{}, box->size()});
+        check(named(touched(ink, draw(square.topLeft(), square.bottomRight())), "TASK_BOX") == idOf("TASK_BOX", "[ ]"),
+              "a tick names its checkbox");
+        const std::pair<QString, QString> children[]{{"Quoted", "Quoted words"}, {"Called", "Called out"}};
+        for (int i = 0; i < 2; ++i) {
+            const auto &[text, block] = children[i];
+            const QString child = list(blocks(screen.get())[2 + i].toMap()["children"])[0].toMap()["id"].toString();
+            const Candidates under = touched(ink, strike(text));
+            const auto owner = [&](const QString &id) { return under.count(id) ? under.at(id).blockId : QString(); };
+            check(!child.isEmpty() && owner(idOf("WORD", text)) == child && owner(idOf("BLOCK", block)) == child,
+                  text + " belongs to the nested block that paints it");
+        }
+        const QRectF base = baseBlock(screen.get())->mapRectToItem(ink, baseBlock(screen.get())->boundingRect());
+        const QString local = draw(base.center(), base.center() + QPointF(30, 0));
+        check(!local.isEmpty() && touched(ink, local).empty(), "ink over a Base embed names nothing");
+        const QPointF beside(base.right() + 15, base.center().y());
+        const QString besideBlocks = named(touched(ink, draw(beside, beside + QPointF(20, 0))), "BLOCK");
+        check(!besideBlocks.isEmpty() && besideBlocks != idOf("BLOCK", "![[Tasks.base]]"),
+              "margin ink beside a Base embed names its neighbour");
+        const auto *title = view->property("headerItem").value<QQuickItem *>();
+        const QPointF heading = title->mapToItem(ink, QPointF(4, 20));
+        check(named(touched(ink, draw(heading, heading + QPointF(90, 0))), "WORD").isEmpty(),
+              "ink over the title names no word");
+
+        QMetaObject::invokeMethod(view, "positionViewAtEnd");
+        auto *last = labelOver(screen.get(), source.indexOf("40"));
+        const QString scrolled = strike("40");
+        const Candidates under = touched(ink, scrolled);
+        const QRectF place = wordIn(last, view->property("contentItem").value<QQuickItem *>(), source.indexOf("40"),
+                                    source.indexOf("40") + 2);
+        check(view->property("contentY").toReal() > 500 && named(under, "WORD") == idOf("WORD", "40")
+                  && under.at(idOf("WORD", "40")).bounds[0].y == place.y(),
+              "ink on a scrolled page names the word under it in content coordinates");
+        source.replace("Filler 1.", "Changed.");
+        vault.files[touchedPath] = source.toUtf8();
+        queries.setVersion({"file", touchedPath}, sha256(source.toUtf8()));
+        check(waitUntil([&] { return ink->property("source") == source; }) && touched(ink, scrolled).empty(),
+              "ink on another revision names nothing");
+        pass(before, "a group names the source its ink touches and the block that paints it");
+    }
+    {
+        const int before = failures;
+        using Kind = api::BlockKind;
+        const std::pair<Kind, QString> expected[]{{Kind::HEADING, "## Plan"},
+                                                  {Kind::PARAGRAPH, "Plain words"},
+                                                  {Kind::LIST_ITEM, "- Item"},
+                                                  {Kind::TASK, "- [ ] Tick"},
+                                                  {Kind::QUOTE, "> Quoted"},
+                                                  {Kind::CALLOUT, "> [!note] Title\n> Called"},
+                                                  {Kind::CODE_BLOCK, "```kotlin\nval x = 1\n```"},
+                                                  {Kind::TABLE, "| A | B |\n|---|---|\n| c | d |"},
+                                                  {Kind::THEMATIC_BREAK, "***"},
+                                                  {Kind::EMBED, "![[plan.excalidraw]]"},
+                                                  {Kind::UNSUPPORTED, "```dataview\nLIST\n```"}};
+        QString source;
+        for (const auto &[kind, markdown] : expected)
+            source += markdown + "\n\n";
+        const QString path = "Notes/Kinds.md";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        check(waitUntil([&] { return status(screen.get()) == "shown" && blocks(screen.get()).size() == 11; }),
+              "a note with every block kind is shown");
+        workarea.setTool(WorkareaState::Tool::Pen);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const QVariantList laid = ink->property("blocks").toList();
+        const QVariantMap first = laid.first().toMap(), last = laid.last().toMap();
+        const qreal x = first["x"].toReal() + 60;
+        const qreal bottom = last["y"].toReal() + last["height"].toReal() / 2;
+        const QPointF from = markdownView(screen.get())
+                                 ->property("contentItem")
+                                 .value<QQuickItem *>()
+                                 ->mapToItem(ink, QPointF(x, first["y"].toReal() + 2));
+        const QPointF to(from.x(), from.y() + bottom - first["y"].toReal() - 2);
+        check(laid.size() == 11 && ink->contains(to), "every block is laid out in view");
+        const Candidates under = touched(ink, penStroke(window, ink, along(from, to), 0).value("groupId").toString());
+        for (const auto &[kind, markdown] : expected) {
+            const qsizetype start = source.indexOf(markdown);
+            const auto found = under.find(QString("BLOCK:%1:%2").arg(start).arg(start + markdown.size()));
+            check(found != under.end() && found->second.blockKind == kind,
+                  "candidates name the block type of " + markdown);
+        }
+        const auto nested =
+            under.find(QString("BLOCK:%1:%2").arg(source.indexOf("Quoted")).arg(source.indexOf("Quoted") + 6));
+        check(nested != under.end() && nested->second.blockKind == Kind::PARAGRAPH,
+              "a quote's paragraph keeps its own block type");
+        pass(before, "each candidate names the type of its block");
+    }
+    {
+        const int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const QStringList names = QDir(CORPUS).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        check(!names.isEmpty(), "the corpus has cases");
+        for (const QString &name : names) {
+            const QString path = "Notes/" + name + ".md";
+            vault.files[path] = readInput(QDir(QDir(CORPUS).filePath(name)), "note.txt");
+            const auto screen = open(queries, path);
+            // Every case was captured under this title.
+            screen->setProperty("label", pagePath);
+            check(waitUntil([&] {
+                      return status(screen.get()) == "shown"
+                             && labelAt(screen.get(), int(blocks(screen.get()).size()) - 1);
+                  }),
+                  name + " is shown");
+            const QStringList misses = missed(window, screen.get(), name);
+            check(misses.isEmpty(), name + " " + misses.join(", "));
+        }
+        pass(before, "every corpus edit's target is among the candidates of its strokes' groups");
     }
     return failures ? 1 : 0;
 }

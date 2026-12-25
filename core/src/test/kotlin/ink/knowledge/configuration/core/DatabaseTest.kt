@@ -1,6 +1,6 @@
 package ink.knowledge.configuration.core
 
-import ink.knowledge.repository.vault.NoteSourceRepository
+import ink.knowledge.util.factory.noteSource
 import org.flywaydb.core.Flyway
 import java.nio.file.Files
 import java.sql.DriverManager
@@ -47,9 +47,9 @@ class DatabaseTest {
                     }
                 }
             }
-            val sources = NoteSourceRepository(openDatabase(directory))
-            assertEquals("caf\u00E9", sources.find("Clean.md", "ab"))
-            assertEquals(null, sources.find("Damaged.md", "ab"))
+            val sources = openDatabase(directory)
+            assertEquals("caf\u00E9", sources.noteSource("Clean.md", "ab"))
+            assertEquals(null, sources.noteSource("Damaged.md", "ab"))
         } finally {
             directory.toFile().deleteRecursively()
         }

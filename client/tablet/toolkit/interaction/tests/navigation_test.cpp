@@ -1,6 +1,6 @@
 #include "TabletNavigation.h"
 #include "StrokeSurface.h"
-#include <QtGui/QGuiApplication>
+#include "TestApplication.h"
 #include <QtGui/QPointingDevice>
 #include <QtGui/QTabletEvent>
 #include <QtGui/QMouseEvent>
@@ -26,7 +26,7 @@ public:
     }
 };
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     TestWindow window;
     window.resize(200, 200);
     window.show();

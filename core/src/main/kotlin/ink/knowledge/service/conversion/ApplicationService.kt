@@ -1,124 +1,116 @@
 package ink.knowledge.service.conversion
 
-import ink.knowledge.configuration.properties.ConversionProperties
-import ink.knowledge.enums.conversion.RecordedState
+import ink.knowledge.enums.conversion.ReceiptState
 import ink.knowledge.exceptions.NotFoundException
+import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conversion.ApplicationReceipt
-import ink.knowledge.models.conversion.ProposalApplication
-import ink.knowledge.models.conversion.ProposalState
-import ink.knowledge.models.conversion.StoredApplication
+import ink.knowledge.models.conversion.StoredPublication
+import ink.knowledge.models.conversion.StoredReceipt
 import ink.knowledge.models.conversion.StoredTarget
+import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.publication.PublicationRepository
+import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
-import ink.knowledge.util.conversion.application.Leaf
+import ink.knowledge.util.conflict.conflictId
+import ink.knowledge.util.conversion.application.ApplicationPlan
+import ink.knowledge.util.conversion.application.application
 import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.application.leavesUnder
-import ink.knowledge.util.conversion.markdown.applySplices
-import ink.knowledge.util.hash.sha256
-import java.nio.channels.FileChannel
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
-import java.util.concurrent.ConcurrentHashMap
+import ink.knowledge.util.conversion.application.planApplication
+import ink.knowledge.util.conversion.decodeNote
+import java.util.UUID
 
-/** Applies reviewed proposals into note copies, each edit at most once. */
+/** Publishes reviewed proposals into vault notes, each edit at most once. */
 class ApplicationService(
-    files: FileService,
+    private val files: FileService,
     private val repository: ConversionRepository,
-    properties: ConversionProperties,
+    private val publications: PublicationRepository,
+    private val conflicts: ConflictRepository,
+    private val journal: JournalService,
 ) {
-    private val noteLocks = ConcurrentHashMap<String, Any>()
-    private val notes = AppliedNotes(files, Path.of(properties.writeRoot).toAbsolutePath().normalize())
-
     /** Applies the pending proposals under [id]; ambiguous edits apply only by choice. */
     fun apply(id: String): ApplicationReceipt =
-        synchronized(noteLocks.computeIfAbsent(target(id).notePath) { Any() }) {
-            target(id).settle(id).receipt(id)
+        journal.settled(target(id).notePath) {
+            settle(id, ATTEMPTS)
+            receipt(id)
         }
 
     private fun target(id: String): StoredTarget =
         repository.transaction { target(id) } ?: throw NotFoundException("Application target not found: $id")
 
-    /** Writes from the job source plus every applied proposal; supersession stays unrecorded. */
-    private fun StoredTarget.settle(id: String): StoredTarget {
-        val recorded = applications.map(StoredApplication::editId).toSet()
-        val pending = group.outcome.leaves.filterNot { it.editId in recorded }
-        val selected = group.outcome.leavesUnder(id).filter { it in pending && (!it.choice || it.proposal.proposalId == id) }
-        if (selected.isEmpty()) return this
-        val applied = groups.flatMap { it.outcome.leaves }.filter { leaf -> applications.any { it.applies(leaf) } }
-        val hash = sha256(notes.read(notePath))
-
-        fun result(added: List<Leaf>) = applySplices(source, (applied + added).flatMap { it.proposal.splices }.sortedBy { it.start })
-
-        fun matches(added: List<Leaf>) = sha256(result(added).encodeToByteArray()) == hash
-        val landed = (listOf(pending.filterNot(Leaf::choice)) + pending.map(::listOf)).firstOrNull { it.isNotEmpty() && matches(it) }
-        val recording =
-            when {
-                landed != null -> landed.map { it.recorded(RecordedState.APPLIED) }
-                group.revision < group.latestRevision -> return this
-                matches(emptyList()) -> {
-                    notes.write(notePath, result(selected).encodeToByteArray())
-                    selected.map { it.recorded(RecordedState.APPLIED) }
-                }
-                else -> selected.map { it.recorded(RecordedState.STALE) }
-            }
-        repository.transaction { recordApplications(jobId, recording) }
-        return copy(applications = applications + recording)
-    }
-
-    private fun StoredTarget.receipt(id: String): ApplicationReceipt =
-        ApplicationReceipt(
-            id,
-            group.outcome.leavesUnder(id).map { leaf ->
-                val state = stateOf(leaf)
-                ProposalApplication(
-                    leaf.proposal.proposalId,
-                    state,
-                    leaf.proposal.strokeIds
-                        .takeIf { state == ProposalState.APPLIED }
-                        .orEmpty(),
-                )
-            },
-        )
-
-    /** One recorded row answers for every choice of its edit. */
-    private fun StoredTarget.stateOf(leaf: Leaf): ProposalState =
-        applications.find { it.editId == leaf.editId }?.let {
-            when {
-                it.state == RecordedState.STALE -> ProposalState.STALE
-                it.proposalId == leaf.proposal.proposalId -> ProposalState.APPLIED
-                else -> ProposalState.SPENT
-            }
-        } ?: if (group.revision < group.latestRevision) ProposalState.SUPERSEDED else ProposalState.PENDING
-
-    private fun StoredApplication.applies(leaf: Leaf) = state == RecordedState.APPLIED && proposalId == leaf.proposal.proposalId
-
-    private fun Leaf.recorded(state: RecordedState) = StoredApplication(editId, proposal.proposalId, state)
-}
-
-/** Note copies under [root], resolved by the vault path policy. */
-private class AppliedNotes(
-    private val files: FileService,
-    private val root: Path,
-) {
-    fun read(path: String): ByteArray = target(path).takeIf { Files.isRegularFile(it) }?.let(Files::readAllBytes) ?: files.read(path)
-
-    fun write(
-        path: String,
-        bytes: ByteArray,
+    /** Replans when another writer changed the note before the exchange. */
+    private tailrec fun settle(
+        id: String,
+        attempts: Int,
     ) {
-        val target = target(path)
-        Files.createDirectories(target.parent)
-        val temporary = Files.createTempFile(target.parent, ".${target.fileName}", ".tmp")
-        try {
-            Files.write(temporary, bytes)
-            FileChannel.open(temporary, StandardOpenOption.WRITE).use { it.force(true) }
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
-        } finally {
-            Files.deleteIfExists(temporary)
-        }
+        val target = target(id)
+        val recorded = publications.receipts(target.jobId)
+        val settled = (recorded.map { it.edit.editId } + target.applications.map { it.editId }).toSet()
+        val selected =
+            target.group.outcome
+                .leavesUnder(id)
+                .filter { it.editId !in settled && (!it.choice || it.proposal.proposalId == id) }
+        if (selected.isEmpty() || target.superseded || !journal.enabled || attempts == 0) return
+
+        val current = files.read(target.notePath)
+        val expected = current.decodeNote(target.notePath)
+        val landed = recorded.filter { it.landed }.map { it.edit }
+        val published = target.groups.flatMap { it.outcome.leaves }.filter { it.selected in landed }
+        val plan = planApplication(target.source, published, selected, current)
+        if (plan.applied.isEmpty()) return recordReview(target, plan)
+
+        val publication =
+            StoredPublication(
+                UUID.randomUUID().toString(),
+                target.jobId,
+                target.notePath,
+                expected,
+                plan.source,
+                plan.applied.map { it.selected },
+            )
+        if (!prepared(id, publication)) return
+        if (!journal.publish(publication)) return settle(id, attempts - 1)
+        recordReview(target, plan)
     }
 
-    private fun target(path: String): Path = root.resolve(files.root.relativize(files.existingFile(path)))
+    /** Journals the attempt unless newer ink replaced the edit. */
+    private fun prepared(
+        id: String,
+        publication: StoredPublication,
+    ): Boolean = repository.transaction { checkNotNull(target(id)).superseded.not().also { if (it) publications.prepare(publication) } }
+
+    private fun recordReview(
+        target: StoredTarget,
+        plan: ApplicationPlan,
+    ) {
+        if (plan.satisfied.isEmpty() && plan.held.isEmpty()) return
+        publications.transaction {
+            publications.recordReceipts(target.jobId, plan.satisfied.map { StoredReceipt(it.selected, ReceiptState.SATISFIED) })
+            plan.held.forEach { held ->
+                val id = conflictId(*held.leaves.map { it.proposal.proposalId }.toTypedArray())
+                conflicts.open(StoredConflict(id, target.jobId, target.notePath, held.base, held.proposed, plan.source))
+                publications.recordReceipts(
+                    target.jobId,
+                    held.leaves.map { StoredReceipt(it.selected, ReceiptState.CONFLICT, conflictId = id) },
+                )
+            }
+        }
+        journal.announce(target.notePath)
+    }
+
+    private fun receipt(id: String): ApplicationReceipt {
+        val target = target(id)
+        val leaves = target.group.outcome.leavesUnder(id)
+        val recorded = publications.receipts(target.jobId).associateBy { it.edit.editId }
+        return ApplicationReceipt(
+            id,
+            leaves.map { target.application(it, recorded[it.editId]) },
+            journal.publishedHash(leaves.mapNotNull { recorded[it.editId] }),
+        )
+    }
+
+    private companion object {
+        const val ATTEMPTS = 3
+    }
 }

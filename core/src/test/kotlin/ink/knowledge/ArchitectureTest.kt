@@ -138,6 +138,19 @@ class ArchitectureTest {
                     file.path != "Application.kt" &&
                     file.lines.any { line -> databaseImports.any { line.startsWith("import $it") } }
             },
+            Rule(
+                "separate-domains",
+                "Applying edits and resolving conflicts never call each other. Share note writes through service/publication/.",
+            ) { file ->
+                (
+                    file.under("service/conversion", "controller/conversion") &&
+                        file.lines.any { it.startsWith("import ink.knowledge.service.conflict.") }
+                ) ||
+                    (
+                        file.under("service/conflict", "controller/conflict") &&
+                            file.lines.any { it.startsWith("import ink.knowledge.service.conversion.") }
+                    )
+            },
             Rule("layer-imports", "models/, util/ and enums/ never import service/, controller/ or configuration/.") { file ->
                 file.under("models", "util", "enums") &&
                     file.lines.any {

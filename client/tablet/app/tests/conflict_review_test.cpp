@@ -1,6 +1,8 @@
 #include "ConflictStore.h"
+#include "InstanceCache.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -9,7 +11,6 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTemporaryDir>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -174,12 +175,12 @@ void keep(Panel &panel) {
 } // namespace
 
 int main(int argc, char **argv) {
-    const QGuiApplication app(argc, argv);
+    const TestApplication app(argc, argv);
     InkDesign::install(*qGuiApp);
     InkMarkdown::install();
     const QTemporaryDir directory;
     QString error;
-    const auto db = Database::open(directory.filePath("knowledge.db"), VaultQueries::migrations, &error);
+    const auto db = openInstanceCache(directory.path(), "aa11", &error);
     ConflictServer server;
     server.conflicts = {{"c1", comparison("c1", "Meet on Friday.\n", "Meet on Tuesday.\n")},
                         {"c2", comparison("c2", "Call Cy.\n", "Call Ana.\n")},

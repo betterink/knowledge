@@ -28,11 +28,19 @@ struct LineHit {
     bool onText;
 };
 
+// A legal caret; a side past the text is -1.
+struct Caret {
+    qsizetype before, after; // Source offsets, equal unless markup lies between.
+    QRectF edge;             // No width, as high as its line.
+};
+
 // Inlines in one QTextLayout that paints and hit-tests.
 class InlineLayout : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QVariantList inlines MEMBER m_inlines NOTIFY inlinesChanged REQUIRED)
+    // The parser's markup spans in the inlines' source.
+    Q_PROPERTY(QVariantList frames MEMBER m_frames NOTIFY framesChanged)
     Q_PROPERTY(QFont font MEMBER m_font NOTIFY fontChanged)
     Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged)
     Q_PROPERTY(QColor linkColor MEMBER m_linkColor NOTIFY styleChanged)
@@ -50,12 +58,16 @@ public:
     qreal bottomPadding() const { return m_bottomPadding.value_or(m_padding); }
     void setBottomPadding(qreal value);
     const QTextLayout &layout() const { return m_layout; }
+    const SourceMap &sourceMap() const { return m_document.map; }
+    const QVariantList &frames() const { return m_frames; }
     // Source the label shows; none when it shows nothing.
     std::optional<SourceSpan> span() const;
     // Nearest line to point; none without span().
     std::optional<LineHit> lineAt(QPointF point) const;
     // Source position of the caret nearest point; none without span().
     std::optional<SourcePosition> positionAt(QPointF point) const;
+    // Carets on the line nearest point, nearest first.
+    QList<Caret> caretsNear(QPointF point) const;
     // Caret x and its line's top; none outside span().
     std::optional<QPointF> caretPoint(SourcePosition position) const;
     // Line showing the unit at offset; none outside span().
@@ -66,6 +78,7 @@ public:
     Q_INVOKABLE QVariantList fragments(qsizetype start, qsizetype end) const;
 signals:
     void inlinesChanged();
+    void framesChanged();
     void fontChanged();
     void colorChanged();
     void styleChanged();
@@ -92,7 +105,7 @@ private:
     QTextLine lineShowing(int render, Affinity affinity) const;
     PaintedLine painted(const QTextLine &line) const;
     QString hrefAt(QPointF point) const;
-    QVariantList m_inlines;
+    QVariantList m_inlines, m_frames;
     QFont m_font;
     QColor m_color, m_linkColor, m_highlightColor;
     QString m_codeFamily;

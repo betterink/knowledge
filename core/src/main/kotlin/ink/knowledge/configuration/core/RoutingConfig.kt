@@ -1,14 +1,18 @@
 package ink.knowledge.configuration.core
 
+import ink.knowledge.controller.conflict.conflictController
 import ink.knowledge.controller.conversion.conversionController
+import ink.knowledge.controller.device.deviceController
 import ink.knowledge.controller.device.pairingController
 import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.viewsController
 import ink.knowledge.controller.workspace.workspaceController
+import ink.knowledge.service.conflict.ConflictService
 import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
+import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
 import ink.knowledge.service.vault.VaultStateService
@@ -32,6 +36,8 @@ suspend fun Application.configureRouting(instanceId: String) {
 
     val conversions = dependencies.resolve<ConversionService>()
     val applications = dependencies.resolve<ApplicationService>()
+    val conflicts = dependencies.resolve<ConflictService>()
+    val journal = dependencies.resolve<JournalService>()
     val adminPort =
         environment.config
             .property("admin.port")
@@ -47,11 +53,13 @@ suspend fun Application.configureRouting(instanceId: String) {
     routing {
         get("/health") { call.respond(health) }
         pairingController(instanceId, adminPort, devices, pairing)
+        deviceController(adminPort, devices)
         authenticate {
             conversionController(conversions, applications)
+            conflictController(conflicts)
             workspaceController(state, fileService, notes)
             viewsController(state)
-            eventsController(state)
+            eventsController(state, journal, devices)
         }
     }
 }

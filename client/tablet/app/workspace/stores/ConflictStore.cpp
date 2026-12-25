@@ -57,17 +57,19 @@ void ConflictStore::send(const QString &id, const QString &path, int failures) {
 }
 
 void ConflictStore::settle(const QString &id, const QString &path, const HttpResponse &response) {
+    QString error = response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error;
+    const bool applied = response.ok() && api::parse<api::ApplicationReceipt>(response.body, &error);
+    const bool refused = response.error.isEmpty() && (response.status == 409 || response.status == 412);
+    // A listener may decide again as soon as this one stops sending.
+    if (applied || refused) m_decisions.remove(id);
     m_sending.removeOne(id);
     emit sendingChanged();
-    QString error = response.error.isEmpty() ? QString("HTTP %1").arg(response.status) : response.error;
-    if (response.ok() && api::parse<api::ApplicationReceipt>(response.body, &error)) {
-        m_decisions.remove(id);
+    if (applied) {
         m_client.invalidate({"changes", path});
         m_client.invalidate({"conflict", id});
         emit resolved(id);
         return;
     }
-    if (response.error.isEmpty() && (response.status == 409 || response.status == 412)) m_decisions.remove(id);
     if (response.error.isEmpty() && response.status == 412) {
         const QVariant conflict = toConflict(response.body, &error);
         m_client.invalidate({"conflict", id});
