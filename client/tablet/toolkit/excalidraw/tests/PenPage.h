@@ -4,6 +4,7 @@
 #include "TabletNavigation.h"
 #include "TestSupport.h"
 #include <QtCore/QFile>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QTabletEvent>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
@@ -36,6 +37,7 @@ struct PenPage {
         if (!root) qFatal("%s", qPrintable(component.errorString()));
         root->setParentItem(window.contentItem());
         window.show();
+        check(waitUntil([this] { return window.contentItem()->width() == 900; }), "the window is laid out");
         window.grabWindow();
     }
     static excalidraw::Scene fixture() {
@@ -48,7 +50,15 @@ struct PenPage {
         const auto button = type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton;
         const Qt::MouseButtons held = type == QEvent::TabletRelease ? Qt::NoButton : Qt::LeftButton;
         QTabletEvent event(type, &pen, at, at, pressure, 0, 0, 0, 0, 0, Qt::NoModifier, button, held);
+        event.ignore();
         QCoreApplication::sendEvent(&window, &event);
+        if (event.isAccepted()) return;
+        // Qt makes a mouse event of one that nobody takes.
+        QMouseEvent mouse(type == QEvent::TabletPress  ? QEvent::MouseButtonPress
+                          : type == QEvent::TabletMove ? QEvent::MouseMove
+                                                       : QEvent::MouseButtonRelease,
+                          at, at, button, held, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window, &mouse);
     }
     void press(const QList<QPointF> &path) {
         send(QEvent::TabletPress, path.first());

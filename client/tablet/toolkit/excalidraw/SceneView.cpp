@@ -50,6 +50,19 @@ void SceneView::fit(qreal most) {
     if (zoom > 0) setViewport(zoom, bounds.topLeft() - QPointF(padding, padding));
 }
 
+void SceneView::center(qreal most) {
+    const QRectF area = m_scene.bounds().adjusted(-padding, -padding, padding, padding);
+    const qreal zoom = std::min({most, width() / area.width(), height() / area.height()});
+    if (zoom > 0) setViewport(zoom, area.center() - QPointF(width(), height()) / 2 / zoom);
+}
+
+void SceneView::zoomBy(qreal factor) {
+    const QPointF middle(width() / 2, height() / 2);
+    // Excalidraw's own limits.
+    const qreal zoom = std::clamp(m_zoom * factor, 0.1, 30.);
+    setViewport(zoom, toScene(middle) - middle / zoom);
+}
+
 void SceneView::setViewport(qreal zoom, QPointF offset) {
     if (m_zoom == zoom && m_offset == offset) return;
     m_zoom = zoom;
