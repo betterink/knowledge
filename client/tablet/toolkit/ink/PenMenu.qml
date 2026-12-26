@@ -37,7 +37,7 @@ ToolMenu {
             ToolMenu.Cell {
                 required property var modelData
                 objectName: "type" + modelData.type
-                unit: menu.unit
+                panel: menu
                 chosen: modelData.type === menu.pen.type
                 outline: modelData.outline
                 solid: modelData.solid
@@ -45,9 +45,9 @@ ToolMenu {
             }
         }
     }
-    ToolMenu.Rule { unit: menu.unit }
+    ToolMenu.Rule { panel: menu }
     ToolThickness {
-        unit: menu.unit
+        panel: menu
         value: menu.pen.thickness
         onPicked: thickness => menu.pick({ thickness: thickness })
     }
@@ -60,7 +60,7 @@ ToolMenu {
                 id: swatch
                 required property var modelData
                 objectName: "color" + modelData.name
-                unit: menu.unit
+                panel: menu
                 chosen: Qt.colorEqual(modelData.color, menu.pen.color)
                 onTapped: menu.pick({ color: modelData.color })
                 ToolMenu.Dot {
