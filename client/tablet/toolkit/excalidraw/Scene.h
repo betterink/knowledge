@@ -1,0 +1,84 @@
+#pragma once
+#include <QtCore/QJsonObject>
+#include <QtCore/QList>
+#include <QtCore/QPointF>
+#include <QtCore/QRectF>
+#include <QtCore/QString>
+#include <QtGui/QColor>
+#include <QtGui/QPainterPath>
+#include <QtGui/QTransform>
+#include <QtQml/qqmlregistration.h>
+#include <optional>
+
+namespace excalidraw {
+
+// Unknown elements are kept as read and never drawn.
+enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Text, Unknown };
+enum class StrokeStyle { Solid, Dashed, Dotted };
+
+// An element as read, so keys unknown here survive a save.
+struct Element {
+    QJsonObject json;
+
+    QString id() const { return json["id"].toString(); }
+    ElementType type() const;
+    bool isDeleted() const { return json["isDeleted"].toBool(); }
+    // Clockwise radians about the centre of box().
+    qreal angle() const { return json["angle"].toDouble(); }
+    QColor strokeColor() const;
+    QColor backgroundColor() const;
+    qreal strokeWidth() const { return json["strokeWidth"].toDouble(2); }
+    StrokeStyle strokeStyle() const;
+    // From 0 to 1.
+    qreal opacity() const { return json["opacity"].toDouble(100) / 100; }
+
+    // Scene coordinates before rotation; only of lines, arrows and freedraw.
+    QList<QPointF> points() const;
+    // One per point, or none when the pen reported none.
+    QList<qreal> pressures() const;
+    // Excalidraw's name for the arrowhead, or empty.
+    QString startArrowhead() const { return json["startArrowhead"].toString(); }
+    QString endArrowhead() const { return json["endArrowhead"].toString(); }
+
+    // Text as wrapped by Excalidraw.
+    QString text() const { return json["text"].toString(); }
+    qreal fontSize() const { return json["fontSize"].toDouble(20); }
+    // Excalidraw's font number.
+    int fontFamily() const { return json["fontFamily"].toInt(); }
+    // A multiple of the font size.
+    qreal lineHeight() const { return json["lineHeight"].toDouble(1.25); }
+    Qt::Alignment textAlign() const;
+
+    // The extent before rotation.
+    QRectF box() const;
+    // Turns the unrotated element into place.
+    QTransform rotation() const;
+    // The rotated geometry, without the width of its stroke.
+    QPainterPath outline() const;
+    QRectF bounds() const { return outline().boundingRect(); }
+    friend bool operator==(const Element &a, const Element &b) { return a.json == b.json; }
+    friend bool operator!=(const Element &a, const Element &b) { return !(a == b); }
+};
+
+struct Scene {
+    Q_GADGET
+    QML_VALUE_TYPE(excalidrawScene)
+public:
+    // From back to front, deleted ones included.
+    QList<Element> elements;
+    // Every other key of the file, such as appState and files.
+    QJsonObject rest;
+
+    QColor background() const;
+    QList<Element> visible() const;
+    // Of the visible elements; null when there are none.
+    QRectF bounds() const;
+    friend bool operator==(const Scene &a, const Scene &b) { return a.elements == b.elements && a.rest == b.rest; }
+    friend bool operator!=(const Scene &a, const Scene &b) { return !(a == b); }
+};
+
+// Nothing when the text is not an Excalidraw scene.
+std::optional<Scene> parseScene(const QString &json);
+QString toJson(const Scene &scene);
+
+} // namespace excalidraw

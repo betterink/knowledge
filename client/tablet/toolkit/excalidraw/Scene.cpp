@@ -1,0 +1,171 @@
+#include "Scene.h"
+#include <QtCore/QHash>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <algorithm>
+
+namespace excalidraw {
+namespace {
+
+// CSS puts the alpha of a hex colour last, Qt first.
+QColor toColor(const QString &css, const QColor &fallback) {
+    const bool alphaLast = css.size() == 9 && css.startsWith('#');
+    const QColor color = QColor::fromString(alphaLast ? '#' + css.right(2) + css.mid(1, 6) : css);
+    return color.isValid() ? color : fallback;
+}
+
+QPainterPath rectangle(const QRectF &box, const QJsonValue &roundness) {
+    qreal radius = roundness.isObject() ? std::min(box.width(), box.height()) / 4 : 0;
+    // Type 3 also has a largest radius.
+    if (roundness["type"].toInt() == 3) radius = std::min(radius, roundness["value"].toDouble(32));
+    QPainterPath path;
+    path.addRoundedRect(box, radius, radius);
+    return path;
+}
+
+QPainterPath diamond(const QRectF &box, bool rounded) {
+    const QPointF center = box.center();
+    const QList<QPointF> corners{
+        {center.x(), box.top()}, {box.right(), center.y()}, {center.x(), box.bottom()}, {box.left(), center.y()}};
+    // How much of each side its corners take.
+    const qreal cut = rounded ? 0.25 : 0;
+    const auto toward = [&](QPointF corner, QPointF next) { return corner + (next - corner) * cut; };
+    QPainterPath path(toward(corners[0], corners[3]));
+    for (int i = 0; i < 4; ++i) {
+        path.lineTo(toward(corners[i], corners[(i + 3) % 4]));
+        path.cubicTo(corners[i], corners[i], toward(corners[i], corners[(i + 1) % 4]));
+    }
+    path.closeSubpath();
+    return path;
+}
+
+// Rounded lines are Catmull-Rom curves through their points.
+QPainterPath polyline(const QList<QPointF> &points, bool rounded) {
+    QPainterPath path;
+    if (!rounded || points.isEmpty()) {
+        path.addPolygon(points);
+        return path;
+    }
+    path.moveTo(points.first());
+    for (qsizetype i = 0; i + 1 < points.size(); ++i) {
+        const QPointF from = points[i], to = points[i + 1];
+        const QPointF before = points[std::max<qsizetype>(i - 1, 0)],
+                      after = points[std::min(i + 2, points.size() - 1)];
+        path.cubicTo(from + (to - before) / 6, to - (after - from) / 6, to);
+    }
+    return path;
+}
+
+QPainterPath unrotated(const Element &element) {
+    const QJsonObject &json = element.json;
+    const QRectF box =
+        QRectF(json["x"].toDouble(), json["y"].toDouble(), json["width"].toDouble(), json["height"].toDouble())
+            .normalized();
+    const QJsonValue roundness = json["roundness"];
+    const bool rounded = roundness.isObject();
+    QPainterPath path;
+    switch (element.type()) {
+    case ElementType::Rectangle: return rectangle(box, roundness);
+    case ElementType::Diamond: return diamond(box, rounded);
+    case ElementType::Line:
+    case ElementType::Arrow: return polyline(element.points(), rounded);
+    case ElementType::Freedraw: return polyline(element.points(), false);
+    case ElementType::Ellipse: path.addEllipse(box); break;
+    case ElementType::Text:
+    case ElementType::Unknown: path.addRect(box); break;
+    }
+    return path;
+}
+
+} // namespace
+
+ElementType Element::type() const {
+    static const QHash<QString, ElementType> types{{"rectangle", ElementType::Rectangle},
+                                                   {"ellipse", ElementType::Ellipse},
+                                                   {"diamond", ElementType::Diamond},
+                                                   {"line", ElementType::Line},
+                                                   {"arrow", ElementType::Arrow},
+                                                   {"freedraw", ElementType::Freedraw},
+                                                   {"text", ElementType::Text}};
+    return types.value(json["type"].toString(), ElementType::Unknown);
+}
+
+QColor Element::strokeColor() const { return toColor(json["strokeColor"].toString(), Qt::black); }
+
+QColor Element::backgroundColor() const { return toColor(json["backgroundColor"].toString(), Qt::transparent); }
+
+StrokeStyle Element::strokeStyle() const {
+    const QString style = json["strokeStyle"].toString();
+    return style == "dashed" ? StrokeStyle::Dashed : style == "dotted" ? StrokeStyle::Dotted : StrokeStyle::Solid;
+}
+
+QList<QPointF> Element::points() const {
+    const QPointF origin(json["x"].toDouble(), json["y"].toDouble());
+    QList<QPointF> points;
+    for (const QJsonValue &point : json["points"].toArray())
+        points.append(origin + QPointF(point[0].toDouble(), point[1].toDouble()));
+    return points;
+}
+
+QList<qreal> Element::pressures() const {
+    QList<qreal> pressures;
+    for (const QJsonValue &pressure : json["pressures"].toArray())
+        pressures.append(pressure.toDouble());
+    return pressures;
+}
+
+Qt::Alignment Element::textAlign() const {
+    const QString align = json["textAlign"].toString();
+    return align == "center" ? Qt::AlignHCenter : align == "right" ? Qt::AlignRight : Qt::AlignLeft;
+}
+
+QRectF Element::box() const { return unrotated(*this).boundingRect(); }
+
+QTransform Element::rotation() const {
+    if (angle() == 0) return {};
+    const QPointF center = box().center();
+    return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
+}
+
+QPainterPath Element::outline() const { return rotation().map(unrotated(*this)); }
+
+QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
+
+QList<Element> Scene::visible() const {
+    QList<Element> visible;
+    std::copy_if(elements.begin(), elements.end(), std::back_inserter(visible),
+                 [](const Element &element) { return !element.isDeleted(); });
+    return visible;
+}
+
+QRectF Scene::bounds() const {
+    // Uniting rectangles would ignore dots, which have no size.
+    QPolygonF corners;
+    for (const Element &element : visible()) {
+        const QRectF bounds = element.bounds();
+        corners << bounds.topLeft() << bounds.bottomRight();
+    }
+    return corners.boundingRect();
+}
+
+std::optional<Scene> parseScene(const QString &json) {
+    Scene scene{{}, QJsonDocument::fromJson(json.toUtf8()).object()};
+    const QJsonValue elements = scene.rest.take("elements");
+    if (!elements.isArray()) return std::nullopt;
+    for (const QJsonValue &element : elements.toArray()) {
+        if (!element.isObject()) return std::nullopt;
+        scene.elements.append({element.toObject()});
+    }
+    return scene;
+}
+
+QString toJson(const Scene &scene) {
+    QJsonArray elements;
+    for (const Element &element : scene.elements)
+        elements.append(element.json);
+    QJsonObject json = scene.rest;
+    json["elements"] = elements;
+    return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+}
+
+} // namespace excalidraw
