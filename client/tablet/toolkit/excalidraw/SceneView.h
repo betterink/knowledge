@@ -31,8 +31,12 @@ public:
 signals:
     void sceneChanged();
     void viewportChanged();
+protected:
+    void geometryChange(const QRectF &next, const QRectF &old) override;
 private:
     void setViewport(qreal zoom, QPointF offset);
+    // Names the whole item, as a later update of a part would narrow a bare update().
+    void repaint() { update(boundingRect().toAlignedRect()); }
     // The height the whole scene takes at this zoom.
     void updateHeight() { setImplicitHeight((m_scene.bounds().height() + 2 * padding) * m_zoom); }
     QTransform toItem() const { return QTransform::fromScale(m_zoom, m_zoom).translate(-m_offset.x(), -m_offset.y()); }
