@@ -1,12 +1,11 @@
 import QtQuick
-import QtQuick.Shapes
 import Ink.Design
 
 // A square checkbox, filled with a check when done, indented 24dp per level.
 Item {
     id: task
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     readonly property Item checkbox: box
     readonly property real indent: task.block.level * Tokens.space24
     implicitHeight: label.implicitHeight
@@ -23,20 +22,11 @@ Item {
         color: task.block.checked ? Tokens.ink : Tokens.paper
         border.width: Tokens.hairline
         border.color: Tokens.ink
-        Shape {
+        VectorPath {
             visible: task.block.checked
             anchors.fill: box
-            ShapePath {
-                strokeColor: Tokens.paper
-                strokeWidth: Tokens.stroke
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                scale: Qt.size(box.width / 24, box.height / 24)
-                PathSvg {
-                    path: "M19 7 L10 16 L5 11"
-                }
-            }
+            color: Tokens.paper
+            path: "M19 7 L10 16 L5 11"
         }
     }
     InlineLabel {

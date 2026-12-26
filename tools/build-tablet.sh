@@ -41,7 +41,8 @@ case "${OECORE_TARGET_ARCH:-${TARGET_PREFIX:-}}" in
     *) echo 'Use the Paper Pro (ferrari) AArch64 target SDK.' >&2; exit 1 ;;
 esac
 cmake -S "$repo_dir/client/tablet" -B "$repo_dir/build/tablet-device" \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$toolchain_file" -DKNOWLEDGE_BUILD_TESTS=OFF
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$toolchain_file" -DKNOWLEDGE_BUILD_TESTS=OFF \
+    -DTHEATRE_DIR="${THEATRE_DIR:-}"
 cmake --build "$repo_dir/build/tablet-device" --parallel 2
 python3 "$repo_dir/tools/tablet.py" package --app knowledge \
     --binary "$repo_dir/build/tablet-device/app/knowledge"

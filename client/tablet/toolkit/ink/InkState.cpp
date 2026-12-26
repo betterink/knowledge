@@ -79,7 +79,10 @@ void apply(InkState &ink, const Draw &draw) {
 }
 
 void apply(InkState &ink, const Erase &erase) {
-    for (const GroupId &group : take(ink, erase.strokeIds))
+    const std::set<GroupId> touched = take(ink, erase.strokeIds);
+    for (const InkStroke &stroke : erase.kept)
+        if (touched.count(stroke.groupId)) ink.strokes.emplace(stroke.id, stroke);
+    for (const GroupId &group : touched)
         if (hasStrokes(ink, group)) revise(ink, ink.groups.at(group));
         else withdraw(ink, group);
 }

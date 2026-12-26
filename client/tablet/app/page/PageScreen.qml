@@ -28,7 +28,7 @@ Rectangle {
     // The file drawn; a newer revision waits for the pen to lift.
     property var file
     // Strokes on a revision this one cannot be reached from.
-    readonly property int unplaced: pageInk.inkStore.strokes.length - pageInk.strokes.length
+    readonly property int unplaced: pageInk.inkStore.strokeCount - pageInk.strokeCount
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property alias conversion: conversion
