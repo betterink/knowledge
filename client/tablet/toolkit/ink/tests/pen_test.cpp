@@ -62,6 +62,53 @@ void styles() {
           "text shows through a highlighter");
 }
 
+void saving() {
+    for (int type = 0; type <= int(Type::Shader); ++type) {
+        const Style style{Type(type), 1 + type % 3, QColor(179, 62, 57, 128)};
+        check(InkPen::toStyle(InkPen::toJson(style)) == style, QString("type %1 reads back as saved").arg(type));
+    }
+    check(InkPen::toJson({Type::Marker, 3, QColor(179, 62, 57, 128)})
+              == QJsonObject{{"type", "Marker"}, {"thickness", 3}, {"color", "#80b33e39"}},
+          "a pen is saved by its name");
+    const Style standard;
+    check(InkPen::toStyle({}) == standard, "a pen that was not saved is the default");
+    for (const QJsonObject &bad : {QJsonObject{{"type", "Crayon"}, {"thickness", 4}, {"color", "reddish"}},
+                                   QJsonObject{{"type", 2}, {"thickness", "3"}, {"color", 7}},
+                                   QJsonObject{{"type", QJsonValue()}, {"thickness", 0}, {"color", ""}},
+                                   QJsonObject{{"type", "marker"}, {"thickness", 2.5}}})
+        check(InkPen::toStyle(bad) == standard, "malformed fields give the default");
+    check(InkPen::toStyle({{"type", "Marker"}, {"thickness", 9}}) == Style{Type::Marker, 2, Qt::black},
+          "a malformed field leaves the others");
+}
+
+void overlaying() {
+    const Style highlighter{Type::Highlighter, 2, "#f7e851"};
+    const auto overlay = [&](int strokes) {
+        QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        for (int stroke = 0; stroke < strokes; ++stroke)
+            InkPen::draw(painter, highlighter, {20, 50}, {180, 50}, InkPen::width(highlighter, 0.5, {1, 0}), 0.5,
+                         stroke, InkPen::Surface::Transparent);
+        return image;
+    };
+    const auto over = [&](const QColor &under) {
+        QImage image(200, 100, QImage::Format_RGB32);
+        image.fill(under);
+        QPainter(&image).drawImage(0, 0, overlay(1));
+        return image.pixelColor(100, 50);
+    };
+    const auto near = [](const QColor &a, const QColor &b) {
+        return std::abs(a.red() - b.red()) <= 1 && std::abs(a.green() - b.green()) <= 1
+               && std::abs(a.blue() - b.blue()) <= 1;
+    };
+    check(qAlpha(overlay(1).pixel(100, 50)) == qRound(0.35 * 255) && qAlpha(overlay(1).pixel(100, 5)) == 0,
+          "a highlight on a transparent surface is translucent");
+    check(overlay(1) == overlay(4), "it does not darken where it overlaps itself");
+    check(near(over(Qt::white), line(highlighter, 0.5).pixelColor(100, 50)), "over paper it looks as on paper");
+    check(over(Qt::white).lightness() - over(Qt::black).lightness() > 128, "text under it stays readable");
+}
+
 void toolbar() {
     QQmlEngine engine;
     QQmlComponent component(&engine);
@@ -81,6 +128,8 @@ void toolbar() {
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     styles();
+    saving();
+    overlaying();
     toolbar();
     return failures ? 1 : 0;
 }

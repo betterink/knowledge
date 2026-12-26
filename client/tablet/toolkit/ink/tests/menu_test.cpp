@@ -1,0 +1,163 @@
+#include "PenStroke.h"
+#include "TestApplication.h"
+#include "TestSupport.h"
+#include <QtGui/QMouseEvent>
+#include <QtGui/QTabletEvent>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExtensionPlugin>
+#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickWindow>
+#include <memory>
+
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
+
+namespace {
+
+using InkPen::Eraser, InkPen::EraserStyle, InkPen::Style, InkPen::Type;
+
+// Holds the settings as an app does.
+class Tools : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(InkPen::Style pen MEMBER pen NOTIFY changed)
+    Q_PROPERTY(InkPen::EraserStyle eraser MEMBER eraser NOTIFY changed)
+public:
+    Style pen{Type::Fineliner, 1, QColor(10, 20, 30, 40)};
+    EraserStyle eraser;
+signals:
+    void changed();
+};
+
+struct Menus {
+    QPointingDevice pen{"pen",
+                        1,
+                        QInputDevice::DeviceType::Stylus,
+                        QPointingDevice::PointerType::Pen,
+                        QInputDevice::Capability::Position,
+                        1,
+                        1};
+    Tools tools;
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root;
+    QQuickWindow *window = nullptr;
+    Menus() {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import Ink.Strokes
+Window {
+    id: root
+    required property var tools
+    property int below: 0
+    property int erasedAll: 0
+    readonly property var toolbarColor: toolbar.pen.color
+    width: 600; height: 800; visible: true
+    MouseArea { anchors.fill: parent; onPressed: ++root.below; onReleased: ++root.below }
+    TapHandler { onTapped: ++root.below }
+    PenMenu { objectName: "penMenu"; unit: 1; pen: root.tools.pen; onPicked: pen => root.tools.pen = pen }
+    EraserMenu {
+        objectName: "eraserMenu"; x: 300; unit: 1; eraser: root.tools.eraser
+        onPicked: eraser => root.tools.eraser = eraser
+        onEraseAll: ++root.erasedAll
+    }
+    PenToolbar { id: toolbar; objectName: "toolbar"; y: 600; width: 300; height: 200; unit: 0.3; open: true }
+})",
+                          {});
+        root.reset(component.createWithInitialProperties({{"tools", QVariant::fromValue(&tools)}}));
+        window = qobject_cast<QQuickWindow *>(root.get());
+        check(window, "the menus load: " + component.errorString());
+        check(waitUntil([&] { return window && window->isExposed(); }), "the window is laid out");
+    }
+    static QQuickItem *named(QQuickItem *item, const QString &name) {
+        if (item->objectName() == name) return item;
+        for (QQuickItem *child : item->childItems())
+            if (QQuickItem *found = named(child, name)) return found;
+        return nullptr;
+    }
+    QStringList chosen(const QString &menu) const {
+        QStringList names;
+        QList<QQuickItem *> items{named(window->contentItem(), menu)};
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            if (items[i]->property("chosen").toBool()) names.append(items[i]->objectName());
+            items.append(items[i]->childItems());
+        }
+        names.sort();
+        return names;
+    }
+    void press(QPointF at, bool down, const QPointingDevice *device) {
+        QMouseEvent mouse(down ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, at, at, Qt::LeftButton,
+                          down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier, device);
+        QCoreApplication::sendEvent(window, &mouse);
+    }
+    void touch(QPointF at) {
+        for (const bool down : {true, false})
+            press(at, down, QPointingDevice::primaryPointingDevice());
+    }
+    // Pen events, then the mouse events Qt makes of those that nobody accepts.
+    void tap(QPointF at) {
+        for (const bool down : {true, false}) {
+            QTabletEvent tablet(down ? QEvent::TabletPress : QEvent::TabletRelease, &pen, at, at, down ? 0.5 : 0, 0, 0,
+                                0, 0, 0, Qt::NoModifier, Qt::LeftButton, down ? Qt::LeftButton : Qt::NoButton);
+            QCoreApplication::sendEvent(window, &tablet);
+            if (!tablet.isAccepted()) press(at, down, &pen);
+        }
+    }
+    void tap(const QString &menu, const QString &name) {
+        window->grabWindow(); // Lays the menus out.
+        const QQuickItem *item = named(named(window->contentItem(), menu), name);
+        check(item && item->isVisible(), name + " is shown");
+        if (item) tap(item->mapToScene({item->width() / 2, item->height() / 2}));
+    }
+};
+
+void choosing() {
+    Menus menus;
+    if (!menus.window) return;
+    const Tools &tools = menus.tools;
+    menus.tap("penMenu", "type" + QString::number(int(Type::Marker)));
+    check(tools.pen == Style{Type::Marker, 1, QColor(10, 20, 30, 40)}, "a tap on a pen changes its type alone");
+    menus.tap("penMenu", "thickness3");
+    menus.tap("penMenu", "colorRed");
+    check(tools.pen == Style{Type::Marker, 3, "#b33e39"}, "taps change the thickness and the colour");
+    check(menus.chosen("penMenu") == QStringList{"colorRed", "thickness3", "type2"}, "the menu marks the app's pen");
+    menus.tap("eraserMenu", "thickness1");
+    check(tools.eraser == EraserStyle{Eraser::Rubber, 1}, "a tap changes the eraser's thickness");
+    menus.tap("eraserMenu", "eraser2");
+    check(tools.eraser == EraserStyle{Eraser::Selection, 1}, "a tap changes the kind of eraser");
+    check(menus.chosen("eraserMenu") == QStringList{"eraser2", "thickness1"}, "the menu marks the app's eraser");
+    menus.tap("eraserMenu", "eraseAll");
+    check(menus.root->property("erasedAll") == 1, "erasing all strokes is reported once");
+    check(menus.root->property("below") == 0, "choices do not reach what lies below");
+    menus.tap("toolbar", "colorRed");
+    check(menus.root->property("toolbarColor") == QString("#b33e39"), "the toolbar still reports a colour by name");
+}
+
+void covering() {
+    Menus menus;
+    if (!menus.window) return;
+    menus.window->grabWindow();
+    const auto below = [&] { return menus.root->property("below").toInt(); };
+    for (const QString name : {"penMenu", "eraserMenu"}) {
+        const QQuickItem *menu = Menus::named(menus.window->contentItem(), name);
+        // The heading, an edge and a corner.
+        for (const QPointF at : {QPointF(100, 20), QPointF(4, 60), QPointF(menu->width() - 4, menu->height() - 4)}) {
+            menus.tap(menu->mapToScene(at));
+            menus.touch(menu->mapToScene(at));
+        }
+        check(below() == 0, "a pen or finger between the choices stays in " + name);
+    }
+    menus.touch({590, 790});
+    const int touched = below();
+    menus.tap({590, 790});
+    check(touched > 0 && below() > touched, "a pen or finger beside the menus reaches what lies below");
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
+    choosing();
+    covering();
+    return failures ? 1 : 0;
+}
+
+#include "menu_test.moc"
