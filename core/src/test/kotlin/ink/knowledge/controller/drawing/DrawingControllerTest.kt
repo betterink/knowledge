@@ -1,14 +1,20 @@
 package ink.knowledge.controller.drawing
 
 import ink.knowledge.models.ApiJson
+import ink.knowledge.models.drawing.DrawingSave
 import ink.knowledge.models.drawing.DrawingScene
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -39,5 +45,32 @@ class DrawingControllerTest {
             assertEquals(HttpStatusCode.BadRequest, client.get("/v1/drawings/A/Same.md").status)
             assertEquals(HttpStatusCode.NotFound, client.get("/v1/drawings/Missing.excalidraw.md").status)
             assertEquals(HttpStatusCode.Unauthorized, createClient {}.get(drawing).status)
+        }
+
+    @Test
+    fun savesAgainstTheHashItServed() =
+        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+            val save = DrawingSave("request", sha256(DrawingFactory.compressed.encodeToByteArray()), """{"elements":[]}""")
+            val saved = client.save(save)
+            assertEquals(HttpStatusCode.OK, saved.status)
+            assertEquals(client.get(drawing).bodyAsText(), saved.bodyAsText())
+            val stale = client.save(save.copy(scene = """{"elements":[],"files":{}}"""))
+            assertEquals(HttpStatusCode.PreconditionFailed, stale.status)
+            assertEquals(saved.bodyAsText(), stale.bodyAsText())
+            assertEquals(HttpStatusCode.BadRequest, client.save(save.copy(scene = "[]")).status)
+        }
+
+    @Test
+    fun refusesToSaveWithoutPublication() =
+        AppFactory.testApp(vault) {
+            val response = client.save(DrawingSave("request", "", """{"elements":[]}"""))
+            assertEquals(HttpStatusCode.Conflict, response.status)
+            assertContains(response.bodyAsText(), "Publication is disabled")
+        }
+
+    private suspend fun HttpClient.save(save: DrawingSave) =
+        post(drawing) {
+            contentType(ContentType.Application.Json)
+            setBody(ApiJson.encodeToString(save))
         }
 }

@@ -122,7 +122,7 @@ The tablet accepts only the certificate of the instance it is paired with. `just
 
 ### Writing to the vault
 
-By default, applied conversions stay pending and the vault is never changed. To let them edit notes:
+By default, applied conversions stay pending, drawing saves answer 409 and the vault is never changed. To allow writes:
 
 1. Back up the vault and try a copy of it first. Publication needs a filesystem that can atomically exchange two files. Notes stay pending where it cannot.
 2. Set `CONTAINER_USER` to the vault owner's `UID:GID`, `VAULT_READ_ONLY=false` and `CONVERSION_PUBLICATION_HELPER=/usr/local/bin/vault-exchange` in `.env`.
