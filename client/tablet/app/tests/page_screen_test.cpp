@@ -1127,10 +1127,17 @@ void drawsScenes(const DrawnPage &page) {
 
     before = failures;
     const qreal below = blockAt(page.screen, 4)->y();
-    page.change(20, sceneOf({{0, 0, 1020, 580}}));
+    page.change(19, sceneOf({{100, 100, 180, 180}, {300, 100, 280, 180}}));
+    check(page.draws(1, {500, 200}), "a drawing that still fits grows with its scene");
+    const PageImage grown = pageImage(view);
+    check(alike(pagePicture(view, grown.pixelsPerUnit), grown.image), "all of the grown drawing shows");
+    page.change(20, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+    check(page.draws(1, {400, 200}), "and shrinks with it");
+    const int fetches = page.vault.requests[DrawnPage::request];
+    page.change(21, sceneOf({{0, 0, 1020, 580}}));
     check(page.draws(1, {520, 300}) && page.draws(2, {300, 174}), "a drawing wider than the column shrinks to it");
     check(waitUntil([&] { return blockAt(page.screen, 4)->y() == below + 100 + 24; })
-              && page.vault.requests[DrawnPage::request] == 2,
+              && page.vault.requests[DrawnPage::request] == fetches + 1,
           "one refetch makes room for the grown drawing");
     pass(before, "a change to a drawing refetches it and lays the page out again");
 
@@ -1144,14 +1151,14 @@ void drawsScenes(const DrawnPage &page) {
 
 void explainsMissingDrawings(const DrawnPage &page) {
     int before = failures;
-    page.change(21, sceneOf({}));
+    page.change(22, sceneOf({}));
     check(page.says(1, "Empty drawing."), "a scene with nothing in it is empty");
-    page.change(22, "{}");
+    page.change(23, "{}");
     check(page.says(1, "This drawing has no readable scene."), "text that is no scene cannot be shown");
-    page.change(23, sceneOf({{0, 0, 80, 80}}));
+    page.change(24, sceneOf({{0, 0, 80, 80}}));
     check(page.draws(1, {100, 100}), "a repaired drawing is shown again");
     page.vault.drawings.remove(planPath);
-    page.vault.change(24, {}, {planPath});
+    page.vault.change(25, {}, {planPath});
     check(page.says(1, "This drawing has no readable scene."), "a drawing core cannot find is missing");
     page.vault.drawingsRefused = true;
     const PageDrawing *refused = page.drawings.at("Notes/Refused.excalidraw.md");
