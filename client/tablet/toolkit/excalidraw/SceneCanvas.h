@@ -2,30 +2,47 @@
 #include "SceneStore.h"
 #include "SceneView.h"
 #include <QtCore/QPointer>
+#include <optional>
 #include <variant>
 
 namespace excalidraw {
 
+// The selection, held by its box or by a corner of it.
+struct Grab {
+    QPointF from, to;
+    std::optional<Qt::Corner> corner;
+    // What the hold changes, as it was and as it shows now.
+    SceneState held, now;
+    bool isMoved() const { return to != from; }
+};
+
 // What the pen is making; nothing while it is up.
-using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, Erase>;
+using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, Erase, SelectInside, Grab>;
 
 // Paints each pen contact, then stores it as one edit.
 class SceneCanvas : public QQuickPaintedItem {
     Q_OBJECT
     QML_NAMED_ELEMENT(SceneCanvas)
-    Q_PROPERTY(excalidraw::SceneStore *store MEMBER m_store NOTIFY changed)
+    Q_PROPERTY(excalidraw::SceneStore *store READ store WRITE setStore NOTIFY changed)
     // Lies under this item and has its size.
     Q_PROPERTY(excalidraw::SceneView *view MEMBER m_view NOTIFY changed)
+    // The store's scene without what the pen holds.
+    Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY sceneChanged)
     // Taken up by the next gesture, like the style.
     Q_PROPERTY(Tool tool MEMBER m_tool NOTIFY toolChanged)
     Q_PROPERTY(excalidraw::Style style MEMBER m_style NOTIFY changed)
-    // In item pixels, whatever the zoom.
-    Q_PROPERTY(qreal eraserRadius MEMBER m_eraserRadius NOTIFY changed)
+    // Item pixels per dp.
+    Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
     Q_PROPERTY(QColor trailColor MEMBER m_trailColor NOTIFY changed)
+    // Of the lasso and the box around the selection.
+    Q_PROPERTY(QColor guideColor MEMBER m_guideColor NOTIFY changed)
 public:
-    enum class Tool { Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow };
+    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow };
     Q_ENUM(Tool)
     using QQuickPaintedItem::QQuickPaintedItem;
+    SceneStore *store() const { return m_store; }
+    void setStore(SceneStore *store);
+    Scene scene() const;
     // Starts a gesture or carries it on, in item coordinates.
     Q_INVOKABLE void addSample(QPointF position, qreal pressure);
     // Hands the gesture to the store.
@@ -35,15 +52,27 @@ public:
 signals:
     void changed();
     void toolChanged();
+    void sceneChanged();
+protected:
+    // Moves what the pen holds, once a frame.
+    void updatePolish() override;
 private:
-    Gesture begin(QPointF at, qreal pressure) const;
+    Gesture begin(QPointF at, qreal pressure);
+    Gesture beginSelect(QPointF at);
+    Gesture drop();
+    // Brings the view and the frame up to date.
+    void settle();
+    // Where the frame around a box shows, in item coordinates.
+    QRectF frame(const QRectF &box) const;
     void repaint(const QRectF &area);
     QPointer<SceneStore> m_store;
     QPointer<SceneView> m_view;
     Tool m_tool = Tool::Pen;
     Style m_style;
-    qreal m_eraserRadius = 10;
-    QColor m_trailColor = Qt::gray;
+    qreal m_unit = 1;
+    QColor m_trailColor = Qt::gray, m_guideColor = Qt::black;
+    // Of the selection as shown, in scene coordinates.
+    QRectF m_box;
     Gesture m_gesture;
 };
 

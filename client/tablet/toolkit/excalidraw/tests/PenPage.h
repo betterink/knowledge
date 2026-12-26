@@ -30,6 +30,8 @@ struct PenPage {
 
     explicit PenPage(const QString &type) {
         window.resize(900, 1200);
+        // As left by an earlier visit.
+        store.select({480, 60}, 1);
         QQmlComponent component(&engine);
         component.loadFromModule("Ink.Excalidraw", type);
         root.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
