@@ -62,8 +62,9 @@ class PairingService(
         }
         val approval = requestId?.let(::removePending)
         val code = CharArray(8) { ALPHABET[random.nextInt(32)] }.concatToString().chunked(4).joinToString("-")
-        challenge = Challenge(code, approval, now() + LIFETIME)
-        return PairingCode(code, instanceId.take(16))
+        val expiresAt = now() + LIFETIME
+        challenge = Challenge(code, approval, expiresAt)
+        return PairingCode(code, instanceId.take(16), expiresAt)
     }
 
     @Synchronized
