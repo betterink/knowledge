@@ -1,46 +1,147 @@
 package ink.knowledge.service.drawing
 
+import ink.knowledge.configuration.properties.ConversionProperties
+import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
-import ink.knowledge.service.vault.FileService
+import ink.knowledge.exceptions.StaleDrawingException
+import ink.knowledge.models.drawing.DrawingSave
+import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.drawing.parseScene
+import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-class DrawingServiceTest {
+class DrawingServiceTest : ApplicationFixture() {
     private val path = "Projects/Diagram.excalidraw.md"
-    private val root = VaultFactory.create()
-    private val note = root.resolve(path)
-    private val service = DrawingService(FileService(VaultFactory.properties(root)))
+    private val drawing = root.resolve(path)
+    private val state = VaultFactory.state(root)
+    private val drawings = drawings(publisher)
+    private val helper = System.getProperty("publicationHelper")
+    private val original = DrawingFactory.compressed.encodeToByteArray()
+    private val external = DrawingFactory.plain("""{"elements":[],"from":"desktop"}""")
+    private val save = DrawingSave("request", sha256(original), """{"elements":[],"from":"tablet"}""")
 
     @Test
     fun hashesTheBytesTheSceneCameFrom() {
         listOf(DrawingFactory.plain(), DrawingFactory.compressed).forEach {
-            Files.writeString(note, it)
-            val drawing = service.read(path)
-            assertEquals(path, drawing.path)
-            assertEquals(sha256(Files.readAllBytes(note)), drawing.hash)
-            assertEquals(parseScene(DrawingFactory.SCENE), parseScene(drawing.scene))
+            Files.writeString(drawing, it)
+            val served = drawings.read(path)
+            assertEquals(path, served.path)
+            assertEquals(sha256(Files.readAllBytes(drawing)), served.hash)
+            assertEquals(parseScene(DrawingFactory.SCENE), parseScene(served.scene))
         }
     }
 
     @Test
     fun refusesNotesWithoutAScene() {
-        assertFailsWith<NotFoundException> { service.read(path) }
-        Files.write(note, byteArrayOf(-1))
-        assertFailsWith<NotFoundException> { service.read(path) }
+        assertFailsWith<NotFoundException> { drawings.read(path) }
+        Files.write(drawing, byteArrayOf(-1))
+        assertFailsWith<NotFoundException> { drawings.read(path) }
     }
 
     @Test
     fun followsThePathPolicy() {
         Files.writeString(Files.createDirectory(root.resolve(".trash")).resolve("Old.excalidraw.md"), DrawingFactory.plain())
         listOf("A/Same.md", "Projects/image.png", ".trash/Old.excalidraw.md", "../Diagram.excalidraw.md").forEach {
-            assertFailsWith<IllegalArgumentException>(it) { service.read(it) }
+            assertFailsWith<IllegalArgumentException>(it) { drawings.read(it) }
+            assertFailsWith<IllegalArgumentException>(it) { drawings.save(it, save) }
         }
-        assertFailsWith<NotFoundException> { service.read("Projects/Missing.excalidraw.md") }
+        assertFailsWith<NotFoundException> { drawings.read("Projects/Missing.excalidraw.md") }
     }
+
+    @Test
+    fun savesOnceAndReindexes() {
+        Files.write(drawing, original)
+        val saved = drawings.save(path, save)
+        assertEquals(sha256(Files.readAllBytes(drawing)), saved.hash)
+        assertEquals(
+            saved.hash,
+            state.snapshot.value.index.files[path]
+                ?.hash,
+        )
+        assertEquals(saved, drawings.read(path))
+        listOf(save, save.copy(requestId = "other")).forEach { assertEquals(saved, drawings.save(path, it)) }
+        assertContentEquals(listOf(DrawingFactory.compressed), displaced())
+    }
+
+    @Test
+    fun aStaleBaseReturnsTheLiveScene() {
+        Files.writeString(drawing, external)
+        val stale = assertFailsWith<StaleDrawingException> { drawings.save(path, save) }
+        assertEquals(drawings.read(path), stale.current)
+        assertEquals(external, Files.readString(drawing))
+    }
+
+    @Test
+    fun neverWritesWhatItCannot() {
+        Files.write(drawing, original)
+        listOf("", "[]", "{}").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.save(path, save.copy(scene = it)) }
+        }
+        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, save) }
+        Files.setPosixFilePermissions(drawing, PosixFilePermissions.fromString("r--r--r--"))
+        assertFailsWith<ConflictException> { drawings.save(path, save) }
+        Files.setPosixFilePermissions(drawing, PosixFilePermissions.fromString("rw-r--r--"))
+        assertContentEquals(original, Files.readAllBytes(drawing))
+        drawings.save(path, save)
+    }
+
+    @Test
+    fun aWriteDuringTheExchangeWins() {
+        Files.write(drawing, original)
+        val stale = assertFailsWith<StaleDrawingException> { racing("exec \"$helper\" \"$@\"").save(path, save) }
+        assertEquals(external, Files.readString(drawing))
+        assertEquals(drawings.read(path), stale.current)
+        assertEquals(
+            stale.current.hash,
+            state.snapshot.value.index.files[path]
+                ?.hash,
+        )
+        assertEquals(2, displaced().size)
+    }
+
+    @Test
+    fun aResendRestoresAnInterruptedWrite() {
+        Files.write(drawing, original)
+        assertFailsWith<ConflictException> { racing("exit 1").save(path, save) }
+        repeat(2) { assertFailsWith<StaleDrawingException> { drawings.save(path, save) } }
+        assertEquals(external, Files.readString(drawing))
+    }
+
+    @Test
+    fun anUnfinishedWriteIsNotRestoredYet() {
+        Files.write(drawing, original)
+        assertFailsWith<ConflictException> { racing("exec \"$helper\" \"$@\"", external.dropLast(20)).save(path, save) }
+        Files.list(root.resolve(".write-recovery")).use { slots -> Files.writeString(slots.toList().single(), external) }
+        assertFailsWith<StaleDrawingException> { drawings.save(path, save) }
+        assertEquals(external, Files.readString(drawing))
+    }
+
+    /** The desktop writes [desktop] during the first exchange; [later] runs any other. */
+    private fun racing(
+        later: String,
+        desktop: String = external,
+    ): DrawingService {
+        val written = Files.writeString(Files.createTempFile("desktop", ".md"), desktop)
+        val script = Files.createTempFile("helper", ".sh")
+        Files.writeString(
+            script,
+            "#!/bin/sh\nif [ -f \"$written\" ]; then cat \"$written\" > \"$1\"; rm \"$written\"; else $later; fi\nexec \"$helper\" \"$@\"\n",
+        )
+        script.toFile().setExecutable(true)
+        return drawings(exchange(script.toString()))
+    }
+
+    private fun exchange(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
+
+    private fun drawings(exchange: PublicationService) = DrawingService(files, journal(database, exchange), exchange, state)
+
+    private fun displaced() = Files.list(root.resolve(".write-recovery")).use { slots -> slots.map(Files::readString).toList() }
 }
