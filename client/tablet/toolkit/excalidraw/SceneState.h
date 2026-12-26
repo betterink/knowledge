@@ -1,0 +1,92 @@
+#pragma once
+#include "Scene.h"
+#include <variant>
+
+namespace excalidraw {
+Q_NAMESPACE
+QML_NAMED_ELEMENT(Excalidraw)
+
+// The shapes a writer can add.
+enum class Shape { Rectangle, Ellipse, Diamond, Line, Arrow };
+Q_ENUM_NS(Shape)
+
+// How a new element looks, in Excalidraw's own values.
+struct Style {
+    Q_GADGET
+    QML_VALUE_TYPE(excalidrawStyle)
+    QML_STRUCTURED_VALUE
+    Q_PROPERTY(QString strokeColor MEMBER strokeColor)
+    Q_PROPERTY(QString backgroundColor MEMBER backgroundColor)
+    Q_PROPERTY(qreal strokeWidth MEMBER strokeWidth)
+    Q_PROPERTY(QString strokeStyle MEMBER strokeStyle)
+public:
+    QString strokeColor = "#1e1e1e";
+    QString backgroundColor = "transparent";
+    qreal strokeWidth = 2;
+    QString strokeStyle = "solid";
+};
+
+struct SceneState {
+    Scene scene;
+    // Scenes before and after this one, the nearest last.
+    QList<Scene> undo, redo;
+    // Visible elements, whole groups and labelled shapes at a time.
+    ElementIds selection;
+    QRectF selectionBounds() const;
+    friend bool operator==(const SceneState &a, const SceneState &b) {
+        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
+    }
+};
+
+// Points in scene coordinates; one pressure from 0 to 1 per point, or none.
+struct AddFreedraw {
+    QList<QPointF> points;
+    QList<qreal> pressures;
+    Style style = {};
+};
+// A line or arrow runs between the points; other shapes fill their box.
+struct AddShape {
+    Shape shape;
+    QPointF from, to;
+    Style style = {};
+};
+// Deletes every element whose paint the path passes within radius of.
+struct Erase {
+    QList<QPointF> path;
+    qreal radius;
+};
+// Selects the topmost element within radius, or nothing.
+struct Select {
+    QPointF point;
+    qreal radius;
+};
+// Selects what the loop crosses or goes around.
+struct SelectInside {
+    QList<QPointF> loop;
+};
+struct ClearSelection {};
+// Arrows bound to what moves or resizes keep their ends on it.
+struct MoveSelection {
+    qreal dx, dy;
+};
+// Scales away from a corner of selectionBounds(); evenly for text and turned elements.
+struct ResizeSelection {
+    Qt::Corner anchor;
+    qreal scaleX, scaleY;
+};
+struct DeleteSelection {};
+struct Undo {};
+struct Redo {};
+using Edit = std::variant<AddFreedraw, AddShape, Erase, Select, SelectInside, ClearSelection, MoveSelection,
+                          ResizeSelection, DeleteSelection, Undo, Redo>;
+
+struct SceneAction {
+    Edit edit;
+    // The time and chance the edit uses, so that reducing repeats.
+    qint64 epochMs;
+    quint32 seed;
+};
+
+SceneState reduce(SceneState state, const SceneAction &action);
+
+} // namespace excalidraw
