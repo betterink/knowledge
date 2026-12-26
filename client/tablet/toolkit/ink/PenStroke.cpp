@@ -1,6 +1,7 @@
 #include "PenStroke.h"
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
+#include <QtCore/QMetaEnum>
 #include <QtCore/QRandomGenerator>
 #include <algorithm>
 #include <array>
@@ -56,6 +57,24 @@ qreal density(Type type, qreal pressure) {
 
 } // namespace
 
+QJsonObject toJson(const Style &style) {
+    return {{"type", QMetaEnum::fromType<Type>().valueToKey(int(style.type))},
+            {"thickness", style.thickness},
+            {"color", style.color.name(QColor::HexArgb)}};
+}
+
+Style toStyle(const QJsonObject &json) {
+    Style style;
+    bool known = false;
+    const int type = QMetaEnum::fromType<Type>().keyToValue(json["type"].toString().toUtf8(), &known);
+    if (known) style.type = Type(type);
+    const int thickness = json["thickness"].toInt();
+    if (thickness >= 1 && thickness <= 3) style.thickness = thickness;
+    const QColor color = QColor::fromString(json["color"].toString());
+    if (color.isValid()) style.color = color;
+    return style;
+}
+
 qreal width(const Style &style, qreal pressure, QPointF direction) {
     constexpr std::array<qreal, 3> scales{1, 1.6, 2.6};
     const qreal scale = scales[size_t(std::clamp(style.thickness, 1, 3) - 1)];
@@ -83,14 +102,20 @@ qreal eraserWidth(int thickness) {
     return widths[size_t(std::clamp(thickness, 1, 3) - 1)];
 }
 
-void draw(QPainter &painter, const Style &style, QPointF from, QPointF to, qreal width, qreal pressure, int stroke) {
+void draw(QPainter &painter, const Style &style, QPointF from, QPointF to, qreal width, qreal pressure, int stroke,
+          Surface surface) {
     painter.save();
     const qreal covered = density(style.type, pressure);
     QBrush brush = covered < 1 ? grain(style.color, covered) : QBrush(style.color);
     if (style.type == Type::Shader) painter.setBrushOrigin((stroke * 37) % tile, (stroke * 59) % tile);
-    if (style.type == Type::Highlighter) {
+    const qreal strength = 0.35 * style.color.alphaF();
+    if (style.type == Type::Highlighter && surface == Surface::Transparent) {
+        QColor light = style.color;
+        light.setAlphaF(float(strength));
+        brush = light;
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+    } else if (style.type == Type::Highlighter) {
         // The darker of ink and highlight, so neither text nor overlaps darken.
-        const qreal strength = 0.35 * style.color.alphaF();
         brush = QColor::fromRgbF(float(1 - (1 - style.color.redF()) * strength),
                                  float(1 - (1 - style.color.greenF()) * strength),
                                  float(1 - (1 - style.color.blueF()) * strength));
