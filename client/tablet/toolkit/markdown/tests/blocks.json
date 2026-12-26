@@ -14,6 +14,7 @@
       { "kind": "text", "text": "struck", "marks": ["STRIKE"] },
       { "kind": "text", "text": ", ", "marks": [] },
       { "kind": "text", "text": "highlighted", "marks": ["HIGHLIGHT"] },
+      { "kind": "footnote", "label": "1", "number": 1, "marks": [] },
       { "kind": "text", "text": ", ", "marks": [] },
       { "kind": "codeSpan", "text": "code <span>" },
       { "kind": "text", "text": ", a link to ", "marks": [] },
@@ -98,5 +99,9 @@
   {
     "kind": "unsupported", "id": "a15-0", "start": 454, "end": 490,
     "text": "```dataview\nTABLE file.name FROM #reference\n```"
+  },
+  {
+    "kind": "footnote", "id": "a16-0", "start": 492, "end": 510, "label": "1", "number": 1,
+    "inlines": [{ "kind": "text", "text": "and by line?", "marks": [] }]
   }
 ]

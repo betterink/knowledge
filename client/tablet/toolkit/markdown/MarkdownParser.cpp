@@ -15,10 +15,10 @@ namespace {
 
 enum Mark { Strong, Emphasis, Strike, Highlight, MarkCount };
 const std::array<QString, MarkCount> markNames = {u"STRONG"_s, u"EMPHASIS"_s, u"STRIKE"_s, u"HIGHLIGHT"_s};
-const QHash<int, QString> frameKinds = {{MD_SPAN_STRONG, u"STRONG"_s}, {MD_SPAN_EM, u"EMPHASIS"_s},
-                                        {MD_SPAN_DEL, u"STRIKE"_s},    {MD_SPAN_MARK, u"HIGHLIGHT"_s},
-                                        {MD_SPAN_CODE, u"CODE"_s},     {MD_SPAN_A, u"LINK"_s},
-                                        {MD_SPAN_IMG, u"IMAGE"_s},     {MD_SPAN_WIKILINK, u"WIKILINK"_s}};
+const QHash<int, QString> frameKinds = {
+    {MD_SPAN_STRONG, u"STRONG"_s},  {MD_SPAN_EM, u"EMPHASIS"_s},       {MD_SPAN_DEL, u"STRIKE"_s},
+    {MD_SPAN_MARK, u"HIGHLIGHT"_s}, {MD_SPAN_CODE, u"CODE"_s},         {MD_SPAN_A, u"LINK"_s},
+    {MD_SPAN_IMG, u"IMAGE"_s},      {MD_SPAN_WIKILINK, u"WIKILINK"_s}, {MD_SPAN_FOOTNOTE_REF, u"FOOTNOTE"_s}};
 
 // Fences an Obsidian plugin draws; they become unsupported blocks, not code.
 const QStringList pluginFences = {u"dataview"_s, u"dataviewjs"_s, u"query"_s, u"tasks"_s, u"base"_s};
@@ -94,7 +94,7 @@ struct Frame {
 
 // One inline in source order. Text holds verbatim source at [start, end) when start >= 0.
 struct Piece {
-    enum Kind { Text, Code, Link, Url, Image, Break } kind;
+    enum Kind { Text, Code, Link, Url, Image, Break, Footnote } kind;
     QString text;
     int marks = 0;
     qsizetype start = -1, end = -1;
@@ -102,6 +102,7 @@ struct Piece {
     int link = -1;
     bool softBreak = false;
     std::vector<Segment> segments;
+    unsigned number = 0; // Footnote: its place among the page's footnotes.
 };
 
 // An md4c block. first and last bound the source of the text it saw, children excluded.
@@ -114,7 +115,7 @@ struct Node {
     qsizetype opener = -1; // Fenced code: the info string's position on the opening fence line.
     qsizetype marker = -1; // Task: the position of its [ ] box.
     int level = 0;
-    unsigned start = 1;
+    unsigned start = 1; // Ordered list: its first number. Footnote: its number.
     bool task = false, checked = false;
     MD_ALIGN align = MD_ALIGN_DEFAULT;
     char fence = 0;
@@ -358,6 +359,29 @@ struct Builder {
         node.pieces.back().segments = {{start, end, end - start, false}};
     }
 
+    // A [^label], shown as its footnote's number.
+    void addReference(Node &node, const MD_SPAN_FOOTNOTE_REF_DETAIL &reference) {
+        // md4c copies a label that holds & or a backslash.
+        const qsizetype label = position(reference.label.text);
+        const qsizetype start = label < 0 ? source.indexOf("[^"_L1, cursor) : label - 2;
+        const qsizetype end = source.indexOf(']', start) + 1;
+        place(start);
+        fresh = false;
+        cursor = end;
+        see(node, start, end);
+        // A wikilink already shows its source.
+        if (linked(start)) return;
+        const QString number = QString::number(reference.id);
+        const Segment segment{start, end, number.size(), true};
+        node.frames.push_back({MD_SPAN_FOOTNOTE_REF, start, end, start + 2, end - 1});
+        if (collecting > 0) {
+            node.pieces.back().text += number;
+            append(node.pieces.back().segments, segment);
+        } else {
+            node.pieces.push_back({Piece::Footnote, {}, marks(), start, end, {}, -1, false, {segment}, reference.id});
+        }
+    }
+
     void enterBlock(MD_BLOCKTYPE type, void *detail) {
         place(-1);
         fresh = true;
@@ -376,6 +400,13 @@ struct Builder {
             node.fence = code->fence_char;
             node.language = attribute(code->lang);
             if (code->info.size > 0) node.opener = position(code->info.text);
+        } else if (type == MD_BLOCK_FOOTNOTE_DEF) {
+            const auto *footnote = static_cast<MD_BLOCK_FOOTNOTE_DEF_DETAIL *>(detail);
+            node.start = footnote->id;
+            if (const qsizetype label = position(footnote->label.text); label >= 0) {
+                cursor = position(footnote->label.text + footnote->label.size) + 2;
+                see(node, label - 2, cursor);
+            }
         }
         stack.push_back(std::move(node));
     }
@@ -390,6 +421,7 @@ struct Builder {
     void enterSpan(MD_SPANTYPE type, void *detail) {
         Node &node = stack.back();
         switch (type) {
+        case MD_SPAN_FOOTNOTE_REF: return addReference(node, *static_cast<MD_SPAN_FOOTNOTE_REF_DETAIL *>(detail));
         case MD_SPAN_STRONG: ++open[Strong]; break;
         case MD_SPAN_EM: ++open[Emphasis]; break;
         case MD_SPAN_DEL: ++open[Strike]; break;
@@ -419,6 +451,7 @@ struct Builder {
     }
     void leaveSpan(MD_SPANTYPE type) {
         switch (type) {
+        case MD_SPAN_FOOTNOTE_REF: return;
         case MD_SPAN_STRONG: --open[Strong]; break;
         case MD_SPAN_EM: --open[Emphasis]; break;
         case MD_SPAN_DEL: --open[Strike]; break;
@@ -526,7 +559,11 @@ struct Converter {
             --end;
         return end;
     }
-    // The content of the first non-blank line after the cursor.
+    // Whether at opens a footnote definition.
+    bool defines(qsizetype at) const {
+        return QStringView(source).sliced(at).startsWith("[^"_L1) && source.mid(source.indexOf(']', at), 2) == "]:"_L1;
+    }
+    // The content of the first line after the cursor that is neither blank nor a footnote definition.
     qsizetype nextLine(int depth) const {
         qsizetype at = cursor;
         if (at > 0 && source[at - 1] != '\n') {
@@ -534,9 +571,12 @@ struct Converter {
             if (newline < 0) return source.size();
             at = newline + 1;
         }
-        while (at < source.size()) {
+        for (bool defining = false; at < source.size();) {
             const qsizetype content = contentStart(at, depth);
-            if (content < source.size() && !source[content].isSpace()) return content;
+            const bool blank = content >= source.size() || source[content].isSpace();
+            // A definition runs to the next blank line.
+            defining = !blank && (defining || defines(content));
+            if (!blank && !defining) return content;
             const qsizetype newline = source.indexOf('\n', at);
             if (newline < 0) break;
             at = newline + 1;
@@ -602,6 +642,12 @@ struct Converter {
         return out;
     }
 
+    static QStringList names(int marks) {
+        QStringList names;
+        for (int mark = 0; mark < MarkCount; ++mark)
+            if (marks & (1 << mark)) names << markNames[mark];
+        return names;
+    }
     QVariantList inlines(const std::vector<Piece> &pieces, size_t from = 0) const {
         QVariantList out;
         QString run;
@@ -609,12 +655,9 @@ struct Converter {
         size_t next = 0;
         int runMarks = 0;
         const auto text = [&](const QString &value) {
-            QStringList marks;
-            for (int mark = 0; mark < MarkCount; ++mark)
-                if (runMarks & (1 << mark)) marks << markNames[mark];
             out << QVariantMap{{u"kind"_s, u"text"_s},
                                {u"text"_s, value},
-                               {u"marks"_s, marks},
+                               {u"marks"_s, names(runMarks)},
                                {u"segments"_s, variant(take(runSegments, next, value.size()))}};
         };
         const auto flush = [&] {
@@ -650,6 +693,7 @@ struct Converter {
             else if (piece.kind == Piece::Break) item.insert(u"kind"_s, u"lineBreak"_s);
             else if (piece.kind == Piece::Url || piece.kind == Piece::Image)
                 item.insert({{u"kind"_s, u"url"_s}, {u"href"_s, piece.href}, {u"text"_s, piece.text}});
+            else if (piece.kind == Piece::Footnote) item.insert(marker(piece));
             else {
                 const Wikilink &link = links[piece.link];
                 item.insert({{u"kind"_s, u"wikilink"_s},
@@ -662,6 +706,14 @@ struct Converter {
         }
         flush();
         return out;
+    }
+    // The label of the [^label] at start.
+    QString label(qsizetype start) const { return source.mid(start + 2, source.indexOf(']', start) - start - 2); }
+    QVariantMap marker(const Piece &piece) const {
+        return {{u"kind"_s, u"footnote"_s},
+                {u"label"_s, label(piece.start)},
+                {u"number"_s, piece.number},
+                {u"marks"_s, names(piece.marks)}};
     }
     static QVariant alias(const QString &raw) {
         const QString value = raw.section('|', 1);
@@ -690,6 +742,8 @@ struct Converter {
         case MD_BLOCK_HR: out << leaf({{u"kind"_s, u"thematicBreak"_s}}, -1, -1, depth); break;
         case MD_BLOCK_CODE: out << code(node, depth); break;
         case MD_BLOCK_TABLE: out << table(node, depth); break;
+        case MD_BLOCK_FOOTNOTE_DEF_SECTION: out << blocks(node.children, 0); break;
+        case MD_BLOCK_FOOTNOTE_DEF: out << footnote(node); break;
         case MD_BLOCK_HTML: {
             const QVariantMap block = leaf({{u"kind"_s, u"unsupported"_s}}, node.first, node.last, depth);
             if (node.text.trimmed().startsWith("<!--"_L1)) break;
@@ -698,6 +752,16 @@ struct Converter {
         }
         default: break;
         }
+    }
+    // A footnote spans its definition, wherever the page holds it.
+    QVariantMap footnote(const Node &node) {
+        const qsizetype start = source.lastIndexOf("[^"_L1, node.first);
+        return place({{u"kind"_s, u"footnote"_s},
+                      {u"label"_s, label(start)},
+                      {u"number"_s, node.start},
+                      {u"inlines"_s, inlines(node.pieces)},
+                      {u"frames"_s, frames(node.frames)}},
+                     start, lineEnd(std::max(node.last - 1, start)));
     }
     // An unsupported block shows its source.
     QVariantMap withSlice(QVariantMap block) const {
@@ -920,8 +984,8 @@ QVariantList MarkdownParser::parse(const QString &source) {
     const qsizetype bodyByte = QStringView(source).left(body).toUtf8().size();
     Builder builder{source, bytes.constData(), bytes.constData() + bodyByte, utf16, links, body};
     MD_PARSER parser{};
-    parser.flags =
-        MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS | MD_FLAG_PERMISSIVEAUTOLINKS | MD_FLAG_HIGHLIGHT;
+    parser.flags = MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS | MD_FLAG_PERMISSIVEAUTOLINKS
+                   | MD_FLAG_HIGHLIGHT | MD_FLAG_FOOTNOTES;
     parser.enter_block = enterBlock;
     parser.leave_block = leaveBlock;
     parser.enter_span = enterSpan;
