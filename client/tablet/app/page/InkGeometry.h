@@ -19,6 +19,7 @@ struct InkPoint {
     QPointF at;
     qreal pressure = 0;
     qreal elapsedMs = 0;
+    qreal width = 0; // The pen's in px, before the page's scale.
 };
 
 bool insidePolygon(QPointF point, const QList<QPointF> &polygon);
@@ -30,7 +31,8 @@ struct Run {
     qsizetype begin, end;
 };
 // What an eraser leaves of a path; hidden points stay and a lone point of a cut path goes.
-QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius);
+QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius,
+                  const QList<qreal> &inkWidths = {});
 
 // A content point on painted text.
 struct TextHit {
