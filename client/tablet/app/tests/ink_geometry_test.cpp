@@ -286,6 +286,7 @@ QHash<QString, Replayed> replay(const QString &name) {
     QHash<QString, Replayed> replayed;
     QList<geometry::GroupedStroke> drawn;
     const QJsonDocument request = QJsonDocument::fromJson(readCase(name, "request.json"));
+    const qreal scale = QJsonDocument::fromJson(readCase(name, "expected.json"))["scale"].toDouble(1);
     for (const QJsonValue &action : request["actions"].toArray())
         for (const QJsonValue &stroke : action["strokes"].toArray()) {
             const QJsonArray samples = stroke["samples"].toArray();
@@ -295,7 +296,7 @@ QHash<QString, Replayed> replay(const QString &name) {
             const auto text = textUnder(points, action["candidates"].toArray());
             const QString id = stroke["id"].toString();
             const QString group = geometry::groupFor({points, samples.first()["elapsedMs"].toDouble(), text}, drawn,
-                                                     readCase(name, "note.txt"), 1)
+                                                     readCase(name, "note.txt"), scale)
                                       .value_or(id);
             drawn.append({group, points, samples.last()["elapsedMs"].toDouble(), text});
             replayed.insert(id, {action["groupId"].toString(), group});
