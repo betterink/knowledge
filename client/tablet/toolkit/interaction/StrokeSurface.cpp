@@ -35,6 +35,16 @@ StrokeSurface::StrokeSurface(QQuickItem *parent) : QQuickPaintedItem(parent) {
     // initial windowChanged signal can have occurred before this constructor.
     if (window()) window()->installEventFilter(this);
 }
+QQmlListProperty<QQuickItem> StrokeSurface::covers() {
+    using List = QQmlListProperty<QQuickItem>;
+    static const auto of = [](List *list) -> auto & { return static_cast<StrokeSurface *>(list->object)->m_covers; };
+    return {this,
+            nullptr,
+            [](List *list, QQuickItem *item) { of(list).append(item); },
+            [](List *list) { return of(list).size(); },
+            [](List *list, qsizetype index) { return of(list).at(index).data(); },
+            [](List *list) { of(list).clear(); }};
+}
 void StrokeSurface::setCaptureOnly(bool captureOnly) {
     if (m_captureOnly == captureOnly) return;
     cancelCapture();
@@ -228,8 +238,8 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     const QPointF point = mapFromScene(tablet->position());
     if (type == QEvent::TabletPress) {
         if (!contains(point)) return false;
-        for (const QQuickItem *cover : std::as_const(m_covers))
-            if (cover->isVisible() && cover->contains(cover->mapFromScene(tablet->position()))) return false;
+        for (const auto &cover : std::as_const(m_covers))
+            if (cover && cover->isVisible() && cover->contains(cover->mapFromScene(tablet->position()))) return false;
         cancelCapture();
         m_tabletActive = true;
         ++m_tabletEvents;

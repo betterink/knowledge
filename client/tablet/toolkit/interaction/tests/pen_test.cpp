@@ -147,6 +147,16 @@ void erasing() {
     check(!page.isOpen() && shade(500, 900) == 255, "erasing all strokes clears the page and closes the menu");
 }
 
+void destroying() {
+    StrokeSurface ink;
+    auto covers = ink.covers();
+    auto cover = std::make_unique<QQuickItem>();
+    covers.append(&covers, cover.get());
+    check(covers.at(&covers, 0) == cover.get(), "a cover is kept");
+    cover.reset();
+    check(!covers.at(&covers, 0), "a destroyed cover is forgotten");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -154,5 +164,6 @@ int main(int argc, char **argv) {
     Ink::registerTypes();
     choosing();
     erasing();
+    destroying();
     return failures ? 1 : 0;
 }
