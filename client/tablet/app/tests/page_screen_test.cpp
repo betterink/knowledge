@@ -214,12 +214,10 @@ struct FakeVault {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool changes = path.startsWith("/v1/changes/");
-        const bool found = path == "/v1/workspace" || changes || (path == "/v1/views" && !indexDown) || view
+        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
                            || (path.startsWith("/v1/files/") && files.contains(name));
         const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
                                 : path == "/v1/views"   ? index()
-                                : changes               ? unchanged()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
@@ -228,13 +226,6 @@ struct FakeVault {
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
-    }
-    static QByteArray unchanged() {
-        return QJsonDocument(QJsonObject{{"sourceHash", "h"},
-                                         {"transformations", QJsonArray()},
-                                         {"unavailableHashes", QJsonArray()},
-                                         {"openConflictIds", QJsonArray()}})
-            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -948,9 +939,6 @@ void movedByEdits(const MovedInk &moved) {
     check(dispatches == 1 && moved.vault.requests["changes " + MovedInk::path.toUtf8()] == requests + 1
               && moved.vault.origins == QStringList{sha256(first)},
           "one request names the shown revision and one dispatch moves all its ink");
-    moved.queries.invalidate({"changes", MovedInk::path});
-    check(!waitUntil([&] { return dispatches > 1; }, 400) && onText(moved.now(strike), z + shift, z + shift + 6),
-          "a repeated answer moves nothing");
     QObject::disconnect(counting);
     pass(before, "ink moves once with its text when the source changes");
 }
@@ -1006,6 +994,20 @@ void unplaced(const MovedInk &moved) {
           "ink whose revision cannot be reached is kept, counted and not drawn");
     const QVariantMap placed = moved.strike(moved.word(1, z, z + 6));
     check(moved.says(label) && !placed.isEmpty(), "new ink is placed and not counted");
+
+    // Ink left on the fourth revision keeps the page asking.
+    int dispatches = 0;
+    const auto counting = QObject::connect(moved.store, &InkStore::changed, [&dispatches] { ++dispatches; });
+    const Query changes(&moved.queries, {"changes", MovedInk::path, sha256(fourth)});
+    const int requests = moved.vault.requests["changes " + MovedInk::path.toUtf8()];
+    moved.vault.sourceChanged(MovedInk::path);
+    check(waitUntil([&] { return moved.vault.requests["changes " + MovedInk::path.toUtf8()] == requests + 1; })
+              && waitUntil([&] { return changes.fetchStatus() == Query::FetchStatus::Idle; }),
+          "the page asks again and is answered");
+    check(dispatches == 0 && onText(moved.now(placed), z, z + 6) && moved.says(label),
+          "a repeated answer moves nothing");
+    QObject::disconnect(counting);
+
     moved.vault.steps[MovedInk::path] << transformation(fourth, fifth, 0, 0, 7);
     moved.vault.sourceChanged(MovedInk::path);
     check(waitUntil([&] { return !shows(moved.screen, label); }) && moved.vault.origins.contains(sha256(fourth))
@@ -2344,6 +2346,23 @@ int main(int argc, char **argv) {
         pass(before, "a revision that arrives mid-stroke is applied after release without losing the stroke");
     }
     {
+        vault.files[MovedInk::path] = MovedInk::prose;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto hidden = open(queries, MovedInk::path);
+        hidden->setVisible(false);
+        const auto screen = open(queries, MovedInk::path);
+        MovedInk moved{vault, queries, window, screen.get()};
+        moved.ink = screen->findChild<QQuickItem *>("pageInk");
+        check(moved.ink && waitUntil([&] { return status(screen.get()) == "shown"; }), "the moving page is shown");
+        if (moved.ink) {
+            moved.store = moved.ink->property("inkStore").value<InkStore *>();
+            movedByEdits(moved);
+            movedAfterPenUp(moved, hidden.get());
+            unplaced(moved);
+            revertedSource(moved);
+        }
+    }
+    {
         const int before = failures;
         const QString touchedPath = "Notes/Touched.md";
         QString source = QString::fromUtf8("😀 Ship **Friday**\n\n- [ ] Tick me\n\n> Quoted words\n\n"
@@ -2688,23 +2707,6 @@ int main(int argc, char **argv) {
         }
         tokens->setProperty("scale", 1.0);
         pass(before, "every corpus edit's target is among the candidates of its strokes' groups");
-    }
-    {
-        vault.files[MovedInk::path] = MovedInk::prose;
-        workarea.setTool(WorkareaState::Tool::Pen);
-        const auto hidden = open(queries, MovedInk::path);
-        hidden->setVisible(false);
-        const auto screen = open(queries, MovedInk::path);
-        MovedInk moved{vault, queries, window, screen.get()};
-        moved.ink = screen->findChild<QQuickItem *>("pageInk");
-        check(moved.ink && waitUntil([&] { return status(screen.get()) == "shown"; }), "the moving page is shown");
-        if (moved.ink) {
-            moved.store = moved.ink->property("inkStore").value<InkStore *>();
-            movedByEdits(moved);
-            movedAfterPenUp(moved, hidden.get());
-            unplaced(moved);
-            revertedSource(moved);
-        }
     }
     return failures ? 1 : 0;
 }
