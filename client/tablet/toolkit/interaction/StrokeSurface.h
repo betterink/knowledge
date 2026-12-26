@@ -4,6 +4,7 @@
 #include <QtCore/QPointF>
 #include <QtCore/QTimer>
 #include <atomic>
+#include "PenStroke.h"
 
 // Incremental native raster diagnostic. No Kotlin/IPC in the input/render path.
 class StrokeSurface : public QQuickPaintedItem {
@@ -14,6 +15,9 @@ class StrokeSurface : public QQuickPaintedItem {
     Q_PROPERTY(int strokeCount READ strokeCount NOTIFY inputSummaryChanged)
     Q_PROPERTY(bool drawingActive READ drawingActive NOTIFY drawingActiveChanged)
     Q_PROPERTY(bool captureOnly READ captureOnly WRITE setCaptureOnly NOTIFY captureOnlyChanged)
+    Q_PROPERTY(InkPen::Type penType MEMBER m_penType NOTIFY penChanged)
+    Q_PROPERTY(int penThickness MEMBER m_penThickness NOTIFY penChanged)
+    Q_PROPERTY(QColor penColor MEMBER m_penColor NOTIFY penChanged)
 public:
     explicit StrokeSurface(QQuickItem *parent = nullptr);
     QString timingSummary() const { return m_timingSummary; }
@@ -28,6 +32,7 @@ public:
     Q_INVOKABLE void clear();
     void paint(QPainter *) override;
 signals:
+    void penChanged();
     void timingSummaryChanged();
     void fingerEnabledChanged();
     void inputSummaryChanged();
@@ -54,7 +59,11 @@ private:
     void reportTiming();
     QImage m_image;
     QPointF m_lastPoint;
-    float m_lastWidth = 2;
+    qreal m_lastWidth = 2;
+    InkPen::Type m_penType = InkPen::Type::Ballpoint;
+    int m_penThickness = 2;
+    QColor m_penColor = Qt::black;
+    InkPen::Style m_pen; // The stroke's, from its first point on.
     int m_strokeCount = 0;
     bool m_active = false;
     bool m_tabletActive = false;
