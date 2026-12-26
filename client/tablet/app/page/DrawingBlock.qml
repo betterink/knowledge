@@ -188,6 +188,7 @@ Item {
             Control {
                 text: "Open drawing"
                 icon.name: "maximize-2"
+                enabled: block.shown
                 onClicked: block.opened()
             }
         }

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Window
 import Ink.Design
+import Ink.Excalidraw
 import Ink.Query
 import "qrc:/toolkit" as Toolkit
 
@@ -16,8 +17,10 @@ Window {
     required property string server
     required property bool fullscreen
     required property DisplayControl displayControl
-    // The display holds its fast pen mode while a page takes ink.
-    readonly property bool inking: noteOpen && panels.tool !== WorkareaState.Tool.Pointer
+    // The drawing last opened in the workspace.
+    property PageDrawing editing: null
+    // The display holds its fast pen mode while a page or a drawing takes ink.
+    readonly property bool inking: drawingWorkspace.active || (noteOpen && panels.tool !== WorkareaState.Tool.Pointer)
     onInkingChanged: displayControl.setCanvasActive(inking)
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
     readonly property string folderPath: noteOpen
@@ -34,6 +37,18 @@ Window {
         if (path !== "" && !window.workspaceStore.folders[path]) return
         workspaceScreen.reveal(path)
         history.open(NavigationHistory.Folder, path, "")
+    }
+    function openDrawing(drawing: PageDrawing) {
+        window.editing = drawing
+        drawingWorkspace.active = true
+    }
+    function closeDrawing() {
+        window.editing.refit()
+        drawingWorkspace.active = false
+    }
+    Connections {
+        target: window.editing
+        function onLost() { drawingWorkspace.active = false }
     }
     function exists(kind: int, path: string): bool {
         return kind === NavigationHistory.Folder
@@ -81,7 +96,8 @@ Window {
         WorkareaScreen {
             id: workareaScreen
             anchors.fill: parent
-            visible: window.noteOpen
+            // Hidden pages take no ink.
+            visible: window.noteOpen && !drawingWorkspace.active
             workspace: workspaceScreen
             client: window.queryClient
             conflictStore: window.conflictStore
@@ -127,6 +143,7 @@ Window {
                         server: window.server
                         onPageOpened: node => window.openFile(node)
                         onFolderOpened: path => window.openFolder(path)
+                        onDrawingOpened: drawing => window.openDrawing(drawing)
                     }
                 }
             }
@@ -151,6 +168,16 @@ Window {
                 enabled: history.canGoForward
                 icon.color: enabled ? Tokens.ink : Tokens.ink3
                 onClicked: history.forward()
+            }
+        }
+        // Loaded late, so its pen comes before TabletNavigation's.
+        Loader {
+            id: drawingWorkspace
+            anchors.fill: parent
+            active: false
+            sourceComponent: Workspace {
+                store: window.editing.store
+                onClosed: window.closeDrawing()
             }
         }
     }

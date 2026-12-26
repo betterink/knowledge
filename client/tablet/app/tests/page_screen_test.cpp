@@ -15,8 +15,10 @@
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
 #include "PagePicture.h"
+#include "SceneCanvas.h"
 #include "SceneView.h"
 #include "StrokeSurface.h"
+#include "TabletNavigation.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
@@ -84,11 +86,14 @@ static const QByteArray viewRequest = "/v1/views/c0ffee";
 static int warnings = 0;
 namespace {
 QString loggedGroup;
-}
+// Warnings that name a QML file.
+int qmlErrors = 0;
+} // namespace
 
 // Counts QML and test warnings, skipping Qt's own categories.
 static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
     if (message.startsWith("Ink group:")) loggedGroup = message;
+    if (message.startsWith("qrc:")) ++qmlErrors;
     if ((type == QtWarningMsg || type == QtCriticalMsg) && !QByteArray(context.category).startsWith("qt.")) ++warnings;
     std::fprintf(stderr, "%s\n", qPrintable(message));
 }
@@ -1491,6 +1496,147 @@ void startsEmptyDrawings(const Inking &inking) {
     pass(before, "the pen starts an empty drawing");
 }
 
+// Notes/Drawn.md in the app's own window, worked with the pen alone.
+struct Desk {
+    DrawnPage page;
+    QQuickWindow &window;
+    PageDrawing *plan = page.drawings.at(planPath);
+    QQuickItem *ink = page.screen->findChild<QQuickItem *>("pageInk");
+    WorkareaState *workarea = page.screen->property("workarea").value<WorkareaState *>();
+    // The open workspace's canvas; null while it is closed.
+    excalidraw::SceneCanvas *canvas() const {
+        for (QQuickItem *item : descendants(window.contentItem()))
+            if (auto *found = qobject_cast<excalidraw::SceneCanvas *>(item); found && found->isVisible()) return found;
+        return nullptr;
+    }
+    void press(const QString &name) const {
+        QQuickItem *button = nullptr;
+        const bool shown = waitUntil([&] {
+            window.grabWindow();
+            return button = showing(window.contentItem(), name);
+        });
+        if (!shown) return check(false, "shows " + name);
+        const QPointF middle(button->width() / 2, button->height() / 2);
+        tabletStroke(window, button, {middle, middle});
+    }
+    void open() const {
+        window.grabWindow();
+        if (!shows(page.screen, "Open drawing")) {
+            QQuickItem *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+            tabletStroke(window, view, {QPointF(20, 60), QPointF(20, 60)});
+        }
+        press("Open drawing");
+        check(canvas() && canvas()->store() == plan->store() && !page.screen->isVisible(), "the workspace is open");
+    }
+    // Draws in the workspace from one scene point to another.
+    void draw(QPointF from, QPointF to) const {
+        const auto *view = canvas()->property("view").value<excalidraw::SceneView *>();
+        tabletStroke(window, canvas(), along(view->toItem().map(from), view->toItem().map(to)));
+    }
+    // Whether core has the scene; edits made during a save share the next one.
+    bool saved() const {
+        return waitUntil([&] {
+            return page.saves.saves()[planPath].toMap().value("scene").isNull()
+                   && excalidraw::parseScene(QString::fromUtf8(page.vault.drawings[planPath])) == plan->scene();
+        });
+    }
+    bool saved(int saves) const { return saved() && page.vault.saves == saves; }
+    bool inking() const { return window.property("inking").toBool(); }
+};
+
+void editsInWorkspace(const Desk &desk) {
+    int before = failures;
+    const int errors = qmlErrors;
+    const DrawnPage &page = desk.page;
+    const qsizetype pageInk = recorded(desk.ink).size();
+    check(page.draws(1, {400, 200}) && !desk.inking() && !desk.canvas(), "the page shows the drawing");
+    desk.open();
+    check(desk.inking(), "the display holds its pen mode");
+    desk.draw({200, 200}, {640, 600});
+    check(desk.saved(1) && desk.plan->scene().visible().size() == 3, "a stroke is saved once");
+    desk.press("Rectangle");
+    desk.draw({120, 400}, {180, 460});
+    check(desk.saved(2) && desk.plan->scene().visible().size() == 4, "a shape is saved once");
+    // Only its tool still turns the page's pen on.
+    desk.workarea->setTool(WorkareaState::Tool::Pen);
+    desk.press("Undo");
+    check(desk.saved(3) && desk.plan->scene().visible().size() == 3, "undo is saved too");
+    desk.press("Redo");
+    check(desk.saved(4) && recorded(desk.ink).size() == pageInk, "the pen on the toolbar is not page ink");
+    pass(before, "the pen draws in the workspace and leaves the page alone");
+
+    before = failures;
+    desk.press("Pen");
+    desk.draw({110, 110}, {150, 110});
+    desk.press("Done");
+    const QImage first = desk.window.grabWindow();
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    check(!desk.canvas() && page.screen->isVisible() && view->scene() == desk.plan->scene()
+              && desk.plan->scene().visible().size() == 5,
+          "Done goes back to the page and the new drawing");
+    // 540 by 500 scene units with 10 around them, in a column of 504.
+    check(page.draws(1, {504, 468}) && desk.window.grabWindow() == first, "its first frame has the new size");
+    check(desk.saved(5) && page.draws(1, {504, 468}), "the save changes nothing on the page");
+    const auto *text = blockAt(page.screen, 0);
+    const QPointF at = text->mapToItem(desk.ink, QPointF(10, 10));
+    tabletStroke(desk.window, desk.ink, {at, at + QPointF(20, 0)});
+    check(recorded(desk.ink).size() == pageInk + 1 && desk.inking(), "the page takes ink again");
+    desk.workarea->setTool(WorkareaState::Tool::Pointer);
+    check(!desk.inking(), "and the display leaves its pen mode");
+    pass(before, "closing the workspace shows the edited drawing at its new size");
+
+    before = failures;
+    desk.open();
+    for (int i = 0; i < 3; ++i)
+        desk.press("Undo");
+    desk.press("Done");
+    check(page.draws(1, {400, 200}) && desk.saved(), "a drawing made smaller shrinks on the page");
+    check(qmlErrors == errors, "opening and closing leaves no QML errors");
+    pass(before, "the page makes only the room a drawing needs");
+}
+
+void returnsWithTrouble(const Desk &desk) {
+    int before = failures;
+    const DrawnPage &page = desk.page;
+    desk.open();
+    page.vault.drawings[planPath] = sceneOf({{100, 100, 280, 80}});
+    desk.draw({200, 200}, {300, 200});
+    check(waitUntil([&] { return desk.plan->saved() == DrawingStore::State::Stale; }) && desk.canvas(),
+          "a conflict leaves the workspace open");
+    const auto mine = desk.plan->scene();
+    desk.press("Done");
+    check(page.says(1, "Also changed elsewhere.") && shows(page.screen, "Take theirs"), "the page asks which to keep");
+    desk.press("Keep mine");
+    check(desk.saved() && desk.plan->scene() == mine, "mine is saved");
+    desk.open();
+    page.vault.saveError = "500 Internal Server Error";
+    desk.draw({200, 220}, {300, 220});
+    desk.press("Done");
+    check(page.says(1, "Not saved yet."), "a drawing closed before it is saved says so");
+    page.vault.saveError.clear();
+    desk.press("Retry");
+    check(desk.saved(), "and can be sent again");
+    pass(before, "a save that fails in the workspace is settled on the page");
+
+    before = failures;
+    const int errors = qmlErrors;
+    desk.open();
+    page.change(40, sceneOf({{100, 100, 280, 80}}));
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == 1; }) && desk.canvas()
+              && desk.canvas()->store() == desk.plan->store(),
+          "the workspace shows another program's change");
+    desk.draw({150, 120}, {250, 120});
+    check(desk.saved() && desk.plan->scene().visible().size() == 2, "the pen adds to it");
+    page.vault.drawings.remove(planPath);
+    page.vault.change(41, {}, {planPath});
+    check(waitUntil([&] { return !desk.canvas(); }) && page.screen->isVisible(), "a deleted drawing closes it");
+    desk.window.grabWindow();
+    const QQuickItem *button = showing(page.screen, "Open drawing");
+    check(button && !button->isEnabled(), "a deleted drawing cannot be opened");
+    check(qmlErrors == errors, "neither leaves a QML error");
+    pass(before, "the workspace follows the drawing's file");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1557,6 +1703,22 @@ int main(int argc, char **argv) {
         screen->setParentItem(window.contentItem());
         screen->setSize({600, 800});
         return screen;
+    };
+
+    const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
+        QQmlComponent component(&engine);
+        component.setData("import KnowledgeApp\nMain {}", QUrl());
+        std::unique_ptr<QObject> main(
+            component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
+                                                   {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"fileInkStates", QVariant::fromValue(&ink)},
+                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
+                                                   {"drawingStore", QVariant::fromValue(&drawingStore)},
+                                                   {"server", vault.url().toString()},
+                                                   {"fullscreen", false},
+                                                   {"displayControl", QVariant::fromValue(&display)}}));
+        if (!main) qFatal() << component.errors();
+        return main;
     };
 
     if (argc == 3 && app.arguments().at(1) == "--capture") {
@@ -1788,20 +1950,9 @@ int main(int argc, char **argv) {
         HttpClient coreHttp(core.url());
         const VaultEvents coreEvents(nullptr);
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
-        QQmlComponent component(&engine);
         EpaperDisplayControl display;
         DrawingStore drawingStore(&http, queries, *shellDatabase);
-        component.setData("import KnowledgeApp\nMain {}", QUrl());
-        const std::unique_ptr<QObject> main(
-            component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
-                                                   {"queryClient", QVariant::fromValue(&queries)},
-                                                   {"fileInkStates", QVariant::fromValue(&shellInk)},
-                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
-                                                   {"drawingStore", QVariant::fromValue(&drawingStore)},
-                                                   {"server", vault.url().toString()},
-                                                   {"fullscreen", false},
-                                                   {"displayControl", QVariant::fromValue(&display)}}));
-        if (!main) qFatal() << component.errors();
+        const auto main = openMain(shellInk, drawingStore, display);
         QQuickWindow &shell = *qobject_cast<QQuickWindow *>(main.get());
         QQuickItem *root = shell.contentItem();
         // Taps visible text after a frame lays it out.
@@ -2999,6 +3150,25 @@ int main(int argc, char **argv) {
         settlesConflicts(inking);
         retriesSaves(inking);
         startsEmptyDrawings(inking);
+    }
+    {
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        vault.saves = 0;
+        queries.invalidate({});
+        const auto deskDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates deskInk(*deskDatabase);
+        DrawingStore deskSaves(&http, queries, *deskDatabase, 1);
+        EpaperDisplayControl display;
+        const auto main = openMain(deskInk, deskSaves, display);
+        auto &shell = *qobject_cast<QQuickWindow *>(main.get());
+        // As in main.cpp, before any page or workspace.
+        const TabletNavigation navigation(&shell, nullptr);
+        QMetaObject::invokeMethod(&shell, "openFile", Q_ARG(QVariant, store.file(drawnPath)));
+        const auto page = [&] { return shell.property("page").value<QQuickItem *>(); };
+        check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the note with the drawing opens");
+        const Desk desk{{vault, deskSaves, *shell.findChild<PageDrawings *>(), page()}, shell};
+        editsInWorkspace(desk);
+        returnsWithTrouble(desk);
     }
     {
         int before = failures;
