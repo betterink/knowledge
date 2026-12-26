@@ -37,7 +37,7 @@ class SceneCanvas : public QQuickPaintedItem {
     // Of the lasso and the box around the selection.
     Q_PROPERTY(QColor guideColor MEMBER m_guideColor NOTIFY changed)
 public:
-    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow };
+    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Hand };
     Q_ENUM(Tool)
     using QQuickPaintedItem::QQuickPaintedItem;
     SceneStore *store() const { return m_store; }

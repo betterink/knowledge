@@ -192,6 +192,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
     case Tool::Diamond: return AddShape{Shape::Diamond, at, at, m_style};
     case Tool::Line: return AddShape{Shape::Line, at, at, m_style};
     case Tool::Arrow: return AddShape{Shape::Arrow, at, at, m_style};
+    case Tool::Hand: break;
     }
     return {};
 }

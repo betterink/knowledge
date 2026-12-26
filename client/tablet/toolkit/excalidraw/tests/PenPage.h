@@ -6,6 +6,7 @@
 #include <QtCore/QFile>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QTabletEvent>
+#include <QtGui/qtestsupport_gui.h>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
@@ -60,6 +61,8 @@ struct PenPage {
                           : type == QEvent::TabletMove ? QEvent::MouseMove
                                                        : QEvent::MouseButtonRelease,
                           at, at, button, held, Qt::NoModifier);
+        // Also sets where the press was.
+        mouse.setTimestamp(event.timestamp());
         QCoreApplication::sendEvent(&window, &mouse);
     }
     void press(const QList<QPointF> &path) {
@@ -71,6 +74,11 @@ struct PenPage {
     void stroke(const QList<QPointF> &path) {
         press(path);
         lift(path.last());
+    }
+    void touch(QEventPoint::State state, QPointF at) {
+        static QPointingDevice *finger = QTest::createTouchDevice();
+        qt_handleTouchEventv2(&window, finger, {QEventPoint(0, state, at, window.mapToGlobal(at))}, Qt::NoModifier);
+        window.grabWindow();
     }
     QColor pixel(QPoint at) { return window.grabWindow().pixelColor(at); }
     // Undoes the last gesture, which must have been one step.
