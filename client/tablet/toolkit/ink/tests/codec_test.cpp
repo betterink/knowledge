@@ -105,8 +105,11 @@ void savesOnlyChanges() {
     check(step(ink, Apply{{"e"}, P}) == QStringList{"edit!"}, "an edit being applied is work to resume");
     check(step(ink, Receipt{P, ProposalState::Applied, {A}}) == QStringList{"-stroke", "-group", "-edit"},
           "a receipt removes the applied ink and its edit together");
-    check(step(ink, StartClock{9}) == QStringList{"clock"} && step(ink, RestartClock{5}) == QStringList{"clock"},
-          "a restarted clock saves only itself");
+    Draw restarted = draw(A, "g");
+    restarted.originMs = 5;
+    check(step(ink, StartClock{9}) == QStringList{"clock"}
+              && step(ink, restarted) == QStringList{"clock", "stroke", "group"},
+          "a restarted clock is saved with the stroke drawn from it");
 }
 
 void reportsUnreadable() {

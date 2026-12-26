@@ -72,6 +72,7 @@ Change *current(InkState &ink, const GroupId &group, int revision) {
 void apply(InkState &ink, const Draw &draw) {
     const InkStroke &stroke = draw.stroke;
     if (!ink.strokes.emplace(stroke.id, stroke).second) return;
+    if (draw.originMs) ink.originMs = draw.originMs;
     if (const auto group = ink.groups.find(stroke.groupId); group != ink.groups.end())
         return revise(ink, group->second);
     const Phase phase = draw.localOnly ? Phase(LocalOnly{}) : Phase(Drafting{});
@@ -90,16 +91,14 @@ void apply(InkState &ink, const Erase &erase) {
 // Longer than any pause within one burst of strokes.
 constexpr qint64 restartGapMs = 60'000;
 
-void apply(InkState &ink, const StartClock &start) {
-    if (!ink.originMs) ink.originMs = start.ms;
-}
-
 // Saved ink ends at least the gap before this pen-down.
-void apply(InkState &ink, const RestartClock &restart) {
-    ink.originMs = restart.ms;
+void apply(InkState &ink, const StartClock &start) {
+    if (ink.originMs) return;
+    ink.originMs = start.ms;
     for (const auto &[id, stroke] : ink.strokes) {
         const QJsonArray points = stroke.capture["points"].toArray();
-        ink.originMs = std::min(*ink.originMs, restart.ms - points.last()["elapsedMs"].toInteger() - restartGapMs);
+        if (points.isEmpty()) continue;
+        ink.originMs = std::min(*ink.originMs, start.ms - points.last()["elapsedMs"].toInteger() - restartGapMs);
     }
 }
 

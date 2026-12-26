@@ -225,6 +225,8 @@ bool retryable(const InkState &ink, const Change &change);
 struct Draw {
     InkStroke stroke;
     bool localOnly = false;
+    // The clock origin its times count from.
+    std::optional<qint64> originMs = {};
 };
 struct Erase {
     StrokeIds strokeIds;
@@ -233,10 +235,6 @@ struct Erase {
 };
 // The first capture fixes the clock origin.
 struct StartClock {
-    qint64 ms;
-};
-// The first pen-down after a launch restarts the clock.
-struct RestartClock {
     qint64 ms;
 };
 // Queues Drafting members under one request, all or none.
@@ -314,7 +312,7 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, RestartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry,
-                               Dismiss, Apply, Receipt, Rebase>;
+using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Dismiss, Apply,
+                               Receipt, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);

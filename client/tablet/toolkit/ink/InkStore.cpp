@@ -1,5 +1,4 @@
 #include "InkStore.h"
-#include <utility>
 
 std::optional<Anchor> toAnchor(const QJsonObject &json) {
     if (!json["dx"].isDouble() || !json["dy"].isDouble()) return std::nullopt;
@@ -156,9 +155,13 @@ QStringList InkStore::outstanding() const {
     return hashes;
 }
 
+// Saves nothing, as a failed save would cancel the stroke.
 void InkStore::startClock(qint64 ms) {
-    if (std::exchange(m_clockStarted, true)) dispatch(StartClock{ms});
-    else dispatch(RestartClock{ms});
+    if (m_originMs) return;
+    InkState ink = m_ink;
+    ink.originMs.reset();
+    m_originMs = reduce(std::move(ink), StartClock{ms}).originMs;
+    emit changed();
 }
 
 void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool localOnly) {
@@ -166,8 +169,9 @@ void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool loc
     std::vector<std::optional<Anchor>> anchors;
     for (const QJsonValue &anchor : capture["anchors"].toArray())
         anchors.push_back(toAnchor(anchor.toObject()));
-    dispatch(
-        Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors}, localOnly});
+    dispatch(Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors},
+                  localOnly,
+                  m_originMs});
 }
 
 void InkStore::erase(const QStringList &strokeIds) {

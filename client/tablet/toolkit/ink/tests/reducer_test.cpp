@@ -90,12 +90,16 @@ void restartedClock() {
     stroke.stroke.capture["points"] = QJsonArray{QJsonObject{{"elapsedMs", 3000}}, QJsonObject{{"elapsedMs", 4000}}};
     const InkState ink = apply(apply({}, StartClock{100'000}), stroke);
     const auto elapsed = [](const InkState &ink, qint64 ms) { return ms - *ink.originMs; };
+    const auto relaunched = [](InkState ink) {
+        ink.originMs.reset();
+        return ink;
+    };
     check(apply(ink, StartClock{104'000}) == ink, "a clock that runs on leaves the ink as it was");
-    const InkState restarted = apply(ink, RestartClock{2000});
+    const InkState restarted = apply(relaunched(ink), StartClock{2000});
     check(elapsed(restarted, 2000) > 4000 && restarted.strokes == ink.strokes,
           "a restarted clock puts new ink after saved ink, which keeps its times");
     check(apply(restarted, StartClock{2400}) == restarted, "a restarted clock moves the origin once");
-    check(elapsed(apply(apply(ink, Erase{{A}}), RestartClock{2000}), 2000) >= 0,
+    check(elapsed(apply(relaunched(apply(ink, Erase{{A}})), StartClock{2000}), 2000) >= 0,
           "ink on an emptied page never starts before its origin");
     stroke.stroke.capture["points"] = QJsonArray{QJsonObject{{"elapsedMs", -6000}}, QJsonObject{{"elapsedMs", -5000}}};
     const InkState early = apply(apply({}, StartClock{100'000}), stroke);
