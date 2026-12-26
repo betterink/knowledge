@@ -1043,7 +1043,7 @@ void revertedSource(const MovedInk &moved) {
     pass(before, "a change that was undone leaves ink in place");
 }
 
-using InkPen::Style, InkPen::Type;
+using InkPen::Style, InkPen::EraserStyle, InkPen::Eraser, InkPen::Type;
 const Style marker{Type::Marker, 2, Qt::black}, highlighter{Type::Highlighter, 3, "#f7e851"};
 const QList<Style> widePens{
     highlighter, {Type::Shader, 3, "#3366cc"}, {Type::Paintbrush, 3, "#b33e39"}, {Type::Calligraphy, 3, "#227744"}};
@@ -1064,6 +1064,18 @@ int inked(const QImage &image, const QRect &area) {
     return count;
 }
 
+// Pixels that do not fade by two thirds of what goes.
+int misfaded(const QImage &uncut, const QImage &during, const QImage &after) {
+    int count = 0;
+    for (int y = 0; y < uncut.height(); ++y)
+        for (int x = 0; x < uncut.width(); ++x) {
+            const int ink = qAlpha(uncut.pixel(x, y));
+            const int fades = ink - qAlpha(during.pixel(x, y)), goes = ink - qAlpha(after.pixel(x, y));
+            count += ink > 0 && std::abs(fades - goes * 2 / 3) > 24;
+        }
+    return count;
+}
+
 struct PenPage {
     static inline const QString path = "Notes/Pens.md";
     static inline const QByteArray text = "Words under a highlight stay readable.\n";
@@ -1075,6 +1087,7 @@ struct PenPage {
     InkStore *store = canvas->inkStore();
     quint64 clock = 1000;
     void pick(const Style &pen) const { ink->setProperty("pen", QVariant::fromValue(pen)); }
+    void pick(const EraserStyle &eraser) const { workarea.setProperty("eraser", QVariant::fromValue(eraser)); }
     // Leaves the pen down; each runs after a sample.
     void press(const QList<QPointF> &points, const std::function<void()> &each = [] {}) {
         for (qsizetype i = 0; i < points.size(); ++i) {
@@ -1171,6 +1184,7 @@ void easesWidths(PenPage &page, QObject *tokens) {
 
 void erasesWideInk(PenPage &page) {
     const int before = failures;
+    page.pick(EraserStyle{Eraser::Rubber, 2});
     for (const Style &pen : widePens) {
         const QString name = QString("type %1: ").arg(int(pen.type));
         page.pick(pen);
@@ -1182,21 +1196,220 @@ void erasesWideInk(PenPage &page) {
         page.workarea.setTool(WorkareaState::Tool::Eraser);
         bool whole = true;
         page.press(across, [&] { whole = whole && page.whole(); });
-        const QImage cut = page.picture();
-        check(whole && inked(cut, {241, 240, 18, 120}) == 0 && inked(cut, {100, 270, 100, 60}) > 0
-                  && inked(cut, {300, 270, 100, 60}) > 0 && page.store->state().strokes == drawn,
-              name + "ink goes from under the eraser and nowhere else");
+        const QImage faded = page.picture();
+        check(whole && inked(faded, {250, 290, 1, 20}) == 20 && page.store->state().strokes == drawn,
+              name + "ink stays until the eraser lifts");
         page.workarea.setTool(WorkareaState::Tool::Pen);
         check(page.whole() && page.picture() == uncut, name + "a cancelled eraser brings the ink back");
         page.workarea.setTool(WorkareaState::Tool::Eraser);
         page.draw(across);
         for (const auto &[id, stroke] : page.store->state().strokes)
             check(stroke.capture["pen"] == InkPen::toJson(pen), name + "every part keeps the pen");
-        check(page.whole() && page.picture() == cut, name + "lifting the eraser changes nothing it showed");
+        const QImage cut = page.picture();
+        check(page.whole() && inked(cut, {241, 240, 18, 120}) == 0 && inked(cut, {100, 270, 100, 60}) > 0
+                  && inked(cut, {300, 270, 100, 60}) > 0,
+              name + "ink goes from under the eraser and nowhere else");
+        const QRect beside[]{{0, 0, 200, 800}, {300, 0, 300, 800}};
+        for (const QRect &area : beside)
+            check(faded.copy(area) == uncut.copy(area) && cut.copy(area) == uncut.copy(area),
+                  name + "ink beside the band never changes");
+        const int wrong = misfaded(uncut, faded, cut);
+        check(wrong == 0, name + QString("the ink that goes is the ink that faded, but for %1 pixels").arg(wrong));
         page.store->erase(strokeIds(page.ink));
         page.workarea.setTool(WorkareaState::Tool::Pen);
     }
     pass(before, "the eraser cuts wide ink where it passes, and the parts keep their pen, width and grain");
+}
+
+void fadesUnderRubber(PenPage &page, QObject *tokens) {
+    const int before = failures;
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    for (const auto &[scale, thickness, width] : {std::tuple(1.8, 1, 28.8), {1.0, 1, 16.0}, {1.0, 3, 64.0}}) {
+        tokens->setProperty("scale", scale);
+        page.pick(EraserStyle{Eraser::Rubber, thickness});
+        page.press({{200, 500}, {300, 500}});
+        const QImage band = page.picture();
+        const int alpha = band.pixelColor(250, 500).alpha();
+        check(std::abs(inked(band, {250, 400, 1, 200}) - width) <= 1 && alpha > 0 && alpha < 64,
+              QString("a faint band shows a rubber %1 px wide").arg(width));
+        page.lift({300, 500});
+    }
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    const QRect place = page.ink->mapRectToItem(page.screen, page.ink->boundingRect()).toRect();
+    const QRectF words = wordIn(labelAt(page.screen, 0), page.ink, 0, PenPage::text.size() - 1);
+    const QImage bare = pageImage(page.screen).image.copy(place);
+    auto over = along({words.left(), words.center().y()}, {words.right(), words.center().y()});
+    const auto there = over.size();
+    page.pick(marker);
+    page.draw(over);
+    over += QList<QPointF>(over.rbegin(), over.rend());
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    QImage once;
+    page.press(over, [&] {
+        if (page.canvas->sampleCount() == there) once = page.picture();
+    });
+    check(!once.isNull() && page.picture() == once, "a second pass fades ink no further");
+    const QImage under = pageImage(page.screen).image.copy(place);
+    int letters = 0, faults = 0;
+    for (int y = int(words.center().y()) - 5; y < words.center().y() + 5; ++y)
+        for (int x = int(words.left()); x < words.right(); ++x) {
+            const int was = qGray(bare.pixel(x, y)), now = qGray(under.pixel(x, y));
+            letters += was < 64;
+            faults += was < 64 ? now > 64 : was == 255 && (now < 128 || now == 255);
+        }
+    check(letters > 100 && faults == 0, QString("%1 dark pixels of text show through faded ink").arg(letters));
+    page.pick(EraserStyle{Eraser::Selection, 1});
+    page.lift(over.last());
+    check(page.store->state().strokes.empty() && page.whole() && inked(page.picture(), page.picture().rect()) == 0,
+          "an eraser keeps the kind it started with");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    page.draw({{100, 300}, {160, 300}, {220, 300}, {280, 300}});
+    page.pick(EraserStyle{Eraser::Rubber, 1});
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.draw({{190, 280}, {190, 320}});
+    check(page.store->state().strokes.size() == 2 && inked(page.picture(), {180, 250, 20, 100}) == 0,
+          "an eraser between two samples takes the line that joins them");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "ink fades under a rubber once, and the text under it stays readable");
+}
+
+void erasesInsideOutline(PenPage &page) {
+    const int before = failures;
+    const Style blue{Type::Marker, 2, "#3366cc"};
+    const auto loop = along({200, 250}, {300, 250}) + along({300, 250}, {300, 350}) + along({300, 350}, {200, 350});
+    page.pick(blue);
+    page.draw(along({100, 300}, {400, 300}));
+    const auto drawn = page.store->state().strokes;
+    const QImage uncut = page.picture();
+    page.pick(EraserStyle{Eraser::Selection, 1});
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    bool whole = true;
+    // Several samples can share a frame.
+    page.press(loop, [&] { whole = whole && (page.canvas->sampleCount() % 40 || page.whole()); });
+    const QImage outlined = page.picture();
+    const int line = inked(outlined, {250, 240, 1, 20});
+    check(whole && line > 0 && line <= 4 && outlined.copy(210, 260, 80, 80) == uncut.copy(210, 260, 80, 80)
+              && page.store->state().strokes == drawn,
+          "a thin outline shows, and the ink inside it stays until the pen lifts");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    check(page.whole() && page.picture() == uncut, "a cancelled outline leaves no trace");
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.draw({{250, 300}, {250, 300}});
+    page.draw({{250, 280}, {250, 320}, {250, 280}});
+    check(page.store->state().strokes == drawn && page.whole() && page.picture() == uncut,
+          "a tap and a line enclose nothing and erase nothing");
+    page.draw(loop + loop);
+    const QImage cut = page.picture();
+    const auto &parts = page.store->state().strokes;
+    check(page.whole() && inked(cut, {210, 250, 80, 100}) == 0 && cut.copy(0, 0, 190, 800) == uncut.copy(0, 0, 190, 800)
+              && cut.copy(310, 0, 290, 800) == uncut.copy(310, 0, 290, 800),
+          "only the ink inside goes, also when the outline runs around it twice");
+    check(parts.size() == 2
+              && std::all_of(parts.begin(), parts.end(),
+                             [&](const auto &each) { return each.second.capture["pen"] == InkPen::toJson(blue); }),
+          "a stroke that crosses the outline leaves a part on each side with its pen");
+    page.store->erase(strokeIds(page.ink));
+    page.pick(EraserStyle{Eraser::Rubber, 1});
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "the selection eraser takes the ink inside its outline");
+}
+
+void erasesTornInk(PenPage &page) {
+    const int before = failures;
+    const auto word = [&](const char *text) {
+        const auto at = PenPage::text.indexOf(text);
+        return wordIn(labelAt(page.screen, 0), page.ink, at, at + qstrlen(text));
+    };
+    page.pick(marker);
+    InkStroke stroke = page.draw(along(word("highlight").center(), word("stay").center()));
+    page.store->erase(strokeIds(page.ink));
+    // The last samples are on text that is not laid out.
+    std::fill(stroke.anchors.end() - 3, stroke.anchors.end(), TextAnchor{9999, TextAnchor::Affinity::After, 0, 0});
+    page.store->dispatch(Draw{stroke});
+    const auto drawn = page.store->state().strokes;
+    const qreal width = page.screen->width();
+    for (qreal narrow = width; narrow > 200 && word("stay").top() == word("highlight").top();) {
+        page.screen->setWidth(narrow -= 20);
+        waitUntil([&] { return labelAt(page.screen, 0)->width() == page.screen->property("textWidth").toReal(); });
+    }
+    const QRectF upper = word("highlight"), lower = word("stay");
+    const QPointF gap(QPointF(upper.right() + lower.left(), upper.center().y() + lower.center().y()) / 2);
+    const QImage torn = page.picture();
+    check(upper.top() < lower.top() && inked(torn, torn.rect()) > 0 && alphaAt(page.ink, gap) == 0,
+          "a stroke is torn between two lines");
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    for (const Eraser type : {Eraser::Rubber, Eraser::Selection}) {
+        const QString name = QString("eraser %1: ").arg(int(type));
+        page.pick(EraserStyle{type, 1});
+        page.draw({gap + QPointF(-9, -9), gap + QPointF(9, -9), gap + QPointF(9, 9), gap + QPointF(-9, 9)});
+        check(page.store->state().strokes == drawn && page.picture() == torn,
+              name + "ink torn around the eraser stays whole");
+    }
+    page.pick(EraserStyle{Eraser::Rubber, 1});
+    page.draw({{upper.center().x(), upper.top()}, {upper.center().x(), upper.bottom()}});
+    const auto &parts = page.store->state().strokes;
+    check(parts.size() == 1, QString("%1 parts are left, not one that spans the tear").arg(parts.size()));
+    if (parts.size() == 1) {
+        const InkStroke part = parts.begin()->second;
+        const QJsonArray all = stroke.capture["points"].toArray(), kept = part.capture["points"].toArray();
+        const auto cut = all.size() - kept.size();
+        const QRect rest(QPointF(0, lower.top()).toPoint(), torn.rect().bottomRight());
+        check(cut > 0 && kept.first() == all[cut] && kept.last() == all.last()
+                  && std::equal(part.anchors.begin(), part.anchors.end(), stroke.anchors.begin() + cut,
+                                stroke.anchors.end())
+                  && part.capture["pen"] == stroke.capture["pen"] && part.capture.contains("startWidth"),
+              "the part keeps its samples, anchors and pen");
+        check(page.picture().copy(rest) == torn.copy(rest), "the ink after the tear draws as before");
+    }
+    page.screen->setWidth(width);
+    check(waitUntil([&] { return word("stay").top() == word("highlight").top(); })
+              && waitUntil([&] { return alphaAt(page.ink, {word("stay").left(), word("stay").center().y()}) > 0; }),
+          "the page is wide again");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "an eraser takes only drawn ink from a stroke that its text has torn");
+}
+
+template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
+
+void erasesEveryGroup() {
+    const int before = failures;
+    InkState ink;
+    const auto act = [&ink](const InkAction &action) { ink = reduce(ink, action); };
+    const auto stroke = [&](const char *name, const char *group, const QString &hash = "s1") {
+        act(Draw{{id<StrokeId>(name), id<GroupId>(group), hash, {}, {}}});
+    };
+    const auto send = [&](const char *request, const std::vector<Member> &members) {
+        act(Queue{id<SubmissionId>(request), "n.md", "s1", members, "body"});
+    };
+    const GroupId a = id<GroupId>("a"), b = id<GroupId>("b"), c = id<GroupId>("c"), d = id<GroupId>("d");
+    stroke("1", "a"), stroke("2", "a"), stroke("3", "b"), stroke("4", "c"), stroke("5", "d"), stroke("6", "e");
+    stroke("held", "f", "s2");
+    send("queued", {{a, 2}, {b, 1}});
+    send("sent", {{c, 1}});
+    act(Attempt{id<SubmissionId>("sent")});
+    send("answered", {{d, 1}});
+    act(Attempt{id<SubmissionId>("answered")});
+    act(Accept{id<SubmissionId>("answered"), {"job"}, "{}"});
+    const Recognised read{{"r"}, {{{"edit"}, {{{"proposal"}, {id<StrokeId>("5")}, {}, {}}}}}, {}};
+    act(Deliver{id<SubmissionId>("answered"), {{d, 1, read}}});
+    act(Apply{{"edit"}, {"proposal"}});
+    check(ink.outbox.size() == 2 && ink.edits.size() == 1, "groups are queued, sent and being applied");
+    int saves = 0;
+    InkStore all(ink, [&](const InkState &, const InkState &) { return ++saves; });
+    InkStore single(ink, [](const InkState &, const InkState &) { return true; });
+    PageInkCanvas canvas;
+    canvas.setSourceHash("s1");
+    canvas.setInkStore(&all);
+    canvas.eraseAll();
+    for (const char *name : {"1", "2", "3", "4", "5", "6"})
+        single.erase({id<StrokeId>(name).uuid.toString()});
+    check(all.state() == single.state() && saves == 1, "erasing all at once ends as erasing one by one, in one save");
+    check(all.strokeCount() == 1 && canvas.strokeCount() == 0 && all.state().outbox.empty()
+              && all.state().edits.size() == 1,
+          "ink of another revision and an edit being applied stay");
+    pass(before, "erasing all strokes takes the shown ink, whatever core is doing with it");
 }
 
 void highlightsText(PenPage &page) {
@@ -2091,16 +2304,19 @@ int main(int argc, char **argv) {
             return item && touch(item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
         };
         const auto rail = [&](const QString &text) { return touchItem(showing(root, text)); };
-        const auto penMenu = [&]() -> QQuickItem * {
+        const auto menuOf = [&](const char *property) -> QQuickItem * {
             for (QQuickItem *item : descendants(root))
-                if (item->isVisible() && item->metaObject()->indexOfProperty("colors") >= 0) return item;
+                if (item->isVisible() && item->metaObject()->indexOfProperty(property) >= 0) return item;
             return nullptr;
         };
-        const auto choose = [&](const QString &name) {
-            for (QQuickItem *item : penMenu() ? descendants(penMenu()) : QList<QQuickItem *>())
-                if (item->objectName() == name) return touchItem(item) && penMenu();
+        const auto penMenu = [&] { return menuOf("colors"); };
+        const auto eraserMenu = [&] { return menuOf("erasers"); };
+        const auto touchIn = [&](QQuickItem *menu, const QString &name) {
+            for (QQuickItem *item : menu ? descendants(menu) : QList<QQuickItem *>())
+                if (item->objectName() == name) return touchItem(item);
             return false;
         };
+        const auto choose = [&](const QString &name) { return touchIn(penMenu(), name) && penMenu(); };
         const auto opens = [&](const QString &name, const QString &path) {
             return press(name) && at(path) && waitUntil([&] { return status(page()) == "shown"; });
         };
@@ -2158,20 +2374,83 @@ int main(int argc, char **argv) {
         pass(before, "a picked pen writes from the next stroke on, on every page");
 
         before = failures;
+        check(press("Files") && !treeOpen() && opens("My Page", pagePath) && nextFrame(), "My Page fills the screen");
+        pageStore()->erase(strokeIds(overlay()));
+        const auto rub = [&](qreal down) { tabletStroke(shell, overlay(), line(down)); };
+        for (const QString by : {"pen: ", "mouse: "}) {
+            byPen = by == "pen: ";
+            write(0);
+            check(rail("Pointer") && rail("Eraser") && onlyChecked("Eraser") && !eraserMenu(),
+                  by + "a tap selects Eraser");
+            check(rail("Eraser") && eraserMenu() && rail("Eraser") && !eraserMenu() && onlyChecked("Eraser"),
+                  by + "the next taps open and close its menu");
+            check(rail("Eraser") && eraserMenu() && !pane->isEnabled(), by + "the page is off under the menu");
+            if (byPen) rub(0);
+            else touch(overlay()->mapToScene(blank));
+            check(!eraserMenu() && inkCount() == 1, by + "a press outside closes the menu and erases nothing");
+            rub(0);
+            check(inkCount() == 0 && rail("Pen") && onlyChecked("Pen"), by + "the next pass erases");
+        }
+        byPen = true;
+        const auto writeTwo = [&] {
+            check(rail("Pointer") && rail("Pen") && !write(0).isEmpty() && !write(20).isEmpty() && rail("Eraser"),
+                  "two lines are written 20 px apart");
+        };
+        writeTwo();
+        rub(0);
+        check(inkCount() == 1, "the eraser starts too thin to reach the second line");
+        writeTwo();
+        check(rail("Eraser") && touchIn(eraserMenu(), "thickness3") && eraserMenu() && inkCount() == 3
+                  && rail("Eraser"),
+              "picking keeps the menu open and the ink whole");
+        rub(0);
+        check(inkCount() == 0, "a thick rubber takes both lines on its next pass");
+        writeTwo();
+        check(rail("Eraser") && touchIn(eraserMenu(), "eraser2") && eraserMenu() && rail("Eraser"),
+              "the selection eraser is picked");
+        rub(0);
+        check(inkCount() == 2, "a line of the selection eraser takes nothing");
+        tabletStroke(
+            shell, overlay(),
+            {blank + QPointF(-9, 12), blank + QPointF(50, 12), blank + QPointF(50, 30), blank + QPointF(-9, 30)});
+        check(inkCount() == 1, "an outline takes the line inside it");
+        pass(before, "the rail's Eraser menu picks the eraser of the next pass");
+
+        before = failures;
+        const QString other = store.file(longPath)["id"].toString();
+        shellInk.forFile(other)->draw(
+            {{"id", QUuid::createUuid().toString()}, {"sourceHash", sha256(vault.files[longPath])}},
+            QUuid::createUuid().toString());
+        int changes = 0;
+        QObject::connect(pageStore(), &InkStore::changed, &shell, [&] { ++changes; });
+        check(rail("Eraser") && touchIn(eraserMenu(), "eraseAll") && !eraserMenu() && inkCount() == 0 && changes == 1
+                  && waitUntil(
+                      [&] { return inked(pageImage(overlay()).image, overlay()->boundingRect().toRect()) == 0; }),
+              "Erase all strokes empties the page in one change and closes the menu");
+        FileInkStates reread(*shellDatabase);
+        check(reread.forFile(store.file(pagePath)["id"].toString())->strokeCount() == 0
+                  && reread.forFile(other)->strokeCount() == 1,
+              "the page is empty on disk and the hidden page keeps its ink");
+        pass(before, "Erase all strokes empties the shown page for good");
+
+        before = failures;
+        check(press("Files") && treeOpen() && rail("Pen"), "the explorer is back beside a page with the pen");
         const QSize size = shell.size();
         shell.resize(1620, 2160);
         check(opens("My Page", pagePath) && treeOpen(), "a page opens beside the explorer");
-        const auto fits = [&] {
-            const QQuickItem *menu = penMenu(), *button = showing(root, "Pen");
-            return menu && menu->height() > 1.8 * 570
-                   && QRectF(QPointF(), shell.size()).contains(menu->mapRectToScene(menu->boundingRect()))
+        const auto beside = [&](const QQuickItem *menu, const QString &name) {
+            const QQuickItem *button = showing(root, name);
+            return menu && QRectF(QPointF(), shell.size()).contains(menu->mapRectToScene(menu->boundingRect()))
                    && menu->mapRectToItem(button, menu->boundingRect()).left() >= button->width();
         };
+        const auto fits = [&] { return beside(penMenu(), "Pen") && penMenu()->height() > 1.8 * 570; };
         for (int turn = 0; turn < 4; ++turn) {
             check(rail("Pen") && fits(), QString("the menu opens on the screen after %1 turns").arg(turn));
             area->parentItem()->setProperty("quarterTurns", (turn + 1) % 4);
             check(nextFrame() && fits(), QString("the open menu stays on the screen in turn %1").arg(turn + 1));
             check(rail("Pen") && !penMenu(), "Pen closes the menu after a turn");
+            check(rail("Eraser") && rail("Eraser") && beside(eraserMenu(), "Eraser") && rail("Pen"),
+                  QString("the eraser's menu opens on the screen in turn %1").arg(turn + 1));
         }
         shell.resize(size);
         check(nextFrame() && column() == 504, "the page is back to its first size");
@@ -2438,7 +2717,8 @@ int main(int argc, char **argv) {
             workarea.setTool(WorkareaState::Tool::Eraser);
             tabletSample(window, ink, erase - QPointF(0, 12), QEvent::TabletPress, 90000, 0.5);
             tabletSample(window, ink, erase + QPointF(0, 12), QEvent::TabletMove, 90010, 0.5);
-            check(cut() && recorded(ink) == before, "ink goes from the page while the eraser is still down");
+            const auto faded = [&] { return alphaAt(ink, erase) > 0 && alphaAt(ink, erase) < 128; };
+            check(waitUntil(faded) && recorded(ink) == before, "ink fades while the eraser is still down");
             workarea.setTool(WorkareaState::Tool::Pen);
             check(waitUntil([&] { return alphaAt(ink, erase) > 0; }) && recorded(ink) == before,
                   "leaving the eraser before it lifts brings the ink back");
@@ -2688,6 +2968,10 @@ int main(int argc, char **argv) {
         savesPens(page, *inkDatabase);
         easesWidths(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
         erasesWideInk(page);
+        fadesUnderRubber(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
+        erasesInsideOutline(page);
+        erasesTornInk(page);
+        erasesEveryGroup();
         highlightsText(page);
         showsCoreTheSameInk(page);
     }

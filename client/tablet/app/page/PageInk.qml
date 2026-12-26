@@ -16,6 +16,7 @@ Item {
     required property InkStore inkStore
     // The next stroke's.
     property penStyle pen
+    property eraserStyle eraser
     readonly property alias evidence: captures
     property string captureId
     property var selection: []
@@ -91,8 +92,6 @@ Item {
         offset: Qt.point(ink.view.contentX, ink.view.contentY)
         source: ink.source
         selecting: ink.tool === WorkareaState.Tool.Select
-        erasing: ink.tool === WorkareaState.Tool.Eraser
-        eraserRadius: Tokens.dp(10)
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
@@ -120,6 +119,14 @@ Item {
         }
     }
     Connections {
+        target: ink.workarea
+        // Pages kept for Back are hidden.
+        enabled: ink.visible
+        function onEraseAllRequested() {
+            canvas.eraseAll()
+        }
+    }
+    Connections {
         target: ink.view
         function onMovementStarted() {
             captures.settle()
@@ -134,7 +141,8 @@ Item {
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
             ink.captureId = strokeId
-            canvas.begin(strokeId, ink.pen)
+            if (ink.tool === WorkareaState.Tool.Eraser) canvas.beginErasing(ink.eraser)
+            else canvas.begin(strokeId, ink.pen)
             ink.inkStore.startClock(timestampMs)
         }
         onSampleCaptured: (position, pressure, timestampMs) => canvas.addSample(

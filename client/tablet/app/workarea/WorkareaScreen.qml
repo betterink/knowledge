@@ -119,7 +119,22 @@ Item {
                 text: "Eraser"
                 icon.name: "eraser"
                 checked: screen.workarea.tool === WorkareaState.Tool.Eraser
-                onClicked: screen.workarea.tool = WorkareaState.Tool.Eraser
+                onClicked: {
+                    eraserSettings.visible = checked && !eraserSettings.visible
+                    screen.workarea.tool = WorkareaState.Tool.Eraser
+                }
+                ToolSettings {
+                    id: eraserSettings
+                    EraserMenu {
+                        unit: Tokens.scale
+                        eraser: screen.workarea.eraser
+                        onPicked: eraser => screen.workarea.eraser = eraser
+                        onEraseAll: {
+                            eraserSettings.close()
+                            screen.workarea.eraseAllRequested()
+                        }
+                    }
+                }
             }
             Item {
                 width: Tokens.target
@@ -188,7 +203,7 @@ Item {
     }
     Item {
         id: pane
-        enabled: !screen.workarea.scrim && !menu.visible && !penSettings.visible
+        enabled: !screen.workarea.scrim && !menu.visible && !penSettings.visible && !eraserSettings.visible
         x: rail.x + rail.width
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height

@@ -200,6 +200,7 @@ Rectangle {
         view: markdown
         workarea: screen.workarea
         pen: screen.workarea.pen
+        eraser: screen.workarea.eraser
         inkStore: screen.fileInkStates.forFile(screen.fileId(screen.store.name))
         path: screen.path
         source: screen.file?.source ?? ""

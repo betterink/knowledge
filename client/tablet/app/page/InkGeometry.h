@@ -1,5 +1,6 @@
 #pragma once
 #include "InkState.h"
+#include "PenStroke.h"
 #include <QtCore/QList>
 #include <QtCore/QPointF>
 #include <QtCore/QRectF>
@@ -19,7 +20,8 @@ struct InkPoint {
     QPointF at;
     qreal pressure = 0;
     qreal elapsedMs = 0;
-    qreal width = 0; // The pen's in px, before the page's scale.
+    qreal width = 0;      // The pen's in px, before the page's scale.
+    qsizetype sample = 0; // Its place in its stroke, set by placeStroke.
 };
 
 bool insidePolygon(QPointF point, const QList<QPointF> &polygon);
@@ -31,8 +33,9 @@ struct Run {
     qsizetype begin, end;
 };
 // What an eraser leaves of a path; hidden points stay and a lone point of a cut path goes.
+// Rubber takes what comes within radius, Selection what it winds around.
 QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius,
-                  const QList<qreal> &inkWidths = {});
+                  const QList<qreal> &inkWidths = {}, InkPen::Eraser type = InkPen::Eraser::Rubber);
 
 // A content point on painted text.
 struct TextHit {

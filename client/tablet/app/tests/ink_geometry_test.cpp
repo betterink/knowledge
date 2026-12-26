@@ -112,9 +112,9 @@ void erasing() {
     QList<std::optional<QPointF>> path;
     for (int x = 0; x <= 100; x += 10)
         path.append(QPointF(x, 0));
-    const auto left = [&path](const QList<QPointF> &eraser) {
+    const auto left = [&path](const QList<QPointF> &eraser, InkPen::Eraser type = InkPen::Eraser::Rubber) {
         QString runs;
-        for (const geometry::Run &run : geometry::spared(path, eraser, 5))
+        for (const geometry::Run &run : geometry::spared(path, eraser, 5, {}, type))
             runs += QString("%1-%2 ").arg(run.begin).arg(run.end);
         return runs.trimmed();
     };
@@ -124,6 +124,16 @@ void erasing() {
     check(left({{85, -10}, {85, 10}}) == "0-8", "a lone point left behind goes too");
     check(left({{0, 0}, {100, 0}}).isEmpty() && left({{50, 40}}) == "0-11" && left({}) == "0-11",
           "an eraser over everything leaves nothing; one beyond the radius leaves all");
+    const auto outside = [&left](const QList<QPointF> &outline) { return left(outline, InkPen::Eraser::Selection); };
+    const QList<QPointF> box{{25, -20}, {65, -20}, {65, 20}, {25, 20}};
+    check(outside(box) == "0-3 7-11" && outside(box + box) == "0-3 7-11",
+          "an outline closes itself and takes the points inside, however often it goes around");
+    check(outside({{25, -20}, {65, 20}, {65, -20}, {25, 20}}) == "0-3 7-11", "both lobes of a crossed outline count");
+    check(outside({{43, -5}, {47, -5}, {47, 5}, {43, 5}}) == "0-5 5-11", "a line through an outline is cut");
+    const QPointF start(21, -15), step(24, 31 / 3.);
+    check(outside({{50, 0}}) == "0-11" && outside({}) == "0-11"
+              && outside({start, start + step, start + 2 * step, start + 3 * step}) == "0-11",
+          "a point and a straight line enclose nothing");
     path[5] = std::nullopt;
     check(left({{50, -10}, {50, 10}}) == "0-11", "a point not laid out stays");
 }
