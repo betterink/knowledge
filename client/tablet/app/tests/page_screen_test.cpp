@@ -2352,7 +2352,7 @@ int main(int argc, char **argv) {
         before = failures;
         byPen = false;
         auto *tools = page()->property("workarea").value<WorkareaState *>();
-        // A finger taps the rail halfway through a line of the pen.
+        // A finger taps the rail halfway through a pen stroke.
         const auto tapDuring = [&](const QString &text) {
             const QList<QPointF> points = line(0);
             const qsizetype last = points.size() - 1;
