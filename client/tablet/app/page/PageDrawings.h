@@ -1,23 +1,30 @@
 #pragma once
 #include "DrawingStore.h"
 #include "QueryClient.h"
-#include "Scene.h"
+#include "SceneStore.h"
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QRectF>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
+#include <memory>
 #include <variant>
 
-// One drawing as every embed of it shows it: the writer's unsaved scene, else core's.
+// One drawing for all its embeds: the unsaved scene, else core's.
 class PageDrawing : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Kept by PageDrawings")
     Q_PROPERTY(Status status READ status NOTIFY changed)
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
-    // What an embed shows of the scene, in scene coordinates; null without one or when Empty.
+    // Edits the scene; replaced when another program changes it.
+    Q_PROPERTY(excalidraw::SceneStore *store READ store NOTIFY changed)
+    // What embeds show, in scene coordinates; edits only grow it.
     Q_PROPERTY(QRectF extent READ extent NOTIFY changed)
+    // How the last save that core answered went; never Saving.
+    Q_PROPERTY(DrawingStore::State saved READ saved NOTIFY changed)
+    // Why that save was refused or failed.
+    Q_PROPERTY(QString saveError READ saveError NOTIFY changed)
 public:
     // Missing: no file, or no scene in it that can be read. Empty: a scene with nothing to see.
     enum class Status { Loading, Failed, Refused, Missing, Empty, Shown };
@@ -25,19 +32,30 @@ public:
     PageDrawing(QueryClient *client, DrawingStore *saves, const QString &path, QObject *parent);
     Status status() const;
     excalidraw::Scene scene() const;
+    excalidraw::SceneStore *store() const;
     QRectF extent() const;
+    DrawingStore::State saved() const { return m_answer["state"].value<DrawingStore::State>(); }
+    QString saveError() const { return m_answer["error"].toString(); }
+    // Sends the unsaved scene again, over theirs while Stale.
+    Q_INVOKABLE void keepMine();
+    // Drops the unsaved scene for core's.
+    Q_INVOKABLE void takeTheirs() { m_saves->discard(m_path); }
 signals:
     void changed();
 private:
     struct Shown {
-        QString json; // What scene was read from.
-        excalidraw::Scene scene;
+        QString hash; // The version the next edit starts from.
+        QString json; // The scene as last read or sent.
+        std::unique_ptr<excalidraw::SceneStore> store;
         QRectF extent;
     };
     void read();
+    Shown show(const QString &hash, const QString &json, const excalidraw::Scene &scene);
     DrawingStore *m_saves;
     QString m_path;
     Query m_query;
+    // The DrawingStore entry now, and as core last answered.
+    QVariantMap m_save, m_answer;
     // The scene, or why there is none.
     std::variant<Status, Shown> m_state = Status::Loading;
 };

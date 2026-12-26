@@ -18,6 +18,13 @@ Item {
     property string captureId
     property var selection: []
     readonly property int tool: workarea.tool
+    // Items over the page that take the pen themselves.
+    property list<Item> covers
+    // The drawing the stroke started on.
+    property DrawingBlock drawn: null
+    // The stroke in that drawing's scene.
+    property var scenePoints: []
+    property var pressures: []
     // True from pen-down to pen-up.
     readonly property bool drawing: input.drawingActive
     readonly property var blocks: {
@@ -34,6 +41,26 @@ Item {
     }
     // Strokes placed on the shown revision.
     readonly property alias strokeCount: canvas.strokeCount
+
+    // The drawing at a point, also inside a callout.
+    function drawingAt(at: point): DrawingBlock {
+        let item = ink.view.itemAt(at.x, at.y)
+        while (item && !(item as DrawingBlock)) {
+            const inside = item.mapFromItem(ink.view.contentItem, at)
+            item = item.childAt(inside.x, inside.y)
+        }
+        const drawing = item as DrawingBlock
+        return drawing?.holds(drawing.mapFromItem(ink.view.contentItem, at)) ? drawing : null
+    }
+    function sample(at: point, pressure: real, elapsedMs: real) {
+        if (canvas.sampleCount === 0)
+            ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
+        if (ink.drawn) {
+            ink.scenePoints.push(ink.drawn.toScene(ink.drawn.mapFromItem(ink.view.contentItem, at)))
+            ink.pressures.push(pressure)
+        }
+        canvas.addSample(at, pressure, elapsedMs)
+    }
 
     function resetOverlay() {
         input.cancelCapture()
@@ -52,6 +79,9 @@ Item {
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
+            ink.drawn?.erase(ink.scenePoints, canvas.eraserRadius)
+        } else if (ink.drawn) {
+            ink.drawn.write(ink.scenePoints, ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
@@ -133,11 +163,14 @@ Item {
             ink.captureId = strokeId
             ink.inkStore.startClock(timestampMs)
         }
-        onSampleCaptured: (position, pressure, timestampMs) => canvas.addSample(
+        covers: ink.covers
+        onSampleCaptured: (position, pressure, timestampMs) => ink.sample(
             ink.mapToItem(ink.view.contentItem, position.x, position.y), pressure, timestampMs - ink.inkStore.originMs)
         onStrokeCaptured: ink.finish()
         onDrawingActiveChanged: {
             ink.captureId = ""
+            ink.scenePoints = []
+            ink.pressures = []
             canvas.clearSamples()
         }
     }

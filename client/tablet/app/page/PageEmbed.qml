@@ -18,6 +18,8 @@ Item {
     readonly property string key: embed.host + "#" + embed.block.id
     signal picked()
     signal opened(PageDrawing drawing)
+    // Buttons that take the pen from page ink.
+    signal noticeMade(Item notice)
     implicitHeight: loader.height
     Loader {
         id: loader
@@ -36,6 +38,7 @@ Item {
             onViewChosen: view => embed.drawings.setView(embed.key, view)
             onPicked: embed.picked()
             onOpened: embed.opened(drawn.drawing)
+            Component.onCompleted: embed.noticeMade(drawn.notice)
         }
     }
     Component {

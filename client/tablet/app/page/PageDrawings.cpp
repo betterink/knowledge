@@ -1,5 +1,6 @@
 #include "PageDrawings.h"
 #include "SceneView.h"
+#include <utility>
 
 namespace {
 
@@ -12,10 +13,12 @@ Status absent(const Query &query) {
     return query.httpStatus() / 100 == 4 ? Status::Refused : Status::Failed;
 }
 
-QRectF extentOf(const excalidraw::Scene &scene) {
+// Grows only when the scene leaves it.
+QRectF grown(const QRectF &extent, const excalidraw::Scene &scene) {
     constexpr qreal padding = excalidraw::SceneView::padding;
-    if (scene.visible().isEmpty()) return {};
-    return scene.bounds().adjusted(-padding, -padding, padding, padding);
+    const QRectF bounds = scene.bounds();
+    if (scene.visible().isEmpty() || extent.contains(bounds)) return extent;
+    return extent | bounds.adjusted(-padding, -padding, padding, padding);
 }
 
 } // namespace
@@ -31,31 +34,71 @@ PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const QString
 PageDrawing::Status PageDrawing::status() const {
     const auto *shown = std::get_if<Shown>(&m_state);
     if (!shown) return std::get<Status>(m_state);
-    return shown->extent.isNull() ? Status::Empty : Status::Shown;
+    return scene().visible().isEmpty() ? Status::Empty : Status::Shown;
 }
 
-excalidraw::Scene PageDrawing::scene() const {
+excalidraw::SceneStore *PageDrawing::store() const {
     const auto *shown = std::get_if<Shown>(&m_state);
-    return shown ? shown->scene : excalidraw::Scene();
+    return shown ? shown->store.get() : nullptr;
 }
+
+excalidraw::Scene PageDrawing::scene() const { return store() ? store()->scene() : excalidraw::Scene(); }
 
 QRectF PageDrawing::extent() const {
     const auto *shown = std::get_if<Shown>(&m_state);
     return shown ? shown->extent : QRectF();
 }
 
+void PageDrawing::keepMine() {
+    const QVariantMap theirs = m_answer.value("theirs").toMap();
+    m_saves->save(m_path, theirs.value("hash", m_save.value("hash")).toString(), m_save.value("scene").toString());
+}
+
 void PageDrawing::read() {
     const QVariantMap save = m_saves->saves()[m_path].toMap();
+    const QVariantMap before = std::exchange(m_save, save);
+    const auto state = save["state"].value<DrawingStore::State>();
+    if (state != DrawingStore::State::Saving) m_answer = save;
+    const bool discarded = save.isEmpty() && !before.isEmpty();
     const Status why = absent(m_query);
-    const QVariantMap drawing = save.contains("scene")   ? save
-                                : why == Status::Missing ? QVariantMap()
-                                                         : m_query.data().toMap();
+    const bool unfetched = save.contains("scene");
+    const QVariantMap drawing = unfetched ? save : why == Status::Missing ? QVariantMap() : m_query.data().toMap();
+    const QString hash = drawing["hash"].toString();
     const QString json = drawing["scene"].toString();
-    if (const auto *shown = std::get_if<Shown>(&m_state); shown && shown->json == json) return;
-    std::variant<Status, Shown> next = drawing.isEmpty() ? why : Status::Missing;
-    if (const auto scene = excalidraw::parseScene(json)) next = Shown{json, *scene, extentOf(*scene)};
-    m_state = std::move(next);
+    auto *shown = std::get_if<Shown>(&m_state);
+    // Core saves the same scene as different text.
+    const bool ours =
+        shown && !drawing.isEmpty() && !discarded
+        && (json == shown->json || (unfetched ? state == DrawingStore::State::Saved : hash == shown->hash));
+    if (ours) {
+        shown->hash = hash;
+        shown->json = json;
+        if (save != before) emit changed();
+        return;
+    }
+    const auto scene = excalidraw::parseScene(json);
+    if (scene) m_state = show(hash, json, *scene);
+    else m_state = drawing.isEmpty() ? why : Status::Missing;
     emit changed();
+}
+
+PageDrawing::Shown PageDrawing::show(const QString &hash, const QString &json, const excalidraw::Scene &scene) {
+    const auto save = [this](const excalidraw::Scene &edited) {
+        // First, as save() calls read() before it returns.
+        auto &shown = std::get<Shown>(m_state);
+        shown.json = excalidraw::toJson(edited);
+        m_saves->save(m_path, shown.hash, shown.json);
+        return true;
+    };
+    auto store = std::make_unique<excalidraw::SceneStore>(scene, save, this);
+    connect(store.get(), &excalidraw::SceneStore::changed, this, [this] {
+        auto &shown = std::get<Shown>(m_state);
+        shown.extent = grown(shown.extent, shown.store->scene());
+        emit changed();
+    });
+    // Room for the first stroke of an empty drawing.
+    const QRectF room = scene.visible().isEmpty() ? QRectF(0, 0, 400, 200) : QRectF();
+    return {hash, json, std::move(store), grown(room, scene)};
 }
 
 PageDrawing *PageDrawings::at(const QString &path) {

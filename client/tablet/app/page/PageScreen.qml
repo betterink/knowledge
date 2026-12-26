@@ -248,6 +248,7 @@ Rectangle {
             selected: slot.tappable && screen.selectedEmbed === slot.block.id
             onPicked: screen.selectedEmbed = slot.block.id
             onOpened: drawing => screen.drawingOpened(drawing)
+            onNoticeMade: notice => pageInk.covers = [...pageInk.covers.filter(cover => cover), notice]
         }
     }
     InkText {
