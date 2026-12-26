@@ -19,6 +19,7 @@ import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
+import ink.knowledge.service.drawing.DrawingService
 import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
@@ -59,6 +60,7 @@ fun Application.configureDependencies(
         provide(::FileService)
         provide(::PublicationService)
         provide(::NoteService)
+        provide(::DrawingService)
         provide(::FileIdentityRepository)
         provide(::ConversionRepository)
         provide(::PublicationRepository)

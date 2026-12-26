@@ -74,7 +74,7 @@ fun Route.workspaceController(
     }
 }
 
-private fun ApplicationCall.path(): String = parameters.getAll("path").orEmpty().joinToString("/")
+internal fun ApplicationCall.path(): String = parameters.getAll("path").orEmpty().joinToString("/")
 
 /** Note bytes as a channel, the only content PartialContent can slice. */
 private class NoteContent(
