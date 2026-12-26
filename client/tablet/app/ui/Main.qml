@@ -41,6 +41,11 @@ Window {
             : window.workspaceStore.file(path).format === "MARKDOWN"
     }
     NavigationHistory { id: history }
+    PageDrawings {
+        id: pageDrawings
+        client: window.queryClient
+        saves: window.drawingStore
+    }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
     visible: true
@@ -118,6 +123,7 @@ Window {
                         client: window.queryClient
                         workarea: panels
                         fileInkStates: window.fileInkStates
+                        drawings: pageDrawings
                         server: window.server
                         onPageOpened: node => window.openFile(node)
                         onFolderOpened: path => window.openFolder(path)
