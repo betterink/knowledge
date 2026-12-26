@@ -11,6 +11,7 @@ Rectangle {
     required property WorkspaceStore store
     required property QueryClient client
     required property FileInkStates fileInkStates
+    required property PageDrawings drawings
     required property WorkareaState workarea
     required property string path
     required property string label
@@ -99,6 +100,12 @@ Rectangle {
         }
     }
 
+    // The drawing an embed names, or empty; looked up again when the workspace changes.
+    function drawingPath(raw: string, workspace: string): string {
+        const node = screen.store.linkTarget(screen.path, raw)
+        return node.format === "EXCALIDRAW" ? node.path : ""
+    }
+
     color: Tokens.paper
     Component.onCompleted: screen.adopt()
     onVisibleChanged: screen.adopt()
@@ -171,7 +178,7 @@ Rectangle {
             return repeated ? blocks.slice(1) : blocks
         }
         embedSource: screen.imageSources(screen.store.name)
-        components: ({ baseEmbed: baseEmbed })
+        components: ({ baseEmbed: baseEmbed, embed: embed })
         onLinkActivated: (kind, value) => {
             if (kind === "wikilink") screen.openLink(value)
         }
@@ -221,6 +228,13 @@ Rectangle {
             client: screen.client
             host: screen.path
             onRowOpened: path => screen.openRow(path)
+        }
+    }
+    Component {
+        id: embed
+        PageEmbed {
+            drawings: screen.drawings
+            path: screen.drawingPath(block.raw, screen.store.name)
         }
     }
     InkText {

@@ -32,6 +32,7 @@
 #include <memory>
 #include <optional>
 
+Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)

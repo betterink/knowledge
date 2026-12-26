@@ -11,9 +11,11 @@
 #include "InkStore.h"
 #include "InlineLayout.h"
 #include "InstanceCache.h"
+#include "PageDrawings.h"
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
 #include "PagePicture.h"
+#include "SceneView.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
@@ -52,6 +54,7 @@
 #include <memory>
 #include <vector>
 
+Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
@@ -119,8 +122,15 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
                             link("#Middle", longPath), link("Missing", QJsonValue()),
                             link("My Page|summary", pagePath, "EMBED")};
 
+// What Notes/Drawn.md embeds.
+static const QString drawnPath = "Notes/Drawn.md", planPath = "Notes/Plan.excalidraw.md";
+static const QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"),
+                                   link("Plan.excalidraw|300", planPath, "EMBED"),
+                                   link("image.png", "Notes/image.png", "EMBED")};
+
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
-static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files) {
+static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files,
+                            const QHash<QString, QByteArray> &drawings) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
     QJsonArray children{
@@ -133,7 +143,12 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
     if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
     for (const auto &[path, body] : files.asKeyValueRange())
         if (path.endsWith(".md") && !QStringList{pagePath, longPath, "Notes/Other.md"}.contains(path))
-            children.append(markdownPage(path, body, {}));
+            children.append(markdownPage(path, body, path == drawnPath ? drawnLinks : QJsonArray()));
+    for (const auto &[path, scene] : drawings.asKeyValueRange()) {
+        QJsonObject diagram = file("diagram", path, "EXCALIDRAW", scene);
+        diagram["links"] = QJsonArray();
+        children.append(diagram);
+    }
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
                             {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
     const QJsonObject archive{
@@ -153,6 +168,7 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
 struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
+    QHash<QString, QByteArray> drawings; // Each scene; its hash stands in for the file's.
     QHash<QString, QJsonObject> views;
     QHash<QString, QJsonArray> steps; // Each note's transformations, oldest first.
     QStringList origins;              // The revisions the last changes request named.
@@ -161,6 +177,7 @@ struct FakeVault {
     bool holdViews = false;
     bool holdImage = false;
     bool indexDown = false;
+    bool drawingsRefused = false;
     bool archiveRemoved = false;
     bool otherRemoved = false;
     QList<std::pair<QTcpSocket *, QByteArray>> held;
@@ -214,19 +231,28 @@ struct FakeVault {
     void answer(QTcpSocket *socket, const QByteArray &path) {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
+        const QString drawing = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/drawings/").size()));
+        const bool drawn = path.startsWith("/v1/drawings/") && drawings.contains(drawing) && !drawingsRefused;
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view || drawn
                            || (path.startsWith("/v1/files/") && files.contains(name));
-        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
+        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files, drawings)
+                                : drawn                 ? drawingScene(drawing)
                                 : path == "/v1/views"   ? index()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
         const QByteArray etag = view ? "\r\nETag: \"" + views[id]["resultHash"].toString().toUtf8() + "\"" : "";
-        socket->write((found ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found") + QByteArray("\r\nContent-Length: ")
+        const QByteArray missing = drawingsRefused ? "HTTP/1.1 400 Bad Request" : "HTTP/1.1 404 Not Found";
+        socket->write((found ? "HTTP/1.1 200 OK" : missing) + QByteArray("\r\nContent-Length: ")
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
+    }
+    QByteArray drawingScene(const QString &path) const {
+        const QByteArray scene = drawings[path];
+        return QJsonDocument(QJsonObject{{"path", path}, {"hash", sha256(scene)}, {"scene", QString::fromUtf8(scene)}})
+            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -1042,6 +1068,110 @@ void revertedSource(const MovedInk &moved) {
     pass(before, "a change that was undone leaves ink in place");
 }
 
+// A scene of outlined boxes.
+QByteArray sceneOf(const QList<QRectF> &boxes) {
+    QJsonArray elements;
+    for (const QRectF &box : boxes) {
+        QJsonObject element = bounds(box);
+        element["id"] = QString("Box%1").arg(elements.size(), 5, 10, QChar('0'));
+        element["type"] = "rectangle";
+        element["strokeColor"] = "#1e1e1e";
+        elements.append(element);
+    }
+    return QJsonDocument(QJsonObject{{"type", "excalidraw"}, {"elements", elements}}).toJson(QJsonDocument::Compact);
+}
+
+// Notes/Drawn.md: a paragraph, Plan at its own size, Plan at 300, an image and a paragraph.
+struct DrawnPage {
+    static inline const QByteArray body =
+        "Above.\n\n![[Plan.excalidraw]]\n\n![[Plan.excalidraw|300]]\n\n![[image.png]]\n\nBelow.\n";
+    static inline const QByteArray request = "/v1/drawings/Notes/Plan.excalidraw.md";
+    FakeVault &vault;
+    DrawingStore &saves;
+    PageDrawings &drawings;
+    QQuickItem *screen;
+    void change(int revision, const QByteArray &scene) const {
+        vault.drawings[planPath] = scene;
+        vault.change(revision, {{planPath, version(planPath, scene)}});
+    }
+    // Whether a block draws its scene at this size, with the page's space around it.
+    bool draws(int block, QSizeF size) const {
+        return waitUntil([&] {
+            const QQuickItem *item = blockAt(screen, block);
+            const auto *view = item ? item->findChild<excalidraw::SceneView *>() : nullptr;
+            return view && view->isVisible() && view->size() == size && item->height() == size.height() + 16;
+        });
+    }
+    bool says(int block, const QString &text) const {
+        return waitUntil([&] { return blockAt(screen, block) && shows(blockAt(screen, block), text); });
+    }
+};
+
+void drawsScenes(const DrawnPage &page) {
+    int before = failures;
+    check(page.says(1, "Loading drawing…"), "an unanswered drawing is loading");
+    // 380 by 180 scene units, with 10 more on every side.
+    check(page.draws(1, {400, 200}), "a drawing narrower than the column keeps its own size");
+    check(page.draws(2, {300, 150}), "a |300 alias sets the width");
+    check(page.vault.requests[DrawnPage::request] == 1, "two embeds of one drawing fetch it once");
+    pass(before, "a drawing embed draws its scene at its own width or the one asked for");
+
+    before = failures;
+    QQuickItem *view = markdownView(page.screen);
+    const PageImage screen = pageImage(view);
+    const QImage picture = pagePicture(view, screen.pixelsPerUnit);
+    const QPointF edge = blockAt(page.screen, 1)->mapToItem(view, QPointF(100, 8 + 10)) * screen.pixelsPerUnit;
+    check(alike(picture, screen.image) && qGray(picture.pixel(edge.toPoint())) < 128,
+          "the evidence picture has the drawing as the screen shows it");
+    pass(before, "core's picture of the page has its drawings");
+
+    before = failures;
+    const qreal below = blockAt(page.screen, 4)->y();
+    page.change(19, sceneOf({{100, 100, 180, 180}, {300, 100, 280, 180}}));
+    check(page.draws(1, {500, 200}), "a drawing that still fits grows with its scene");
+    const PageImage grown = pageImage(view);
+    check(alike(pagePicture(view, grown.pixelsPerUnit), grown.image), "all of the grown drawing shows");
+    page.change(20, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+    check(page.draws(1, {400, 200}), "and shrinks with it");
+    const int fetches = page.vault.requests[DrawnPage::request];
+    page.change(21, sceneOf({{0, 0, 1020, 580}}));
+    check(page.draws(1, {520, 300}) && page.draws(2, {300, 174}), "a drawing wider than the column shrinks to it");
+    check(waitUntil([&] { return blockAt(page.screen, 4)->y() == below + 100 + 24; })
+              && page.vault.requests[DrawnPage::request] == fetches + 1,
+          "one refetch makes room for the grown drawing");
+    pass(before, "a change to a drawing refetches it and lays the page out again");
+
+    before = failures;
+    page.saves.save(planPath, sha256(page.vault.drawings[planPath]), sceneOf({{0, 0, 180, 80}}));
+    check(page.draws(1, {200, 100}), "an unsaved scene is shown over core's");
+    page.saves.discard(planPath);
+    check(page.draws(1, {520, 300}), "core's scene is shown once the unsaved one is discarded");
+    pass(before, "an embed shows the writer's unsaved scene first");
+}
+
+void explainsMissingDrawings(const DrawnPage &page) {
+    int before = failures;
+    page.change(22, sceneOf({}));
+    check(page.says(1, "Empty drawing."), "a scene with nothing in it is empty");
+    page.change(23, "{}");
+    check(page.says(1, "This drawing has no readable scene."), "text that is no scene cannot be shown");
+    page.change(24, sceneOf({{0, 0, 80, 80}}));
+    check(page.draws(1, {100, 100}), "a repaired drawing is shown again");
+    page.vault.drawings.remove(planPath);
+    page.vault.change(25, {}, {planPath});
+    check(page.says(1, "This drawing has no readable scene."), "a drawing core cannot find is missing");
+    page.vault.drawingsRefused = true;
+    const PageDrawing *refused = page.drawings.at("Notes/Refused.excalidraw.md");
+    check(waitUntil([&] { return refused->status() == PageDrawing::Status::Refused; }),
+          "a drawing core will not serve is refused, not missing");
+    pass(before, "a drawing that cannot be drawn says why");
+
+    before = failures;
+    check(page.says(1, "Plan.excalidraw") && page.says(2, "300"),
+          "an embed whose file left the vault gets the usual placeholder");
+    pass(before, "an embed that names no drawing keeps its usual look");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1062,6 +1192,7 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
+    VaultQueries::defineDrawings(queries);
     VaultQueries::defineChanges(queries);
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
@@ -1078,6 +1209,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     FileInkStates fileInkStates(*inkDatabase);
+    DrawingStore unsent(nullptr, queries, *inkDatabase);
+    PageDrawings drawings;
+    drawings.setProperty("client", QVariant::fromValue(&queries));
+    drawings.setProperty("saves", QVariant::fromValue(&unsent));
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -1094,6 +1229,7 @@ int main(int argc, char **argv) {
                                                    {"client", QVariant::fromValue(&client)},
                                                    {"workarea", QVariant::fromValue(&workarea)},
                                                    {"fileInkStates", QVariant::fromValue(&fileInkStates)},
+                                                   {"drawings", QVariant::fromValue(&drawings)},
                                                    {"path", path},
                                                    {"label", path},
                                                    {"server", vault.url().toString()}})));
@@ -2503,6 +2639,14 @@ int main(int argc, char **argv) {
         check(nested != under.end() && nested->second.blockKind == Kind::PARAGRAPH,
               "a quote's paragraph keeps its own block type");
         pass(before, "each candidate names the type of its block");
+    }
+    {
+        vault.files[drawnPath] = DrawnPage::body;
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        const auto screen = open(queries, drawnPath);
+        const DrawnPage page{vault, unsent, drawings, screen.get()};
+        drawsScenes(page);
+        explainsMissingDrawings(page);
     }
     {
         int before = failures;
