@@ -231,7 +231,7 @@ struct Erase {
     // What is left of them, in the groups they were in.
     std::vector<InkStroke> kept = {};
 };
-// The first capture fixes the clock origin.
+// The pen's clock at pen-down; it restarts with the app.
 struct StartClock {
     qint64 ms;
 };
