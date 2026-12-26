@@ -1,22 +1,30 @@
 import { connection } from "next/server";
 
-import { AutoRefresh, DeviceList, listDevices } from "@/src/features/devices";
+import {
+  AutoRefresh,
+  DeviceList,
+  listDevices,
+  listRequests,
+  PairingRequests,
+  timeLeft,
+} from "@/src/features/devices";
 import { AppShell, SidebarPanel } from "@/src/features/shell";
 import { counted } from "@/src/shared/lib/counted";
 import { Label } from "@/src/shared/ui";
 
 export default async function DevicesPage() {
   await connection();
-  const devices = await listDevices();
+  const [devices, requests] = await Promise.all([listDevices(), listRequests()]);
   return (
     <AppShell
       section="devices"
       sidebar={
         <SidebarPanel title="Pairing">
-          <p className="body text-[11px]">
-            Run <code>docker compose exec backend pair</code> on this host, then
-            enter the code on the tablet.
-          </p>
+          <ol className="body list-inside list-decimal text-[11px]">
+            <li>Choose this instance on the tablet and request approval.</li>
+            <li>Approve the tablet here.</li>
+            <li>Compare the fingerprints, then type the code on the tablet.</li>
+          </ol>
         </SidebarPanel>
       }
       footer={
@@ -30,7 +38,14 @@ export default async function DevicesPage() {
         <Label tone="accent">Administration</Label>
         <h1 className="display display--heading">Devices</h1>
       </section>
-      {devices.kind === "ok" ? (
+      <PairingRequests
+        requests={
+          requests.kind === "ok"
+            ? requests.value.map((each) => ({ ...each, left: timeLeft(each.expires_at) }))
+            : null
+        }
+      />
+      {devices.kind === "ok" && requests.kind === "ok" ? (
         <DeviceList devices={devices.value} />
       ) : (
         <section className="band flex flex-col gap-3 border-b-0 px-8 py-7">
