@@ -20,7 +20,8 @@ qt_add_qml_module(knowledge-app
         page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h
         page/InkGeometry.cpp page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h
         page/PageInkCanvas.cpp page/PageInkCanvas.h page/PageEvidence.cpp page/PageEvidence.h
-        connection/ConnectionStore.cpp connection/ConnectionStore.h storage/AppSchema.cpp storage/AppSchema.h
+        connection/ConnectionStore.cpp connection/ConnectionStore.h connection/PairingStore.cpp
+        connection/PairingStore.h storage/AppSchema.cpp storage/AppSchema.h
         storage/InstanceCache.cpp storage/InstanceCache.h
         conversion/ConversionRequest.cpp conversion/ConversionRequest.h
         conversion/ConversionOutbox.cpp conversion/ConversionOutbox.h

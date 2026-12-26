@@ -5,6 +5,7 @@
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <functional>
+#include <memory>
 
 struct CoreRequest {
     QByteArray method, path, body;
@@ -17,14 +18,16 @@ struct CoreAnswer {
 
 // Records each request, then sends what answer returns for it.
 struct FakeCore {
-    QTcpServer server;
+    const std::unique_ptr<QTcpServer> listener;
+    QTcpServer &server = *listener;
     QList<CoreRequest> requests;
     std::function<CoreAnswer(const CoreRequest &)> answer;
     // Runs on each connection, before any byte is read.
     std::function<void()> connected = [] {};
-    FakeCore() {
+    explicit FakeCore(std::unique_ptr<QTcpServer> listener = std::make_unique<QTcpServer>())
+        : listener(std::move(listener)) {
         server.listen(QHostAddress::LocalHost);
-        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+        QObject::connect(&server, &QTcpServer::pendingConnectionAvailable, &server, [this] {
             QTcpSocket *socket = server.nextPendingConnection();
             connected();
             QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, bytes = QByteArray()]() mutable {
