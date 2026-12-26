@@ -4,19 +4,19 @@ import QtQuick
 // The three thicknesses of a pen or an eraser, named above and ruled off below.
 Column {
     id: sizes
-    required property real unit
+    required property ToolMenu panel
     required property int value
     signal picked(int thickness)
 
-    ToolMenu.Title { unit: sizes.unit; text: ["Thin", "Medium", "Thick"][sizes.value - 1] }
+    ToolMenu.Title { unit: sizes.panel.unit; text: ["Thin", "Medium", "Thick"][sizes.value - 1] }
     Row {
-        bottomPadding: 18 * sizes.unit
+        bottomPadding: sizes.panel.inset
         Repeater {
             model: 3
             ToolMenu.Cell {
                 required property int index
                 objectName: "thickness" + (index + 1)
-                unit: sizes.unit
+                panel: sizes.panel
                 chosen: index + 1 === sizes.value
                 outline: "M6 18 L18 6"
                 weight: [1.5, 3, 5.5][index]
@@ -24,5 +24,5 @@ Column {
             }
         }
     }
-    ToolMenu.Rule { unit: sizes.unit }
+    ToolMenu.Rule { panel: sizes.panel }
 }

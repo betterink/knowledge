@@ -26,24 +26,24 @@ ToolMenu {
             ToolMenu.Cell {
                 required property var modelData
                 objectName: "eraser" + modelData.type
-                unit: menu.unit
+                panel: menu
                 chosen: modelData.type === menu.eraser.type
                 outline: modelData.outline
                 onTapped: menu.pick({ type: modelData.type })
             }
         }
     }
-    ToolMenu.Rule { unit: menu.unit }
+    ToolMenu.Rule { panel: menu }
     ToolThickness {
         visible: menu.eraser.type === Pen.Rubber
-        unit: menu.unit
+        panel: menu
         value: menu.eraser.thickness
         onPicked: thickness => menu.pick({ thickness: thickness })
     }
     Item {
         objectName: "eraseAll"
-        width: 180 * menu.unit
-        height: 60 * menu.unit
+        width: 3 * menu.cell
+        height: menu.cell
         ToolMenu.Tap { onTapped: menu.eraseAll() }
         ToolIcon {
             id: all

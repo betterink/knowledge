@@ -61,7 +61,7 @@ Window {
     }
     PenToolbar {
         id: toolbar; objectName: "toolbar"; y: 600; width: 300; height: 200; unit: 0.3; open: true
-        pens: [{ type: Pen.Ballpoint, thickness: 2, color: "red" }]
+        pens: ["red", "black"].map(color => ({ type: Pen.Ballpoint, thickness: 2, color: color }))
     }
 })",
                           {});
@@ -91,7 +91,7 @@ Window {
                           down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier, device);
         QCoreApplication::sendEvent(window, &mouse);
     }
-    void touch(QPointF at) {
+    void click(QPointF at) {
         for (const bool down : {true, false})
             press(at, down, QPointingDevice::primaryPointingDevice());
     }
@@ -138,6 +138,10 @@ void choosing() {
           "a new type and thickness leave the toolbar's colour as the app wrote it");
     menus.tap("toolbar", "colorRed");
     check(menus.root->property("toolbarColor") == QString("#b33e39"), "the toolbar still reports a colour by name");
+    menus.tap("toolbar", "slot1");
+    menus.tap("toolbar", "slot1");
+    check(menus.chosen("toolbar").contains("colorBlack") && menus.root->property("toolbarColor") == QString("black"),
+          "the toolbar marks the swatch of a pen the app wrote as black");
 }
 
 void covering() {
@@ -150,14 +154,14 @@ void covering() {
         // The heading, an edge and a corner.
         for (const QPointF at : {QPointF(100, 20), QPointF(4, 60), QPointF(menu->width() - 4, menu->height() - 4)}) {
             menus.tap(menu->mapToScene(at));
-            menus.touch(menu->mapToScene(at));
+            menus.click(menu->mapToScene(at));
         }
-        check(below() == 0, "a pen or finger between the choices stays in " + name);
+        check(below() == 0, "a pen or mouse between the choices stays in " + name);
     }
-    menus.touch({590, 790});
-    const int touched = below();
+    menus.click({590, 790});
+    const int clicked = below();
     menus.tap({590, 790});
-    check(touched > 0 && below() > touched, "a pen or finger beside the menus reaches what lies below");
+    check(clicked > 0 && below() > clicked, "a pen or mouse beside the menus reaches what lies below");
 }
 
 } // namespace
