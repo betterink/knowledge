@@ -19,6 +19,15 @@ QTextCharFormat marked(const QStringList &marks, const InlineStyle &style) {
     return format;
 }
 
+// Superscript digits, as the scene graph ignores a format's vertical alignment.
+QString raised(int number) {
+    static const QString digits = u"⁰¹²³⁴⁵⁶⁷⁸⁹"_s;
+    QString shown = QString::number(number);
+    for (QChar &digit : shown)
+        digit = digits[digit.digitValue()];
+    return shown;
+}
+
 // Appends one source run per rendered segment.
 void mapSegments(SourceMap &map, const QVariantList &segments, int at) {
     for (const QVariant &item : segments) {
@@ -76,6 +85,9 @@ InlineDocument InlineDocument::build(const QVariantList &inlines, const InlineSt
         } else if (kind == "tag"_L1) {
             shown = '#' + in.value(u"name"_s).toString();
             href = "tag:"_L1 + encoded(in.value(u"name"_s).toString());
+        } else if (kind == "footnote"_L1) {
+            shown = raised(in.value(u"number"_s).toInt());
+            format = marked(in.value(u"marks"_s).toStringList(), style);
         } else if (kind == "lineBreak"_L1) {
             shown = QChar(QChar::LineSeparator);
         } else {

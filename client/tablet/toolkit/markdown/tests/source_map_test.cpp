@@ -40,6 +40,7 @@ QString shown(const QVariantMap &in) {
     if (kind == "tag") return "#" + in.value("name").toString();
     if (kind == "lineBreak") return QString(QChar(QChar::LineSeparator));
     if (kind == "url" && in.value("text").toString().isEmpty()) return in.value("href").toString();
+    if (kind == "footnote") return QString("⁰¹²").mid(in.value("number").toInt(), 1);
     return in.value("text").toString();
 }
 
@@ -76,6 +77,7 @@ bool produces(const QString &slice, const QString &render) {
     if (slice.contains(render)) return true; // Escapes, unknown entities, link destinations.
     if (render == QChar(QChar::LineSeparator)) return slice.endsWith('\n') || slice.startsWith("<br");
     if (render == " ") return slice == "\n" || slice == "\r\n";
+    if (slice.startsWith("[^")) return slice.endsWith(']') && (render == "¹" || render == "²");
     if (slice.startsWith('&')) return QTextDocumentFragment::fromHtml(slice).toRawText() == render;
     return slice == QChar(0) && render == QChar(QChar::ReplacementCharacter);
 }
@@ -385,6 +387,8 @@ QList<std::pair<QString, QString>> adversarial() {
                                "x\\\r\ny",
                                "x<br>y",
                                "word  with   spaces",
+                               "==noted==[^1]",
+                               "pre[^long]fix",
                                "Supercalifragilisticexpialidociously"};
     const QStringList contexts = {"", "> ", "- ", "- [ ] ", "> [!note] ", "# ", "1. "};
     const QStringList separators = {" ", "\n", "\r\n", ""};
@@ -396,7 +400,8 @@ QList<std::pair<QString, QString>> adversarial() {
             const QString page = (index % 5 == 0 ? "---\r\ntitle: x\r\n---\r\n" : "")
                                  + (index % 9 == 0 ? "| " + body + " | b |\n|---|---|\n| " + body + " | c |"
                                                    : contexts[index % contexts.size()] + body);
-            pages << std::pair{QString("adversarial %1").arg(index), page};
+            const QString footnotes = page.contains("[^") ? "\n\n[^long]: *two*  words[^1]\n[^1]: tax?" : "";
+            pages << std::pair{QString("adversarial %1").arg(index), page + footnotes};
         }
     return pages;
 }

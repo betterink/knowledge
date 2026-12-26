@@ -18,7 +18,7 @@ struct Frame {
 };
 
 QList<Frame> framesIn(const QList<TargetBlock> &blocks) {
-    static const QStringList atomic{u"LINK"_s, u"WIKILINK"_s, u"CODE"_s, u"IMAGE"_s};
+    static const QStringList atomic{u"LINK"_s, u"WIKILINK"_s, u"CODE"_s, u"IMAGE"_s, u"FOOTNOTE"_s};
     QList<Frame> frames;
     for (const TargetBlock &block : blocks)
         for (const TargetLabel &label : block.labels)
@@ -63,12 +63,12 @@ bool lettered(QStringView text) {
     return std::any_of(points.begin(), points.end(), [](uint point) { return QChar::isLetterOrNumber(point); });
 }
 
-// Painted words in source; letters hidden between units split them.
+// Painted words in source; hidden letters and footnote markers split them.
 QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
     const QTextLayout &layout = label.layout();
     const QString text = layout.text();
     QList<SourceSpan> words;
-    bool open = false;
+    bool open = false, marked = false;
     for (int at = 0, next = 0; at < text.size(); at = next) {
         next = layout.nextCursorPosition(at);
         const bool letter = lettered(QStringView(text).mid(at, text[at].isHighSurrogate() ? 2 : 1));
@@ -78,8 +78,11 @@ QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
         const SourceSpan unit{label.sourceMap().source(at, Affinity::After),
                               label.sourceMap().source(next, Affinity::Before)};
         const qsizetype last = words.isEmpty() ? 0 : words.last().end;
+        const bool marker = QStringView(source).mid(unit.start).startsWith("[^"_L1);
+        const bool apart = marker || marked;
+        marked = marker;
         // Units of one atomic run share its source.
-        if (follows && (unit.start < last || !lettered(QStringView(source).mid(last, unit.start - last))))
+        if (follows && (unit.start < last || !(apart || lettered(QStringView(source).mid(last, unit.start - last)))))
             words.last().end = unit.end;
         else words << unit;
     }

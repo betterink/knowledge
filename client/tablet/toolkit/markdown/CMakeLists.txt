@@ -16,7 +16,7 @@ qt_add_qml_module(rm-markdown
     QML_FILES
         BlockView.qml MarkdownView.qml BlockLoader.qml InlineLabel.qml
         HeadingBlock.qml ParagraphBlock.qml ListItemBlock.qml TaskBlock.qml QuoteBlock.qml CalloutBlock.qml
-        CodeBlock.qml TableBlock.qml ThematicBreakBlock.qml EmbedBlock.qml UnsupportedBlock.qml)
+        CodeBlock.qml TableBlock.qml ThematicBreakBlock.qml EmbedBlock.qml FootnoteBlock.qml UnsupportedBlock.qml)
 add_library(rm::markdown ALIAS rm-markdown)
 target_include_directories(rm-markdown PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(rm-markdown PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick rm::design)

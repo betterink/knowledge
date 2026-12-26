@@ -85,6 +85,11 @@ void documents() {
               && InlineText::link(hrefs.value(2)).value("value") == "project/ink",
           "link hrefs read back: " + hrefs.join(' '));
 
+    const QVariantMap twelfth{{"kind", "footnote"}, {"number", 12}, {"marks", QStringList{"HIGHLIGHT"}}};
+    const InlineDocument noted = InlineDocument::build({text("a"), twelfth}, {mono, highlight, linkColor});
+    check(noted.text == "a¹²" && formatAt(noted, 1).background().color() == highlight && noted.links.isEmpty(),
+          "a footnote marker is its raised number: " + noted.text);
+
     const QVariantMap url{{"kind", "url"}, {"href", "https://x.org"}, {"text", ""}};
     const InlineDocument bare = InlineDocument::build({text("no segments "), url}, {mono, highlight, linkColor});
     check(bare.text == "no segments https://x.org", "a url without text shows its href: " + bare.text);
