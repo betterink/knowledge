@@ -1,11 +1,15 @@
 import QtQuick
+import Ink.Design
 
-// A drawing that takes the pen.
+// A drawing that the pen changes with one tool.
 Item {
     id: editor
     required property SceneStore store
+    property alias tool: canvas.tool
     property alias style: canvas.style
     readonly property alias view: shown
+
+    onToolChanged: input.cancelCapture()
 
     SceneView {
         id: shown
@@ -18,6 +22,8 @@ Item {
         anchors.fill: parent
         store: editor.store
         view: shown
+        eraserRadius: Tokens.dp(10)
+        trailColor: Tokens.rule
     }
     SceneStrokeSurface {
         id: input
