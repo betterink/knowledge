@@ -2422,6 +2422,13 @@ int main(int argc, char **argv) {
             rub(0);
             check(inkCount() == 0 && rail("Pen") && onlyChecked("Pen"), by + "the next pass erases");
         }
+        write(0);
+        check(rail("Eraser") && rail("Eraser") && eraserMenu(), "the eraser's menu is open");
+        tools->setTool(WorkareaState::Tool::Pen);
+        check(!eraserMenu() && onlyChecked("Pen"), "a tool changed without a tap closes the eraser's menu");
+        tools->setTool(WorkareaState::Tool::Eraser);
+        tapDuring("Eraser");
+        check(!eraserMenu() && inkCount() == 0, "a tap on Eraser during a pass leaves the pass whole");
         byPen = true;
         const auto writeTwo = [&] {
             check(rail("Pointer") && rail("Pen") && !write(0).isEmpty() && !write(20).isEmpty() && rail("Eraser"),

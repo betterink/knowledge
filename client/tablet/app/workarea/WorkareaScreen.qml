@@ -126,7 +126,7 @@ Item {
                 icon.name: "eraser"
                 checked: screen.workarea.tool === WorkareaState.Tool.Eraser
                 onClicked: {
-                    eraserSettings.visible = checked && !eraserSettings.visible
+                    eraserSettings.toggle()
                     screen.workarea.tool = WorkareaState.Tool.Eraser
                 }
                 ToolSettings {
