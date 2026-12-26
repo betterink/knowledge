@@ -3,7 +3,6 @@
 #include <QtGui/QTabletEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
-#include <QtGui/QPen>
 #include <cmath>
 #include <chrono>
 #include <QtCore/QDebug>
@@ -129,7 +128,8 @@ void StrokeSurface::begin(const QPointF &point, float pressure, qint64 timestamp
     ++m_strokeCount;
     emit drawingActiveChanged();
     m_lastPoint = point;
-    m_lastWidth = 2.0f + qBound(0.0f, pressure, 1.0f) * 5.0f;
+    m_pen = {m_penType, m_penThickness, m_penColor};
+    m_lastWidth = InkPen::width(m_pen, qBound(0.0f, pressure, 1.0f), {});
     append(point, pressure, timestampMs);
 }
 void StrokeSurface::append(const QPointF &point, float pressure, qint64 timestampMs) {
@@ -140,14 +140,14 @@ void StrokeSurface::append(const QPointF &point, float pressure, qint64 timestam
     if (!m_active || m_image.isNull()) return;
     const qint64 started = clockNs();
     const QPointF bounded(qBound(0.0, point.x(), width()), qBound(0.0, point.y(), height()));
-    const float penWidth = 2.0f + qBound(0.0f, pressure, 1.0f) * 5.0f;
+    const qreal pressed = qBound(0.0f, pressure, 1.0f);
+    // Eased, so a sudden change of pressure or direction leaves no step.
+    const qreal penWidth = (InkPen::width(m_pen, pressed, bounded - m_lastPoint) + m_lastWidth) / 2;
     {
         QPainter painter(&m_image);
-        painter.setPen(QPen(Qt::black, (penWidth + m_lastWidth) / 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        if (bounded == m_lastPoint) painter.drawPoint(bounded);
-        else painter.drawLine(m_lastPoint, bounded);
+        InkPen::draw(painter, m_pen, m_lastPoint, bounded, penWidth, pressed, m_strokeCount);
     }
-    const qreal margin = qMax(penWidth, m_lastWidth) / 2 + 2;
+    const qreal margin = penWidth / 2 + 2;
     const QRect dirty =
         QRectF(m_lastPoint, bounded).normalized().adjusted(-margin, -margin, margin, margin).toAlignedRect();
     m_lastPoint = bounded;
