@@ -83,6 +83,7 @@ Window {
             blocks: window.page?.blocks ?? []
             convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
+            drawing: window.page?.drawing ?? false
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
