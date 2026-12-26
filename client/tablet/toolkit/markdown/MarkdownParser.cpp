@@ -113,7 +113,7 @@ struct Node {
     std::vector<Frame> frames;
     qsizetype first = -1, last = -1;
     qsizetype opener = -1; // Fenced code: the info string's position on the opening fence line.
-    qsizetype marker = -1; // Task: the position of its [ ] box.
+    qsizetype marker = -1; // Task: the position of its [ ] box. Footnote: its first reference.
     int level = 0;
     unsigned start = 1; // Ordered list: its first number. Footnote: its number.
     bool task = false, checked = false;
@@ -162,9 +162,10 @@ struct Builder {
     std::array<int, MarkCount> open{};
     int collecting = 0; // Depth of code, link and image spans; their text goes to one piece.
     int lastLink = -1;
-    bool fresh = true;      // The current block has consumed no source yet.
-    std::vector<int> spans; // Open frames of the current block.
-    std::vector<Event> gap; // Events since the last consumed source.
+    bool fresh = true;                          // The current block has consumed no source yet.
+    std::vector<int> spans;                     // Open frames of the current block.
+    std::vector<Event> gap;                     // Events since the last consumed source.
+    QHash<unsigned, qsizetype> references = {}; // Each footnote's first reference, by number.
 
     bool blank(qsizetype at) const { return source[at] == ' ' || source[at] == '\t'; }
     qsizetype run(qsizetype at, QChar mark) const {
@@ -369,6 +370,7 @@ struct Builder {
         fresh = false;
         cursor = end;
         see(node, start, end);
+        if (reference.ref_id == 1) references[reference.id] = start;
         // A wikilink already shows its source.
         if (linked(start)) return;
         const QString number = QString::number(reference.id);
@@ -403,6 +405,7 @@ struct Builder {
         } else if (type == MD_BLOCK_FOOTNOTE_DEF) {
             const auto *footnote = static_cast<MD_BLOCK_FOOTNOTE_DEF_DETAIL *>(detail);
             node.start = footnote->id;
+            node.marker = references.value(footnote->id);
             if (const qsizetype label = position(footnote->label.text); label >= 0) {
                 cursor = position(footnote->label.text + footnote->label.size) + 2;
                 see(node, label - 2, cursor);
@@ -759,6 +762,7 @@ struct Converter {
         return place({{u"kind"_s, u"footnote"_s},
                       {u"label"_s, label(start)},
                       {u"number"_s, node.start},
+                      {u"reference"_s, node.marker},
                       {u"inlines"_s, inlines(node.pieces)},
                       {u"frames"_s, frames(node.frames)}},
                      start, lineEnd(std::max(node.last - 1, start)));
