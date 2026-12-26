@@ -868,6 +868,29 @@ QJsonObject transformation(const QByteArray &from, const QByteArray &to, int sta
             {"appliedProposalIds", QJsonArray()}};
 }
 
+// Pen timestamps count from the app's launch, so a relaunch lowers them.
+void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const auto *canvas = ink->findChild<PageInkCanvas *>();
+    const auto line = [&](qreal y, quint64 at) { return penStroke(window, ink, along({100, y}, {160, y}), at); };
+    const QVariantMap saved = line(400, 500000);
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    check(recorded(ink) == QVariantList{saved}, "a relaunched page shows its saved ink");
+    const QVariantMap beside = line(425, 2000);
+    const QVariantMap across = penStroke(window, ink, along({130, 405}, {130, 375}), 4000);
+    const QVariantMap next = line(350, 4400);
+    const QString group = saved["groupId"].toString(), another = beside["groupId"].toString();
+    check(!another.isEmpty() && another != group, "ink near saved ink is not one burst with it");
+    check(across["groupId"] == group && next["groupId"] == group, "a burst that starts on saved ink shares its group");
+    check(canvas->groupIds() == QStringList{group, another}, "new ink is drawn above saved ink");
+    QStringList sent;
+    if (const auto drawn = canvas->drawn(group))
+        for (const DrawnStroke &stroke : drawn->strokes)
+            sent << stroke.id;
+    check(sent == QStringList{saved["id"].toString(), across["id"].toString(), next["id"].toString()},
+          "core is sent a group's strokes in the order they were drawn");
+}
+
 // Ink on Notes/Moved.md while its source changes.
 struct MovedInk {
     static inline const QString path = "Notes/Moved.md";
@@ -2316,6 +2339,17 @@ int main(int argc, char **argv) {
                   "a scroll while the pen is down cancels the stroke");
         }
         pass(before, "scrolling the page cancels a stroke in progress");
+    }
+    {
+        const int before = failures;
+        const QString relaunchedPath = "Notes/Relaunched.md";
+        vault.files[relaunchedPath] = "Ink outlives the app.\n";
+        workarea.setTool(WorkareaState::Tool::Pen);
+        FileInkStates relaunched(*inkDatabase);
+        const auto screen = open(queries, relaunchedPath);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to relaunch is laid out");
+        drawnAfterARelaunch(window, screen.get(), relaunched);
+        pass(before, "ink drawn after a relaunch follows the ink saved before it");
     }
     {
         const int before = failures;

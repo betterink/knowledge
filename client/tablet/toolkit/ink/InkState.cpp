@@ -87,8 +87,22 @@ void apply(InkState &ink, const Erase &erase) {
         else withdraw(ink, group);
 }
 
+// Longer than any pause within one burst of strokes.
+constexpr qint64 restartGapMs = 60'000;
+
+qint64 latestMs(const InkState &ink) {
+    qint64 latest = 0;
+    for (const auto &[id, stroke] : ink.strokes) {
+        const QJsonArray points = stroke.capture["points"].toArray();
+        latest = std::max(latest, points.last()["elapsedMs"].toInteger());
+    }
+    return latest;
+}
+
 void apply(InkState &ink, const StartClock &start) {
     if (!ink.originMs) ink.originMs = start.ms;
+    const qint64 latest = latestMs(ink);
+    if (start.ms - *ink.originMs < latest) ink.originMs = start.ms - latest - restartGapMs;
 }
 
 bool queueable(InkState &ink, const Queue &queue) {

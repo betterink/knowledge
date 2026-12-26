@@ -83,6 +83,24 @@ static void drawing() {
           "the first clock start fixes the origin");
 }
 
+namespace {
+
+void restartedClock() {
+    Draw stroke = draw("a");
+    stroke.stroke.capture["points"] = QJsonArray{QJsonObject{{"elapsedMs", 3000}}, QJsonObject{{"elapsedMs", 4000}}};
+    const InkState ink = apply(apply({}, StartClock{100'000}), stroke);
+    const auto elapsed = [](const InkState &ink, qint64 ms) { return ms - *ink.originMs; };
+    check(apply(ink, StartClock{104'000}) == ink, "a clock that runs on leaves the ink as it was");
+    const InkState restarted = apply(ink, StartClock{2000});
+    check(elapsed(restarted, 2000) > 4000 && restarted.strokes == ink.strokes,
+          "a restarted clock puts new ink after saved ink, which keeps its times");
+    check(apply(restarted, StartClock{2400}) == restarted, "a restarted clock moves the origin once");
+    check(elapsed(apply(apply(ink, Erase{{A}}), StartClock{2000}), 2000) >= 0,
+          "ink on an emptied page never starts before its origin");
+}
+
+} // namespace
+
 static void erasing() {
     InkState ink = apply(sentAB(), Erase{{A}});
     check(in<Drafting>(ink) && revision(ink) == 3 && ink.strokes.size() == 1,
@@ -532,6 +550,7 @@ void recovering() {
 
 int main() {
     drawing();
+    restartedClock();
     erasing();
     results();
     retries();
@@ -552,6 +571,6 @@ int main() {
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
                "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, residue, recovery";
+            << "revisions, applications, residue, recovery, clock restarts";
     return 0;
 }
