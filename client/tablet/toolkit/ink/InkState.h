@@ -231,8 +231,12 @@ struct Erase {
     // What is left of them, in the groups they were in.
     std::vector<InkStroke> kept = {};
 };
-// The pen's clock at pen-down; it restarts with the app.
+// The first capture fixes the clock origin.
 struct StartClock {
+    qint64 ms;
+};
+// The first pen-down after a launch restarts the clock.
+struct RestartClock {
     qint64 ms;
 };
 // Queues Drafting members under one request, all or none.
@@ -310,7 +314,7 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Dismiss, Apply,
-                               Receipt, Rebase>;
+using InkAction = std::variant<Draw, Erase, StartClock, RestartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry,
+                               Dismiss, Apply, Receipt, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);

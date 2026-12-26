@@ -1,4 +1,5 @@
 #include "InkStore.h"
+#include <utility>
 
 std::optional<Anchor> toAnchor(const QJsonObject &json) {
     if (!json["dx"].isDouble() || !json["dy"].isDouble()) return std::nullopt;
@@ -153,6 +154,11 @@ QStringList InkStore::outstanding() const {
         hashes << stroke.placedOn;
     hashes.removeDuplicates();
     return hashes;
+}
+
+void InkStore::startClock(qint64 ms) {
+    if (std::exchange(m_clockStarted, true)) dispatch(StartClock{ms});
+    else dispatch(RestartClock{ms});
 }
 
 void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool localOnly) {
