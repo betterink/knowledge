@@ -21,6 +21,9 @@ class StrokeSurface : public QQuickPaintedItem {
     Q_PROPERTY(InkPen::Type penType MEMBER m_penType NOTIFY penChanged)
     Q_PROPERTY(int penThickness MEMBER m_penThickness NOTIFY penChanged)
     Q_PROPERTY(QColor penColor MEMBER m_penColor NOTIFY penChanged)
+    // Previews what it will erase, and erases when the pen lifts.
+    Q_PROPERTY(InkPen::Eraser eraser MEMBER m_eraser NOTIFY penChanged)
+    Q_PROPERTY(int eraserThickness MEMBER m_eraserThickness NOTIFY penChanged)
 public:
     explicit StrokeSurface(QQuickItem *parent = nullptr);
     QQmlListProperty<QQuickItem> covers();
@@ -70,6 +73,12 @@ private:
     QList<QPointer<QQuickItem>> m_covers;
     InkPen::Style m_pen; // The stroke's, from its first point on.
     int m_strokeCount = 0;
+    InkPen::Eraser m_eraser = InkPen::Eraser::None;
+    int m_eraserThickness = 3;
+    InkPen::Eraser m_erasing = InkPen::Eraser::None; // The stroke's, from its first point on.
+    qreal m_eraserWidth = 0;
+    QImage m_kept; // The ink without the preview, while erasing.
+    QPolygonF m_erased;
     bool m_active = false;
     bool m_tabletActive = false;
     bool m_fingerEnabled = false;
@@ -77,5 +86,7 @@ private:
     int m_tabletEvents = 0;
     void begin(const QPointF &, float, qint64 timestampMs);
     void append(const QPointF &, float, qint64 timestampMs);
+    void preview(const QPointF &from, const QPointF &to);
+    void erase();
     void finish();
 };

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// Two pens to switch between. Tapping the chosen one opens its type, thickness and colour.
+// Two pens and an eraser to switch between. Tapping the chosen one opens its choices.
 // Fill the page with it, above the ink. The ink needs bar among its covers, and to be disabled while open.
 Item {
     id: toolbar
@@ -14,7 +14,14 @@ Item {
         { type: Pen.MechanicalPencil, thickness: 2, color: "#000000" },
         { type: Pen.Ballpoint, thickness: 2, color: "#000000" }
     ]
-    readonly property var pen: pens[current]
+    property var eraser: ({ type: Pen.Rubber, thickness: 3 })
+    readonly property bool erasing: current === pens.length
+    readonly property var pen: pens[erasing ? 0 : current]
+    readonly property var erasers: [
+        { type: Pen.Rubber, name: "Eraser", outline: "M8 20 L3 15 L14 4 L21 11 L12 20 Z M8.5 9.5 L15.5 16.5 M13 21.5 H20", solid: "" },
+        { type: Pen.Selection, name: "Selection eraser", outline: "M9 21 L5 17 L13 9 L18 14 L11 21 Z M9 13 L14 18" + dots, solid: "" }
+    ]
+    readonly property string dots: [4, 7, 10, 13, 16, 19].map(x => ` M${x} 3 H${x + 1.3}`).join("") + [6, 9, 12, 15, 18, 21].map(y => ` M21 ${y} H22.3`).join("") + " M4 6 H5.3 M4 9 H5.3 M18 21 H19.3"
     readonly property var types: [
         { type: Pen.Ballpoint, name: "Ballpoint", outline: "M5 21 V17 L9 6 H15 L19 17 V21 M5 17 H19", solid: "M9.5 6 C9.5 2.7 14.5 2.7 14.5 6 Z" },
         { type: Pen.Fineliner, name: "Fineliner", outline: "M12 3 V9 M8 14 V9 H16 V14 M5 21 V14 H19 V21", solid: "" },
@@ -33,11 +40,10 @@ Item {
     ]
     readonly property var thicknesses: ["Thin", "Medium", "Thick"]
 
+    signal eraseAll()
+
     function change(part: var) {
         pens = pens.map((each, index) => index === current ? Object.assign({}, each, part) : each)
-    }
-    function described(type: int): var {
-        return types.find(each => each.type === type)
     }
 
     // Takes a pen as well as a finger, and keeps the press from what lies below.
@@ -105,11 +111,12 @@ Item {
         Column {
             id: slots
             Repeater {
-                model: toolbar.pens
+                model: [...toolbar.pens, toolbar.eraser]
                 Cell {
                     id: slot
                     required property int index
                     required property var modelData
+                    readonly property bool erases: index === toolbar.pens.length
                     objectName: "slot" + index
                     chosen: index === toolbar.current
                     onTapped: {
@@ -117,13 +124,14 @@ Item {
                         toolbar.current = index
                     }
                     Glyph {
-                        readonly property var type: toolbar.described(slot.modelData.type)
+                        readonly property var type: (slot.erases ? toolbar.erasers : toolbar.types).find(each => each.type === slot.modelData.type)
                         outline: type.outline; solid: type.solid; color: slot.ink
                     }
                     Dot {
+                        visible: !slot.erases
                         anchors { right: parent.right; top: parent.top; margins: 5 * toolbar.unit }
                         width: 14 * toolbar.unit
-                        color: slot.modelData.color
+                        color: slot.modelData.color ?? "white"
                         outline: slot.ink
                     }
                 }
@@ -137,14 +145,15 @@ Item {
         x: bar.width - 1
         y: toolbar.current * toolbar.cell
         width: 3 * toolbar.cell + 2 * inset
-        height: penMenu.height + inset / 2
+        height: (toolbar.erasing ? eraserMenu.height : penMenu.height) + inset / 2
         border.color: "black"
         // Taps between the choices stay in the menu.
         Tap {}
         Column {
             id: penMenu
+            visible: !toolbar.erasing
             x: menu.inset
-            Title { text: toolbar.described(toolbar.pen.type).name }
+            Title { text: toolbar.types.find(each => each.type === toolbar.pen.type).name }
             Grid {
                 columns: 3
                 bottomPadding: menu.inset
@@ -193,6 +202,58 @@ Item {
                             font.pixelSize: 13 * toolbar.unit
                         }
                     }
+                }
+            }
+        }
+        Column {
+            id: eraserMenu
+            visible: toolbar.erasing
+            x: menu.inset
+            Title { text: toolbar.erasers.find(each => each.type === toolbar.eraser.type).name }
+            Row {
+                bottomPadding: menu.inset
+                Repeater {
+                    model: toolbar.erasers
+                    Cell {
+                        id: rubber
+                        required property var modelData
+                        objectName: "eraser" + modelData.type
+                        chosen: modelData.type === toolbar.eraser.type
+                        onTapped: toolbar.eraser = Object.assign({}, toolbar.eraser, { type: modelData.type })
+                        Glyph { outline: rubber.modelData.outline; color: rubber.ink }
+                    }
+                }
+            }
+            Rule {}
+            Column {
+                visible: toolbar.eraser.type === Pen.Rubber
+                Title { text: toolbar.thicknesses[toolbar.eraser.thickness - 1] }
+                Thickness {
+                    bottomPadding: menu.inset
+                    value: toolbar.eraser.thickness
+                    onPicked: thickness => toolbar.eraser = Object.assign({}, toolbar.eraser, { thickness: thickness })
+                }
+                Rule {}
+            }
+            Item {
+                objectName: "eraseAll"
+                width: 3 * toolbar.cell
+                height: toolbar.cell
+                Tap {
+                    onTapped: {
+                        toolbar.eraseAll()
+                        toolbar.open = false
+                    }
+                }
+                ToolIcon {
+                    id: all
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28 * toolbar.unit; height: width
+                    outline: "M9 21 L5 17 L13 9 L18 14 L11 21 Z M9 13 L14 18 M4 11 V3 H22 V21 H17"
+                }
+                Title {
+                    anchors { left: all.right; leftMargin: 8 * toolbar.unit; verticalCenter: parent.verticalCenter }
+                    text: "Erase all strokes"
                 }
             }
         }
