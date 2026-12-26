@@ -59,7 +59,10 @@ Window {
         onPicked: eraser => root.tools.eraser = eraser
         onEraseAll: ++root.erasedAll
     }
-    PenToolbar { id: toolbar; objectName: "toolbar"; y: 600; width: 300; height: 200; unit: 0.3; open: true }
+    PenToolbar {
+        id: toolbar; objectName: "toolbar"; y: 600; width: 300; height: 200; unit: 0.3; open: true
+        pens: [{ type: Pen.Ballpoint, thickness: 2, color: "red" }]
+    }
 })",
                           {});
         root.reset(component.createWithInitialProperties({{"tools", QVariant::fromValue(&tools)}}));
@@ -127,6 +130,12 @@ void choosing() {
     menus.tap("eraserMenu", "eraseAll");
     check(menus.root->property("erasedAll") == 1, "erasing all strokes is reported once");
     check(menus.root->property("below") == 0, "choices do not reach what lies below");
+    menus.tap("toolbar", "type2");
+    menus.tap("toolbar", "thickness1");
+    // The hidden eraser menu marks its own two.
+    check(menus.chosen("toolbar") == QStringList{"eraser1", "slot0", "thickness1", "thickness3", "type2"}
+              && menus.root->property("toolbarColor") == QString("red"),
+          "a new type and thickness leave the toolbar's colour as the app wrote it");
     menus.tap("toolbar", "colorRed");
     check(menus.root->property("toolbarColor") == QString("#b33e39"), "the toolbar still reports a colour by name");
 }
