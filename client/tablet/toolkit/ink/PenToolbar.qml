@@ -71,11 +71,11 @@ Item {
         y: toolbar.current * toolbar.cell
         unit: toolbar.unit
         pen: toolbar.pen
-        onPicked: picked => toolbar.change({
-            type: picked.type,
-            thickness: picked.thickness,
+        onPicked: pen => toolbar.change({
+            type: pen.type,
+            thickness: pen.thickness,
             // The app's own spelling, until another colour is picked.
-            color: Qt.colorEqual(picked.color, penMenu.pen.color) ? toolbar.pen.color : picked.color.toString()
+            color: Qt.colorEqual(pen.color, penMenu.pen.color) ? toolbar.pen.color : pen.color.toString()
         })
     }
     EraserMenu {
