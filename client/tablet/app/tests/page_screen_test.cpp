@@ -917,7 +917,7 @@ void drawnBesideAReview(QQuickWindow &window, QQuickItem *screen, FileInkStates 
     check(reviews().size() == 1, "ink drawn after a relaunch leaves an open review alone");
 }
 
-// A full disk refuses the first stroke of a launch, then has room.
+// A disk refuses a launch's first stroke, then takes it.
 void firstStrokeRefused(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched, Database &disk) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     const qsizetype kept = recorded(ink).size();
