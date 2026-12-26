@@ -9,12 +9,16 @@ Item {
     property alias style: canvas.style
     readonly property alias view: shown
 
-    onToolChanged: input.cancelCapture()
+    onToolChanged: {
+        input.cancelCapture()
+        store.clearSelection()
+    }
+    Component.onCompleted: store.clearSelection()
 
     SceneView {
         id: shown
         anchors.fill: parent
-        scene: editor.store.scene
+        scene: canvas.scene
         onViewportChanged: canvas.update()
     }
     SceneCanvas {
@@ -22,8 +26,9 @@ Item {
         anchors.fill: parent
         store: editor.store
         view: shown
-        eraserRadius: Tokens.dp(10)
+        unit: Tokens.scale
         trailColor: Tokens.rule
+        guideColor: Tokens.ink
     }
     SceneStrokeSurface {
         id: input

@@ -10,6 +10,7 @@ Rectangle {
     signal closed
 
     readonly property var tools: [
+        { value: SceneCanvas.Tool.Select, icon: "mouse-pointer-2", text: "Select" },
         { value: SceneCanvas.Tool.Pen, icon: "pen-line", text: "Pen" },
         { value: SceneCanvas.Tool.Eraser, icon: "eraser", text: "Eraser" },
         { value: SceneCanvas.Tool.Rectangle, icon: "square", text: "Rectangle" },
@@ -60,6 +61,12 @@ Rectangle {
             icon.name: "redo-2"
             enabled: workspace.store.writable && workspace.store.canRedo
             onClicked: workspace.store.redo()
+        }
+        Command {
+            text: "Delete"
+            icon.name: "trash-2"
+            enabled: workspace.store.writable && workspace.store.hasSelection
+            onClicked: workspace.store.deleteSelection()
         }
     }
     Row {

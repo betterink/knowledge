@@ -75,6 +75,18 @@ void undoing() {
           "a retry keeps the stroke");
 }
 
+void deleting() {
+    Workspace page;
+    const auto canDelete = [&] { return page.button("Delete")->isEnabled(); };
+    check(!canDelete(), "nothing is selected at first");
+    page.tap("Select");
+    page.stroke({page.view()->mapToScene(page.view()->toItem().map(QPointF(480, 60)))});
+    check(canDelete(), "a selected shape can be deleted");
+    page.tap("Delete");
+    check(page.store.scene().visible().size() == 9 && !canDelete(), "it is gone");
+    page.takeBack("deleting");
+}
+
 void zooming() {
     Workspace page;
     const SceneView *view = page.view();
@@ -119,6 +131,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     drawing();
     undoing();
+    deleting();
     zooming();
     turning();
     closing();

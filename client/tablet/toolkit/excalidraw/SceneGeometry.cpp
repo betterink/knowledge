@@ -61,6 +61,12 @@ bool encircles(QList<QPointF> loop, const Element &element) {
     return passes(loop, outline, 0) || QPolygonF(loop).containsPoint(outline.currentPosition(), Qt::WindingFill);
 }
 
+QPointF cornerOf(const QRectF &box, Qt::Corner corner) {
+    const bool isRight = corner == Qt::TopRightCorner || corner == Qt::BottomRightCorner;
+    const bool isBottom = corner == Qt::BottomLeftCorner || corner == Qt::BottomRightCorner;
+    return {isRight ? box.right() : box.left(), isBottom ? box.bottom() : box.top()};
+}
+
 ElementIds withCompanions(const QList<Element> &visible, ElementIds ids) {
     std::set<QString> groups;
     for (size_t known = 0; known != ids.size() + groups.size();) {
