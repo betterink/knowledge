@@ -27,6 +27,7 @@ public:
     // Shows the scene's whole width from its top, zoomed in no further than most.
     Q_INVOKABLE void fit(qreal most = 1);
     Q_INVOKABLE QPointF toScene(QPointF position) const { return m_offset + position / m_zoom; }
+    QTransform toItem() const { return QTransform::fromScale(m_zoom, m_zoom).translate(-m_offset.x(), -m_offset.y()); }
     void paint(QPainter *painter) override;
 signals:
     void sceneChanged();
@@ -35,7 +36,6 @@ private:
     void setViewport(qreal zoom, QPointF offset);
     // The height the whole scene takes at this zoom.
     void updateHeight() { setImplicitHeight((m_scene.bounds().height() + 2 * padding) * m_zoom); }
-    QTransform toItem() const { return QTransform::fromScale(m_zoom, m_zoom).translate(-m_offset.x(), -m_offset.y()); }
     Scene m_scene;
     qreal m_zoom = 1;
     QPointF m_offset;
