@@ -24,12 +24,13 @@ Item {
     // The size a drawing narrower than the column grows to.
     readonly property real most: block.view?.fill ? Infinity
         : block.asked ? block.asked / block.extent.width : Tokens.scale
+    // Larger pictures take over 45 MB on the tablet.
+    readonly property real largest: Math.sqrt(12 / (block.extent.width * block.extent.height)) * block.width
     // Item pixels per scene unit.
-    readonly property real zoom: !block.shown ? 1 : block.view?.zoom ? block.view.zoom * Tokens.scale
-        : Math.min(block.most, block.width / block.extent.width)
+    readonly property real zoom: !block.shown ? 1
+        : Math.min(block.largest, block.view?.zoom ? block.view.zoom * Tokens.scale
+                                                   : Math.min(block.most, block.width / block.extent.width))
     readonly property real step: 1.25
-    // A picture this large takes about 45 MB on the tablet.
-    readonly property real largest: 12 * block.width * block.width
 
     // Keeps the scene's x at centre in the middle, as far as the drawing reaches.
     function show(zoom: real, centre: real) {
@@ -121,7 +122,7 @@ Item {
             Control {
                 text: "Zoom in"
                 icon.name: "plus"
-                enabled: block.shown && canvas.width * canvas.height * block.step * block.step <= block.largest
+                enabled: block.shown && block.zoom * block.step <= block.largest
                 onClicked: block.show(block.zoom * block.step, frame.centre)
             }
             Control {

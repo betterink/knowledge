@@ -1285,6 +1285,10 @@ void zoomsDrawings(const Sizing &sizing) {
               && sizing.view->property("contentY").toReal() == scrolled && sizing.selected(),
           "it pans under the pen without moving the page");
     waitUntil([&] { return !sizing.drawing()->parentItem()->parentItem()->property("moving").toBool(); });
+    drag(sizing.window, start, start - QPointF(0, 60));
+    check(waitUntil([&] { return sizing.view->property("contentY").toReal() > scrolled + 30; }),
+          "a drag up over it scrolls the page");
+    waitUntil([&] { return !sizing.view->property("moving").toBool(); });
     const qreal left = sizing.left();
     sizing.scrollAway();
     check(sizing.page.draws(1, {782, 391}) && std::abs(sizing.left() - left) < 1 && sizing.selected(),
@@ -1304,6 +1308,11 @@ void zoomsDrawings(const Sizing &sizing) {
     check(least.width() >= 80 && least.width() < 100, "zooming out stops at a drawing that can still be tapped");
     check(greatest.width() * greatest.height() <= 12 * 520 * 520 && greatest.width() > 3 * 520,
           "zooming in stops before the picture gets too large");
+    sizing.press("Fit to width");
+    sizing.page.change(26, sceneOf({{0, 0, 20, 3000}}));
+    check(waitUntil([&] { return sizing.drawing()->height() > 10000; })
+              && sizing.drawing()->width() * sizing.drawing()->height() < 12.1 * 520 * 520,
+          "fitting a tall drawing stops there too");
     pass(before, "a drawing fits the column on request and its zoom has limits");
 }
 
