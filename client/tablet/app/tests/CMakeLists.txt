@@ -15,7 +15,7 @@ add_test(NAME vault-events COMMAND vault-events-test)
 
 add_executable(workarea-state-test workarea_state_test.cpp ../workarea/WorkareaState.cpp ../workarea/WorkareaState.h)
 target_include_directories(workarea-state-test PRIVATE ../workarea)
-target_link_libraries(workarea-state-test PRIVATE rm::testing Qt6::Qml)
+target_link_libraries(workarea-state-test PRIVATE rm::ink rm::testing Qt6::Qml)
 add_test(NAME workarea-state COMMAND workarea-state-test)
 
 add_executable(navigation-history-test navigation_history_test.cpp ../ui/NavigationHistory.cpp ../ui/NavigationHistory.h)

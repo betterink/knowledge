@@ -1,8 +1,9 @@
 #pragma once
+#include "PenStroke.h"
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 
-// Open panels and tool of the page workarea.
+// Open panels, tool and pen of the page workarea.
 class WorkareaState : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -10,6 +11,7 @@ class WorkareaState : public QObject {
     Q_PROPERTY(bool treeOpen READ treeOpen NOTIFY changed)
     Q_PROPERTY(bool contextOpen READ contextOpen NOTIFY changed)
     Q_PROPERTY(Tool tool READ tool WRITE setTool NOTIFY changed)
+    Q_PROPERTY(InkPen::Style pen MEMBER m_pen NOTIFY changed)
     Q_PROPERTY(PanelMode treeMode READ treeMode NOTIFY changed)
     Q_PROPERTY(PanelMode contextMode READ contextMode NOTIFY changed)
     // A panel lies over the page.
@@ -47,4 +49,5 @@ private:
     Panel m_overlay = Panel::None;
     bool m_landscape = false;
     Tool m_tool = Tool::Pointer;
+    InkPen::Style m_pen;
 };

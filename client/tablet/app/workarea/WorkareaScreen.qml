@@ -52,6 +52,19 @@ Item {
         }
     }
 
+    // A tool's settings, beside the rail button that toggles them.
+    component ToolSettings: T.Popup {
+        id: settings
+        x: parent.width + Tokens.space8
+        width: contentChildren[0].width
+        height: contentChildren[0].height
+        closePolicy: T.Popup.CloseOnPressOutsideParent
+        Connections {
+            target: screen
+            function onPathChanged() { settings.close() }
+        }
+    }
+
     Rectangle {
         id: rail
         x: tree.mode === WorkareaState.PanelMode.Docked ? tree.width : 0
@@ -83,7 +96,18 @@ Item {
                 text: "Pen"
                 icon.name: "pen-line"
                 checked: screen.workarea.tool === WorkareaState.Tool.Pen
-                onClicked: screen.workarea.tool = WorkareaState.Tool.Pen
+                onClicked: {
+                    penSettings.visible = checked && !penSettings.visible
+                    screen.workarea.tool = WorkareaState.Tool.Pen
+                }
+                ToolSettings {
+                    id: penSettings
+                    PenMenu {
+                        unit: Tokens.scale
+                        pen: screen.workarea.pen
+                        onPicked: pen => screen.workarea.pen = pen
+                    }
+                }
             }
             IconButton {
                 text: "Select"
@@ -164,7 +188,7 @@ Item {
     }
     Item {
         id: pane
-        enabled: !screen.workarea.scrim && !menu.visible
+        enabled: !screen.workarea.scrim && !menu.visible && !penSettings.visible
         x: rail.x + rail.width
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height

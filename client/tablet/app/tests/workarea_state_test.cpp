@@ -59,6 +59,21 @@ static void run(const char *scenario, const QList<Step> &steps) {
     if (failures == before) std::fprintf(stderr, "PASS: %s\n", scenario);
 }
 
+namespace {
+void picksPens() {
+    const int before = failures;
+    WorkareaState state;
+    int notified = 0;
+    QObject::connect(&state, &WorkareaState::changed, [&] { ++notified; });
+    const QVariant red = QVariant::fromValue(InkPen::Style{InkPen::Type::Marker, 3, Qt::red});
+    check(state.property("pen").value<InkPen::Style>() == InkPen::Style(), "the pen starts as the default one");
+    state.setProperty("pen", red);
+    state.setProperty("pen", red);
+    check(state.property("pen") == red && notified == 1, "picking the same pen twice notifies once");
+    if (failures == before) std::fprintf(stderr, "PASS: the pen starts as the default one and is kept\n");
+}
+} // namespace
+
 int main() {
     const Action start = [](WorkareaState &) {};
     const Action landscape = [](WorkareaState &state) { state.setProperty("landscape", true); };
@@ -112,5 +127,6 @@ int main() {
         check(shown(state) == Shown{Docked, Hidden, false, N}, "the tool leaves the panels alone");
         if (failures == before) std::fprintf(stderr, "PASS: the tool starts as the pointer and switches modes\n");
     }
+    picksPens();
     return failures ? 1 : 0;
 }
