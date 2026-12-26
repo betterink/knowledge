@@ -101,7 +101,7 @@
     "text": "```dataview\nTABLE file.name FROM #reference\n```"
   },
   {
-    "kind": "footnote", "id": "a16-0", "start": 492, "end": 510, "label": "1", "number": 1,
+    "kind": "footnote", "id": "a16-0", "start": 492, "end": 510, "label": "1", "number": 1, "reference": 60,
     "inlines": [{ "kind": "text", "text": "and by line?", "marks": [] }]
   }
 ]
