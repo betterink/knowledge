@@ -17,7 +17,8 @@ Rectangle {
         { value: SceneCanvas.Tool.Ellipse, icon: "circle", text: "Ellipse" },
         { value: SceneCanvas.Tool.Diamond, icon: "diamond", text: "Diamond" },
         { value: SceneCanvas.Tool.Line, icon: "minus", text: "Line" },
-        { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" }
+        { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" },
+        { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" }
     ]
     // Excalidraw's own quick picks, as its files name them.
     readonly property var colors: [

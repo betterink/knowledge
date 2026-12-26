@@ -33,11 +33,27 @@ Item {
     SceneStrokeSurface {
         id: input
         anchors.fill: parent
-        enabled: editor.store.writable
+        // Leaves the pen to the drag below.
+        enabled: editor.store.writable && editor.tool !== SceneCanvas.Tool.Hand
         captureOnly: true
         fingerEnabled: Qt.platform.os === "osx"
         onSampleCaptured: (position, pressure) => canvas.addSample(position, pressure)
         onStrokeCaptured: canvas.finish()
         onDrawingActiveChanged: canvas.cancel()
+    }
+    DragHandler {
+        // The scene point that stays under the finger.
+        property point held
+        target: null
+        enabled: !input.drawingActive
+        onActiveChanged: {
+            held = shown.toScene(centroid.pressPosition)
+            follow()
+        }
+        onCentroidChanged: follow()
+        function follow() {
+            const at = centroid.position
+            if (active) shown.offset = Qt.point(held.x - at.x / shown.zoom, held.y - at.y / shown.zoom)
+        }
     }
 }

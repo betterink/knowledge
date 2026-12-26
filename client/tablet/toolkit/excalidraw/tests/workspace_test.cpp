@@ -105,6 +105,38 @@ void zooming() {
           "a narrower screen fits the scene again");
 }
 
+void panning() {
+    Workspace page;
+    using State = QEventPoint::State;
+    const auto offset = [&] { return page.view()->offset(); };
+    const QPointF start = offset();
+    page.tap("Hand");
+    page.stroke({{300, 300}, {330, 330}, {400, 350}});
+    check(offset() == start - QPointF(100, 50), "the hand drags the drawing along");
+    page.tap("Pen");
+    page.touch(State::Pressed, {400, 350});
+    page.touch(State::Updated, {370, 330});
+    page.touch(State::Updated, {300, 300});
+    page.touch(State::Released, {300, 300});
+    check(offset() == start, "so does a finger while the pen is chosen");
+    check(!page.store.canUndo(), "neither draws");
+    page.press({{200, 900}, {300, 900}});
+    page.touch(State::Pressed, {400, 350});
+    page.touch(State::Updated, {370, 330});
+    page.touch(State::Updated, {300, 300});
+    check(offset() == start, "a hand at rest moves nothing under a writing pen");
+    page.touch(State::Released, {300, 300});
+    page.lift({300, 900});
+    page.takeBack("a stroke beside a resting hand");
+    page.tap("Zoom in");
+    page.tap("Hand");
+    page.root->setRotation(180);
+    const QPointF held = page.view()->toScene(page.view()->mapFromScene({500, 500}));
+    page.stroke({{500, 500}, {530, 530}, {600, 550}});
+    check(QLineF(page.view()->toScene(page.view()->mapFromScene({600, 550})), held).length() < 0.001,
+          "what the hand holds stays under it, zoomed in on a turned screen");
+}
+
 void turning() {
     Workspace page;
     page.root->setRotation(180);
@@ -133,6 +165,7 @@ int main(int argc, char **argv) {
     undoing();
     deleting();
     zooming();
+    panning();
     turning();
     closing();
     return failures ? 1 : 0;
