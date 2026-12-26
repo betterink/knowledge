@@ -103,7 +103,6 @@ Item {
                     labelWidth: entry.modelData.labelWidth
                     text: entry.modelData.text
                     current: entry.modelData.current
-                    Accessible.name: entry.modelData.hidden ? "Show ancestor folders" : text
                     onClicked: {
                         if (entry.modelData.hidden) ancestors.open()
                         else crumb.activated(entry.modelData.value)

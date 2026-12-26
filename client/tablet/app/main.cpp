@@ -18,12 +18,16 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InstanceCache.h"
+#include "TabletNavigation.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "ConflictStore.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
+#ifdef KNOWLEDGE_THEATRE
+#include "Session.h"
+#endif
 #include <memory>
 #include <optional>
 
@@ -51,6 +55,17 @@ std::optional<Connection> readConnection(const QString &path, QString *error) {
         return connection;
     *error = "needs instance_id, name, token and endpoints";
     return std::nullopt;
+}
+
+void prepareWindow(QQuickWindow &window, EpaperDisplayControl &displayControl, bool fullscreen) {
+    // Pen taps reach buttons as mouse events; a drawing page takes its own first.
+    (new TabletNavigation(&window, nullptr))->setParent(&window);
+    QObject::connect(&window, &QQuickWindow::afterRendering, &displayControl, &EpaperDisplayControl::initialize,
+                     static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    if (!fullscreen || !window.screen()) return;
+    // Minimal embedded QPA backends need explicit geometry.
+    window.setGeometry(window.screen()->geometry());
+    window.showFullScreen();
 }
 
 } // namespace
@@ -138,21 +153,25 @@ int main(int argc, char **argv) {
         {"conflictStore", QVariant::fromValue(&conflictStore)},
         {"server", server},
         {"fullscreen", fullscreen},
+        {"displayControl", QVariant::fromValue(&displayControl)},
     });
-    QObject::connect(
-        &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
-        Qt::QueuedConnection);
-    engine.loadFromModule("KnowledgeApp", "Main");
-    if (engine.rootObjects().isEmpty()) return 1;
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-    if (window) {
-        QObject::connect(window, &QQuickWindow::afterRendering, &displayControl, &EpaperDisplayControl::initialize,
-                         static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
-        if (fullscreen && window->screen()) {
-            // Minimal embedded QPA backends need explicit geometry.
-            window->setGeometry(window->screen()->geometry());
-            window->showFullScreen();
-        }
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &app, [&](QObject *root) {
+        if (auto *window = qobject_cast<QQuickWindow *>(root)) prepareWindow(*window, displayControl, fullscreen);
+    });
+#ifdef KNOWLEDGE_THEATRE
+    std::optional<theatre::Session> session;
+    if (const QUrl theatreServer(qEnvironmentVariable("THEATRE_SERVER")); !theatreServer.isEmpty()) {
+        app.setQuitOnLastWindowClosed(false);
+        session.emplace(engine, theatreServer, QStringList{"KnowledgeApp", "Ink.Design", "Ink.Markdown"});
+        session->load("KnowledgeApp", "Main");
+    } else
+#endif
+    {
+        QObject::connect(
+            &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
+            Qt::QueuedConnection);
+        engine.loadFromModule("KnowledgeApp", "Main");
+        if (engine.rootObjects().isEmpty()) return 1;
     }
     if (smokeTest) QTimer::singleShot(500, &app, &QCoreApplication::quit);
     const int result = app.exec();

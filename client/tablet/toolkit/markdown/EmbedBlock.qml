@@ -5,7 +5,7 @@ import Ink.Design
 Item {
     id: embed
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     readonly property string source: embed.view?.embedSource.call(null, embed.block) ?? ""
     readonly property bool shown: image.status === Image.Ready
     implicitHeight: (embed.shown ? image.height : placeholder.height) + 2 * Tokens.space8

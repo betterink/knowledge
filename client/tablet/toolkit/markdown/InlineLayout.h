@@ -62,6 +62,8 @@ public:
     const QVariantList &frames() const { return m_frames; }
     // Source the label shows; none when it shows nothing.
     std::optional<SourceSpan> span() const;
+    // Paints the text as the item shows it.
+    void draw(QPainter *painter) const;
     // Nearest line to point; none without span().
     std::optional<LineHit> lineAt(QPointF point) const;
     // Source position of the caret nearest point; none without span().

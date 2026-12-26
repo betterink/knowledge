@@ -6,7 +6,7 @@ import Ink.Design
 Item {
     id: table
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     readonly property real cellWidth: table.width / Math.max(1, table.block.align.length)
     readonly property var alignments: ({ NONE: Text.AlignLeft, LEFT: Text.AlignLeft, CENTER: Text.AlignHCenter, RIGHT: Text.AlignRight })
     implicitHeight: rows.implicitHeight

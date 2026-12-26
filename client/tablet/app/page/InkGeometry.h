@@ -25,6 +25,13 @@ bool insidePolygon(QPointF point, const QList<QPointF> &polygon);
 // Whether the eraser path crosses or passes within radius of the path.
 bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius);
 
+// Points [begin, end) of a path.
+struct Run {
+    qsizetype begin, end;
+};
+// What an eraser leaves of a path; hidden points stay and a lone point of a cut path goes.
+QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius);
+
 // A content point on painted text.
 struct TextHit {
     qsizetype offset;
@@ -51,6 +58,8 @@ struct Sample {
 // Anchors point; margin samples keep the anchor before them.
 std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
                                    const Place &place);
+// Where a sample draws now; none if not laid out.
+std::optional<QPointF> placeSample(const Sample &sample, const Place &place);
 // Draws samples now; breaks where a segment changed beyond tolerance.
 QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance);
 

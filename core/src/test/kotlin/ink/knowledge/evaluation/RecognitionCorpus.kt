@@ -24,6 +24,8 @@ internal data class CorpusLabel(
     val description: String,
     val declared: Set<RecognitionTag>,
     val answer: RecognitionAnswer,
+    // Device pixels per dp, for the tablet tests.
+    val scale: Double = 1.0,
 )
 
 internal fun recognitionCorpus(root: Path = Path("../dataset/recognition")): List<RecognitionCase> {

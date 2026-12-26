@@ -109,6 +109,23 @@ void erasing() {
     check(!geometry::hits({{0, 20}, {100, 20}}, stroke, 10), "a parallel eraser beyond the radius misses");
     check(geometry::hits({{100, 3}}, {{100, 0}}, 3), "a one-point stroke is hit at the radius");
     check(!geometry::hits({}, stroke, 10), "an empty eraser hits nothing");
+    QList<std::optional<QPointF>> path;
+    for (int x = 0; x <= 100; x += 10)
+        path.append(QPointF(x, 0));
+    const auto left = [&path](const QList<QPointF> &eraser) {
+        QString runs;
+        for (const geometry::Run &run : geometry::spared(path, eraser, 5))
+            runs += QString("%1-%2 ").arg(run.begin).arg(run.end);
+        return runs.trimmed();
+    };
+    check(left({{50, -10}, {50, 10}}) == "0-5 6-11", "an eraser takes only the points it touches");
+    check(left({{45, 0}}) == "0-4 6-11", "points at the radius go");
+    check(left({{-20, 0}, {12, 0}}) == "2-11", "an eraser along the start shortens the stroke");
+    check(left({{85, -10}, {85, 10}}) == "0-8", "a lone point left behind goes too");
+    check(left({{0, 0}, {100, 0}}).isEmpty() && left({{50, 40}}) == "0-11" && left({}) == "0-11",
+          "an eraser over everything leaves nothing; one beyond the radius leaves all");
+    path[5] = std::nullopt;
+    check(left({{50, -10}, {50, 10}}) == "0-11", "a point not laid out stays");
 }
 
 void followingText() {
@@ -286,6 +303,7 @@ QHash<QString, Replayed> replay(const QString &name) {
     QHash<QString, Replayed> replayed;
     QList<geometry::GroupedStroke> drawn;
     const QJsonDocument request = QJsonDocument::fromJson(readCase(name, "request.json"));
+    const qreal scale = QJsonDocument::fromJson(readCase(name, "expected.json"))["scale"].toDouble(1);
     for (const QJsonValue &action : request["actions"].toArray())
         for (const QJsonValue &stroke : action["strokes"].toArray()) {
             const QJsonArray samples = stroke["samples"].toArray();
@@ -295,7 +313,7 @@ QHash<QString, Replayed> replay(const QString &name) {
             const auto text = textUnder(points, action["candidates"].toArray());
             const QString id = stroke["id"].toString();
             const QString group = geometry::groupFor({points, samples.first()["elapsedMs"].toDouble(), text}, drawn,
-                                                     readCase(name, "note.txt"), 1)
+                                                     readCase(name, "note.txt"), scale)
                                       .value_or(id);
             drawn.append({group, points, samples.last()["elapsedMs"].toDouble(), text});
             replayed.insert(id, {action["groupId"].toString(), group});
