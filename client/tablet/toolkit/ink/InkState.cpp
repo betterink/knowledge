@@ -34,8 +34,8 @@ void setPhase(InkState &ink, Change &change, Phase phase) {
     if (!(left == change.phase)) release(ink, left);
 }
 
-// LocalOnly and Stale ink keep their phase when edited.
-void edit(InkState &ink, Change &change) {
+// LocalOnly and Stale ink keep their phase when revised.
+void revise(InkState &ink, Change &change) {
     ++change.revision;
     if (!std::holds_alternative<LocalOnly>(change.phase) && !std::holds_alternative<Stale>(change.phase))
         setPhase(ink, change, Drafting{});
@@ -46,7 +46,8 @@ void stale(InkState &ink, Change &change, Stale::Reason reason) {
     if (!std::holds_alternative<LocalOnly>(change.phase)) setPhase(ink, change, Stale{reason});
 }
 
-void removeStrokes(InkState &ink, const StrokeIds &ids) {
+// Removes strokes and names the groups that held them.
+std::set<GroupId> take(InkState &ink, const StrokeIds &ids) {
     std::set<GroupId> touched;
     for (const StrokeId &id : ids) {
         const auto stroke = ink.strokes.find(id);
@@ -54,15 +55,13 @@ void removeStrokes(InkState &ink, const StrokeIds &ids) {
         touched.insert(stroke->second.groupId);
         ink.strokes.erase(stroke);
     }
-    for (const GroupId &group : touched) {
-        if (hasStrokes(ink, group)) {
-            edit(ink, ink.groups.at(group));
-        } else {
-            const Phase left = ink.groups.at(group).phase;
-            ink.groups.erase(group);
-            release(ink, left);
-        }
-    }
+    return touched;
+}
+
+void withdraw(InkState &ink, const GroupId &group) {
+    const Phase left = ink.groups.at(group).phase;
+    ink.groups.erase(group);
+    release(ink, left);
 }
 
 Change *current(InkState &ink, const GroupId &group, int revision) {
@@ -73,12 +72,17 @@ Change *current(InkState &ink, const GroupId &group, int revision) {
 void apply(InkState &ink, const Draw &draw) {
     const InkStroke &stroke = draw.stroke;
     if (!ink.strokes.emplace(stroke.id, stroke).second) return;
-    if (const auto group = ink.groups.find(stroke.groupId); group != ink.groups.end()) return edit(ink, group->second);
+    if (const auto group = ink.groups.find(stroke.groupId); group != ink.groups.end())
+        return revise(ink, group->second);
     const Phase phase = draw.localOnly ? Phase(LocalOnly{}) : Phase(Drafting{});
     ink.groups.emplace(stroke.groupId, Change{stroke.groupId, 1, phase});
 }
 
-void apply(InkState &ink, const Erase &erase) { removeStrokes(ink, erase.strokeIds); }
+void apply(InkState &ink, const Erase &erase) {
+    for (const GroupId &group : take(ink, erase.strokeIds))
+        if (hasStrokes(ink, group)) revise(ink, ink.groups.at(group));
+        else withdraw(ink, group);
+}
 
 void apply(InkState &ink, const StartClock &start) {
     if (!ink.originMs) ink.originMs = start.ms;
@@ -123,58 +127,153 @@ void apply(InkState &ink, const Refuse &refuse) {
         if (group.second.phase == queued) setPhase(ink, group.second, Drafting{refuse.refusal});
 }
 
-// Unresolved strokes move to a child derived from the result.
-void apply(InkState &ink, const DeliverResult &result) {
-    Change *change = current(ink, result.groupId, result.revision);
-    const auto *queued = change ? std::get_if<Queued>(&change->phase) : nullptr;
-    const Submission *entry = queued ? submission(ink, queued->submissionId) : nullptr;
-    if (!entry || !std::holds_alternative<Accepted>(entry->dispatch)) return;
-    if (!result.proposal && result.choices.isEmpty()) return setPhase(ink, *change, Unresolved{});
-    const GroupId child{QUuid::createUuidV5(QUuid(), "unresolved:" + result.resultId.value)};
-    for (const StrokeId &id : result.unresolvedStrokeIds) {
-        const auto stroke = ink.strokes.find(id);
-        if (stroke == ink.strokes.end() || stroke->second.groupId != change->id) continue;
-        stroke->second.groupId = child;
+// The groups drawing these proposals, or none if any no longer waits.
+std::vector<Member> contributors(const InkState &ink, const std::vector<Proposal> &proposals, const Phase &queued) {
+    std::map<GroupId, int> revisions;
+    for (const Proposal &proposal : proposals)
+        for (const StrokeId &id : proposal.strokeIds) {
+            const auto stroke = ink.strokes.find(id);
+            if (stroke == ink.strokes.end()) return {};
+            const Change &change = ink.groups.at(stroke->second.groupId);
+            if (!(change.phase == queued)) return {};
+            revisions[change.id] = change.revision;
+        }
+    std::vector<Member> members;
+    for (const auto &[group, revision] : revisions)
+        members.push_back({group, revision});
+    return members;
+}
+
+// Unresolved strokes move to a child derived from the recognition.
+void separate(InkState &ink, const GroupId &group, const Recognised &recognised) {
+    const GroupId child{QUuid::createUuidV5(QUuid(), "unresolved:" + recognised.recognitionId.value)};
+    for (auto &[id, stroke] : ink.strokes) {
+        if (stroke.groupId != group || !recognised.unresolvedStrokeIds.count(id)) continue;
+        stroke.groupId = child;
         ink.groups.emplace(child, Change{child, 1, Drafting{}});
     }
-    setPhase(ink, *change,
-             result.proposal ? Phase(*result.proposal) : Phase(Choosing{result.resultId, result.choices}));
 }
 
-void apply(InkState &ink, const Choose &choose) {
-    const auto group = ink.groups.find(choose.groupId);
-    if (group == ink.groups.end()) return;
-    const auto *choosing = std::get_if<Choosing>(&group->second.phase);
-    if (choosing && choosing->resultId == choose.resultId)
-        setPhase(ink, group->second, Compiling{choose.resultId, choose.choice});
+bool contributes(const Change &change, const Edit &edit) {
+    const std::vector<Member> &members = edit.contributors;
+    return std::find(members.begin(), members.end(), Member{change.id, change.revision}) != members.end();
 }
 
-void apply(InkState &ink, const Confirm &confirm) {
-    Change *change = current(ink, confirm.groupId, confirm.revision);
-    const auto *proposed = change ? std::get_if<Proposed>(&change->phase) : nullptr;
-    if (!proposed || proposed->proposalId != confirm.proposalId) return;
-    ink.confirmations[confirm.proposalId] = {change->id, change->revision, proposed->coveredStrokeIds};
-    setPhase(ink, *change, Committing{confirm.proposalId});
+bool applying(const Edit &edit) { return std::holds_alternative<Applying>(edit.state); }
+
+bool underReview(const InkState &ink, const Change &change) {
+    return std::any_of(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
+        const Edit &edit = entry.second;
+        return (std::holds_alternative<Open>(edit.state) || applying(edit)) && contributes(change, edit);
+    });
 }
 
-// Retires acknowledged strokes the proposal covered, once.
-void apply(InkState &ink, const Receipt &receipt) {
-    const auto confirmation = ink.confirmations.find(receipt.proposalId);
-    if (confirmation == ink.confirmations.end() || confirmation->second.retired) return;
-    confirmation->second.retired = true;
-    StrokeIds retired;
-    std::set<QString> sources;
-    for (const StrokeId &id : receipt.acknowledgedStrokeIds) {
-        const auto stroke = ink.strokes.find(id);
-        if (stroke == ink.strokes.end() || !confirmation->second.coveredStrokeIds.count(id)) continue;
-        retired.insert(id);
-        sources.insert(stroke->second.placedOn);
+void apply(InkState &ink, const Deliver &deliver) {
+    const Submission *entry = submission(ink, deliver.requestId);
+    if (!entry || !std::holds_alternative<Accepted>(entry->dispatch)) return;
+    const QString notePath = entry->notePath, baseSourceHash = entry->baseSourceHash;
+    const Phase queued = Queued{deliver.requestId};
+    std::vector<std::pair<Change *, const Outcome *>> waiting;
+    for (const GroupResult &result : deliver.results) {
+        Change *change = current(ink, result.groupId, result.revision);
+        if (!change || !(change->phase == queued)) continue;
+        if (std::holds_alternative<Superseded>(result.outcome)) revise(ink, *change);
+        else waiting.emplace_back(change, &result.outcome);
     }
-    removeStrokes(ink, retired);
-    if (receipt.sourceLoaded) return;
-    for (const auto &entry : ink.strokes)
-        if (sources.count(entry.second.placedOn))
-            stale(ink, ink.groups.at(entry.second.groupId), Stale::Reason::SourceReplaced);
+    for (const auto &[change, outcome] : waiting)
+        if (const auto *recognised = std::get_if<Recognised>(outcome))
+            for (const auto &[id, proposals] : recognised->edits)
+                if (const std::vector<Member> members = contributors(ink, proposals, queued); !members.empty())
+                    ink.edits.emplace(id, Edit{id, notePath, baseSourceHash, members, proposals, Open{}});
+    for (const auto &[change, outcome] : waiting) {
+        if (const auto *recognised = std::get_if<Recognised>(outcome)) separate(ink, change->id, *recognised);
+        const auto *rejected = std::get_if<Rejected>(outcome);
+        const Phase uncovered = rejected ? Phase(*rejected) : Phase(Unresolved{});
+        setPhase(ink, *change, underReview(ink, *change) ? Phase(Delivered{}) : uncovered);
+    }
+}
+
+// Core never reads one revision twice, so a retry takes the next.
+void apply(InkState &ink, const Retry &retry) {
+    Change *change = current(ink, retry.groupId, retry.revision);
+    if (change && retryable(ink, *change)) revise(ink, *change);
+}
+
+Edit *openEdit(InkState &ink, const EditId &id) {
+    const auto edit = ink.edits.find(id);
+    return edit != ink.edits.end() && std::holds_alternative<Open>(edit->second.state) ? &edit->second : nullptr;
+}
+
+const Proposal *proposalOf(const Edit &edit, const ProposalId &id) {
+    const auto proposal =
+        std::find_if(edit.proposals.begin(), edit.proposals.end(), [&](const Proposal &each) { return each.id == id; });
+    return proposal != edit.proposals.end() ? &*proposal : nullptr;
+}
+
+void apply(InkState &ink, const Dismiss &dismiss) {
+    if (Edit *edit = openEdit(ink, dismiss.editId)) edit->state = Dismissed{};
+}
+
+void apply(InkState &ink, const Apply &apply) {
+    Edit *edit = openEdit(ink, apply.editId);
+    if (edit && proposalOf(*edit, apply.proposalId)) edit->state = Applying{apply.proposalId};
+}
+
+// Other edits outlive a contributor whose last stroke was applied.
+void retireContributor(InkState &ink, const Change &change) {
+    const Member retired{change.id, change.revision};
+    for (auto &entry : ink.edits) {
+        std::vector<Member> &members = entry.second.contributors;
+        members.erase(std::remove(members.begin(), members.end(), retired), members.end());
+    }
+}
+
+// Unchanged contributors keep the revision core read, so their other edits stand.
+void retire(InkState &ink, const Edit &applied, const StrokeIds &ids) {
+    for (const GroupId &group : take(ink, ids)) {
+        Change &change = ink.groups.at(group);
+        const bool unchanged = contributes(change, applied);
+        if (!hasStrokes(ink, group)) {
+            if (unchanged) retireContributor(ink, change);
+            withdraw(ink, group);
+        } else if (!unchanged) {
+            revise(ink, change);
+        }
+    }
+}
+
+// Why core will never apply the proposal, if it said so.
+std::optional<Outdated::Reason> outdated(ProposalState state) {
+    switch (state) {
+    case ProposalState::Pending:
+    case ProposalState::Confirmed:
+    case ProposalState::Applied: return std::nullopt;
+    case ProposalState::Spent: return Outdated::Reason::Spent;
+    case ProposalState::Stale: return Outdated::Reason::Stale;
+    case ProposalState::Conflict: return Outdated::Reason::Conflict;
+    case ProposalState::Dismissed: return Outdated::Reason::Dismissed;
+    case ProposalState::Superseded: return Outdated::Reason::Superseded;
+    }
+    Q_UNREACHABLE_RETURN(std::nullopt);
+}
+
+// Only an applied proposal takes ink, and only strokes it covers.
+void apply(InkState &ink, const Receipt &receipt) {
+    const EditState awaited = Applying{receipt.proposalId};
+    const auto entry = std::find_if(ink.edits.begin(), ink.edits.end(),
+                                    [&](const auto &each) { return each.second.state == awaited; });
+    if (entry == ink.edits.end()) return;
+    if (receipt.state != ProposalState::Applied) {
+        const std::optional<Outdated::Reason> reason = outdated(receipt.state);
+        entry->second.state = reason ? EditState(Outdated{*reason}) : EditState(Open{});
+        return;
+    }
+    const Edit applied = entry->second;
+    ink.edits.erase(entry);
+    StrokeIds retired;
+    for (const StrokeId &id : proposalOf(applied, receipt.proposalId)->strokeIds)
+        if (receipt.retiredStrokeIds.count(id)) retired.insert(id);
+    retire(ink, applied, retired);
 }
 
 // Moves offset with its unit; returns the splice removing that unit.
@@ -203,9 +302,11 @@ const Splice *move(Anchor &anchor, const std::vector<Splice> &splices) {
 
 // Whether an applied proposal covered the stroke.
 bool covered(const InkState &ink, const std::set<ProposalId> &applied, const StrokeId &id) {
-    return std::any_of(applied.begin(), applied.end(), [&](const ProposalId &proposal) {
-        const auto confirmation = ink.confirmations.find(proposal);
-        return confirmation != ink.confirmations.end() && confirmation->second.coveredStrokeIds.count(id);
+    return std::any_of(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
+        const std::vector<Proposal> &proposals = entry.second.proposals;
+        return std::any_of(proposals.begin(), proposals.end(), [&](const Proposal &proposal) {
+            return applied.count(proposal.id) && proposal.strokeIds.count(id);
+        });
     });
 }
 
@@ -225,9 +326,40 @@ void apply(InkState &ink, const Rebase &rebase) {
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
 }
 
+// Whether every contributor is as core read it.
+bool intact(InkState &ink, const Edit &edit) {
+    return std::all_of(edit.contributors.begin(), edit.contributors.end(), [&](const Member &member) {
+        const Change *change = current(ink, member.groupId, member.revision);
+        return change && std::holds_alternative<Delivered>(change->phase);
+    });
+}
+
+// An Applying edit may have landed, so it waits for its receipt.
+void dropChangedEdits(InkState &ink) {
+    for (auto entry = ink.edits.begin(); entry != ink.edits.end();)
+        entry = applying(entry->second) || intact(ink, entry->second) ? std::next(entry) : ink.edits.erase(entry);
+}
+
 } // namespace
+
+Accepts accepts(const InkState &ink, const GroupId &group) {
+    const Change &change = ink.groups.at(group);
+    if (std::holds_alternative<LocalOnly>(change.phase)) return Accepts::LocalOnly;
+    const bool closed = std::holds_alternative<Stale>(change.phase)
+                        || std::any_of(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
+                               return applying(entry.second) && contributes(change, entry.second);
+                           });
+    return closed ? Accepts::Nothing : Accepts::Convertible;
+}
+
+bool retryable(const InkState &ink, const Change &change) {
+    const Phase &phase = change.phase;
+    return std::holds_alternative<Unresolved>(phase) || std::holds_alternative<Rejected>(phase)
+           || (std::holds_alternative<Delivered>(phase) && !underReview(ink, change));
+}
 
 InkState reduce(InkState ink, const InkAction &action) {
     std::visit([&](const auto &each) { apply(ink, each); }, action);
+    dropChangedEdits(ink);
     return ink;
 }

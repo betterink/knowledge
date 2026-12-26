@@ -19,11 +19,13 @@ import ink.knowledge.models.conversion.recognition.Recognition
 import ink.knowledge.models.conversion.recognition.RecognizedEdit
 import ink.knowledge.models.conversion.recognition.StrokeRole
 import ink.knowledge.models.conversion.recognition.StrokeUse
+import ink.knowledge.models.conversion.recognition.UnsupportedRequest
 import ink.knowledge.models.geometry.ContentRect
 import ink.knowledge.models.ink.CaptureFrame
 import ink.knowledge.models.ink.PenSample
 import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
+import ink.knowledge.models.page.BlockKind
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.service.ai.AiService
@@ -65,7 +67,18 @@ class RecognitionServiceTest {
     private val margin =
         group(
             "margin",
-            listOf(TargetCandidate("gap", "block", TargetKind.GAP, 7, 7, "", listOf(ContentRect(38.0, 4.0, 2.0, 16.0)))),
+            listOf(
+                TargetCandidate(
+                    "gap",
+                    "block",
+                    TargetKind.GAP,
+                    7,
+                    7,
+                    "",
+                    listOf(ContentRect(38.0, 4.0, 2.0, 16.0)),
+                    blockKind = BlockKind.LIST_ITEM,
+                ),
+            ),
             Stroke("w1", listOf(PenSample(300.0, 10.0, 900, 0.5), PenSample(340.0, 20.0, 990, 0.5))),
         )
     private val groups = listOf(mark, margin)
@@ -73,13 +86,14 @@ class RecognitionServiceTest {
     @Test
     fun promptCarriesTheSourceEveryIdTwoImagesPerGroupAndTheMeasurements() =
         runTest {
-            val backend = FakeBackend { """{"edits":[]}""" }
+            val backend = FakeBackend { """{"edits":[],"unsupported":[]}""" }
             assertEquals(Recognition(emptyList()), service(backend).recognize(groups, source))
             val (prompt, schema) = backend.calls.single()
             val text = prompt.user.filterIsInstance<Part.Text>().joinToString("\n") { it.text }
             listOf(source, "mark", "margin", "thursday", "monday", "gap", "m1", "m2", "w1", measureInk(groups).toPromptText())
                 .forEach { assertTrue(it in text, it) }
             assertTrue("""thursday WORD 7..15 "Thursday" box=40.00,4.00,40.00,16.00""" in text, text)
+            assertTrue("""gap GAP in LIST_ITEM 7..7 "" box=38.00,4.00,2.00,16.00""" in text, text)
             val images = prompt.user.filterIsInstance<Part.Image>()
             assertEquals(List(4) { "image/png" }, images.map { it.mediaType })
             listOf("page-mark", "ink-mark", "page-margin", "ink-margin").zip(images).forEach { (name, image) ->
@@ -116,7 +130,7 @@ class RecognitionServiceTest {
                   {"readings":[
                     {"operation":"insert_text","groupId":"margin","targetId":"gap","text":"all","strokes":[
                       {"strokeId":"w1","role":"CONTENT"},{"strokeId":"m1","role":"ANCHOR"},{"strokeId":"m2","role":"CONNECTOR"}]}]}
-                ]}
+                ],"unsupported":[{"description":"swap two words","words":["Thursday","Monday"],"strokeIds":["m1"]}]}
                 """
             assertEquals(
                 Recognition(
@@ -146,6 +160,7 @@ class RecognitionServiceTest {
                             ),
                         ),
                     ),
+                    listOf(UnsupportedRequest("swap two words", listOf("Thursday", "Monday"), listOf("m1"))),
                 ),
                 service(FakeBackend { reply }).recognize(groups, source),
             )
@@ -155,8 +170,8 @@ class RecognitionServiceTest {
     fun malformedOutputAndRefusalSurfaceAsAiException() =
         runTest {
             listOf(
-                """{"edits":[{"readings":[{"operation":"move_range","groupId":"mark","targetId":"monday","text":"","strokes":[]}]}]}""",
-                """{"edits":[{"readings":[{"operation":"wrap_range","groupId":"mark","targetId":"monday","strokes":[]}]}]}""",
+                """{"edits":[{"readings":[{"operation":"move_range","groupId":"mark","targetId":"monday","text":"","strokes":[]}]}],"unsupported":[]}""",
+                """{"edits":[{"readings":[{"operation":"wrap_range","groupId":"mark","targetId":"monday","strokes":[]}]}],"unsupported":[]}""",
                 "I cannot read this.",
             ).forEach { reply ->
                 assertEquals(502, assertFailsWith<AiException>(reply) { service(FakeBackend { reply }).recognize(groups, source) }.status)

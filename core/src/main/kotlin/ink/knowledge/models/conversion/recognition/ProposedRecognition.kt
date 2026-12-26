@@ -16,6 +16,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class ProposedRecognition(
     val edits: List<ProposedEdit>,
+    val unsupported: List<UnsupportedRequest>,
 )
 
 @Serializable

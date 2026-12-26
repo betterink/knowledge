@@ -115,14 +115,14 @@ private fun Pass.accept(
         editId(request.requestId, carrier.groupId, carrier.revision, carried.size),
         choices.mapIndexed { index, choice ->
             val id = proposalId(request.requestId, carrier.groupId, carrier.revision, first + index)
-            choice.copy(proposal = choice.proposal.copy(proposalId = id))
+            choice.copy(proposal = choice.proposal.copy(proposalId = id, position = accepted.size))
         },
         consumed,
     )
 }
 
-/** True when both replace a shared character or the same range. */
-private fun Splice.overlaps(other: Splice) = (start < other.end && other.start < end) || (start == other.start && end == other.end)
+/** True when both replace a shared character. */
+private fun Splice.overlaps(other: Splice) = start < other.end && other.start < end
 
 /** A reading's labelled proposal, or why it was dropped. */
 private data class Checked(

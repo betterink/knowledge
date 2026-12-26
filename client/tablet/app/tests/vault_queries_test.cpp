@@ -1,3 +1,4 @@
+#include "AppSchema.h"
 #include "TestSupport.h"
 #include "VaultQueries.h"
 #include <QtCore/QCoreApplication>
@@ -87,7 +88,7 @@ struct Fixture {
     QueryClient client;
     VaultEvents events;
     explicit Fixture(const QString &path)
-        : db(Database::open(path, VaultQueries::migrations, &error)), client(&http, *db, 1 << 20), events(&http) {
+        : db(Database::open(path, AppSchema::migrations, &error)), client(&http, *db, 1 << 20), events(&http) {
         VaultQueries::defineChanges(client);
         VaultQueries::follow(events, client);
         // A ready event would refetch a query observed before it.

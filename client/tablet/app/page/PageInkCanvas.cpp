@@ -1,27 +1,30 @@
 #include "PageInkCanvas.h"
 #include "InkStore.h"
-#include "InlineLayout.h"
+#include "TargetCandidates.h"
 #include <QtGui/QPainter>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace {
 
 // Largest change in a placed segment that still joins it, in dp.
 constexpr qreal splitTolerance = 8;
 
-// A visible label and its origin in content coordinates.
+// A visible label, its content origin and its block's loader.
 struct Label {
     const InlineLayout *layout;
     QPointF origin;
     SourceSpan span;
+    const QQuickItem *loader;
 };
 
-// A laid-out block, its source start and its labels.
+// A laid-out block's rect, source start, labels and loaders.
 struct Slot {
     QRectF rect;
     qsizetype start; // Set only without labels.
     QList<Label> labels;
+    QList<const QQuickItem *> loaders; // Its own, then nested blocks'.
 };
 using Page = QList<Slot>;
 
@@ -41,7 +44,7 @@ QList<geometry::Sample> toSamples(const QVariantMap &stroke) {
     QList<geometry::Sample> samples;
     for (qsizetype i = 0; i < points.size(); ++i) {
         const QVariantMap point = points[i].toMap();
-        samples.append({{toPoint(point), point.value("pressure").toDouble()},
+        samples.append({{toPoint(point), point.value("pressure").toDouble(), point.value("elapsedMs").toDouble()},
                         toAnchor(QJsonObject::fromVariantMap(anchors.value(i).toMap()))});
     }
     return samples;
@@ -55,13 +58,28 @@ QList<QPointF> positions(const QList<geometry::InkPoint> &path) {
     return result;
 }
 
-void addLabels(const QQuickItem *item, const QQuickItem *content, QList<Label> &labels) {
+// The source under the samples' text anchors.
+std::optional<geometry::TextRange> textRange(const QList<geometry::Sample> &samples) {
+    std::optional<geometry::TextRange> range;
+    for (const geometry::Sample &sample : samples) {
+        const auto *text = sample.anchor ? std::get_if<TextAnchor>(&*sample.anchor) : nullptr;
+        if (!text) continue;
+        if (!range) range = {text->offset, text->offset};
+        range = {std::min(range->start, text->offset), std::max(range->end, text->offset)};
+    }
+    return range;
+}
+
+// Adds item's labels and nested loaders; loader draws item.
+void addLabels(const QQuickItem *item, const QQuickItem *loader, const QQuickItem *content, Slot &slot) {
     for (QQuickItem *child : item->childItems()) {
         if (!child->isVisible()) continue;
         const auto *label = qobject_cast<const InlineLayout *>(child);
         if (const auto span = label ? label->span() : std::nullopt)
-            labels.append({label, label->mapToItem(content, QPointF()), *span});
-        addLabels(child, content, labels);
+            slot.labels.append({label, label->mapToItem(content, QPointF()), *span, loader});
+        const bool nested = child->metaObject()->indexOfProperty("content") >= 0;
+        if (nested) slot.loaders.append(child);
+        addLabels(child, nested ? child : loader, content, slot);
     }
 }
 
@@ -70,8 +88,8 @@ Page laidOut(const QQuickItem *content) {
     Page page;
     for (QQuickItem *child : content ? content->childItems() : QList<QQuickItem *>()) {
         if (child->metaObject()->indexOfProperty("block") < 0 || child->height() <= 0) continue;
-        Slot slot{QRectF(child->position(), child->size()), 0, {}};
-        addLabels(child, content, slot.labels);
+        Slot slot{QRectF(child->position(), child->size()), 0, {}, {child}};
+        addLabels(child, child, content, slot);
         if (slot.labels.isEmpty()) slot.start = child->property("block").toMap().value("start").toLongLong();
         page.append(slot);
     }
@@ -127,19 +145,80 @@ QList<QList<geometry::InkPoint>> placed(const QList<geometry::Sample> &samples, 
     return geometry::placeStroke(samples, placeIn(page), splitTolerance * unit);
 }
 
-// One segment per sample, as wide as its pressure; a lone press draws a dot.
-void drawPath(QPainter *painter, const QList<geometry::InkPoint> &points, const QColor &color, qreal scale,
-              bool lasso) {
-    for (qsizetype i = 0; i < points.size(); ++i) {
-        const geometry::InkPoint &point = points[i];
-        const geometry::InkPoint &previous = points[std::max<qsizetype>(0, i - 1)];
-        const qreal width = scale * (lasso ? 1 : 2 + (previous.pressure + point.pressure) * 2.5);
-        painter->setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter->drawLine(previous.at, point.at + QPointF(i == 0 ? 0.01 : 0, 0));
+SourceSpan toSpan(const QVariantMap &map) { return {map.value("start").toLongLong(), map.value("end").toLongLong()}; }
+
+// Every block that ink can target, nested ones included.
+QList<TargetBlock> targetBlocks(const Page &page, const QQuickItem *content) {
+    const auto rectOf = [content](const QQuickItem *item) { return item->mapRectToItem(content, {{}, item->size()}); };
+    QList<TargetBlock> blocks;
+    for (const Slot &slot : page)
+        for (const QQuickItem *loader : slot.loaders) {
+            const QVariantMap block = loader->property("block").toMap();
+            if (block.value("kind") == "baseEmbed") continue;
+            TargetBlock target{block.value("id").toString(), toSpan(block), rectOf(loader), {}, std::nullopt};
+            for (const Label &label : slot.labels)
+                if (label.loader == loader) target.labels.append({label.layout, label.origin});
+            // Only tasks have a marker; their items have a checkbox.
+            if (const QVariantMap marker = block.value("marker").toMap(); !marker.isEmpty()) {
+                const auto *task = loader->property("content").value<QQuickItem *>();
+                target.box = {toSpan(marker), rectOf(task->property("checkbox").value<QQuickItem *>())};
+            }
+            blocks.append(target);
+        }
+    return blocks;
+}
+
+// Each laid-out block's wire kind by id; unknown kinds draw as unsupported.
+QHash<QString, api::BlockKind> blockKinds(const Page &page) {
+    static const QHash<QString, api::BlockKind> names{{"heading", api::BlockKind::HEADING},
+                                                      {"paragraph", api::BlockKind::PARAGRAPH},
+                                                      {"listItem", api::BlockKind::LIST_ITEM},
+                                                      {"task", api::BlockKind::TASK},
+                                                      {"quote", api::BlockKind::QUOTE},
+                                                      {"callout", api::BlockKind::CALLOUT},
+                                                      {"codeBlock", api::BlockKind::CODE_BLOCK},
+                                                      {"table", api::BlockKind::TABLE},
+                                                      {"thematicBreak", api::BlockKind::THEMATIC_BREAK},
+                                                      {"embed", api::BlockKind::EMBED}};
+    QHash<QString, api::BlockKind> kinds;
+    for (const Slot &slot : page)
+        for (const QQuickItem *loader : slot.loaders) {
+            const QVariantMap block = loader->property("block").toMap();
+            kinds.insert(block.value("id").toString(),
+                         names.value(block.value("kind").toString(), api::BlockKind::UNSUPPORTED));
+        }
+    return kinds;
+}
+
+// Where item and each visible item in it draws, within its parent.
+void addRects(const QQuickItem *item, QList<QRectF> &rects) {
+    rects.append({item->position(), item->size()});
+    for (const QQuickItem *child : item->childItems())
+        if (child->isVisible()) addRects(child, rects);
+}
+
+// The wire's kind and its name.
+std::pair<api::TargetKind, QString> onWire(TargetKind kind) {
+    switch (kind) {
+    case TargetKind::Word: return {api::TargetKind::WORD, "WORD"};
+    case TargetKind::Range: return {api::TargetKind::RANGE, "RANGE"};
+    case TargetKind::Gap: return {api::TargetKind::GAP, "GAP"};
+    case TargetKind::TaskBox: return {api::TargetKind::TASK_BOX, "TASK_BOX"};
+    case TargetKind::Block: return {api::TargetKind::BLOCK, "BLOCK"};
     }
+    Q_UNREACHABLE();
 }
 
 } // namespace
+
+bool agree(const PageLayout &a, const PageLayout &b) {
+    if (a.source != b.source || a.columnWidth != b.columnWidth) return false;
+    for (auto block = a.blocks.begin(); block != a.blocks.end(); ++block) {
+        const auto other = b.blocks.find(block.key());
+        if (other != b.blocks.end() && *other != *block) return false;
+    }
+    return true;
+}
 
 PageInkCanvas::PageInkCanvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
@@ -165,7 +244,10 @@ void PageInkCanvas::setStrokes(const QVariantList &strokes) {
     m_strokes.clear();
     for (const QVariant &value : strokes) {
         const QVariantMap map = value.toMap();
-        m_strokes.append({map.value("id").toString(), toSamples(map)});
+        const QVariantList points = map.value("points").toList();
+        const qreal endMs = points.value(points.size() - 1).toMap().value("elapsedMs").toDouble();
+        m_strokes.append({map.value("id").toString(), map.value("groupId").toString(), map.value("accepts").toString(),
+                          endMs, toSamples(map)});
     }
     emit changed();
 }
@@ -180,15 +262,13 @@ void PageInkCanvas::addSample(QPointF point, qreal pressure, qreal elapsedMs) {
     const Page page = laidOut(m_content);
     const std::optional<Anchor> previous = m_samples.isEmpty() ? std::nullopt : m_samples.last().anchor;
     const geometry::ProbeAt probeAt = [&page](QPointF at) { return probe(page, at); };
-    m_samples.append({{point, pressure}, geometry::anchorSample(point, previous, probeAt, placeIn(page))});
-    m_elapsed.append(elapsedMs);
+    m_samples.append({{point, pressure, elapsedMs}, geometry::anchorSample(point, previous, probeAt, placeIn(page))});
     emit samplesChanged();
 }
 
 void PageInkCanvas::clearSamples() {
     if (m_samples.isEmpty()) return;
     m_samples.clear();
-    m_elapsed.clear();
     emit samplesChanged();
 }
 
@@ -201,11 +281,11 @@ QList<QPointF> PageInkCanvas::samplePoints() const {
 
 QVariantList PageInkCanvas::samples() const {
     QVariantList result;
-    for (qsizetype i = 0; i < m_samples.size(); ++i)
-        result.append(QVariantMap{{"x", m_samples[i].point.at.x()},
-                                  {"y", m_samples[i].point.at.y()},
-                                  {"pressure", m_samples[i].point.pressure},
-                                  {"elapsedMs", m_elapsed[i]}});
+    for (const geometry::Sample &sample : m_samples)
+        result.append(QVariantMap{{"x", sample.point.at.x()},
+                                  {"y", sample.point.at.y()},
+                                  {"pressure", sample.point.pressure},
+                                  {"elapsedMs", sample.point.elapsedMs}});
     return result;
 }
 
@@ -248,6 +328,91 @@ QStringList PageInkCanvas::erased(qreal radius) const {
             }))
             ids.append(stroke.id);
     }
+    return ids;
+}
+
+QString PageInkCanvas::groupFor(const QString &accepts) const {
+    const Page page = laidOut(m_content);
+    QList<geometry::GroupedStroke> joinable;
+    for (const PageStroke &stroke : m_strokes) {
+        if (stroke.accepts != accepts) continue;
+        for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
+            joinable.append({stroke.groupId, positions(path), stroke.endMs, textRange(stroke.samples)});
+    }
+    const geometry::NewStroke stroke{samplePoints(), m_samples.first().point.elapsedMs, textRange(m_samples)};
+    return geometry::groupFor(stroke, joinable, m_source, m_unit).value_or(QString());
+}
+
+std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &groupId) const {
+    const Page page = laidOut(m_content);
+    QList<QList<QPointF>> paths;
+    for (const PageStroke &stroke : m_strokes) {
+        if (stroke.groupId != groupId || stroke.accepts == "localOnly") continue;
+        for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
+            paths.append(positions(path));
+    }
+    const QHash<QString, api::BlockKind> kinds = blockKinds(page);
+    std::vector<api::TargetCandidate> candidates;
+    // The wire has no field for safe.
+    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), m_source, m_unit)) {
+        const auto [start, end] = target.span;
+        const auto [kind, name] = onWire(target.kind);
+        std::vector<api::ContentRect> bounds;
+        for (const QRectF &rect : target.bounds)
+            bounds.push_back({rect.x(), rect.y(), rect.width(), rect.height()});
+        candidates.push_back({QString("%1:%2:%3").arg(name).arg(start).arg(end), target.blockId, kind, int(start),
+                              int(end), m_source.mid(start, end - start), bounds, std::nullopt,
+                              kinds.value(target.blockId)});
+    }
+    return candidates;
+}
+
+std::optional<DrawnGroup> PageInkCanvas::drawn(const QString &groupId) const {
+    const Page page = laidOut(m_content);
+    DrawnGroup group{groupId, {}, candidates(groupId), m_inkColor, m_unit};
+    for (const PageStroke &stroke : m_strokes) {
+        if (stroke.groupId != groupId || stroke.accepts == "localOnly") continue;
+        const auto paths = placed(stroke.samples, page, m_unit);
+        const auto count = std::accumulate(paths.begin(), paths.end(), qsizetype(0),
+                                           [](qsizetype sum, const auto &path) { return sum + path.size(); });
+        if (count == 0 || count != stroke.samples.size()) return std::nullopt;
+        group.strokes.append({stroke.id, paths});
+    }
+    if (group.strokes.isEmpty()) return std::nullopt;
+    const auto startMs = [](const DrawnStroke &stroke) { return stroke.paths.first().first().elapsedMs; };
+    std::stable_sort(group.strokes.begin(), group.strokes.end(),
+                     [&](const DrawnStroke &a, const DrawnStroke &b) { return startMs(a) < startMs(b); });
+    return group;
+}
+
+PageLayout PageInkCanvas::layout() const {
+    PageLayout layout{m_source, 0, {}};
+    for (const Slot &slot : laidOut(m_content)) {
+        const QQuickItem *item = slot.loaders.first();
+        layout.columnWidth = slot.rect.width();
+        addRects(item, layout.blocks[item->property("block").toMap().value("id").toString()]);
+    }
+    return layout;
+}
+
+QStringList PageInkCanvas::groupIds() const {
+    QStringList ids;
+    for (const PageStroke &stroke : m_strokes)
+        if (!ids.contains(stroke.groupId)) ids.append(stroke.groupId);
+    return ids;
+}
+
+QSet<QString> PageInkCanvas::strokeIds(const QString &groupId) const {
+    QSet<QString> ids;
+    for (const PageStroke &stroke : m_strokes)
+        if (stroke.groupId == groupId) ids.insert(stroke.id);
+    return ids;
+}
+
+QStringList PageInkCanvas::candidateIds(const QString &groupId) const {
+    QStringList ids;
+    for (const api::TargetCandidate &candidate : candidates(groupId))
+        ids.append(candidate.id);
     return ids;
 }
 

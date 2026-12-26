@@ -3,10 +3,30 @@ package ink.knowledge.models.conversion.recognition
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.Operation
 import ink.knowledge.models.conversion.RejectionReason
+import kotlinx.serialization.Serializable
 
 /** A joint reading of every ink group in one request. */
 internal data class Recognition(
     val edits: List<RecognizedEdit>,
+    val unsupported: List<UnsupportedRequest> = emptyList(),
+)
+
+/** A change the writer asked for that no operation makes. */
+@Serializable
+internal data class UnsupportedRequest(
+    val description: String,
+    /** Words of the note it concerns. */
+    val words: List<String>,
+    val strokeIds: List<String>,
+)
+
+/** One log line: what a request asked for that no operation makes. */
+@Serializable
+internal data class UnsupportedRecord(
+    val at: String,
+    val model: String,
+    val requestId: String,
+    val requests: List<UnsupportedRequest>,
 )
 
 /** One intended edit; several readings are alternatives. */

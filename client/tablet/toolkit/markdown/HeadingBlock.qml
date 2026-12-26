@@ -8,6 +8,7 @@ InlineLabel {
     readonly property int level: Math.min(Math.max(heading.block.level, 1), 6)
     readonly property var sizes: [24, 20, 18, 16, 16, 16]
     inlines: heading.block.inlines
+    frames: heading.block.frames ?? []
     topPadding: heading.level <= 2 ? Tokens.space24 : Tokens.space16
     bottomPadding: Tokens.space4
     color: heading.level === 6 ? Tokens.ink2 : Tokens.ink

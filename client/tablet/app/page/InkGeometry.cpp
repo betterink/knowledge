@@ -1,8 +1,16 @@
 #include "InkGeometry.h"
+#include <QtCore/QHash>
+#include <QtCore/QSizeF>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
+
+// Grouping limits in dp and ms, unfitted to tablet ink.
+constexpr QSizeF nearReach(16, 16);
+constexpr QSizeF recentReach(54, 35);
+constexpr qreal recentPause = 1500;
 
 qreal distanceSquared(QPointF point, QPointF start, QPointF end) {
     const QPointF d = end - start;
@@ -21,6 +29,45 @@ bool intersects(QPointF a, QPointF b, QPointF c, QPointF d) {
     const qreal t = (ac.x() * cd.y() - ac.y() * cd.x()) / cross;
     const qreal u = (ac.x() * ab.y() - ac.y() * ab.x()) / cross;
     return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+// Between the closest points of two paths.
+qreal distanceSquared(const QList<QPointF> &first, const QList<QPointF> &second) {
+    qreal least = std::numeric_limits<qreal>::infinity();
+    for (qsizetype i = 0; i < first.size(); ++i) {
+        const QPointF a = first[std::max<qsizetype>(0, i - 1)];
+        const QPointF b = first[i];
+        for (qsizetype j = 0; j < second.size(); ++j) {
+            const QPointF c = second[std::max<qsizetype>(0, j - 1)];
+            const QPointF d = second[j];
+            if (intersects(a, b, c, d)) return 0;
+            least = std::min({least, distanceSquared(a, c, d), distanceSquared(b, c, d), distanceSquared(c, a, b),
+                              distanceSquared(d, a, b)});
+        }
+    }
+    return least;
+}
+
+// The distance between paths as a multiple of reach.
+qreal reaches(const QList<QPointF> &first, const QList<QPointF> &second, QSizeF reach) {
+    const auto scaled = [reach](QList<QPointF> points) {
+        for (QPointF &point : points)
+            point = {point.x() / reach.width(), point.y() / reach.height()};
+        return points;
+    };
+    return std::sqrt(distanceSquared(scaled(first), scaled(second)));
+}
+
+// Whether no whole word or blank line separates two ranges.
+bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second, const QString &source) {
+    if (second.start < first.start) return adjoins(second, first, source);
+    if (second.start <= first.end) return true;
+    // One character past each end shows where words break.
+    const QString between = source.mid(first.end - 1, second.start - first.end + 2);
+    const auto isSpace = [](QChar each) { return each.isSpace(); };
+    const auto space = std::find_if(between.begin(), between.end(), isSpace);
+    const auto word = std::find_if_not(space, between.end(), isSpace);
+    return between.count('\n') < 2 && std::none_of(word, between.end(), isSpace);
 }
 
 qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
@@ -51,21 +98,7 @@ bool insidePolygon(QPointF point, const QList<QPointF> &polygon) {
 }
 
 bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius) {
-    const qreal radiusSquared = radius * radius;
-    for (qsizetype i = 0; i < eraser.size(); ++i) {
-        const QPointF a = eraser[std::max<qsizetype>(0, i - 1)];
-        const QPointF b = eraser[i];
-        for (qsizetype j = 0; j < path.size(); ++j) {
-            const QPointF c = path[std::max<qsizetype>(0, j - 1)];
-            const QPointF d = path[j];
-            if (intersects(a, b, c, d)
-                || std::min({distanceSquared(a, c, d), distanceSquared(b, c, d), distanceSquared(c, a, b),
-                             distanceSquared(d, a, b)})
-                       <= radiusSquared)
-                return true;
-        }
-    }
-    return false;
+    return distanceSquared(eraser, path) <= radius * radius;
 }
 
 std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
@@ -104,9 +137,35 @@ QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &pl
             open && length(*at - paths.last().last().at - (samples[i].point.at - samples[i - 1].point.at)) <= tolerance;
         if (!connected) paths.emplaceBack();
         open = true;
-        paths.last().append({*at, samples[i].point.pressure});
+        InkPoint point = samples[i].point;
+        point.at = *at;
+        paths.last().append(point);
     }
     return paths;
+}
+
+std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStroke> &joinable, const QString &source,
+                                qreal unit) {
+    QHash<QString, qreal> lastMs;
+    for (const GroupedStroke &each : joinable)
+        lastMs[each.group] = std::max(lastMs.value(each.group, each.endMs), each.endMs);
+    const auto joins = [&](const GroupedStroke &each, qreal apart) {
+        if (apart <= 1) return true;
+        const qreal pause = stroke.startMs - lastMs[each.group];
+        if (pause < 0 || pause > recentPause) return false;
+        return reaches(stroke.points, each.points, recentReach * unit) <= 1
+               || (stroke.text && each.text && adjoins(*stroke.text, *each.text, source));
+    };
+    const GroupedStroke *joined = nullptr;
+    qreal nearest = 0;
+    for (const GroupedStroke &each : joinable) {
+        const qreal apart = reaches(stroke.points, each.points, nearReach * unit);
+        if (!joins(each, apart)) continue;
+        if (joined && (apart > nearest || (apart == nearest && each.endMs <= joined->endMs))) continue;
+        joined = &each;
+        nearest = apart;
+    }
+    return joined ? std::optional(joined->group) : std::nullopt;
 }
 
 } // namespace geometry

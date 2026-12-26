@@ -4,19 +4,46 @@
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
 #include <QtQml/qqmlregistration.h>
+#include <functional>
+#include <optional>
 
 // Anchors as QML sees them; legacy, null and malformed parse as none.
 std::optional<Anchor> toAnchor(const QJsonObject &json);
 QJsonObject toJson(const Anchor &anchor);
+
+// Makes a change durable before it shows; false refuses it.
+using SaveInk = std::function<bool(const InkState &from, const InkState &to)>;
 
 class InkStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QVariantList strokes READ strokes NOTIFY changed)
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
+    // {id, revision, phase, retryable}, with reason or refusal when the phase has one.
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    // {id, state, contributors, proposals}, with proposalId while applying and reason once outdated.
+    Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
+    // Whether new ink would be kept; false from a failed save until one succeeds.
+    Q_PROPERTY(bool writable READ writable NOTIFY saveSettled)
 public:
-    explicit InkStore(QObject *parent = nullptr) : QObject(parent) {}
+    // Ink in memory only.
+    explicit InkStore(QObject *parent = nullptr)
+        : InkStore({}, [](const InkState &, const InkState &) { return true; }, parent) {}
+    // Continues from saved ink; without a save every change is refused.
+    InkStore(InkState ink, SaveInk save, QObject *parent = nullptr)
+        : QObject(parent), m_ink(std::move(ink)), m_save(std::move(save)) {}
+    const InkState &state() const { return m_ink; }
+    // A change that cannot be saved leaves state() as it was and waits for resave.
+    void dispatch(const InkAction &action);
+    bool writable() const { return m_save && !unsaved(); }
+    bool unsaved() const { return m_unsaved.has_value(); }
+    // Saves the refused changes again.
+    Q_INVOKABLE void resave();
+    // Forgets ink whose file is gone.
+    void clear();
     QVariantList strokes() const;
+    QVariantList groups() const;
+    QVariantList edits() const;
     QVariant originMs() const { return m_ink.originMs ? QVariant(*m_ink.originMs) : QVariant(); }
     // The revisions ink is placed on, once each.
     Q_INVOKABLE QStringList outstanding() const;
@@ -25,9 +52,21 @@ public:
     Q_INVOKABLE void erase(const QStringList &strokeIds);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
+    Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
+        dispatch(Apply{{editId}, {proposalId}});
+    }
+    Q_INVOKABLE void dismiss(const QString &editId) { dispatch(Dismiss{{editId}}); }
+    Q_INVOKABLE void retry(const QString &groupId, int revision) {
+        dispatch(Retry{{QUuid::fromString(groupId)}, revision});
+    }
 signals:
     void changed();
+    // A save failed, or succeeded after one that did.
+    void saveSettled();
 private:
-    void dispatch(const InkAction &action);
+    void settle(InkState next);
     InkState m_ink;
+    SaveInk m_save;
+    // The ink with every refused change in it.
+    std::optional<InkState> m_unsaved;
 };

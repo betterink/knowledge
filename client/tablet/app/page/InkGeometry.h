@@ -18,6 +18,7 @@ struct Block {
 struct InkPoint {
     QPointF at;
     qreal pressure = 0;
+    qreal elapsedMs = 0;
 };
 
 bool insidePolygon(QPointF point, const QList<QPointF> &polygon);
@@ -52,5 +53,25 @@ std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &p
                                    const Place &place);
 // Draws samples now; breaks where a segment changed beyond tolerance.
 QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance);
+
+// The source a stroke's text anchors span.
+struct TextRange {
+    qsizetype start, end;
+};
+// Points where the ink draws now; times share one clock.
+struct NewStroke {
+    QList<QPointF> points;
+    qreal startMs;
+    std::optional<TextRange> text;
+};
+struct GroupedStroke {
+    QString group;
+    QList<QPointF> points;
+    qreal endMs;
+    std::optional<TextRange> text;
+};
+// The group a new stroke joins; none starts its own.
+std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStroke> &joinable, const QString &source,
+                                qreal unit);
 
 } // namespace geometry

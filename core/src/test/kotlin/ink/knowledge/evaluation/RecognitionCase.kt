@@ -12,7 +12,10 @@ internal data class RecognitionCase(
     val request: ConversionRequest,
     val answer: RecognitionAnswer,
     val origin: String? = null,
-)
+) {
+    /** Whether the ink asks for a change no operation makes. */
+    val unsupported get() = RecognitionTag.UNSUPPORTED in declared
+}
 
 /** Any [acceptable] recognition is correct; [mayAsk] accepts a choice. */
 @Serializable

@@ -1,11 +1,11 @@
 #include "InkDesign.h"
 #include "MediaProvider.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtCore/QBuffer>
 #include <QtCore/QDebug>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
-#include <QtGui/QGuiApplication>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlComponent>
@@ -99,7 +99,7 @@ static Loaded load(MediaProvider &provider, const QString &id, const QSize &size
 }
 
 int main(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    TestApplication app(argc, argv);
     InkDesign::install(app);
     QTemporaryDir directory;
     const QByteArray wide = png(400, 200);

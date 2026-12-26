@@ -14,6 +14,7 @@ Item {
     required property string sourceHash
 
     required property InkStore inkStore
+    readonly property alias evidence: captures
     property string captureId
     property var selection: []
     readonly property int tool: workarea.tool
@@ -39,7 +40,10 @@ Item {
     }
 
     onSourceHashChanged: ink.resetOverlay()
-    onToolChanged: ink.resetOverlay()
+    onToolChanged: {
+        ink.resetOverlay()
+        captures.settle()
+    }
     onPathChanged: ink.resetOverlay()
 
     function finish() {
@@ -51,7 +55,8 @@ Item {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
         } else {
-            // One group per stroke until strokes are clustered.
+            const localOnly = canvas.touches("baseEmbed")
+            const groupId = canvas.groupFor(localOnly ? "localOnly" : "convertible") || Uuid.create()
             ink.inkStore.draw({
                 id: ink.captureId,
                 path: ink.path,
@@ -59,10 +64,18 @@ Item {
                 points: canvas.samples(),
                 blocks: canvas.targets(false),
                 anchors: canvas.sampleAnchors()
-            }, Uuid.create(), canvas.touches("baseEmbed"))
+            }, groupId, localOnly)
+            console.info("Ink group:", groupId, canvas.candidateIds(groupId).join(" "))
         }
     }
 
+    // Without its own paper, a grab of the view can be black on black.
+    Rectangle {
+        parent: ink.view
+        anchors.fill: parent
+        z: -1
+        color: Tokens.paper
+    }
     PageInkCanvas {
         id: canvas
         anchors.fill: parent
@@ -79,10 +92,35 @@ Item {
         unit: Tokens.scale
     }
 
+    PageEvidence {
+        id: captures
+        inkCanvas: canvas
+        view: ink.view
+        drawing: ink.drawing
+    }
+    // As long as a pause that splits stroke groups.
+    Timer {
+        id: idle
+        interval: 1500
+        onTriggered: captures.settle()
+    }
+    Connections {
+        target: canvas
+        function onChanged() {
+            idle.restart()
+        }
+    }
+    Connections {
+        target: ink.view
+        function onMovementStarted() {
+            captures.settle()
+        }
+    }
+
     PageStrokeSurface {
         id: input
         anchors.fill: parent
-        enabled: ink.tool !== WorkareaState.Tool.Pointer && !ink.view.moving
+        enabled: ink.tool !== WorkareaState.Tool.Pointer && !ink.view.moving && ink.inkStore.writable
         captureOnly: true
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {

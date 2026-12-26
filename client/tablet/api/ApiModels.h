@@ -13,6 +13,7 @@ enum class LinkKind { LINK, EMBED };
 enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
 enum class ProposalState { pending, confirmed, applied, spent, stale, conflict, dismissed, superseded };
 enum class TargetKind { WORD, RANGE, GAP, TASK_BOX, BLOCK };
+enum class BlockKind { HEADING, PARAGRAPH, LIST_ITEM, TASK, QUOTE, CALLOUT, CODE_BLOCK, TABLE, THEMATIC_BREAK, EMBED, UNSUPPORTED };
 enum class ResolutionChoice { keep_current, apply_mine, edit };
 struct PairingReceipt;
 struct PairResponse;
@@ -229,6 +230,7 @@ struct Proposed {
     std::vector<Splice> splices{};
     QString resultHash{};
     std::vector<PreviewHunk> hunks{};
+    int position{};
 };
 
 struct Queued {
@@ -432,6 +434,7 @@ struct TargetCandidate {
     QString markdown{};
     std::vector<ContentRect> bounds{};
     std::optional<FrontmatterTarget> frontmatterTarget{};
+    std::optional<BlockKind> blockKind{};
 };
 
 struct ContentRect {
