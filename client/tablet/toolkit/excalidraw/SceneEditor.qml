@@ -56,4 +56,10 @@ Item {
             if (active) shown.offset = Qt.point(held.x - at.x / shown.zoom, held.y - at.y / shown.zoom)
         }
     }
+    ScenePinchGesture {
+        anchors.fill: parent
+        onStarted: shown.startPinch()
+        onUpdated: (scale, centre, translation) => shown.pinch(scale, centre, translation)
+        onCanceled: shown.cancelPinch()
+    }
 }

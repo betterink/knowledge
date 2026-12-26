@@ -75,9 +75,13 @@ struct PenPage {
         press(path);
         lift(path.last());
     }
-    void touch(QEventPoint::State state, QPointF at) {
-        static QPointingDevice *finger = QTest::createTouchDevice();
-        qt_handleTouchEventv2(&window, finger, {QEventPoint(0, state, at, window.mapToGlobal(at))}, Qt::NoModifier);
+    void touch(QEventPoint::State state, QPointF at) { touch(state, QList{at}); }
+    void touch(QEventPoint::State state, const QList<QPointF> &fingers) {
+        static QPointingDevice *screen = QTest::createTouchDevice();
+        QList<QEventPoint> points;
+        for (const QPointF at : fingers)
+            points.append(QEventPoint(int(points.size()), state, at, window.mapToGlobal(at)));
+        qt_handleTouchEventv2(&window, screen, points, Qt::NoModifier);
         window.grabWindow();
     }
     QColor pixel(QPoint at) { return window.grabWindow().pixelColor(at); }

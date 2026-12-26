@@ -137,6 +137,78 @@ void panning() {
           "what the hand holds stays under it, zoomed in on a turned screen");
 }
 
+struct PinchPage : Workspace {
+    using State = QEventPoint::State;
+    QPointF under(QPointF at) const { return view()->toScene(view()->mapFromScene(at)); }
+    // Leaves two fingers down.
+    void pinch(const QList<QPointF> &from, const QList<QPointF> &to) {
+        touch(State::Pressed, from);
+        touch(State::Updated, to);
+    }
+};
+
+bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.001; }
+
+void pinching() {
+    PinchPage page;
+    using State = QEventPoint::State;
+    const SceneView *view = page.view();
+    const QPointF held = page.under({400, 300});
+    page.pinch({{300, 300}, {500, 300}}, {{200, 300}, {600, 300}});
+    check(view->zoom() == 2 && isNear(page.under({400, 300}), held), "spreading two fingers zooms in around them");
+    page.touch(State::Updated, {{250, 400}, {650, 400}});
+    check(view->zoom() == 2 && isNear(page.under({450, 400}), held), "moving both drags the drawing");
+    page.touch(State::Released, {{250, 400}, {650, 400}});
+    check(view->zoom() == 2 && isNear(page.under({450, 400}), held) && !page.store.canUndo(),
+          "it stays there when they lift, and nothing is drawn");
+    page.root->setRotation(180);
+    const QPointF turned = page.under({400, 300});
+    page.pinch({{300, 300}, {500, 300}}, {{350, 300}, {450, 300}});
+    check(view->zoom() == 1 && isNear(page.under({400, 300}), turned), "so does a pinch on a turned screen");
+}
+
+void limiting() {
+    PinchPage page;
+    using State = QEventPoint::State;
+    const QList<QPointF> close{{440, 600}, {480, 600}}, apart{{60, 600}, {860, 600}};
+    const auto pinch = [&](const QList<QPointF> &from, const QList<QPointF> &to) {
+        page.pinch(from, to);
+        page.touch(State::Released, to);
+        return page.view()->zoom();
+    };
+    const auto zoomed = [&](const QString &button) {
+        page.tap(button);
+        return page.view()->zoom();
+    };
+    check(pinch(close, apart) == 20 && pinch(close, apart) == 30 && zoomed("Zoom in") == 30,
+          "a pinch and the button stop at the same largest zoom");
+    check(pinch(apart, close) == 1.5 && pinch(apart, close) == 0.1 && zoomed("Zoom out") == 0.1,
+          "and at the same smallest zoom");
+    check(zoomed("Fit") == 1 && isNear(page.view()->toScene({422, 572}), {280, 170}), "fit works after a pinch");
+}
+
+void interrupting() {
+    PinchPage page;
+    using State = QEventPoint::State;
+    const SceneView *view = page.view();
+    const QPointF start = view->offset();
+    page.pinch({{300, 300}, {500, 300}}, {{200, 350}, {600, 350}});
+    page.press({{200, 900}});
+    check(view->zoom() == 1 && view->offset() == start, "the pen takes a pinch back");
+    page.touch(State::Updated, {{100, 350}, {700, 350}});
+    page.send(QEvent::TabletMove, {300, 900});
+    page.lift({300, 900});
+    check(view->zoom() == 1 && page.last().points().value(0) == page.under({200, 900}), "and draws where it is");
+    page.takeBack("a stroke that ends a pinch");
+    page.touch(State::Released, {{100, 350}, {700, 350}});
+    page.pinch({{300, 300}, {500, 300}}, {{200, 350}, {600, 350}});
+    page.window.resize(326, 900);
+    check(waitUntil([&] { return view->width() == 270; }), "the screen turns narrow");
+    page.touch(State::Updated, {{100, 350}, {200, 350}});
+    check(view->zoom() == 0.5 && isNear(view->toScene({135, view->height() / 2}), {280, 170}),
+          "a turned screen fits the drawing, whatever the fingers do");
+}
+
 void turning() {
     Workspace page;
     page.root->setRotation(180);
@@ -166,6 +238,9 @@ int main(int argc, char **argv) {
     deleting();
     zooming();
     panning();
+    pinching();
+    limiting();
+    interrupting();
     turning();
     closing();
     return failures ? 1 : 0;

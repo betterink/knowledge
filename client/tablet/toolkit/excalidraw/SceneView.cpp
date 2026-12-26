@@ -57,10 +57,13 @@ void SceneView::center(qreal most) {
 }
 
 void SceneView::zoomBy(qreal factor) {
-    const QPointF middle(width() / 2, height() / 2);
-    // Excalidraw's own limits.
-    const qreal zoom = std::clamp(m_zoom * factor, 0.1, 30.);
-    setViewport(zoom, toScene(middle) - middle / zoom);
+    const auto [zoom, offset] = pinched({m_zoom, m_offset}, factor, {width() / 2, height() / 2}, {}, minZoom, maxZoom);
+    setViewport(zoom, offset);
+}
+
+void SceneView::pinch(qreal scale, QPointF centre, QPointF translation) {
+    const auto [zoom, offset] = pinched(m_beforePinch, scale, centre, translation, minZoom, maxZoom);
+    setViewport(zoom, offset);
 }
 
 void SceneView::setViewport(qreal zoom, QPointF offset) {
