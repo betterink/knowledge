@@ -893,9 +893,6 @@ void movedByEdits(const MovedInk &moved) {
     check(dispatches == 1 && moved.vault.requests["changes " + MovedInk::path.toUtf8()] == requests + 1
               && moved.vault.origins == QStringList{sha256(first)},
           "one request names the shown revision and one dispatch moves all its ink");
-    moved.queries.invalidate({"changes", MovedInk::path});
-    check(!waitUntil([&] { return dispatches > 1; }, 400) && onText(moved.now(strike), z + shift, z + shift + 6),
-          "a repeated answer moves nothing");
     QObject::disconnect(counting);
     pass(before, "ink moves once with its text when the source changes");
 }
@@ -951,6 +948,20 @@ void unplaced(const MovedInk &moved) {
           "ink whose revision cannot be reached is kept, counted and not drawn");
     const QVariantMap placed = moved.strike(moved.word(1, z, z + 6));
     check(moved.says(label) && !placed.isEmpty(), "new ink is placed and not counted");
+
+    // Ink left on the fourth revision keeps the page asking.
+    int dispatches = 0;
+    const auto counting = QObject::connect(moved.store, &InkStore::changed, [&dispatches] { ++dispatches; });
+    const Query changes(&moved.queries, {"changes", MovedInk::path, sha256(fourth)});
+    const int requests = moved.vault.requests["changes " + MovedInk::path.toUtf8()];
+    moved.vault.sourceChanged(MovedInk::path);
+    check(waitUntil([&] { return moved.vault.requests["changes " + MovedInk::path.toUtf8()] == requests + 1; })
+              && waitUntil([&] { return changes.fetchStatus() == Query::FetchStatus::Idle; }),
+          "the page asks again and is answered");
+    check(dispatches == 0 && onText(moved.now(placed), z, z + 6) && moved.says(label),
+          "a repeated answer moves nothing");
+    QObject::disconnect(counting);
+
     moved.vault.steps[MovedInk::path] << transformation(fourth, fifth, 0, 0, 7);
     moved.vault.sourceChanged(MovedInk::path);
     check(waitUntil([&] { return !shows(moved.screen, label); }) && moved.vault.origins.contains(sha256(fourth))
