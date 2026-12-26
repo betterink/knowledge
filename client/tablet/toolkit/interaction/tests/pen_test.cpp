@@ -108,11 +108,22 @@ void choosing() {
     check(page.ink->property("penType").value<Type>() == Type::MechanicalPencil, "each pen keeps its own choices");
 }
 
+void destroying() {
+    StrokeSurface ink;
+    auto covers = ink.covers();
+    auto cover = std::make_unique<QQuickItem>();
+    covers.append(&covers, cover.get());
+    check(covers.at(&covers, 0) == cover.get(), "a cover is kept");
+    cover.reset();
+    check(!covers.at(&covers, 0), "a destroyed cover is forgotten");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     Ink::registerTypes();
     choosing();
+    destroying();
     return failures ? 1 : 0;
 }
