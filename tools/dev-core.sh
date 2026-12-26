@@ -13,6 +13,8 @@ if [ -f .env ]; then
         [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
     done
 fi
+ADMIN_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
+export ADMIN_PORT
 VERIFY_RUN="$("$verify" launch ${vault:+"$vault"})"
 export VERIFY_RUN
 trap '"$verify" stop' ERR

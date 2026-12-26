@@ -42,7 +42,7 @@ python3 tools/tablet.py run --pen-input evdevtablet
 python3 tools/tablet.py stop
 ```
 
-`just dev [vault]` runs the app with live QML through [theatre](https://github.com/betterink/theatre): on the tablet when `ssh rm` answers, otherwise in a Mac window, with the viewer open in a browser. `theatre.toml` describes the project.
+`just dev [vault]` runs the app with live QML through [theatre](https://github.com/betterink/theatre): on the tablet when it answers over ssh at `THEATRE_TABLET` (default: the USB address `root@10.11.99.1`), otherwise in a Mac window, with the viewer open in a browser. `theatre.toml` describes the project.
 
 `preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `knowledge`.
 

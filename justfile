@@ -107,16 +107,21 @@ demo vault="":
         '{instance_id, name: "demo", token: ($token | rtrimstr("\n")), endpoints: [$url]}' > "$connection")
     {{tablet}} preview --connection "$connection"
 
-# Runs on the tablet when ssh rm answers, else in a Mac window. vault as in demo.
-# args go to theatre dev, such as --on mac or --headless.
+# Runs on the tablet when it answers over ssh, else in a Mac window.
+# The tablet is THEATRE_TABLET, else the USB address. vault as in demo.
+# Later args go to theatre dev, such as --on mac or --headless.
 # Backend on a vault plus the app with live QML and the viewer in a browser
-dev vault="" *args:
+[positional-arguments]
+dev *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    on=mac
-    ! ssh -o BatchMode=yes -o ConnectTimeout=3 rm true 2>/dev/null || on=tablet
-    echo "Running on: $on"
-    DEV_VAULT={{quote(vault)}} uvx --from {{theatre}} theatre dev --on "$on" --open {{args}}
+    vault=""
+    if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then vault="$1"; shift; fi
+    tablet="${THEATRE_TABLET:-root@10.11.99.1}"
+    target=(--on mac)
+    ! ssh -o BatchMode=yes -o ConnectTimeout=3 "$tablet" true 2>/dev/null || target=(--on tablet --tablet "$tablet")
+    echo "Running: ${target[*]}"
+    DEV_VAULT="$vault" uvx --from {{theatre}} theatre dev "${target[@]}" --open "$@"
 
 # Lint and format
 
