@@ -4,7 +4,7 @@ import QtQuick
 Item {
     id: slot
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     property Item content
     implicitHeight: slot.content ? slot.content.height : 0
     Component.onCompleted: slot.content = slot.view.componentFor(slot.block.kind).createObject(slot, {

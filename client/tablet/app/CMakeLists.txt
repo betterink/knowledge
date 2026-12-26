@@ -13,6 +13,8 @@ qt_add_qml_module(knowledge-app
     SOURCES workspace/stores/WorkspaceStore.cpp workspace/stores/WorkspaceStore.h workspace/stores/VaultEvents.cpp
         workspace/stores/VaultEvents.h workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
+        ui/PageOrientation.h ui/PageDisplay.h
+        page/PagePicture.cpp page/PagePicture.h
         page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h page/InkGeometry.cpp
         page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h page/PageInkCanvas.cpp page/PageInkCanvas.h
         page/PageEvidence.cpp page/PageEvidence.h
@@ -34,10 +36,16 @@ set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
 target_include_directories(knowledge-app PUBLIC workspace/stores workarea page ui connection storage
     conversion)
+find_package(Qt6 6.8 REQUIRED COMPONENTS QuickPrivate)
 target_link_libraries(knowledge-app PUBLIC rm::toolkit rm::api)
+target_link_libraries(knowledge-app PRIVATE Qt6::QuickPrivate)
 add_dependencies(knowledge-app_qmltyperegistration rm-interaction)
 add_executable(knowledge main.cpp)
 target_link_libraries(knowledge PRIVATE knowledge-app)
+if(THEATRE_DIR)
+    target_link_libraries(knowledge PRIVATE rm::theatre)
+    target_compile_definitions(knowledge PRIVATE KNOWLEDGE_THEATRE)
+endif()
 add_test(NAME app-smoke COMMAND knowledge --smoke-test)
 set_tests_properties(app-smoke PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

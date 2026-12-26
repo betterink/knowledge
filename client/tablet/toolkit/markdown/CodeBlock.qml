@@ -5,7 +5,7 @@ import Ink.Design
 Item {
     id: code
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     implicitHeight: frame.height + 2 * Tokens.space8
     Rectangle {
         id: frame

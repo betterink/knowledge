@@ -228,6 +228,8 @@ struct Draw {
 };
 struct Erase {
     StrokeIds strokeIds;
+    // What is left of them, in the groups they were in.
+    std::vector<InkStroke> kept = {};
 };
 // The first capture fixes the clock origin.
 struct StartClock {

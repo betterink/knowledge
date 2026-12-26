@@ -8,7 +8,7 @@ qt_add_qml_module(rm-design
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Ink/Design
     SOURCES InkDesign.cpp InkDesign.h
     QML_FILES
-        Tokens.qml InkText.qml Icon.qml lucide.js Rule.qml LocationMark.qml RegistrationTick.qml
+        Tokens.qml InkText.qml VectorPath.qml Icon.qml lucide.js Rule.qml LocationMark.qml RegistrationTick.qml
         Button.qml IconButton.qml SegmentedControl.qml SectionHeading.qml Breadcrumb.qml
         Menu.qml Dialog.qml Toast.qml OverflowCue.qml
     RESOURCES

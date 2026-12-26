@@ -6,7 +6,7 @@ import Ink.Design
 Item {
     id: callout
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     readonly property bool foldable: callout.block.folded === true || callout.block.folded === false
     property bool expanded: callout.block.folded !== true
     implicitHeight: frame.height + 2 * Tokens.space8
