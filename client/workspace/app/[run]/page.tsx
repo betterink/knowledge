@@ -15,6 +15,7 @@ export default async function RunPage(props: PageProps<"/[run]">) {
   const run = (await readRun(name)) ?? notFound();
   return (
     <AppShell
+      section="evaluation"
       sidebar={
         <RunSidebar runs={await listRuns()} run={run} filter={filter} />
       }

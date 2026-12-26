@@ -27,6 +27,8 @@ services:
     build: ./client/workspace
     restart: unless-stopped
     depends_on: [backend]
+    environment:
+      CORE_ADMIN_URL: http://backend:8081
     read_only: true
     cap_drop: [ALL]
     ports:

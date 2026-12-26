@@ -47,6 +47,7 @@ export const Nav: FC<NavProps> = ({ brand, brandHref, tagline, items, cta, class
             key={item.href}
             className={cn('nav__item', 'label', item.active && 'nav__item--active')}
             href={item.href}
+            aria-current={item.active ? 'page' : undefined}
           >
             <span className="nav__index">[{item.index}]</span> {item.label}
           </a>
