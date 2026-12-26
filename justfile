@@ -2,6 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 tablet := "python3 tools/tablet.py"
 mac_build := "build/tablet-mac"
+theatre := "git+https://github.com/betterink/theatre@v0.1.0"
 
 # List recipes
 default:
@@ -105,6 +106,17 @@ demo vault="":
     (umask 077 && curl -sf --insecure "$url/health" | jq --rawfile token "$VERIFY_RUN/token" --arg url "$url" \
         '{instance_id, name: "demo", token: ($token | rtrimstr("\n")), endpoints: [$url]}' > "$connection")
     {{tablet}} preview --connection "$connection"
+
+# Runs on the tablet when ssh rm answers, else in a Mac window. vault as in demo.
+# args go to theatre dev, such as --on mac or --headless.
+# Backend on a vault plus the app with live QML and the viewer in a browser
+dev vault="" *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    on=mac
+    ! ssh -o BatchMode=yes -o ConnectTimeout=3 rm true 2>/dev/null || on=tablet
+    echo "Running on: $on"
+    DEV_VAULT={{quote(vault)}} uvx --from {{theatre}} theatre dev --on "$on" --open {{args}}
 
 # Lint and format
 

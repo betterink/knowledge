@@ -29,6 +29,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
 5. Node 20 or later and pnpm (workspace client).
+6. `uv` (`just dev`).
 
 ## Tablet
 
@@ -40,6 +41,8 @@ python3 tools/tablet.py deploy                # install to /home/root/knowledge
 python3 tools/tablet.py run --pen-input evdevtablet
 python3 tools/tablet.py stop
 ```
+
+`just dev [vault]` runs the app with live QML through [theatre](https://github.com/betterink/theatre): on the tablet when `ssh rm` answers, otherwise in a Mac window, with the viewer open in a browser. `theatre.toml` describes the project.
 
 `preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `knowledge`.
 
