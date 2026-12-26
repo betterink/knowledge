@@ -20,7 +20,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Bump when the page, a family or its jitter changes. */
-internal const val RECOGNITION_GENERATOR_VERSION = 3
+internal const val RECOGNITION_GENERATOR_VERSION = 4
 
 private const val THROUGH = 0.57
 private const val BETWEEN = 0.75
@@ -72,7 +72,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
             Scene(listOf(line(day, UNDER), above(day, text)), mayAsk = true) { (mark, writing) ->
                 listOf(
                     explained(listOf(day.becomes(text)), ReplaceRange(day.id, text) to mark + writing),
-                    explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to mark + writing),
+                    explained(commented(day, text), AddComment(day.id, text) to mark + writing),
                 )
             }
         },
@@ -80,7 +80,7 @@ private val families: List<Pair<String, Random.() -> Scene>> =
             val day = day()
             val text = remarks.random(this)
             Scene(listOf(line(day, UNDER), above(day, text))) { (mark, writing) ->
-                listOf(explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to mark + writing))
+                listOf(explained(commented(day, text), AddComment(day.id, text) to mark + writing))
             }
         },
         "between-line-word" to { day().let { replacing(it, otherThan(it), BETWEEN, mayAsk = true) } },
@@ -108,9 +108,9 @@ private val families: List<Pair<String, Random.() -> Scene>> =
             val parts = listOf(listOf(star(corner)), listOf(star(foot)), handwriting(text, foot.first + 14, foot.second + 8))
             Scene(parts) { ids ->
                 listOf(
-                    explained(listOf(afterBlock(day, "> [!comment]", "> $text")), AddComment(day.id, text) to ids.flatten().toSet()),
+                    explained(commented(day, text), AddComment(day.id, text) to ids.flatten().toSet()),
                     explained(
-                        listOf(Change(day.end, day.end, "[^1]"), RECOGNITION_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }),
+                        listOf(Change(day.end, day.end, "[^1]"), defined(text)),
                         Footnote(day.id, text) to ids.flatten().toSet(),
                     ),
                 )
@@ -391,6 +391,15 @@ private fun TargetCandidate.becomes(text: String) = Change(start, end, text)
 private fun TargetCandidate.highlighted() = becomes("==$markdown==")
 
 private fun TargetCandidate.followedBy(text: String) = Change(end, end, " $text")
+
+/** [word] highlighted with a footnote holding [text]. */
+private fun commented(
+    word: TargetCandidate,
+    text: String,
+) = listOf(word.becomes("==${word.markdown}==[^1]"), defined(text))
+
+/** The first footnote of the note, holding [text]. */
+private fun defined(text: String) = RECOGNITION_SOURCE.length.let { Change(it, it, "\n[^1]: $text\n") }
 
 /** [lines] as their own block after the block holding [target]. */
 private fun afterBlock(

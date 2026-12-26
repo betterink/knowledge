@@ -6,6 +6,7 @@ import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.Footnote
+import ink.knowledge.models.conversion.Framed
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InsertBlock
 import ink.knowledge.models.conversion.InsertText
@@ -18,8 +19,10 @@ import ink.knowledge.models.conversion.Rejected
 import ink.knowledge.models.conversion.RejectionReason
 import ink.knowledge.models.conversion.ReplaceRange
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.TextRange
 import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.conversion.WrapRange
+import ink.knowledge.models.page.BlockKind
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
 import ink.knowledge.util.conversion.markdown.SourceBlocks
@@ -58,13 +61,14 @@ internal fun ExplicitCommand.compile(
     }
 }
 
-/** Compiles this operation on its target among [candidates] as [proposalId], or rejects it. */
+/** Compiles this operation as [proposalId], numbering footnotes after [earlier], or rejects it. */
 internal fun Operation.compile(
     candidates: List<TargetCandidate>,
     strokeIds: List<String>,
     proposalId: String,
     source: String,
     request: ConversionRequest,
+    earlier: List<Splice> = emptyList(),
 ): GroupOutcome {
     val target = candidates.find { it.id == targetId } ?: return Rejected(RejectionReason.UNKNOWN_CANDIDATE)
     return propose(source, request, proposalId, strokeIds, listOf(target)) { blocks ->
@@ -75,16 +79,8 @@ internal fun Operation.compile(
             is WrapRange -> listOf(target.highlight(blocks))
             is DeleteRange -> listOf(blocks.cleanDelete(target.start, target.end))
             is ToggleTask -> listOf(blocks.toggle(target))
-            is Footnote -> blocks.footnote(target.end, edit.text.singleLine())
-            is AddComment ->
-                listOf(
-                    blocks.addLines(
-                        blocks.commentPlacement(target.start, target.end),
-                        "> [!comment]",
-                        "> ${edit.text.singleLine()}",
-                    ),
-                )
-
+            is Footnote -> blocks.footnote(target.end, edit.text.singleLine(), earlier)
+            is AddComment -> blocks.comment(target, edit.text.singleLine(), earlier)
             is InsertBlock -> listOf(blocks.addLines(blocks.blockGaps[target.start], edit.text.singleLine()))
         }
     }
@@ -177,16 +173,18 @@ private fun String.singleLine() = also { ensure(isNotEmpty() && none { it == '\n
 /** Highlights this range unless it cuts through markup delimiters or lies in code. */
 private fun TargetCandidate.highlight(blocks: SourceBlocks): Splice {
     ensure(
-        blocks.markup.all { frame ->
-            end <= frame.outer.start ||
-                frame.outer.end <= start ||
-                (start <= frame.outer.start && frame.outer.end <= end) ||
-                (frame.content.start <= start && end <= frame.content.end && !frame.code)
-        },
+        blocks.markup.none { it.isCutBy(this) },
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
     return Splice(start, end, "==$markdown==")
 }
+
+private fun Framed.isCutBy(target: TargetCandidate) =
+    outer.overlaps(target) &&
+        !(target.start <= outer.start && outer.end <= target.end) &&
+        (code || target.start < content.start || content.end < target.end)
+
+private fun TextRange.overlaps(target: TargetCandidate) = start < target.end && target.start < end
 
 private fun SourceBlocks.toggle(box: TargetCandidate): Splice {
     ensure(box.start in taskBoxes, RejectionReason.INCOMPATIBLE_OPERATION)
@@ -213,14 +211,49 @@ private fun SourceBlocks.insert(
     return Splice(gap, gap, lead + text + trail)
 }
 
+/** Attaches [text] to [target] as a footnote on highlighted text. */
+private fun SourceBlocks.comment(
+    target: TargetCandidate,
+    text: String,
+    earlier: List<Splice>,
+): List<Splice> {
+    if (target.kind == TargetKind.BLOCK) return footnote(textEnd(target), text, earlier)
+    val whole = widen(target)
+    val marks = highlights.filter { it.outer.overlaps(whole) }
+    if (marks.isNotEmpty()) return footnote(marks.find { it.content.end == whole.end }?.outer?.end ?: whole.end, text, earlier)
+    val highlight = whole.highlight(this)
+    val (reference, definition) = footnote(whole.end, text, earlier)
+    return listOf(highlight.copy(text = highlight.text + reference.text), definition)
+}
+
+/** Grows [target] over links, code and any markup it cuts. */
+private fun SourceBlocks.widen(target: TargetCandidate): TargetCandidate {
+    val cut = markup.filter { it.isCutBy(target) }.map(Framed::outer) + atoms.filter { it.overlaps(target) }
+    val start = cut.fold(target.start) { at, range -> minOf(at, range.start) }
+    val end = cut.fold(target.end) { at, range -> maxOf(at, range.end) }
+    return target.copy(start = start, end = end, markdown = markdown.substring(start, end))
+}
+
+/** Where [block] can hold a reference; an embed renders only alone. */
+private fun SourceBlocks.textEnd(block: TargetCandidate): Int {
+    val table = block.blockKind == BlockKind.TABLE
+    val line =
+        textLines(block.start, block.end)
+            .takeIf { block.blockKind != BlockKind.EMBED }
+            ?.lastOrNull { !table || markdown.substring(it.start, it.end).any(Char::isLetterOrDigit) }
+            ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
+    return if (table) markdown.substring(0, line.end).trimEnd('|', ' ').length else line.end
+}
+
 /** References a new footnote at [end] and defines it as [text] after the note's last line. */
 private fun SourceBlocks.footnote(
     end: Int,
     text: String,
+    earlier: List<Splice>,
 ): List<Splice> {
     val trimmed = markdown.trimEnd()
     ensure(
-        end <= trimmed.length && markdown.getOrNull(end) !in listOf('(', '['),
+        end <= trimmed.length && (markdown.getOrNull(end) !in listOf('(', '[') || markdown.startsWith("[^", end)),
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
     ensure(
@@ -229,9 +262,8 @@ private fun SourceBlocks.footnote(
     )
     ensure(!endsInOpenFence, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
-        markdown
-            .split("[^")
-            .drop(1)
+        (earlier.map(Splice::text) + markdown)
+            .flatMap { it.split("[^").drop(1) }
             .map { it.substringBefore(']') }
             .filter { it.all(Char::isDigit) }
     val label = "[^${numbers.mapNotNull(String::toIntOrNull).fold(0, ::maxOf) + 1}]"
@@ -241,15 +273,15 @@ private fun SourceBlocks.footnote(
     return listOf(Splice(end, end, label), addLines(place, "$label: $text"))
 }
 
-/** Adds [lines] at [place] in the note's line ending; rejects a missing place. */
+/** Adds [line] at [place] in the note's line ending; rejects a missing place. */
 private fun SourceBlocks.addLines(
     place: Placement?,
-    vararg lines: String,
+    line: String,
 ): Splice {
     val (at, prefix) = place ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
     val eol = if (markdown.substringBefore('\n').endsWith('\r')) "\r\n" else "\n"
     val open = eol.takeIf { at == markdown.length && !markdown.endsWith('\n') }.orEmpty()
     val apart = eol.takeIf { prefix == null }.orEmpty()
     val close = apart.takeIf { markdown.substring(at, SourceLines(markdown).around(at).second).isNotBlank() }.orEmpty()
-    return Splice(at, at, open + apart + lines.joinToString("") { prefix.orEmpty() + it + eol } + close)
+    return Splice(at, at, open + apart + prefix.orEmpty() + line + eol + close)
 }
