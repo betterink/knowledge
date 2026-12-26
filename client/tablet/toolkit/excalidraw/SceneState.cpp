@@ -207,10 +207,7 @@ void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
     qreal x = resize.scaleX, y = resize.scaleY;
     // Whichever side the writer changed more decides.
     if (isRigid) x = y = std::abs(std::log(x)) > std::abs(std::log(y)) ? x : y;
-    const QRectF bounds = state.selectionBounds();
-    const bool isRight = resize.anchor == Qt::TopRightCorner || resize.anchor == Qt::BottomRightCorner;
-    const bool isBottom = resize.anchor == Qt::BottomLeftCorner || resize.anchor == Qt::BottomRightCorner;
-    const QPointF anchor(isRight ? bounds.right() : bounds.left(), isBottom ? bounds.bottom() : bounds.top());
+    const QPointF anchor = cornerOf(state.selectionBounds(), resize.anchor);
     transform(state, QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y()),
               stamp);
 }
