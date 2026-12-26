@@ -39,8 +39,16 @@ QVariantMap fromRect(const QRectF &rect) {
     return {{"x", rect.x()}, {"y", rect.y()}, {"width", rect.width()}, {"height", rect.height()}};
 }
 
+// Parts of a cut stroke share its captured id, hence their grain.
+int strokeNumber(const QString &capturedId) { return QUuid::fromString(capturedId).data2; }
+
+// Eased as StrokeSurface::append does.
+qreal widthAt(const InkPen::Style &pen, const geometry::InkPoint &point, const geometry::InkPoint &before) {
+    return (InkPen::width(pen, point.pressure, point.at - before.at) + before.width) / 2;
+}
+
 // A recorded stroke's points with their anchors.
-QList<geometry::Sample> toSamples(const InkStroke &stroke) {
+QList<geometry::Sample> toSamples(const InkStroke &stroke, const InkPen::Style &pen) {
     const QJsonArray points = stroke.capture["points"].toArray(), anchors = stroke.capture["anchors"].toArray();
     QList<geometry::Sample> samples;
     samples.reserve(points.size());
@@ -48,15 +56,18 @@ QList<geometry::Sample> toSamples(const InkStroke &stroke) {
         const QJsonObject point = points[i].toObject();
         auto anchor = size_t(i) < stroke.anchors.size() ? stroke.anchors[size_t(i)] : std::nullopt;
         if (!anchor) anchor = toAnchor(anchors[i].toObject());
-        samples.append({{QPointF(point["x"].toDouble(), point["y"].toDouble()), point["pressure"].toDouble(),
-                         point["elapsedMs"].toDouble()},
-                        anchor});
+        geometry::InkPoint sample{QPointF(point["x"].toDouble(), point["y"].toDouble()), point["pressure"].toDouble(),
+                                  point["elapsedMs"].toDouble()};
+        sample.width = samples.isEmpty()
+                           ? stroke.capture["startWidth"].toDouble(InkPen::width(pen, sample.pressure, {}))
+                           : widthAt(pen, sample, samples.last().point);
+        samples.append({sample, anchor});
     }
     return samples;
 }
 
 // A run of a stroke's samples as a stroke of its own.
-InkStroke part(InkStroke stroke, const geometry::Run &run) {
+InkStroke part(InkStroke stroke, const geometry::Run &run, qreal startWidth) {
     const auto cut = [&](const QString &key) {
         if (!stroke.capture.contains(key)) return;
         const QJsonArray all = stroke.capture[key].toArray();
@@ -66,7 +77,7 @@ InkStroke part(InkStroke stroke, const geometry::Run &run) {
         stroke.capture[key] = some;
     };
     stroke.id = {QUuid::createUuid()};
-    stroke.capture["id"] = stroke.id.uuid.toString(QUuid::WithoutBraces);
+    stroke.capture["startWidth"] = startWidth;
     cut("points");
     cut("anchors");
     const auto end = std::min(size_t(run.end), stroke.anchors.size());
@@ -234,27 +245,33 @@ std::pair<api::TargetKind, QString> onWire(TargetKind kind) {
     Q_UNREACHABLE();
 }
 
-using Paths = QList<QList<geometry::InkPoint>>;
+// What the line to point i covers, soft edges included.
+QRectF lineBounds(const QList<geometry::InkPoint> &path, qsizetype i, qreal unit) {
+    const qreal reach = path[i].width * unit / 2 + 1;
+    return QRectF(path[std::max<qsizetype>(0, i - 1)].at, path[i].at)
+        .normalized()
+        .adjusted(-reach, -reach, reach, reach);
+}
 
-QRectF bounds(const QList<geometry::InkPoint> &path, qsizetype from = 0) {
-    if (from >= path.size()) return {};
-    QRectF rect(path[from].at, QSizeF(1, 1));
-    for (qsizetype i = from + 1; i < path.size(); ++i)
-        rect |= QRectF(path[i].at, QSizeF(1, 1));
+QRectF bounds(const QList<geometry::InkPoint> &path, qreal unit, qsizetype from = 0) {
+    QRectF rect;
+    for (qsizetype i = from; i < path.size(); ++i)
+        rect |= lineBounds(path, i, unit);
     return rect;
 }
 
 // What must repaint when before becomes after; a path that only grew repaints its new end.
-QRectF changedInk(const Paths &before, const Paths &after) {
+QRectF changedInk(const QList<InkPath> &before, const QList<InkPath> &after, qreal unit) {
     const auto same = [](const geometry::InkPoint &a, const geometry::InkPoint &b) {
-        return a.at == b.at && a.pressure == b.pressure;
+        return a.at == b.at && a.pressure == b.pressure && a.width == b.width;
     };
     QRectF rect;
     for (qsizetype i = 0; i < std::max(before.size(), after.size()); ++i) {
-        const auto was = before.value(i), now = after.value(i);
-        const bool grew = was.size() <= now.size() && std::equal(was.begin(), was.end(), now.begin(), same);
-        if (grew && was.size() == now.size()) continue;
-        rect |= grew ? bounds(now, std::max<qsizetype>(0, was.size() - 1)) : bounds(was) | bounds(now);
+        const InkPath was = before.value(i), now = after.value(i);
+        const bool grew = was.pen == now.pen && was.stroke == now.stroke && was.points.size() <= now.points.size()
+                          && std::equal(was.points.begin(), was.points.end(), now.points.begin(), same);
+        rect |=
+            grew ? bounds(now.points, unit, was.points.size()) : bounds(was.points, unit) | bounds(now.points, unit);
     }
     return rect;
 }
@@ -323,7 +340,8 @@ void PageInkCanvas::readStrokes() {
         const QString id = strokeId.uuid.toString(QUuid::WithoutBraces);
         PageStroke read = known.take(id);
         if (read.id.isEmpty() || read.capture != stroke.capture || read.anchors != stroke.anchors) {
-            read = {id, {}, {}, 0, toSamples(stroke), stroke.capture, stroke.anchors};
+            const InkPen::Style pen = InkPen::toStyle(stroke.capture["pen"].toObject());
+            read = {id, {}, {}, 0, pen, toSamples(stroke, pen), stroke.capture, stroke.anchors};
             if (!read.samples.isEmpty()) read.endMs = read.samples.last().point.elapsedMs;
         }
         read.groupId = stroke.groupId.uuid.toString(QUuid::WithoutBraces);
@@ -345,11 +363,20 @@ void PageInkCanvas::setContent(QQuickItem *content) {
     emit changed();
 }
 
+void PageInkCanvas::begin(const QString &strokeId, const InkPen::Style &pen) {
+    m_pen = pen;
+    m_stroke = strokeNumber(strokeId);
+}
+
 void PageInkCanvas::addSample(QPointF point, qreal pressure, qreal elapsedMs) {
     const Page page = laidOut(m_content);
     const std::optional<Anchor> previous = m_samples.isEmpty() ? std::nullopt : m_samples.last().anchor;
     const geometry::ProbeAt probeAt = [&page](QPointF at) { return probe(page, at); };
-    m_samples.append({{point, pressure, elapsedMs}, geometry::anchorSample(point, previous, probeAt, placeIn(page))});
+    geometry::InkPoint sample{point, pressure, elapsedMs};
+    sample.width = m_selecting           ? 1
+                   : m_samples.isEmpty() ? InkPen::width(m_pen, pressure, {})
+                                         : widthAt(m_pen, sample, m_samples.last().point);
+    m_samples.append({sample, geometry::anchorSample(point, previous, probeAt, placeIn(page))});
     emit samplesChanged();
 }
 
@@ -413,15 +440,18 @@ void PageInkCanvas::erase() {
     Erase erase;
     for (const PageStroke &stroke : m_strokes) {
         QList<std::optional<QPointF>> path;
-        for (const geometry::Sample &sample : stroke.samples)
+        QList<qreal> widths;
+        for (const geometry::Sample &sample : stroke.samples) {
             path.append(geometry::placeSample(sample, place));
+            widths.append(sample.point.width * m_unit);
+        }
         if (path.isEmpty()) continue;
-        const auto runs = geometry::spared(path, eraser, m_eraserRadius);
+        const auto runs = geometry::spared(path, eraser, m_eraserRadius, widths);
         if (runs.size() == 1 && runs.first().end - runs.first().begin == path.size()) continue;
         const StrokeId id{QUuid::fromString(stroke.id)};
         erase.strokeIds.insert(id);
         for (const geometry::Run &run : runs)
-            erase.kept.push_back(part(m_inkStore->state().strokes.at(id), run));
+            erase.kept.push_back(part(m_inkStore->state().strokes.at(id), run, stroke.samples[run.begin].point.width));
     }
     if (!erase.strokeIds.empty()) m_inkStore->dispatch(erase);
 }
@@ -529,41 +559,45 @@ bool PageInkCanvas::touches(const QString &kind) const {
 
 void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
-    QList<QList<geometry::InkPoint>> paths = m_paths;
+    QList<InkPath> paths = m_paths, samplePaths;
     if (std::exchange(m_place, false)) {
         m_wiped = 0;
         paths.clear();
         for (const PageStroke &stroke : m_strokes)
-            paths.append(placed(stroke.samples, page, m_unit));
+            for (const auto &points : placed(stroke.samples, page, m_unit))
+                paths.append({stroke.pen, strokeNumber(stroke.capture["id"].toString()), points});
     }
-    const auto samplePaths = placed(m_samples, page, m_unit);
+    if (!m_erasing)
+        for (const auto &points : placed(m_samples, page, m_unit))
+            samplePaths.append({m_pen, m_stroke, points});
     // Repaint only new ink, as e-paper is slow to refresh a whole page.
-    QRectF dirty = changedInk(m_paths, paths) | changedInk(m_samplePaths, m_erasing ? Paths() : samplePaths);
+    QRectF dirty = changedInk(m_paths, paths, m_unit) | changedInk(m_samplePaths, samplePaths, m_unit);
     m_paths = paths;
-    m_samplePaths = m_erasing ? Paths() : samplePaths;
+    m_samplePaths = samplePaths;
     if (m_erasing) dirty |= wipe(samplePoints().mid(std::max<qsizetype>(0, m_wiped - 1)));
     m_wiped = m_samples.size();
-    const qreal reach = 5 * m_unit;
     if (std::exchange(m_repaint, false)) update();
-    else if (!dirty.isNull())
-        update(dirty.translated(-m_offset).adjusted(-reach, -reach, reach, reach).toAlignedRect());
+    else if (!dirty.isNull()) update(dirty.translated(-m_offset).toAlignedRect());
 }
 
 QRectF PageInkCanvas::wipe(const QList<QPointF> &eraser) {
     QRectF wiped;
-    Paths left;
-    for (const auto &path : m_paths) {
+    QList<InkPath> left;
+    for (const InkPath &path : m_paths) {
         QList<std::optional<QPointF>> points;
-        for (const geometry::InkPoint &point : path)
+        QList<qreal> widths;
+        for (const geometry::InkPoint &point : path.points) {
             points.append(point.at);
-        const auto runs = geometry::spared(points, eraser, m_eraserRadius);
-        if (runs.size() == 1 && runs.first().end - runs.first().begin == path.size()) {
+            widths.append(point.width * m_unit);
+        }
+        const auto runs = geometry::spared(points, eraser, m_eraserRadius, widths);
+        if (runs.size() == 1 && runs.first().end - runs.first().begin == path.points.size()) {
             left.append(path);
             continue;
         }
-        wiped |= bounds(path);
+        wiped |= bounds(path.points, m_unit);
         for (const geometry::Run &run : runs)
-            left.append(path.sliced(run.begin, run.end - run.begin));
+            left.append({path.pen, path.stroke, path.points.sliced(run.begin, run.end - run.begin)});
     }
     m_paths = left;
     return wiped;
@@ -572,17 +606,26 @@ QRectF PageInkCanvas::wipe(const QList<QPointF> &eraser) {
 void PageInkCanvas::paint(QPainter *painter) {
     painter->setRenderHint(QPainter::Antialiasing);
     painter->translate(-m_offset);
+    const QRectF shown = painter->hasClipping() ? painter->clipBoundingRect() : boundingRect().translated(m_offset);
+    const QList<InkPath> ink = m_selecting ? m_paths : m_paths + m_samplePaths;
+    const auto drawInk = [&](bool highlights) {
+        for (const auto &[pen, stroke, points] : ink) {
+            if ((pen.type == InkPen::Type::Highlighter) != highlights) continue;
+            for (qsizetype i = 0; i < points.size(); ++i)
+                if (lineBounds(points, i, m_unit).intersects(shown))
+                    InkPen::draw(*painter, pen, points[std::max<qsizetype>(0, i - 1)].at, points[i].at,
+                                 points[i].width * m_unit, points[i].pressure, stroke, InkPen::Surface::Transparent);
+        }
+    };
+    drawInk(true);
     QColor highlight = m_inkColor;
     highlight.setAlphaF(0.10f);
     for (const QVariant &target : m_selection) {
         const auto rect = m_bounds.constFind(target.toMap().value("id").toString());
         if (rect != m_bounds.constEnd()) painter->fillRect(*rect, highlight);
     }
-    const qreal reach = 5 * m_unit;
-    const QRectF shown = painter->hasClipping() ? painter->clipBoundingRect() : boundingRect().translated(m_offset);
-    for (const auto &path : m_paths)
-        if (bounds(path).adjusted(-reach, -reach, reach, reach).intersects(shown))
-            drawPath(painter, path, m_inkColor, m_unit, false);
-    for (const auto &path : m_samplePaths)
-        drawPath(painter, path, m_selecting ? m_lassoColor : m_inkColor, m_unit, m_selecting);
+    drawInk(false);
+    if (m_selecting)
+        for (const InkPath &path : m_samplePaths)
+            drawPath(painter, path.points, m_lassoColor, m_unit, true);
 }
