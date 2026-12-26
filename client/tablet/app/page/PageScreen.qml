@@ -26,12 +26,9 @@ Rectangle {
         return unreachable ? "saved" : "shown"
     }
     // The file drawn; a newer revision waits for the pen to lift.
-    property var file: query.data
-    Binding on file {
-        when: !pageInk.drawing
-        value: query.data
-        restoreMode: Binding.RestoreNone
-    }
+    property var file
+    // Strokes on a revision this one cannot be reached from.
+    readonly property int unplaced: pageInk.inkStore.strokes.length - pageInk.strokes.length
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property alias conversion: conversion
@@ -46,6 +43,27 @@ Rectangle {
     signal pageOpened(var node)
     signal folderOpened(string path)
 
+    // Asks how the revisions ink is still placed on reach the newest one.
+    function trace(hash: string): bool {
+        const from = pageInk.inkStore.outstanding().filter(placed => placed !== hash)
+        changes.key = from.length ? ["changes", screen.path, ...from] : []
+        return from.length > 0
+    }
+    // Moves the ink onto the newest revision and shows it.
+    function adopt() {
+        const next = query.data
+        if (!next || !screen.visible || pageInk.drawing) return
+        const behind = screen.trace(next.hash)
+        const steps = changes.data?.hash === next.hash ? changes.data.transformations : null
+        // Text waits for its ink only while an answer can still come.
+        if (screen.file && behind && !steps && changes.fetchStatus === Query.FetchStatus.Fetching) return
+        // Ink already on the newest revision stays there.
+        steps?.filter(step => step.from !== next.hash)
+            .forEach(step => pageInk.inkStore.rebase(step.from, step.to, step.splices, step.applied))
+        // Assigning the same file does not redraw it.
+        screen.file = screen.file?.hash === next.hash ? screen.file : next
+        screen.trace(next.hash)
+    }
     // Opens a wikilink by its raw text: [[Page#Heading|Alias]].
     function openLink(raw: string) {
         const destination = raw.split("|")[0].replace(/\\$/, "")
@@ -82,10 +100,18 @@ Rectangle {
     }
 
     color: Tokens.paper
+    Component.onCompleted: screen.adopt()
+    onVisibleChanged: screen.adopt()
     Query {
         id: query
         client: screen.client
         key: ["file", screen.path]
+        onDataChanged: screen.adopt()
+    }
+    Query {
+        id: changes
+        client: screen.client
+        onStateChanged: screen.adopt()
     }
     Item {
         id: header
@@ -107,8 +133,11 @@ Rectangle {
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
             color: Tokens.ink2
-            text: [pageInk.inkStore.writable ? "" : "PEN OFF",
-                   screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""].filter(Boolean).join(" · ")
+            text: [
+                pageInk.inkStore.writable ? "" : "PEN OFF",
+                markdown.visible && screen.unplaced ? "[" + String(screen.unplaced).padStart(2, "0") + "] STROKES NOT PLACED" : "",
+                screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
+            ].filter(Boolean).join(" · ")
         }
         IconButton {
             id: contextButton
@@ -174,6 +203,8 @@ Rectangle {
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
+        onDrawingChanged: screen.adopt()
+        onInkStoreChanged: screen.adopt()
     }
     PageConversion {
         id: conversion
