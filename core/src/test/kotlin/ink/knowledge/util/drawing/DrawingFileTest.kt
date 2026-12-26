@@ -19,6 +19,11 @@ class DrawingFileTest {
     }
 
     @Test
+    fun spellsEqualNumbersAlike() {
+        assertEquals(parseScene("""{"elements":[1.25E-7,1.5,2]}"""), parseScene("""{"elements":[1.25e-07,1.50,2]}"""))
+    }
+
+    @Test
     fun textElementsNeverHideTheScene() {
         listOf("```", "<!--", "## Drawing\n```json\n{}\n```").forEach { text ->
             assertEquals(scene, scene(DrawingFactory.plain(texts = "## Text Elements\n$text ^b0undTxt\n\n")), text)
@@ -37,6 +42,7 @@ class DrawingFileTest {
             DrawingFactory.plain("[]"),
             DrawingFactory.plain("""{"elements":{}}"""),
             DrawingFactory.plain("""{"elements":[NaN]}"""),
+            DrawingFactory.plain("""{"elements":[bare]}"""),
         ).forEach { assertNull(DrawingFile.parse(it), it) }
     }
 }

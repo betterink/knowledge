@@ -2,10 +2,10 @@ package ink.knowledge.service.drawing
 
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
-import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,7 +24,7 @@ class DrawingServiceTest {
             val drawing = service.read(path)
             assertEquals(path, drawing.path)
             assertEquals(sha256(Files.readAllBytes(note)), drawing.hash)
-            assertEquals(Json.parseToJsonElement(DrawingFactory.SCENE), Json.parseToJsonElement(drawing.scene))
+            assertEquals(parseScene(DrawingFactory.SCENE), parseScene(drawing.scene))
         }
     }
 
