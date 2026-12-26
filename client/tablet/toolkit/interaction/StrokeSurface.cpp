@@ -5,6 +5,7 @@
 #include <QtGui/QPainter>
 #include <cmath>
 #include <chrono>
+#include <utility>
 #include <QtCore/QDebug>
 #include <QtCore/QUuid>
 
@@ -180,6 +181,8 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     const QPointF point = mapFromScene(tablet->position());
     if (type == QEvent::TabletPress) {
         if (!contains(point)) return false;
+        for (const QQuickItem *cover : std::as_const(m_covers))
+            if (cover->isVisible() && cover->contains(cover->mapFromScene(tablet->position()))) return false;
         cancelCapture();
         m_tabletActive = true;
         ++m_tabletEvents;

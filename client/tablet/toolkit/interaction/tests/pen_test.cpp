@@ -1,0 +1,118 @@
+#include "TestApplication.h"
+#include "TestSupport.h"
+#include "Toolkit.h"
+#include <QtQml/QQmlExtensionPlugin>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
+#include <QtGui/QTabletEvent>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQuick/QQuickWindow>
+#include <memory>
+
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
+
+namespace {
+
+using InkPen::Type;
+
+struct Page {
+    QPointingDevice pen{"pen",
+                        1,
+                        QInputDevice::DeviceType::Stylus,
+                        QPointingDevice::PointerType::Pen,
+                        QInputDevice::Capability::Position,
+                        1,
+                        1};
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root;
+    QQuickWindow *window = nullptr;
+    QObject *toolbar = nullptr;
+    StrokeSurface *ink = nullptr;
+    Page() {
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import Ink.Toolkit
+import Ink.Strokes
+Window {
+    width: 900; height: 1200; visible: true
+    StrokeSurface {
+        objectName: "ink"; anchors.fill: parent; enabled: !toolbar.open; covers: toolbar.bar
+        penType: toolbar.pen.type; penThickness: toolbar.pen.thickness; penColor: toolbar.pen.color
+    }
+    PenToolbar { id: toolbar; objectName: "toolbar"; anchors.fill: parent }
+})",
+                          {});
+        root.reset(component.create());
+        window = qobject_cast<QQuickWindow *>(root.get());
+        check(window, "the toolbar loads: " + component.errorString());
+        check(waitUntil([&] { return window && window->isExposed(); }), "the window is laid out");
+        toolbar = root->findChild<QObject *>("toolbar");
+        ink = root->findChild<StrokeSurface *>("ink");
+    }
+    // A pen event, then the mouse event Qt makes of one that nobody accepts.
+    void send(QEvent::Type type, QPointF at) {
+        const bool up = type == QEvent::TabletRelease, move = type == QEvent::TabletMove;
+        const Qt::MouseButton button = move ? Qt::NoButton : Qt::LeftButton, held = up ? Qt::NoButton : Qt::LeftButton;
+        QTabletEvent event(type, &pen, at, at, up ? 0 : 0.5, 0, 0, 0, 0, 0, Qt::NoModifier, button, held);
+        QCoreApplication::sendEvent(window, &event);
+        if (event.isAccepted()) return;
+        QMouseEvent mouse(up     ? QEvent::MouseButtonRelease
+                          : move ? QEvent::MouseMove
+                                 : QEvent::MouseButtonPress,
+                          at, at, button, held, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &mouse);
+    }
+    static QQuickItem *named(QQuickItem *item, const QString &name) {
+        if (item->objectName() == name) return item;
+        for (QQuickItem *child : item->childItems())
+            if (QQuickItem *found = named(child, name)) return found;
+        return nullptr;
+    }
+    void tap(const QString &name) {
+        window->grabWindow();
+        const QQuickItem *item = named(window->contentItem(), name);
+        check(item && item->isVisible(), name + " is shown");
+        if (!item) return;
+        const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+        send(QEvent::TabletPress, at);
+        send(QEvent::TabletRelease, at);
+    }
+    bool isOpen() const { return toolbar->property("open").toBool(); }
+};
+
+void choosing() {
+    Page page;
+    if (!page.ink) return;
+    page.tap("slot1");
+    check(!page.isOpen() && page.ink->property("penType").value<Type>() == Type::Ballpoint,
+          "the other pen is chosen without opening the menu");
+    check(page.ink->strokeCount() == 0, "a pen on the toolbar leaves no ink");
+    page.tap("slot1");
+    check(page.isOpen() && !page.ink->isEnabled(), "tapping the chosen pen opens its menu and holds the ink");
+    page.tap("type" + QString::number(int(Type::Marker)));
+    page.tap("thickness3");
+    page.tap("colorRed");
+    check(page.isOpen() && page.ink->property("penType").value<Type>() == Type::Marker
+              && page.ink->property("penThickness") == 3
+              && page.ink->property("penColor").value<QColor>() == QColor("#b33e39"),
+          "type, thickness and colour reach the ink");
+    page.send(QEvent::TabletPress, {700, 1000});
+    page.send(QEvent::TabletRelease, {700, 1000});
+    check(!page.isOpen() && page.ink->strokeCount() == 0, "a tap beside the menu closes it without a mark");
+    page.send(QEvent::TabletPress, {600, 900});
+    page.send(QEvent::TabletMove, {800, 900});
+    page.send(QEvent::TabletRelease, {800, 900});
+    check(page.window->grabWindow().pixelColor(700, 900) == QColor("#b33e39"), "the next stroke uses the chosen pen");
+    page.tap("slot0");
+    check(page.ink->property("penType").value<Type>() == Type::MechanicalPencil, "each pen keeps its own choices");
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
+    Ink::registerTypes();
+    choosing();
+    return failures ? 1 : 0;
+}

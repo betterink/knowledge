@@ -2,6 +2,12 @@
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtGui/QPainter>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExtensionPlugin>
+#include <memory>
+
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 
 namespace {
 
@@ -48,10 +54,25 @@ void styles() {
           "text shows through a highlighter");
 }
 
+void toolbar() {
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    component.setData("import Ink.Strokes\nPenToolbar { width: 900; height: 1200 }", {});
+    const std::unique_ptr<QObject> toolbar(component.create());
+    check(toolbar != nullptr, "the toolbar loads: " + component.errorString());
+    if (!toolbar) return;
+    const auto thickness = [&] { return toolbar->property("pen").value<QJSValue>().property("thickness").toInt(); };
+    QMetaObject::invokeMethod(toolbar.get(), "change", Q_ARG(QVariant, QVariantMap({{"thickness", 3}})));
+    check(thickness() == 3, "a choice changes the current pen");
+    toolbar->setProperty("current", 1);
+    check(thickness() == 2, "the other pen keeps its own choices");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     styles();
+    toolbar();
     return failures ? 1 : 0;
 }
