@@ -31,7 +31,7 @@ qt_add_qml_module(knowledge-app
         ui/Main.qml workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml
         workspace/screens/FolderTree.qml workspace/screens/FolderView.qml page/PageScreen.qml page/BaseBlock.qml
         page/PageInk.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
-        workarea/ConflictReview.qml)
+        workarea/ConflictReview.qml ui/PairingWindow.qml connection/PairingScreen.qml connection/KeyPad.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files
     ${PROJECT_SOURCE_DIR}/toolkit/interaction/components.qrc)
@@ -48,7 +48,8 @@ if(THEATRE_DIR)
     target_compile_definitions(knowledge PRIVATE KNOWLEDGE_THEATRE)
 endif()
 add_test(NAME app-smoke COMMAND knowledge --smoke-test)
-set_tests_properties(app-smoke PROPERTIES
+add_test(NAME app-smoke-paired COMMAND knowledge --smoke-test --connection ${CMAKE_CURRENT_SOURCE_DIR}/tests/unreachable.json)
+set_tests_properties(app-smoke app-smoke-paired PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 install(TARGETS knowledge RUNTIME DESTINATION bin)
 add_test(NAME app-qmllint COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target knowledge-app_qmllint)
