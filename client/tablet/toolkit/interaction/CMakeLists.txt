@@ -1,5 +1,6 @@
 add_library(rm-interaction STATIC
     StrokeSurface.cpp StrokeSurface.h Toolkit.h
+    PinchGesture.cpp PinchGesture.h Viewport.cpp Viewport.h Popups.cpp Popups.h
     DeviceOrientation.cpp DeviceOrientation.h
     TabletNavigation.cpp TabletNavigation.h)
 add_library(rm::interaction ALIAS rm-interaction)
