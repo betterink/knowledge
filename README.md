@@ -45,7 +45,7 @@ python3 tools/tablet.py stop
 
 `run` stops Xochitl for a 10-minute session and restores it on exit. See `client/tablet/toolkit/display/DISPLAY.md` for display-bridge limitations.
 
-The app connects to the default instance saved in its database, `/home/root/.local/share/knowledge/knowledge.db` on the tablet. A device cannot be paired until the pairing screen exists ([ENG-88](https://linear.app/dawad/issue/ENG-88)), so a deployed app has no instance to connect to.
+The app connects to the default instance saved in its database, `/home/root/.local/share/knowledge/knowledge.db` on the tablet. With no saved instance it opens the Pairing Screen, which lists the instances found on the network and accepts a typed address. Approve the tablet in the workspace or run `pair` on the server, compare the fingerprints, then enter the code.
 
 ## Recognition cases
 
