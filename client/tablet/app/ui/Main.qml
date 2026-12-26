@@ -11,6 +11,7 @@ Window {
     required property WorkspaceStore workspaceStore
     required property QueryClient queryClient
     required property FileInkStates fileInkStates
+    required property ConflictStore conflictStore
     required property string server
     required property bool fullscreen
     required property DisplayControl displayControl
@@ -76,10 +77,12 @@ Window {
             anchors.fill: parent
             visible: window.noteOpen
             workspace: workspaceScreen
+            client: window.queryClient
+            conflictStore: window.conflictStore
             path: window.page?.path ?? ""
             blocks: window.page?.blocks ?? []
-            inkStore: window.page?.inkStore ?? null
             convertible: window.page?.conversion.count ?? 0
+            inkStore: window.page?.inkStore ?? null
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)

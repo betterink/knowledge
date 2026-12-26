@@ -444,7 +444,8 @@ bool read(Reader &r, const QJsonValue &json, Proposed &out) {
         && field(r, object, "strokeIds", out.strokeIds)
         && field(r, object, "splices", out.splices)
         && field(r, object, "resultHash", out.resultHash)
-        && field(r, object, "hunks", out.hunks);
+        && field(r, object, "hunks", out.hunks)
+        && field(r, object, "position", out.position);
 }
 
 bool read(Reader &r, const QJsonValue &json, Splice &out) {

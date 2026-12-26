@@ -31,8 +31,8 @@ Rectangle {
     readonly property int unplaced: pageInk.inkStore.strokeCount - pageInk.strokeCount
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
-    readonly property alias inkStore: pageInk.inkStore
     readonly property alias conversion: conversion
+    readonly property alias inkStore: pageInk.inkStore
     readonly property real textWidth: Math.max(0, Math.min(screen.columns.text, screen.width - 2 * Tokens.pagePad))
     readonly property var columns: ({
         [WorkareaState.Columns.Portrait]: Tokens.columns.portrait,

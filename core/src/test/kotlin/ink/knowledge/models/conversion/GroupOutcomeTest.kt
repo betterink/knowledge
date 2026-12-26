@@ -5,10 +5,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class GroupOutcomeTest {
-    private val proposal = Proposal("p1", "base", listOf("s1"), listOf(Splice(0, 1, "A")), "result", emptyList())
+    private val proposal = Proposal("p1", "base", listOf("s1"), listOf(Splice(0, 1, "A")), "result", emptyList(), 2)
     private val proposalFields =
         """"proposalId":"p1","baseSourceHash":"base","strokeIds":["s1"],"splices":[{"start":0,"end":1,"text":"A"}],""" +
-            """"resultHash":"result","hunks":[]"""
+            """"resultHash":"result","hunks":[],"position":2"""
     private val proposed = """{"kind":"proposed",$proposalFields}"""
     private val ambiguous = """{"kind":"ambiguous","editId":"e1","choices":[{"label":"A","proposal":{$proposalFields}}]}"""
 

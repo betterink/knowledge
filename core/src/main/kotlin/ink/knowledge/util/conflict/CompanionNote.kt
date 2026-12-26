@@ -1,4 +1,4 @@
-package ink.knowledge.util.conversion.application
+package ink.knowledge.util.conflict
 
 /** Markdown showing each version of a disputed region as literal text. */
 internal fun ConflictComparison.companionNote(title: String): String {

@@ -1,5 +1,8 @@
 package ink.knowledge.service.conversion
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.configuration.properties.AiProperties
 import ink.knowledge.exceptions.AiException
@@ -34,7 +37,9 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
+import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
@@ -54,8 +59,11 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.sql.SQLException
 import kotlin.test.Test
@@ -77,7 +85,7 @@ class ConversionServiceTest {
         }
     private val files = FileService(VaultFactory.properties(root))
     private val directory = Files.createTempDirectory("conversions")
-    private val notes = NoteService(files, ConversionRepository(openDatabase(directory)))
+    private val notes = openDatabase(directory).let { NoteService(files, PublicationRepository(it), ConflictRepository(it)) }
     private val prompts = mutableListOf<String>()
     private val service = answering()
     private val group =
@@ -97,7 +105,7 @@ class ConversionServiceTest {
             strokes = listOf(Stroke("s1", listOf(13 to 19, 18 to 25, 27 to 13).map { (x, y) -> PenSample(x * 1.0, y * 1.0, 0, 1.0) })),
         )
     private val tickRequest = ConversionRequest("tick", "Todo.md", files.version("Todo.md").hash, listOf(tick))
-    private val none = """{"edits":[]}"""
+    private val none = """{"edits":[],"unsupported":[]}"""
     private val toggle = reading("toggle_task", "tick", "box", "", "s1" to "MARK")
 
     @Test
@@ -369,6 +377,34 @@ class ConversionServiceTest {
     }
 
     @Test
+    fun anUnsupportedRequestIsLoggedAndItsInkStays() {
+        val asking =
+            answering { """{"edits":[],"unsupported":[{"description":"move\nthis","words":["milk"],"strokeIds":["s1"]}]}""" }
+        val job = asking.submit(tickRequest)
+        val logs = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(ConversionService::class.java) as Logger
+        logger.addAppender(logs)
+        try {
+            assertTrue(runBlocking { asking.recognizeNext() })
+        } finally {
+            logger.detachAppender(logs)
+        }
+        assertEquals(listOf(Unresolved(listOf("s1"))), asking.status(job.jobId).outcomes())
+        val line =
+            ApiJson
+                .parseToJsonElement(
+                    logs.list
+                        .single()
+                        .formattedMessage
+                        .removePrefix("Unsupported "),
+                ).jsonObject
+        assertEquals(
+            """{"model":"model","requestId":"tick","requests":[{"description":"move\nthis","words":["milk"],"strokeIds":["s1"]}]}""",
+            JsonObject(line - "at").toString(),
+        )
+    }
+
+    @Test
     fun runningWorkerRecognizesSubmissionsAndPublishesCompletions() =
         runBlocking {
             val worker = launch(Dispatchers.IO) { service.run() }
@@ -499,7 +535,7 @@ class ConversionServiceTest {
     ): String {
         val used = strokes.joinToString(",") { (id, role) -> """{"strokeId":"$id","role":"$role"}""" }
         val fields = """"operation":"$operation","groupId":"$groupId","targetId":"$targetId","text":"$text","strokes":[$used]"""
-        return """{"edits":[{"readings":[{$fields}]}]}"""
+        return """{"edits":[{"readings":[{$fields}]}],"unsupported":[]}"""
     }
 
     private fun stored(

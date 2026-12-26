@@ -10,7 +10,7 @@ const QByteArray hunks = R"([{"startLine":2,"before":["Move to Tue.\n"],"after":
 
 QByteArray proposed(const QByteArray &proposalId, const StrokeId &stroke, const QByteArray &kind = "") {
     return "{" + kind + R"("proposalId":")" + proposalId + R"(","baseSourceHash":"5ad9","strokeIds":[")"
-           + text(stroke.uuid).toUtf8() + R"("],"splices":[],"resultHash":"r","hunks":)" + hunks + "}";
+           + text(stroke.uuid).toUtf8() + R"("],"splices":[],"resultHash":"r","hunks":)" + hunks + R"(,"position":0})";
 }
 const QByteArray direct = proposed("p", A, R"("kind":"proposed",)");
 const QByteArray choice = R"({"kind":"ambiguous","editId":"e","choices":[{"label":"first","proposal":)"

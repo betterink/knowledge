@@ -1,3 +1,4 @@
+#include "ConflictStore.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InkStore.h"
@@ -73,6 +74,8 @@ struct Tab {
         component.setData("import KnowledgeApp\nContextPanel { tab: ContextPanel.Tab.Changes }", QUrl());
         panel.reset(qobject_cast<QQuickItem *>(
             component.createWithInitialProperties({{"store", QVariant::fromValue(&workspace)},
+                                                   {"client", QVariant::fromValue<QueryClient *>(nullptr)},
+                                                   {"conflictStore", QVariant::fromValue<ConflictStore *>(nullptr)},
                                                    {"path", "Notes/Plan.md"},
                                                    {"blocks", QVariantList()},
                                                    {"inkStore", QVariant::fromValue(&ink)}})));

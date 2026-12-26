@@ -209,9 +209,9 @@ QJsonObject edit(const std::vector<StrokeId> &strokes) {
     QJsonArray ids;
     for (const StrokeId &id : strokes)
         ids << text(id.uuid);
-    const QJsonObject proposed{{"kind", "proposed"},   {"proposalId", "p"},       {"baseSourceHash", hash},
-                               {"strokeIds", ids},     {"splices", QJsonArray()}, {"resultHash", "r"},
-                               {"hunks", QJsonArray()}};
+    const QJsonObject proposed{
+        {"kind", "proposed"},      {"proposalId", "p"}, {"baseSourceHash", hash}, {"strokeIds", ids},
+        {"splices", QJsonArray()}, {"resultHash", "r"}, {"hunks", QJsonArray()},  {"position", 0}};
     return {{"kind", "recognised"},
             {"recognitionId", "n"},
             {"edits", QJsonArray{proposed}},
