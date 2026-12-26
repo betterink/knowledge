@@ -917,6 +917,20 @@ void drawnBesideAReview(QQuickWindow &window, QQuickItem *screen, FileInkStates 
     check(reviews().size() == 1, "ink drawn after a relaunch leaves an open review alone");
 }
 
+// A full disk refuses the first stroke of a launch, then has room.
+void firstStrokeRefused(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched, Database &disk) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const qsizetype kept = recorded(ink).size();
+    const QString page = QString(" on a page with %1 strokes").arg(kept);
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    disk.exec("PRAGMA query_only=ON");
+    tabletStroke(window, ink, along({100, 500}, {160, 500}), 3000);
+    check(relaunched.unsaved() && recorded(ink).size() == kept, "a launch's first stroke is refused" + page);
+    disk.exec("PRAGMA query_only=OFF");
+    relaunched.resave();
+    check(!relaunched.unsaved() && recorded(ink).size() == kept + 1, "a retry brings the refused stroke back" + page);
+}
+
 // Ink on Notes/Moved.md while its source changes.
 struct MovedInk {
     static inline const QString path = "Notes/Moved.md";
@@ -2367,16 +2381,25 @@ int main(int argc, char **argv) {
         pass(before, "scrolling the page cancels a stroke in progress");
     }
     {
-        const int before = failures;
+        int before = failures;
         const QString relaunchedPath = "Notes/Relaunched.md";
         vault.files[relaunchedPath] = "Ink outlives the app.\n";
         workarea.setTool(WorkareaState::Tool::Pen);
-        FileInkStates relaunched(*inkDatabase), again(*inkDatabase);
+        FileInkStates relaunched(*inkDatabase), again(*inkDatabase), full(*inkDatabase);
         const auto screen = open(queries, relaunchedPath);
         check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to relaunch is laid out");
         drawnAfterARelaunch(window, screen.get(), relaunched);
         drawnBesideAReview(window, screen.get(), again);
         pass(before, "ink drawn after a relaunch follows the ink saved before it");
+
+        before = failures;
+        firstStrokeRefused(window, screen.get(), full, *inkDatabase);
+        const QString unwrittenPath = "Notes/Unwritten.md";
+        vault.files[unwrittenPath] = "No ink yet.\n";
+        const auto unwritten = open(queries, unwrittenPath);
+        check(waitUntil([&] { return labelAt(unwritten.get(), 0); }), "the page without ink is laid out");
+        firstStrokeRefused(window, unwritten.get(), full, *inkDatabase);
+        pass(before, "a launch's first stroke survives a failed save");
     }
     {
         const int before = failures;
