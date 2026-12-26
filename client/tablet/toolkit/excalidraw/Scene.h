@@ -27,6 +27,8 @@ struct Element {
     qreal angle() const { return json["angle"].toDouble(); }
     QColor strokeColor() const;
     QColor backgroundColor() const;
+    // Whether its background shows; lines must end where they start.
+    bool isFilled() const;
     qreal strokeWidth() const { return json["strokeWidth"].toDouble(2); }
     StrokeStyle strokeStyle() const;
     // From 0 to 1.
@@ -48,6 +50,8 @@ struct Element {
     // A multiple of the font size.
     qreal lineHeight() const { return json["lineHeight"].toDouble(1.25); }
     Qt::Alignment textAlign() const;
+    // The shape or arrow a text labels, or empty.
+    QString containerId() const { return json["containerId"].toString(); }
 
     // The extent before rotation.
     QRectF box() const;
@@ -70,6 +74,7 @@ public:
     QJsonObject rest;
 
     QColor background() const;
+    // Arrow labels are placed on their arrow, as Excalidraw does.
     QList<Element> visible() const;
     // Of the visible elements; null when there are none.
     QRectF bounds() const;

@@ -1,0 +1,166 @@
+#include "ScenePainter.h"
+#include <QtCore/QLineF>
+#include <QtCore/QtMath>
+#include <QtGui/QFontMetricsF>
+#include <QtGui/QPainter>
+#include <algorithm>
+#include <cmath>
+
+namespace excalidraw {
+namespace {
+
+QPen strokePen(const Element &element, StrokeStyle style) {
+    const qreal width = element.strokeWidth();
+    if (width <= 0) return Qt::NoPen;
+    QPen pen(element.strokeColor(), width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    // Excalidraw's dash and gap; Qt counts both in pen widths.
+    if (style == StrokeStyle::Dashed) pen.setDashPattern({8 / width, (8 + width) / width});
+    if (style == StrokeStyle::Dotted) pen.setDashPattern({1.5 / width, (6 + width) / width});
+    return pen;
+}
+
+// The pen's width at a pressure, as Excalidraw's perfect-freehand draws it.
+qreal inkWidth(const Element &ink, qreal pressure) {
+    const bool constant = ink.json["strokeOptions"]["variability"].toString() == "constant";
+    return ink.strokeWidth() * (constant ? 2.8 : 8.5 * std::sin(M_PI_2 * (0.2 + 0.6 * pressure)));
+}
+
+// One area, so overlaps of a translucent stroke do not darken.
+QPainterPath inkArea(const Element &ink) {
+    const QList<QPointF> points = ink.points();
+    const QList<qreal> pressures = ink.pressures();
+    QPainterPath area;
+    area.setFillRule(Qt::WindingFill);
+    QPointF from, edge;
+    qreal fromRadius = 0;
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        const QPointF to = points[i];
+        const qreal radius = inkWidth(ink, pressures.value(i, 0.5)) / 2;
+        if (i > 0 && from != to) {
+            const QPointF across = QPointF(to.y() - from.y(), from.x() - to.x()) / QLineF(from, to).length();
+            // Sharp turns and ends are round; other parts share an edge.
+            if (QPointF::dotProduct(edge, across) < 0.9) {
+                area.addEllipse(from, fromRadius, fromRadius);
+                edge = across;
+            }
+            // Winds the way ellipses do, else they would cancel out.
+            area.addPolygon({{from + edge * fromRadius, to + across * radius, to - across * radius,
+                              from - edge * fromRadius, from + edge * fromRadius}});
+            edge = across;
+        }
+        from = to;
+        fromRadius = radius;
+    }
+    if (!points.isEmpty()) area.addEllipse(from, fromRadius, fromRadius);
+    return area;
+}
+
+void paintInk(QPainter &painter, const Element &ink) {
+    if (ink.isFilled()) painter.fillPath(ink.outline(), ink.backgroundColor());
+    painter.fillPath(ink.rotation().map(inkArea(ink)), ink.strokeColor());
+}
+
+// Names not drawn here, such as cardinalities, get the plain arrow.
+void paintArrowhead(QPainter &painter, const Element &arrow, const QString &name, QPointF tip, QPointF from,
+                    const QColor &paper) {
+    if (name.isEmpty() || tip == from) return;
+    const QLineF shaft(tip, from);
+    const bool diamond = name.startsWith("diamond"), triangle = name.startsWith("triangle");
+    const bool plain = !diamond && !triangle && name != "bar" && !name.startsWith("circle") && name != "dot";
+    const qreal size = std::min(plain ? 25. : diamond ? 12. : 15., shaft.length() * (diamond ? 0.25 : 0.5));
+    // The point at size from the tip, this many degrees off the shaft.
+    const auto beside = [&](qreal degrees) { return tip + QLineF::fromPolar(size, shaft.angle() + degrees).p2(); };
+    painter.setPen(strokePen(arrow, StrokeStyle::Solid));
+    painter.setBrush(name.endsWith("_outline") ? paper : arrow.strokeColor());
+    if (plain) painter.drawPolyline(QPolygonF{beside(20), tip, beside(-20)});
+    else if (name == "bar") painter.drawLine(beside(90), beside(-90));
+    else if (triangle) painter.drawPolygon(QPolygonF{tip, beside(25), beside(-25)});
+    else if (diamond) painter.drawPolygon(QPolygonF{tip, beside(25), tip + (beside(0) - tip) * 2, beside(-25)});
+    else painter.drawEllipse(tip, size / 2, size / 2);
+}
+
+// Keeps an arrow's line from running through its label.
+void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &visible) {
+    for (const Element &label : visible) {
+        if (label.containerId() != arrow.id()) continue;
+        QPainterPath around;
+        around.addRect(paintedBounds(arrow));
+        around.addRect(label.box().adjusted(-5, -5, 5, 5));
+        painter.setClipPath(around, Qt::IntersectClip);
+    }
+}
+
+void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
+    const QPainterPath outline = shape.outline();
+    if (shape.isFilled()) painter.fillPath(outline, shape.backgroundColor());
+    painter.strokePath(outline, strokePen(shape, shape.strokeStyle()));
+    if (shape.type() != ElementType::Arrow) return;
+    QPolygonF points = shape.rotation().map(QPolygonF(shape.points()));
+    if (points.size() < 2) return;
+    paintArrowhead(painter, shape, shape.startArrowhead(), points[0], points[1], paper);
+    paintArrowhead(painter, shape, shape.endArrowhead(), points.last(), points[points.size() - 2], paper);
+}
+
+// Excalidraw's fonts are not on the tablet, so the app's stand in.
+void paintText(QPainter &painter, const Element &text) {
+    constexpr int em = 100;
+    // Excalidraw numbers its code fonts 3 and 8.
+    QFont font(text.fontFamily() == 3 || text.fontFamily() == 8 ? "OpenMono" : "Geist");
+    font.setPixelSize(em);
+    const QStringList lines = text.text().split('\n');
+    const QFontMetricsF metrics(font);
+    qreal widest = 1;
+    for (const QString &line : lines)
+        widest = std::max(widest, metrics.horizontalAdvance(line));
+    const QRectF box = text.box();
+    const qreal scale = text.fontSize() / em;
+    // Wider letters are squeezed into the width the text was wrapped to.
+    const qreal across = std::min(scale, box.width() / widest);
+    painter.setTransform(text.rotation(), true);
+    painter.translate(box.topLeft());
+    painter.scale(across, scale);
+    painter.setFont(font);
+    painter.setPen(text.strokeColor());
+    const QSizeF line(box.width() / across, em * text.lineHeight());
+    for (qsizetype i = 0; i < lines.size(); ++i)
+        painter.drawText(QRectF({0, qreal(i) * line.height()}, line),
+                         int(text.textAlign() | Qt::AlignVCenter) | Qt::TextDontClip, lines[i]);
+}
+
+} // namespace
+
+void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPainter) {
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setTransform(toPainter, true);
+    const bool clipped = painter.hasClipping();
+    const QRectF clip = painter.clipBoundingRect();
+    const qreal opacity = painter.opacity();
+    const QColor paper = scene.background();
+    const QList<Element> visible = scene.visible();
+    for (const Element &element : visible) {
+        if (clipped && !clip.intersects(paintedBounds(element))) continue;
+        painter.save();
+        painter.setOpacity(opacity * element.opacity());
+        switch (element.type()) {
+        case ElementType::Unknown: break;
+        case ElementType::Freedraw: paintInk(painter, element); break;
+        case ElementType::Text: paintText(painter, element); break;
+        case ElementType::Arrow: cutLabel(painter, element, visible); [[fallthrough]];
+        default: paintShape(painter, element, paper);
+        }
+        painter.restore();
+    }
+    painter.restore();
+}
+
+QRectF paintedBounds(const Element &element) {
+    const qreal width = element.strokeWidth();
+    // Half the widest ink; or the widest arrowhead and its stroke.
+    const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
+                        : element.type() == ElementType::Arrow  ? 15 + width
+                                                                : width;
+    return element.bounds().adjusted(-reach, -reach, reach, reach);
+}
+
+} // namespace excalidraw
