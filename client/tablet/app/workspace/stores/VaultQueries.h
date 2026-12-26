@@ -5,6 +5,9 @@
 namespace VaultQueries {
 // {"file", path}: source, body hash and parsed blocks.
 void defineFiles(QueryClient &client);
+QString drawingUrl(const QString &path);
+// {"drawing", path}: path, the file's hash and its Excalidraw scene as JSON text.
+void defineDrawings(QueryClient &client);
 // {"changes", path, from...}: the note's hash, the transformations [{from, to, splices: [{start, end, length}],
 // applied}] that reach it from those revisions, the unavailable revisions and the open conflict IDs.
 void defineChanges(QueryClient &client);
