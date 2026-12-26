@@ -5,6 +5,7 @@
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
+#include <cmath>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -44,6 +45,13 @@ void styles() {
         check(wide(Type(type), 0.5, {1, 0}, 1) < wide(Type(type), 0.5)
                   && wide(Type(type), 0.5) < wide(Type(type), 0.5, {1, 0}, 3),
               QString("type %1 has three thicknesses").arg(type));
+    check(InkPen::width({Type::Calligraphy, 2, Qt::black}, 0.5, {}) <= wide(Type::Calligraphy, 0.5, {1, -1}),
+          "a calligraphy stroke starts no wider than its thinnest line");
+    const QColor clear(255, 0, 0, 0), half(100, 0, 0, 128);
+    check(inked(line({Type::Highlighter, 2, clear}, 0.5)) == 0, "a clear highlighter leaves no mark");
+    const QColor mixed = line({Type::MechanicalPencil, 3, half}, 0.9).pixelColor(100, 50);
+    check(std::abs(mixed.red() - 177) <= 1 && std::abs(mixed.green() - 127) <= 1,
+          "a translucent pencil mixes with the paper");
     const Style pencil{Type::MechanicalPencil, 3, Qt::black};
     check(inked(line(pencil, 0.1)) < inked(line(pencil, 1)), "a mechanical pencil darkens with pressure");
     const Style shader{Type::Shader, 2, Qt::black};

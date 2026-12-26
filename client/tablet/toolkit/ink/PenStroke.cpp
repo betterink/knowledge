@@ -34,10 +34,11 @@ QBrush grain(const QColor &color, qreal density) {
     lastCovered = covered;
     lastColor = color.rgba();
     QImage image(tile, tile, QImage::Format_ARGB32_Premultiplied);
+    const QRgb ink = qPremultiply(color.rgba());
     for (int y = 0; y < tile; ++y) {
         auto *line = reinterpret_cast<QRgb *>(image.scanLine(y));
         for (int x = 0; x < tile; ++x)
-            line[x] = paper()[size_t(y * tile + x)] < covered ? color.rgba() : 0;
+            line[x] = paper()[size_t(y * tile + x)] < covered ? ink : 0;
     }
     last = QBrush(image);
     return last;
@@ -69,7 +70,7 @@ qreal width(const Style &style, qreal pressure, QPointF direction) {
     case Type::Calligraphy: {
         // A broad nib held at 45 degrees.
         const qreal length = std::hypot(direction.x(), direction.y());
-        const qreal across = length > 0 ? std::abs(direction.x() + direction.y()) / (length * std::sqrt(2)) : 0.5;
+        const qreal across = length > 0 ? std::abs(direction.x() + direction.y()) / (length * std::sqrt(2)) : 0;
         return scale * (1.5 + 5 * across);
     }
     case Type::Shader: return scale * 18;
@@ -89,9 +90,10 @@ void draw(QPainter &painter, const Style &style, QPointF from, QPointF to, qreal
     if (style.type == Type::Shader) painter.setBrushOrigin((stroke * 37) % tile, (stroke * 59) % tile);
     if (style.type == Type::Highlighter) {
         // The darker of ink and highlight, so neither text nor overlaps darken.
-        brush =
-            QColor::fromRgbF(float(1 - (1 - style.color.redF()) * 0.35), float(1 - (1 - style.color.greenF()) * 0.35),
-                             float(1 - (1 - style.color.blueF()) * 0.35));
+        const qreal strength = 0.35 * style.color.alphaF();
+        brush = QColor::fromRgbF(float(1 - (1 - style.color.redF()) * strength),
+                                 float(1 - (1 - style.color.greenF()) * strength),
+                                 float(1 - (1 - style.color.blueF()) * strength));
         painter.setCompositionMode(QPainter::CompositionMode_Darken);
     }
     // Soft edges would add up where highlights overlap.
