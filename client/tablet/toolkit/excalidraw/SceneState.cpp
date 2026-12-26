@@ -41,6 +41,11 @@ void remove(Element &element, Stamp &stamp) {
     stamp.touch(element);
 }
 
+void remove(Scene &scene, const ElementIds &ids, Stamp &stamp) {
+    for (Element &element : scene.elements)
+        if (ids.count(element.id()) && !element.isDeleted()) remove(element, stamp);
+}
+
 // Every key Excalidraw gives a new element of any type.
 QJsonObject created(const char *type, const QRectF &box, const Style &style, const Scene &scene, Stamp &stamp) {
     return {{"id", stamp.id(scene)},
@@ -135,10 +140,82 @@ void apply(SceneState &state, const Erase &erase, Stamp &stamp) {
     ElementIds touched;
     for (const Element &element : visible)
         if (element.isEditable() && touches(element, erase.path, erase.radius)) touched.insert(element.id());
-    touched = withCompanions(visible, touched);
-    for (Element &element : state.scene.elements)
-        if (touched.count(element.id()) && !element.isDeleted()) remove(element, stamp);
+    remove(state.scene, withCompanions(visible, touched), stamp);
 }
+
+void apply(SceneState &state, const Select &select, Stamp &) {
+    const QList<Element> visible = state.scene.visible();
+    const auto top = std::find_if(visible.rbegin(), visible.rend(), [&](const Element &element) {
+        return element.isEditable() && touches(element, {select.point}, select.radius);
+    });
+    state.selection = top == visible.rend() ? ElementIds() : withCompanions(visible, {top->id()});
+}
+
+void apply(SceneState &state, const SelectInside &select, Stamp &) {
+    const QList<Element> visible = state.scene.visible();
+    ElementIds inside;
+    for (const Element &element : visible)
+        if (element.isEditable() && encircles(select.loop, element)) inside.insert(element.id());
+    state.selection = withCompanions(visible, inside);
+}
+
+void apply(SceneState &state, const ClearSelection &, Stamp &) { state.selection.clear(); }
+
+void place(Element &element, const QTransform &by) {
+    QJsonObject &json = element.json;
+    const QPointF origin = by.map(QPointF(json["x"].toDouble(), json["y"].toDouble()));
+    if (by.type() > QTransform::TxTranslate) {
+        if (const QList<QPointF> points = element.points(); !points.isEmpty())
+            return setPoints(json, by.map(QPolygonF(points)));
+        json["width"] = json["width"].toDouble() * by.m11();
+        json["height"] = json["height"].toDouble() * by.m22();
+        if (element.type() == ElementType::Text) json["fontSize"] = element.fontSize() * by.m22();
+    }
+    json["x"] = origin.x();
+    json["y"] = origin.y();
+}
+
+void transform(SceneState &state, const QTransform &by, Stamp &stamp) {
+    if (by.isIdentity()) return;
+    const auto isBound = [&](const Element &arrow, const char *end) {
+        return state.selection.count(arrow.json[end]["elementId"].toString()) > 0;
+    };
+    for (Element &element : state.scene.elements) {
+        if (element.isDeleted()) continue;
+        const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
+        QList<QPointF> points = element.points();
+        if (state.selection.count(element.id()) || (start && end)) place(element, by);
+        else if ((start || end) && !points.isEmpty()) {
+            QPointF &bound = start ? points.first() : points.last();
+            bound = by.map(bound);
+            setPoints(element.json, points);
+        } else continue;
+        stamp.touch(element);
+    }
+}
+
+void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
+    transform(state, QTransform::fromTranslate(move.dx, move.dy), stamp);
+}
+
+void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
+    if (resize.scaleX <= 0 || resize.scaleY <= 0) return;
+    const QList<Element> &elements = state.scene.elements;
+    const bool isRigid = std::any_of(elements.begin(), elements.end(), [&](const Element &element) {
+        return state.selection.count(element.id()) && (element.angle() != 0 || element.type() == ElementType::Text);
+    });
+    qreal x = resize.scaleX, y = resize.scaleY;
+    // Whichever side the writer changed more decides.
+    if (isRigid) x = y = std::abs(std::log(x)) > std::abs(std::log(y)) ? x : y;
+    const QRectF bounds = state.selectionBounds();
+    const bool isRight = resize.anchor == Qt::TopRightCorner || resize.anchor == Qt::BottomRightCorner;
+    const bool isBottom = resize.anchor == Qt::BottomLeftCorner || resize.anchor == Qt::BottomRightCorner;
+    const QPointF anchor(isRight ? bounds.right() : bounds.left(), isBottom ? bounds.bottom() : bounds.top());
+    transform(state, QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y()),
+              stamp);
+}
+
+void apply(SceneState &state, const DeleteSelection &, Stamp &stamp) { remove(state.scene, state.selection, stamp); }
 
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
@@ -172,12 +249,26 @@ void apply(SceneState &state, const Undo &, Stamp &stamp) { travel(state, state.
 
 void apply(SceneState &state, const Redo &, Stamp &stamp) { travel(state, state.redo, state.undo, stamp); }
 
+// Any edit can delete what is selected.
+void deselectDeleted(SceneState &state) {
+    for (const Element &element : std::as_const(state.scene.elements))
+        if (element.isDeleted()) state.selection.erase(element.id());
+}
+
 } // namespace
+
+QRectF SceneState::selectionBounds() const {
+    Scene selected;
+    for (const Element &element : scene.visible())
+        if (selection.count(element.id())) selected.elements.append(element);
+    return selected.bounds();
+}
 
 SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;
     Stamp stamp{action.epochMs, QRandomGenerator(action.seed)};
     std::visit([&](const auto &edit) { apply(state, edit, stamp); }, action.edit);
+    deselectDeleted(state);
     const bool travelled = std::holds_alternative<Undo>(action.edit) || std::holds_alternative<Redo>(action.edit);
     if (travelled || state.scene == before) return state;
     state.redo.clear();
