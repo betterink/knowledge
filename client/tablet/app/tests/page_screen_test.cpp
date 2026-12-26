@@ -1,4 +1,5 @@
 #include "ConversionOutbox.h"
+#include "DrawingStore.h"
 #include "ConversionRequest.h"
 #include "EpaperDisplayControl.h"
 #include "FakeCore.h"
@@ -1333,12 +1334,14 @@ int main(int argc, char **argv) {
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         QQmlComponent component(&engine);
         EpaperDisplayControl display;
+        DrawingStore drawingStore(&http, queries, *shellDatabase);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
                                                    {"fileInkStates", QVariant::fromValue(&shellInk)},
                                                    {"conflictStore", QVariant::fromValue(&conflictStore)},
+                                                   {"drawingStore", QVariant::fromValue(&drawingStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false},
                                                    {"displayControl", QVariant::fromValue(&display)}}));
