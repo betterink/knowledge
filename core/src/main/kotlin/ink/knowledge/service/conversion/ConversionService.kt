@@ -11,6 +11,7 @@ import ink.knowledge.models.conversion.GroupCompletion
 import ink.knowledge.models.conversion.GroupOutcome
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.Superseded
 import ink.knowledge.models.conversion.Unresolved
@@ -20,6 +21,7 @@ import ink.knowledge.models.ink.Stroke
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.vault.NoteSources
 import ink.knowledge.service.vault.FileService
+import ink.knowledge.util.conversion.application.leaves
 import ink.knowledge.util.conversion.proposal.compile
 import ink.knowledge.util.conversion.recognition.outcomes
 import ink.knowledge.util.conversion.validateConversion
@@ -104,7 +106,7 @@ class ConversionService(
             recognition
                 .recognize(groups, source)
                 .also { if (it.unsupported.isNotEmpty()) log.info("Unsupported ${it.unsupportedRecord(request)}") }
-                .outcomes(groups, source, request)
+                .outcomes(groups, source, request, proposed(request.notePath, source))
                 .also { if (it.dropped.isNotEmpty()) log.info("Request ${request.requestId} dropped ${it.dropped}") }
                 .outcomes
         } catch (e: Exception) {
@@ -112,6 +114,12 @@ class ConversionService(
             log.warn("Recognition failed for request ${request.requestId}; recording its groups unresolved", e)
             null
         }
+
+    /** Splices already proposed over [source], whose footnote numbers are taken. */
+    private fun proposed(
+        notePath: String,
+        source: String,
+    ): List<Splice> = repository.transaction { outcomes(notePath, source) }.flatMap { it.leaves }.flatMap { it.proposal.splices }
 
     private fun Recognition.unsupportedRecord(request: ConversionRequest): String =
         ApiJson.encodeToString(UnsupportedRecord("${Instant.now()}", recognition.model, request.requestId, unsupported))

@@ -369,6 +369,21 @@ class ConversionServiceTest {
     }
 
     @Test
+    fun remarksOfSeparateRequestsGetTheirOwnFootnotes() {
+        val remarking = answering { (id) -> reading("add_comment", id, "friday", "why?", "stroke" to "CONTENT") }
+        val jobs =
+            listOf("first", "second").map { id ->
+                val ink = group.copy(groupId = id, candidates = fridayDelete.actions.single().candidates)
+                remarking.submit(fridayDelete.copy(requestId = id, actions = listOf(ink)))
+            }
+        jobs.forEach { _ -> assertTrue(runBlocking { remarking.recognizeNext() }) }
+        assertEquals(
+            listOf(1, 2).map { "Ship **==Friday==[^$it]**, review Friday.\n\n[^$it]: why?\n" },
+            jobs.map { applySplices(week, remarking.status(it.jobId).proposal().splices) },
+        )
+    }
+
+    @Test
     fun invalidModelAnswerIsUnresolvedWithNoProposal() {
         val inventing = answering { reading("toggle_task", "tick", "missing", "", "s1" to "MARK") }
         val job = inventing.submit(tickRequest)

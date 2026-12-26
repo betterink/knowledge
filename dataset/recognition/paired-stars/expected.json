@@ -52,7 +52,7 @@
           }
         ],
         "unresolvedStrokeIds": [],
-        "markdown": "Budget\n\nProjected cost\n\n> [!comment]\n> est.\n"
+        "markdown": "Budget\n\nProjected ==cost==[^1]\n\n[^1]: est.\n"
       }
     ],
     "mayAsk": true

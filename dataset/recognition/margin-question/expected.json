@@ -30,7 +30,7 @@
           }
         ],
         "unresolvedStrokeIds": [],
-        "markdown": "Ticket cost\n\nTotal estimate\n\n> [!comment]\n> tax?\n"
+        "markdown": "Ticket cost\n\nTotal ==estimate==[^1]\n\n[^1]: tax?\n"
       }
     ],
     "mayAsk": false
