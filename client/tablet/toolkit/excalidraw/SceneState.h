@@ -24,6 +24,10 @@ public:
     QString backgroundColor = "transparent";
     qreal strokeWidth = 2;
     QString strokeStyle = "solid";
+    friend bool operator==(const Style &a, const Style &b) {
+        return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
+               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle;
+    }
 };
 
 struct SceneState {
