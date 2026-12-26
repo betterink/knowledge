@@ -55,6 +55,8 @@ Item {
     // A tool's settings, beside the rail button that toggles them.
     component ToolSettings: T.Popup {
         id: settings
+        readonly property bool current: (parent as IconButton).checked
+        onCurrentChanged: close()
         x: parent.width + Tokens.space8
         width: contentChildren[0].width
         height: contentChildren[0].height

@@ -2134,6 +2134,18 @@ int main(int argc, char **argv) {
         pass(before, "the rail's Pen button selects the pen, then opens and closes its menu");
 
         before = failures;
+        byPen = false;
+        auto *tools = page()->property("workarea").value<WorkareaState *>();
+        check(rail("Pen") && penMenu(), "the pen's menu is open");
+        tools->setTool(WorkareaState::Tool::Select);
+        check(!penMenu() && onlyChecked("Select"), "a tool changed without a tap closes the pen's menu");
+        tools->setTool(WorkareaState::Tool::Pen);
+        tabletStroke(shell, overlay(), line(0));
+        check(!penMenu() && inkCount() == 1, "the page takes ink once the pen is back");
+        pageStore()->erase(strokeIds(overlay()));
+        pass(before, "the pen's menu closes with its tool");
+
+        before = failures;
         byPen = true;
         const auto write = [&](qreal down) { return penStroke(shell, overlay(), line(down))["id"].toString(); };
         const auto penOf = [&](const QString &id) {
