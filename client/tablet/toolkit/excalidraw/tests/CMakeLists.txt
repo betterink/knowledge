@@ -1,4 +1,4 @@
-foreach(name scene painter view reducer store editor)
+foreach(name scene painter view reducer store editor workspace)
     add_executable(excalidraw-${name}-test ${name}_test.cpp)
     target_link_libraries(excalidraw-${name}-test PRIVATE rm::excalidraw rm::design rm::testing)
     target_compile_definitions(excalidraw-${name}-test PRIVATE FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/scene.json")

@@ -26,6 +26,10 @@ public:
     void setOffset(QPointF offset) { setViewport(m_zoom, offset); }
     // Shows the scene's whole width from its top, zoomed in no further than most.
     Q_INVOKABLE void fit(qreal most = 1);
+    // Shows the whole scene, zoomed in no further than most.
+    Q_INVOKABLE void center(qreal most = 1);
+    // Keeps the scene point in the middle where it is.
+    Q_INVOKABLE void zoomBy(qreal factor);
     Q_INVOKABLE QPointF toScene(QPointF position) const { return m_offset + position / m_zoom; }
     QTransform toItem() const { return QTransform::fromScale(m_zoom, m_zoom).translate(-m_offset.x(), -m_offset.y()); }
     void paint(QPainter *painter) override;
