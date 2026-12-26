@@ -28,6 +28,7 @@ internal enum class RecognitionTag(
     PAUSE("timing"),
     INTERLEAVED("timing"),
     WRITING_FIRST("timing"),
+    UNSUPPORTED("support"),
     ;
 
     companion object {
@@ -43,7 +44,7 @@ internal enum class RecognitionTag(
                 "interleaved-highlight" to setOf(UNDERLINE, ABOVE, INTERLEAVED),
                 "two-groups" to setOf(UNDERLINE, ABOVE),
                 "matching-stars" to setOf(STAR, FOOT, SYMBOLS),
-                "swap-loop" to setOf(DOODLE),
+                "swap-loop" to setOf(DOODLE, UNSUPPORTED),
                 "margin-doodle" to setOf(DOODLE),
                 "strike-word" to setOf(STRIKE, ABOVE),
                 "scribble" to setOf(SCRIBBLE),
@@ -62,6 +63,8 @@ internal enum class RecognitionTag(
                 "word-then-strike" to setOf(STRIKE, ABOVE, PAUSE, WRITING_FIRST),
                 "late-second-strike" to setOf(STRIKE, ABOVE, PAUSE),
                 "circle-then-tick" to setOf(CIRCLE, TICK, PAUSE),
+                "lines-below" to setOf(GAP, PAUSE),
+                "move-arrow" to setOf(CIRCLE, CONNECTOR, UNSUPPORTED),
             )
     }
 }

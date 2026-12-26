@@ -20,7 +20,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Bump when the page, a family or its jitter changes. */
-internal const val RECOGNITION_GENERATOR_VERSION = 2
+internal const val RECOGNITION_GENERATOR_VERSION = 3
 
 private const val THROUGH = 0.57
 private const val BETWEEN = 0.75
@@ -270,6 +270,43 @@ private val families: List<Pair<String, Random.() -> Scene>> =
                         ToggleTask(taskBox.id) to tick,
                     ),
                 )
+            }
+        },
+        "lines-below" to {
+            val band = recognitionCandidates.last { it.id.startsWith("band") }
+            val (upper, lower) = additions.shuffled(this)
+            val left = COLUMN_LEFT + nextDouble(0.0, 80.0)
+            val parts =
+                listOf(lower to PAGE_HEIGHT - 40, upper to PAGE_HEIGHT - 90).map { (text, y) ->
+                    handwriting(
+                        text,
+                        left,
+                        y + jitter(4.0),
+                    )
+                }
+            Scene(parts, listOf(listOf(0), listOf(1)), pauses = listOf(0, pause())) { (last, first) ->
+                listOf(
+                    explained(
+                        listOf(afterBlock(band, upper, "", lower)),
+                        InsertBlock(band.id, upper) to first,
+                        InsertBlock(band.id, lower) to last,
+                    ),
+                )
+            }
+        },
+        "move-arrow" to {
+            val moved = days.take(2).random(this)
+            val from = moved.bounds.single().let { it.x + it.width / 2 to it.y + it.height + 4 }
+            val to =
+                days
+                    .drop(2)
+                    .random(this)
+                    .bounds
+                    .single()
+                    .let { it.x + it.width + 3 to it.y - 2 }
+            val head = listOf(to.first - 7 to to.second - 6, to, to.first + 7 to to.second - 6)
+            Scene(listOf(circle(moved) + listOf(path(listOf(from, to)), path(head)))) { (strokes) ->
+                listOf(ExpectedExplanation(emptyList(), strokes, RECOGNITION_SOURCE))
             }
         },
     )

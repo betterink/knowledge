@@ -13,6 +13,8 @@ import ink.knowledge.util.conversion.recognition.recognitionPrompt
 class RecognitionService(
     private val ai: AiService,
 ) {
+    internal val model get() = ai.model(ModelRole.MULTIMODAL)
+
     /** Explains every ink group of one request in one model call. */
     internal suspend fun recognize(
         groups: List<InkGroup>,
@@ -35,6 +37,7 @@ class RecognitionService(
                             },
                         )
                     },
+                    answer.unsupported,
                 )
             }
 }

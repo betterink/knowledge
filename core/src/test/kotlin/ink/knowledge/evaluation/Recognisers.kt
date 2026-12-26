@@ -8,6 +8,7 @@ import ink.knowledge.models.conversion.recognition.Recognition
 import ink.knowledge.models.conversion.recognition.RecognizedEdit
 import ink.knowledge.models.conversion.recognition.StrokeRole
 import ink.knowledge.models.conversion.recognition.StrokeUse
+import ink.knowledge.models.conversion.recognition.UnsupportedRequest
 import ink.knowledge.util.conversion.proposal.compile
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,9 +45,17 @@ private fun List<RecognitionCase>.scripted(readings: (RecognitionCase) -> List<L
                         edit.map { Reading(it.groupId, it.operation, it.strokeIds.map { id -> StrokeUse(id, StrokeRole.CONTENT) }) },
                     )
                 },
+                cases
+                    .getValue(groups)
+                    .takeIf { it.unsupported }
+                    ?.let { listOf(it.request()) }
+                    .orEmpty(),
             )
         }
     }
+
+private fun RecognitionCase.request() =
+    UnsupportedRequest("scripted", emptyList(), groups().flatMap { group -> group.strokes.map { it.id } })
 
 private fun RecognitionCase.edits() =
     answer.acceptable

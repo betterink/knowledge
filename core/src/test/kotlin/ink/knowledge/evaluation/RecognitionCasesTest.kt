@@ -28,7 +28,7 @@ class RecognitionCasesTest {
     @Test
     fun everyFamilyYieldsTheRequestedCases() {
         val counts = cases.groupingBy { it.family }.eachCount()
-        assertEquals(28, counts.size)
+        assertEquals(30, counts.size)
         assertTrue(counts.values.all { it == 2 })
         assertEquals(cases.size, cases.map { it.request.requestId }.toSet().size)
     }
