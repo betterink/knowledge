@@ -87,6 +87,11 @@ static void erasing() {
     InkState ink = apply(sentAB(), Erase{{A}});
     check(in<Drafting>(ink) && revision(ink) == 3 && ink.strokes.size() == 1,
           "erasing a sent stroke bumps to Drafting");
+    InkStroke rest = ink.strokes.at(B);
+    rest.id = A;
+    const InkState cut = apply(ink, Erase{{B}, {rest}});
+    check(revision(cut) == 4 && cut.strokes.size() == 1 && cut.strokes.count(A) && cut.groups.count(G),
+          "the rest of an erased stroke stays in its group at one new revision");
     ink = apply(apply(ink, queue({{G, 3}})), Erase{{B}});
     check(ink.groups.empty() && ink.strokes.empty() && ink.outbox.empty(),
           "erasing the last stroke withdraws the group");

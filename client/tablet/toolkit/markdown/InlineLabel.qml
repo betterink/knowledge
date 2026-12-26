@@ -4,7 +4,7 @@ import Ink.Design
 // Wrapped inline content set in one Tokens.type role; tapped links go to the view.
 InlineLayout {
     id: label
-    required property MarkdownView view
+    required property BlockView view
     property string variant: "documentBody"
     color: Tokens.ink
     linkColor: Tokens.ink2

@@ -72,15 +72,6 @@ bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second
 
 qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
 
-// Where a sample draws now; none if not laid out.
-std::optional<QPointF> placed(const geometry::Sample &sample, const geometry::Place &place) {
-    if (!sample.anchor) return sample.point.at;
-    const std::optional<QPointF> reference = place(*sample.anchor);
-    const QPointF displacement =
-        std::visit([](const auto &anchor) { return QPointF(anchor.dx, anchor.dy); }, *sample.anchor);
-    return reference ? std::optional(*reference + displacement) : std::nullopt;
-}
-
 } // namespace
 
 namespace geometry {
@@ -99,6 +90,32 @@ bool insidePolygon(QPointF point, const QList<QPointF> &polygon) {
 
 bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius) {
     return distanceSquared(eraser, path) <= radius * radius;
+}
+
+QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius) {
+    const auto [left, right] =
+        std::minmax_element(eraser.begin(), eraser.end(), [](QPointF a, QPointF b) { return a.x() < b.x(); });
+    const auto [top, bottom] =
+        std::minmax_element(eraser.begin(), eraser.end(), [](QPointF a, QPointF b) { return a.y() < b.y(); });
+    const auto touched = [&, left = left, right = right, top = top, bottom = bottom](QPointF a, QPointF b) {
+        // Most ink is far from the eraser.
+        return !eraser.isEmpty() && std::max(a.x(), b.x()) >= left->x() - radius
+               && std::min(a.x(), b.x()) <= right->x() + radius && std::max(a.y(), b.y()) >= top->y() - radius
+               && std::min(a.y(), b.y()) <= bottom->y() + radius && hits(eraser, {a, b}, radius);
+    };
+    QList<Run> runs;
+    bool open = false;
+    for (qsizetype i = 0; i < path.size(); ++i) {
+        if (path[i] && touched(*path[i], *path[i])) {
+            open = false;
+            continue;
+        }
+        if (!open || (path[i - 1] && path[i] && touched(*path[i - 1], *path[i]))) runs.append({i, i});
+        runs.last().end = i + 1;
+        open = true;
+    }
+    if (path.size() > 1) runs.removeIf([](const Run &run) { return run.end - run.begin == 1; });
+    return runs;
 }
 
 std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
@@ -124,11 +141,19 @@ std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &p
     return MarginAnchor{line.lineStart, displacement.x(), displacement.y()};
 }
 
+std::optional<QPointF> placeSample(const Sample &sample, const Place &place) {
+    if (!sample.anchor) return sample.point.at;
+    const std::optional<QPointF> reference = place(*sample.anchor);
+    const QPointF displacement =
+        std::visit([](const auto &anchor) { return QPointF(anchor.dx, anchor.dy); }, *sample.anchor);
+    return reference ? std::optional(*reference + displacement) : std::nullopt;
+}
+
 QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &place, qreal tolerance) {
     QList<QList<InkPoint>> paths;
     bool open = false;
     for (qsizetype i = 0; i < samples.size(); ++i) {
-        const std::optional<QPointF> at = placed(samples[i], place);
+        const std::optional<QPointF> at = placeSample(samples[i], place);
         if (!at) {
             open = false;
             continue;

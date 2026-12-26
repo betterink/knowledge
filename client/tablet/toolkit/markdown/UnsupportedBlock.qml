@@ -5,7 +5,7 @@ import Ink.Design
 Item {
     id: unsupported
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     implicitHeight: column.implicitHeight
     Column {
         id: column

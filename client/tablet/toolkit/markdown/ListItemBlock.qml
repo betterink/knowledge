@@ -5,7 +5,7 @@ import Ink.Design
 Item {
     id: item
     required property var block
-    required property MarkdownView view
+    required property BlockView view
     readonly property real indent: item.block.level * Tokens.space24
     implicitHeight: label.implicitHeight
     InkText {

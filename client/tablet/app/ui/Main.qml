@@ -14,6 +14,10 @@ Window {
     required property ConflictStore conflictStore
     required property string server
     required property bool fullscreen
+    required property DisplayControl displayControl
+    // The display holds its fast pen mode while a page takes ink.
+    readonly property bool inking: noteOpen && panels.tool !== WorkareaState.Tool.Pointer
+    onInkingChanged: displayControl.setCanvasActive(inking)
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
     readonly property string folderPath: noteOpen
         ? history.path.slice(0, Math.max(0, history.path.lastIndexOf("/"))) : history.path
@@ -49,6 +53,9 @@ Window {
     WorkareaState {
         id: panels
         landscape: surface.landscape
+    }
+    DeviceOrientation {
+        onQuarterTurnsChanged: surface.quarterTurns = quarterTurns
     }
     Toolkit.RotatedSurface {
         id: surface
@@ -94,12 +101,13 @@ Window {
                     anchors.fill: parent
                     active: kind === NavigationHistory.Note
                     visible: index === history.current
-                    Binding {
-                        window.page: entry.item as PageScreen
-                        when: entry.index === history.current
-                        restoreMode: Binding.RestoreNone
-                    }
                     sourceComponent: PageScreen {
+                        id: page
+                        Binding {
+                            window.page: page
+                            when: entry.index === history.current
+                            restoreMode: Binding.RestoreNone
+                        }
                         path: entry.path
                         label: entry.entryLabel
                         crumbs: workspaceScreen.breadcrumbs(path.slice(0, Math.max(0, path.lastIndexOf("/"))))

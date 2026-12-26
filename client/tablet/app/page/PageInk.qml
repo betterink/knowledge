@@ -23,16 +23,17 @@ Item {
     readonly property var blocks: {
         const blocks = []
         for (const child of view.contentItem.children) {
-            const item = child as BlockLoader
-            if (item && item.height > 0)
+            const block = child["block"]
+            if (block && child.height > 0)
                 blocks.push({
-                    id: item.block.id, kind: item.block.kind, start: item.block.start, end: item.block.end,
-                    x: item.x, y: item.y, width: item.width, height: item.height
+                    id: block.id, kind: block.kind, start: block.start, end: block.end,
+                    x: child.x, y: child.y, width: child.width, height: child.height
                 })
         }
         return blocks
     }
-    readonly property var strokes: inkStore.strokes.filter(stroke => stroke.sourceHash === ink.sourceHash)
+    // Strokes placed on the shown revision.
+    readonly property alias strokeCount: canvas.strokeCount
 
     function resetOverlay() {
         input.cancelCapture()
@@ -50,13 +51,13 @@ Item {
         if (canvas.sampleCount === 0)
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
-            ink.inkStore.erase(canvas.erased(Tokens.dp(10)))
+            canvas.erase()
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
         } else {
             const localOnly = canvas.touches("baseEmbed")
-            const groupId = canvas.groupFor(localOnly ? "localOnly" : "convertible") || Uuid.create()
+            const groupId = canvas.groupFor(localOnly) || Uuid.create()
             ink.inkStore.draw({
                 id: ink.captureId,
                 path: ink.path,
@@ -80,13 +81,15 @@ Item {
         id: canvas
         anchors.fill: parent
         blocks: ink.blocks
-        strokes: ink.strokes
+        inkStore: ink.inkStore
+        sourceHash: ink.sourceHash
         content: ink.view.contentItem
         selection: ink.selection
         offset: Qt.point(ink.view.contentX, ink.view.contentY)
         source: ink.source
         selecting: ink.tool === WorkareaState.Tool.Select
-        showSamples: ink.tool !== WorkareaState.Tool.Eraser
+        erasing: ink.tool === WorkareaState.Tool.Eraser
+        eraserRadius: Tokens.dp(10)
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
@@ -107,6 +110,9 @@ Item {
     Connections {
         target: canvas
         function onChanged() {
+            idle.restart()
+        }
+        function onStrokesChanged() {
             idle.restart()
         }
     }
