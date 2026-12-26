@@ -1559,6 +1559,15 @@ int main(int argc, char **argv) {
             const QPointF strokePoint(ink->width() / 2, ink->height() / 2);
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "Pen resumes after More closes");
+            check(press("More") && press("About"), "About opens from More with the Pen selected");
+            drawn = false;
+            shell.update();
+            check(waitUntil([&] { return drawn && shows(root, "OK"); }), "the dialog shows");
+            tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
+            check(recorded(ink).size() == beforePopup + 1, "a dialog keeps the pen off the page under it");
+            check(press("OK"), "the dialog closes");
+            tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
+            check(recorded(ink).size() == beforePopup + 2, "Pen resumes after the dialog closes");
         }
         check(press("Files") && treeOpen(), "Files restores the docked explorer");
         check(press("Pointer") && onlyChecked("Pointer"), "Pointer restores navigation");

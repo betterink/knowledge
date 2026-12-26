@@ -1,8 +1,10 @@
 #include "StrokeSurface.h"
+#include "Popups.h"
 #include <QtQuick/QQuickWindow>
 #include <QtGui/QTabletEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <utility>
@@ -237,7 +239,7 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     auto *tablet = static_cast<QTabletEvent *>(event);
     const QPointF point = mapFromScene(tablet->position());
     if (type == QEvent::TabletPress) {
-        if (!contains(point)) return false;
+        if (!contains(point) || underPopup(window(), tablet->position())) return false;
         for (const auto &cover : std::as_const(m_covers))
             if (cover && cover->isVisible() && cover->contains(cover->mapFromScene(tablet->position()))) return false;
         cancelCapture();
