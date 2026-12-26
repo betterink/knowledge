@@ -16,6 +16,7 @@
 #include "PageInkCanvas.h"
 #include "PagePicture.h"
 #include "SceneView.h"
+#include "StrokeSurface.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
@@ -638,8 +639,20 @@ bool aligned(const QJsonArray &drawn, const QJsonArray &asked) {
                       });
 }
 
+// Icons load on another thread after the page shows.
+void awaitIcons(QQuickItem *view) {
+    constexpr int loading = 2; // Image.Loading
+    waitUntil([&] {
+        const auto items = descendants(view);
+        return std::none_of(items.begin(), items.end(), [](const QQuickItem *item) {
+            return item->property("source").toUrl().scheme() == "data" && item->property("status").toInt() == loading;
+        });
+    });
+}
+
 // The page view without ink, as it draws now.
 PageImage pageImage(QQuickItem *view) {
+    awaitIcons(view);
     const auto frame = view->grabToImage();
     if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return {};
     const QImage image = frame->image();
@@ -751,6 +764,7 @@ QStringList faults(const api::InkGroup &group, const std::vector<api::Stroke> &d
 // Settles the page's ink and waits for its captures; meanwhile runs before the frame they grab.
 void settle(QQuickItem *ink, const std::function<void()> &meanwhile = [] {}) {
     auto *evidence = ink->findChild<PageEvidence *>();
+    awaitIcons(ink->property("view").value<QQuickItem *>());
     bool done = false;
     const auto watch = QObject::connect(evidence, &PageEvidence::settled, [&done] { done = true; });
     evidence->settle();
@@ -1094,12 +1108,14 @@ struct DrawnPage {
         vault.drawings[planPath] = scene;
         vault.change(revision, {{planPath, version(planPath, scene)}});
     }
-    // Whether a block draws its scene at this size, with the page's space around it.
+    // Whether a block draws its scene at this size, with the page's space around it and the next block below.
     bool draws(int block, QSizeF size) const {
         return waitUntil([&] {
             const QQuickItem *item = blockAt(screen, block);
+            const QQuickItem *next = blockAt(screen, block + 1);
             const auto *view = item ? item->findChild<excalidraw::SceneView *>() : nullptr;
-            return view && view->isVisible() && view->size() == size && item->height() == size.height() + 16;
+            return view && view->isVisible() && view->size() == size && item->height() == size.height() + 16
+                   && (!next || next->y() >= item->y() + item->height());
         });
     }
     bool says(int block, const QString &text) const {
@@ -1172,6 +1188,125 @@ void explainsMissingDrawings(const DrawnPage &page) {
     pass(before, "an embed that names no drawing keeps its usual look");
 }
 
+// Presses at one scene point and releases at another, past the drag threshold.
+void drag(QQuickWindow &window, QPointF from, QPointF to) {
+    const auto send = [&window](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        static quint64 clock = 100000;
+        QMouseEvent event(type, at, at, button, buttons, Qt::NoModifier);
+        event.setTimestamp(clock += 20);
+        QCoreApplication::sendEvent(&window, &event);
+    };
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= 10; ++i)
+        send(QEvent::MouseMove, from + (to - from) * i / 10, Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+}
+
+// Sizing Plan on Notes/Drawn.md with the Pointer.
+struct Sizing {
+    const DrawnPage &page;
+    QQuickWindow &window;
+    QQuickItem *view = markdownView(page.screen);
+    QQuickItem *drawing() const {
+        QQuickItem *item = blockAt(page.screen, 1);
+        return item ? item->findChild<excalidraw::SceneView *>() : nullptr;
+    }
+    bool selected() const { return blockAt(page.screen, 1) && shows(blockAt(page.screen, 1), "Zoom in"); }
+    QQuickItem *control(const QString &name) const { return showing(blockAt(page.screen, 1), name); }
+    void press(const QString &name) const { tap(window, control(name)); }
+    // Where the drawing starts within the part of it the page shows.
+    qreal left() const { return drawing()->mapToItem(blockAt(page.screen, 1), QPointF()).x(); }
+    // Scrolls the drawing away until its block is gone, then back.
+    void scrollAway() const {
+        const QPointer<QQuickItem> old = drawing();
+        QMetaObject::invokeMethod(view, "positionViewAtEnd");
+        // Nothing else runs a delete asked for outside the event loop.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        check(waitUntil([&] { return !old; }), "a block scrolled away is destroyed");
+        QMetaObject::invokeMethod(view, "positionViewAtBeginning");
+        check(waitUntil([&] { return drawing() && drawing()->height() > 0; }), "it is made again");
+    }
+};
+
+void selectsDrawings(const Sizing &sizing, WorkareaState &workarea) {
+    const int before = failures;
+    QQuickItem *screen = sizing.page.screen;
+    const auto opened = [&] { return screen->property("drawing").value<PageDrawing *>(); };
+    PageDrawing *plan = sizing.page.drawings.at(planPath);
+    check(sizing.page.draws(1, {400, 200}) && !sizing.selected(), "a drawing starts without controls");
+    // As on the tablet, where a finger reaches the page under the pen's tools.
+    auto *input = screen->findChild<StrokeSurface *>();
+    workarea.setTool(WorkareaState::Tool::Pen);
+    input->setFingerEnabled(false);
+    tap(sizing.window, sizing.drawing());
+    input->setFingerEnabled(true);
+    workarea.setTool(WorkareaState::Tool::Pointer);
+    check(!sizing.selected(), "a finger tap with the pen tool leaves the drawing alone");
+    tap(sizing.window, sizing.drawing());
+    check(sizing.selected() && !opened(), "a tap selects the drawing and opens nothing");
+    sizing.press("Open drawing");
+    check(opened() == plan, "the open control asks for the drawing's workspace");
+    screen->setProperty("drawing", QVariant::fromValue<PageDrawing *>(nullptr));
+    tap(sizing.window, sizing.drawing());
+    check(opened() == plan && sizing.selected(), "a tap on the selected drawing asks for it too");
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    check(!sizing.selected(), "the controls leave the drawing to the other tools");
+    workarea.setTool(WorkareaState::Tool::Pointer);
+    tap(sizing.window, blockAt(screen, 0));
+    check(!sizing.selected(), "a tap beside the drawing hides its controls");
+    pass(before, "a tap selects a drawing, and the next one opens it");
+}
+
+void zoomsDrawings(const Sizing &sizing) {
+    int before = failures;
+    const auto top = [&] { return blockAt(sizing.page.screen, 0)->mapToItem(sizing.view, QPointF()).y(); };
+    const auto below = [&] { return blockAt(sizing.page.screen, 2)->mapToItem(sizing.view, QPointF()).y(); };
+    sizing.view->setProperty("contentY", sizing.view->property("contentY").toReal() + 70);
+    const qreal above = top(), next = below();
+    check(above < 0, "the block on top is partly scrolled away");
+    tap(sizing.window, sizing.drawing());
+    sizing.press("Zoom in");
+    check(sizing.page.draws(1, {500, 250}) && waitUntil([&] { return below() == next + 50; }) && top() == above,
+          "zooming in makes room below and leaves the top block where it was");
+    sizing.press("Zoom out");
+    check(sizing.page.draws(1, {400, 200}) && waitUntil([&] { return below() == next; }), "zooming out takes it back");
+    pass(before, "zooming a drawing lays the page out again around it");
+
+    before = failures;
+    for (int i = 0; i < 3; ++i)
+        sizing.press("Zoom in");
+    const qreal hidden = 782 - 520;
+    check(sizing.page.draws(1, {782, 391}) && std::abs(sizing.left() + hidden / 2) < 1,
+          "a drawing wider than the column stays centred");
+    const qreal scrolled = sizing.view->property("contentY").toReal();
+    const QPointF start = sizing.drawing()->mapToScene({400, 200});
+    drag(sizing.window, start, start + QPointF(60, 0));
+    check(waitUntil([&] { return std::abs(sizing.left() + hidden / 2) > 30; })
+              && sizing.view->property("contentY").toReal() == scrolled && sizing.selected(),
+          "it pans under the pen without moving the page");
+    waitUntil([&] { return !sizing.drawing()->parentItem()->parentItem()->property("moving").toBool(); });
+    const qreal left = sizing.left();
+    sizing.scrollAway();
+    check(sizing.page.draws(1, {782, 391}) && std::abs(sizing.left() - left) < 1 && sizing.selected(),
+          "its size, its place and its controls outlive its block");
+    pass(before, "a drawing keeps the writer's size when it scrolls away and back");
+
+    before = failures;
+    sizing.press("Fit to width");
+    check(sizing.page.draws(1, {520, 260}) && sizing.left() == 0, "fitting fills the column");
+    check(sizing.page.draws(2, {300, 150}), "another embed of the drawing keeps its own size");
+    const auto last = [&](const QString &name) {
+        for (int i = 0; i < 40 && sizing.control(name)->isEnabled(); ++i)
+            sizing.press(name);
+        return sizing.drawing()->size();
+    };
+    const QSizeF least = last("Zoom out"), greatest = last("Zoom in");
+    check(least.width() >= 80 && least.width() < 100, "zooming out stops at a drawing that can still be tapped");
+    check(greatest.width() * greatest.height() <= 12 * 520 * 520 && greatest.width() > 3 * 520,
+          "zooming in stops before the picture gets too large");
+    pass(before, "a drawing fits the column on request and its zoom has limits");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1222,7 +1357,8 @@ int main(int argc, char **argv) {
         if (!waitUntil([&] { return !store.file(path).isEmpty(); })) qFatal() << path << "is not listed";
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\n"
-                          "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
+                          "PageScreen { property var opened: ({}); onPageOpened: node => opened = node\n"
+                          "property PageDrawing drawing; onDrawingOpened: asked => drawing = asked }",
                           QUrl());
         std::unique_ptr<QQuickItem> screen(qobject_cast<QQuickItem *>(
             component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
@@ -2647,6 +2783,21 @@ int main(int argc, char **argv) {
         const DrawnPage page{vault, unsent, drawings, screen.get()};
         drawsScenes(page);
         explainsMissingDrawings(page);
+    }
+    {
+        QByteArray body = DrawnPage::body;
+        for (int i = 1; i <= 60; ++i)
+            body += "\nParagraph " + QByteArray::number(i) + ".\n";
+        vault.files[drawnPath] = body;
+        vault.drawingsRefused = false;
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        queries.invalidate({});
+        workarea.setTool(WorkareaState::Tool::Pointer);
+        const auto screen = open(queries, drawnPath);
+        const DrawnPage page{vault, unsent, drawings, screen.get()};
+        const Sizing sizing{page, window};
+        selectsDrawings(sizing, workarea);
+        zoomsDrawings(sizing);
     }
     {
         int before = failures;

@@ -303,6 +303,9 @@ Icon segments inside a one-hairline Hairline Grey frame. The chosen segment is W
 - **Row:** 48dp, Graphite kind icon, Body name, Meta kind (64dp column) and date (96dp, right-aligned) in Pencil; Hairline Grey dividers between rows, inset to the gutters. Pressed Wash.
 - **Cover:** square card, Hairline Grey border, Body Strong title wrapped from the top-left at 12dp, Graphite kind icon at the bottom-left. `KIND · DATE` in Meta Pencil below the card.
 
+### Drawing Embed
+The scene on Paper with no frame, no wider than the column until it is zoomed. Selected: a one-hairline Ink border, with zoom out, zoom in, fit to width and open as Icon Buttons at the top right, on Paper in a one-hairline Ink border. Other states are one line of Graphite Body text.
+
 ### Navigation
 The sidebar tree and breadcrumb are covered by the Obsidian Tree and Breadcrumb Above Title rules. The vault row holds a 12dp square: Register Blue while the vault root is open, Ink otherwise.
 
