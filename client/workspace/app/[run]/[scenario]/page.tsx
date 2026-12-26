@@ -34,6 +34,7 @@ export default async function ScenarioPage(
     order[step] && scenarioHref(run.name, order[step].scenario.requestId, filter);
   return (
     <AppShell
+      section="evaluation"
       sidebar={
         <RunSidebar runs={await listRuns()} run={run} filter={filter}>
           <ScenarioList

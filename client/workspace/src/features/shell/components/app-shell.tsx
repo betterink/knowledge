@@ -1,21 +1,33 @@
 import type { FC, ReactNode } from "react";
 
+import { listRuns } from "@/src/features/runs/lib/traces";
 import { Label, Nav } from "@/src/shared/ui";
 
 interface Props {
+  section: "devices" | "evaluation";
   sidebar: ReactNode;
   footer?: string;
   children: ReactNode;
 }
 
 /** One bordered sheet: sticky nav, sidebar, main and footer bar. */
-export const AppShell: FC<Props> = ({ sidebar, footer, children }) => (
+export const AppShell: FC<Props> = async ({
+  section,
+  sidebar,
+  footer,
+  children,
+}) => (
   <div className="sheet mx-auto w-full max-w-[1440px]">
     <Nav
       brand="Knowledge"
       brandHref="/"
-      tagline="Recognition evaluation"
-      items={[{ index: "01", label: "Runs", href: "/", active: true }]}
+      tagline="Workspace"
+      items={[
+        { index: "01", label: "Devices", href: "/devices", active: section === "devices" },
+        ...((await listRuns()).length > 0
+          ? [{ index: "02", label: "Evaluation", href: "/", active: section === "evaluation" }]
+          : []),
+      ]}
       className="site-chrome sticky top-0 z-20 h-auto min-h-(--bar-h) flex-wrap gap-6 px-5 py-2.5"
     />
     <div className="grid grid-cols-1 lg:grid-cols-[288px_minmax(0,1fr)]">
@@ -27,7 +39,7 @@ export const AppShell: FC<Props> = ({ sidebar, footer, children }) => (
       <main className="flex min-w-0 flex-col">{children}</main>
     </div>
     <footer className="site-chrome flex min-h-(--bar-h) flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-5 py-2.5">
-      <Label>Synthetic handwriting</Label>
+      {section === "evaluation" && <Label>Synthetic handwriting</Label>}
       {footer && <Label>{footer}</Label>}
     </footer>
   </div>
