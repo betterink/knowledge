@@ -6,7 +6,7 @@ import QtQuick
 Item {
     id: toolbar
     property real unit: Math.min(width, height) / 900
-    readonly property real cell: 60 * unit
+    readonly property real cell: penMenu.cell
     property bool open: false
     property int current: 0
     readonly property alias bar: bar
@@ -44,7 +44,7 @@ Item {
                     readonly property bool erases: index === toolbar.pens.length
                     readonly property var type: (erases ? eraserMenu.erasers : penMenu.types).find(each => each.type === modelData.type)
                     objectName: "slot" + index
-                    unit: toolbar.unit
+                    panel: penMenu
                     chosen: index === toolbar.current
                     outline: type.outline
                     solid: type.solid

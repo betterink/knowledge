@@ -5,6 +5,7 @@ Rectangle {
     id: menu
     required property real unit
     default property alias choices: column.data
+    readonly property real cell: 60 * unit
     readonly property real inset: 18 * unit
 
     // Takes a pen as well as a finger, and keeps the press from what lies below.
@@ -13,14 +14,14 @@ Rectangle {
     }
     component Cell: Rectangle {
         id: tile
-        required property real unit
+        required property ToolMenu panel
         property bool chosen: false
         property alias outline: glyph.outline
         property alias solid: glyph.solid
         property alias weight: glyph.weight
         readonly property color ink: chosen ? "white" : "black"
         signal tapped()
-        width: 60 * unit
+        width: panel.cell
         height: width
         color: chosen ? "black" : "white"
         Tap { onTapped: tile.tapped() }
@@ -28,7 +29,7 @@ Rectangle {
             id: glyph
             visible: outline !== ""
             anchors.centerIn: parent
-            width: 28 * tile.unit
+            width: 28 * tile.panel.unit
             height: width
             color: tile.ink
         }
@@ -47,14 +48,14 @@ Rectangle {
         font.pixelSize: 15 * unit
     }
     component Rule: Rectangle {
-        required property real unit
-        x: -18 * unit
-        width: 216 * unit
+        required property ToolMenu panel
+        x: -panel.inset
+        width: panel.width
         height: 1
         color: "black"
     }
 
-    width: 216 * unit
+    width: 3 * cell + 2 * inset
     height: column.height + inset / 2
     border.color: "black"
     // Taps between the choices stay in the menu.
