@@ -299,6 +299,37 @@ void reopening() {
           "erasing the reopened sketch removes it from disk");
 }
 
+// Pen-downs after a relaunch, wherever its clock lands.
+void relaunching() {
+    const qint64 endMs = 60'200, pauseMs = 1500;
+    const StrokeId stroke{QUuid("0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69")};
+    const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const QJsonArray points{QJsonObject{{"elapsedMs", endMs - 100}}, QJsonObject{{"elapsedMs", endMs}}};
+    const InkState saved =
+        reduce(reduce({}, StartClock{100'000}), Draw{{stroke, group, "s1", {{"points", points}}, {}}});
+    bool full = false;
+    const SaveInk save = [&](const InkState &, const InkState &) { return !full; };
+    const auto elapsed = [](const InkStore &store, qint64 ms) { return ms - store.originMs().toLongLong(); };
+    for (const qint64 landing : {-60'000, 0, 400, 3'600'000}) {
+        const QString landed = QString(", %1 ms from saved ink by the saved clock").arg(landing);
+        const qint64 penDown = 100'000 + endMs + landing;
+        InkStore store(saved, save);
+        store.startClock(penDown);
+        check(elapsed(store, penDown) > endMs + pauseMs, "a relaunch starts a later burst" + landed);
+        const QVariant origin = store.originMs();
+        store.erase({stroke.uuid.toString(QUuid::WithoutBraces)});
+        store.startClock(penDown + 400);
+        check(store.strokeCount() == 0 && store.originMs() == origin, "later pen-downs keep the origin" + landed);
+    }
+    InkStore refused(saved, save);
+    full = true;
+    refused.startClock(2000);
+    full = false;
+    refused.resave();
+    refused.startClock(2400);
+    check(elapsed(refused, 2000) > endMs + pauseMs, "a relaunch whose first save fails still starts a later burst");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -321,5 +352,6 @@ int main(int argc, char **argv) {
     decide();
     saving();
     reopening();
+    relaunching();
     return failures ? 1 : 0;
 }

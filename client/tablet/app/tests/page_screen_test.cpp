@@ -868,7 +868,7 @@ QJsonObject transformation(const QByteArray &from, const QByteArray &to, int sta
             {"appliedProposalIds", QJsonArray()}};
 }
 
-// Pen timestamps count from the app's launch, so a relaunch lowers them.
+// Pen timestamps start over when the app relaunches.
 void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     const auto *canvas = ink->findChild<PageInkCanvas *>();
@@ -889,6 +889,32 @@ void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates
             sent << stroke.id;
     check(sent == QStringList{saved["id"].toString(), across["id"].toString(), next["id"].toString()},
           "core is sent a group's strokes in the order they were drawn");
+}
+
+// Converts a group and leaves its edit open to review.
+void openReview(InkStore &store, const GroupId &group, const StrokeId &stroke) {
+    const SubmissionId request{QUuid::createUuid()};
+    const int revision = store.state().groups.at(group).revision;
+    store.dispatch(Queue{request, "note.md", "s1", {{group, revision}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    const Recognised answer{{"r"}, {{{"e"}, {Proposal{{"p"}, {stroke}, {}, {}}}}}, {}};
+    store.dispatch(Deliver{request, {{group, revision, answer}}});
+}
+
+// The new clock starts moments after the ink under review.
+void drawnBesideAReview(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const QVariantMap reviewed = penStroke(window, ink, along({100, 300}, {160, 300}), 9000);
+    const QString group = reviewed["groupId"].toString();
+    openReview(*ink->property("inkStore").value<InkStore *>(), {QUuid::fromString(group)},
+               {QUuid::fromString(reviewed["id"].toString())});
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    const auto reviews = [&] { return list(ink->property("inkStore").value<InkStore *>()->property("edits")); };
+    check(reviews().size() == 1, "a relaunched page keeps its open review");
+    const QVariantMap beside = penStroke(window, ink, along({100, 275}, {160, 275}), 9400);
+    check(!beside.isEmpty() && beside["groupId"] != group, "ink near reviewed ink is not one burst with it");
+    check(reviews().size() == 1, "ink drawn after a relaunch leaves an open review alone");
 }
 
 // Ink on Notes/Moved.md while its source changes.
@@ -2345,10 +2371,11 @@ int main(int argc, char **argv) {
         const QString relaunchedPath = "Notes/Relaunched.md";
         vault.files[relaunchedPath] = "Ink outlives the app.\n";
         workarea.setTool(WorkareaState::Tool::Pen);
-        FileInkStates relaunched(*inkDatabase);
+        FileInkStates relaunched(*inkDatabase), again(*inkDatabase);
         const auto screen = open(queries, relaunchedPath);
         check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to relaunch is laid out");
         drawnAfterARelaunch(window, screen.get(), relaunched);
+        drawnBesideAReview(window, screen.get(), again);
         pass(before, "ink drawn after a relaunch follows the ink saved before it");
     }
     {

@@ -97,6 +97,9 @@ void restartedClock() {
     check(apply(restarted, StartClock{2400}) == restarted, "a restarted clock moves the origin once");
     check(elapsed(apply(apply(ink, Erase{{A}}), StartClock{2000}), 2000) >= 0,
           "ink on an emptied page never starts before its origin");
+    stroke.stroke.capture["points"] = QJsonArray{QJsonObject{{"elapsedMs", -6000}}, QJsonObject{{"elapsedMs", -5000}}};
+    const InkState early = apply(apply({}, StartClock{100'000}), stroke);
+    check(apply(early, StartClock{95'500}) == early, "a clock that runs on keeps its origin beside negative times");
 }
 
 } // namespace
