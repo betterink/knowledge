@@ -39,7 +39,7 @@ target_include_directories(knowledge-app PUBLIC workspace/stores workarea page u
 find_package(Qt6 6.8 REQUIRED COMPONENTS QuickPrivate)
 target_link_libraries(knowledge-app PUBLIC rm::toolkit rm::api)
 target_link_libraries(knowledge-app PRIVATE Qt6::QuickPrivate)
-add_dependencies(knowledge-app_qmltyperegistration rm-interaction)
+add_dependencies(knowledge-app_qmltyperegistration rm-interaction rm-display)
 add_executable(knowledge main.cpp)
 target_link_libraries(knowledge PRIVATE knowledge-app)
 if(THEATRE_DIR)
