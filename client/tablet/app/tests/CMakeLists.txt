@@ -60,6 +60,11 @@ add_executable(connection-store-test connection_store_test.cpp)
 target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME connection-store COMMAND connection-store-test)
 
+add_executable(pairing-store-test pairing_store_test.cpp)
+target_link_libraries(pairing-store-test PRIVATE knowledge-app rm::testing)
+target_compile_definitions(pairing-store-test PRIVATE NETWORK_FIXTURES="${PROJECT_SOURCE_DIR}/toolkit/network/tests")
+add_test(NAME pairing-store COMMAND pairing-store-test)
+
 add_executable(instance-cache-test instance_cache_test.cpp)
 target_link_libraries(instance-cache-test PRIVATE knowledge-app rm::testing)
 add_test(NAME instance-cache COMMAND instance-cache-test)
