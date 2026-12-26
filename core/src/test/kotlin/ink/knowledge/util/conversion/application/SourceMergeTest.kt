@@ -57,6 +57,18 @@ class SourceMergeTest {
     }
 
     @Test
+    fun footnotesDefinedAtOneBoundaryCombineUnlessTheyShareALabel() {
+        val base = "a\nb\n"
+        listOf(base, "a\nB[^2]\n").forEach { proposed ->
+            assertEquals(
+                MergedSource("$proposed\n[^2]: two\n\n[^1]: one\n"),
+                merge(base, "$proposed\n[^2]: two\n", "$base\n[^1]: one\n"),
+            )
+            assertIs<ConflictedSource>(merge(base, "$proposed\n[^1]: two\n", "$base\n[^1]: one\n"))
+        }
+    }
+
+    @Test
     fun holdsDeletionAgainstModificationAndAmbiguousRepeatedLines() {
         assertIs<ConflictedSource>(merge("a\nb\n", "b\n", "A\nb\n"))
         assertIs<ConflictedSource>(merge("a\na\n", "A\na\n", "a\n"))
