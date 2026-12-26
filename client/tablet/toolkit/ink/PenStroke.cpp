@@ -77,6 +77,11 @@ qreal width(const Style &style, qreal pressure, QPointF direction) {
     return scale;
 }
 
+qreal eraserWidth(int thickness) {
+    constexpr std::array<qreal, 3> widths{16, 32, 64};
+    return widths[size_t(std::clamp(thickness, 1, 3) - 1)];
+}
+
 void draw(QPainter &painter, const Style &style, QPointF from, QPointF to, qreal width, qreal pressure, int stroke) {
     painter.save();
     const qreal covered = density(style.type, pressure);

@@ -1280,7 +1280,17 @@ int main(int argc, char **argv) {
             check(selection.value(0).toMap().value("id") == block.value("id") && records().size() == 2,
                   "a lasso highlights the selected block without recording ink");
             check(press("Eraser") && onlyChecked("Eraser"), "Eraser is the only checked tool");
-            tabletStroke(shell, ink, {point + QPointF(25, -20), point + QPointF(25, 20)});
+            const auto lightness = [&]() {
+                const auto frame = ink->grabToImage();
+                if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return -1;
+                return frame->image().pixelColor((point + QPointF(45, 0)).toPoint()).lightness();
+            };
+            const int dark = lightness();
+            tabletSample(shell, ink, point + QPointF(25, -20), QEvent::TabletPress, 1000, 0.5);
+            tabletSample(shell, ink, point + QPointF(25, 20), QEvent::TabletMove, 1001, 0.5);
+            check(records().size() == 2 && waitUntil([&] { return lightness() > dark + 60; }),
+                  "crossed strokes fade while the eraser is down");
+            tabletSample(shell, ink, point + QPointF(25, 20), QEvent::TabletRelease, 1002, 0);
             check(records().isEmpty() && blocks(page()).first().toMap().value("id") == block.value("id"),
                   "Eraser removes both crossed strokes and preserves source blocks");
             check(waitUntil([&] { return alpha() == clearAlpha; }),

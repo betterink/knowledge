@@ -31,7 +31,8 @@ class PageInkCanvas : public QQuickPaintedItem {
     Q_PROPERTY(QPointF offset MEMBER m_offset NOTIFY changed)
     Q_PROPERTY(QString source MEMBER m_source NOTIFY changed)
     Q_PROPERTY(bool selecting MEMBER m_selecting NOTIFY changed)
-    Q_PROPERTY(bool showSamples MEMBER m_showSamples NOTIFY changed)
+    // Reach of the eraser the samples draw; 0 for ink.
+    Q_PROPERTY(qreal eraser MEMBER m_eraser NOTIFY changed)
     Q_PROPERTY(QColor inkColor MEMBER m_inkColor NOTIFY changed)
     Q_PROPERTY(QColor lassoColor MEMBER m_lassoColor NOTIFY changed)
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
@@ -53,7 +54,7 @@ public:
     // Visible blocks the samples cover, or lasso when selecting, ordered by source start.
     Q_INVOKABLE QVariantList targets(bool selecting) const;
     // Ids of strokes the samples erase.
-    Q_INVOKABLE QStringList erased(qreal radius) const;
+    Q_INVOKABLE QStringList erased() const;
     // A typed anchor or null per sample.
     Q_INVOKABLE QVariantList sampleAnchors() const;
     // The accepting group the samples join; empty starts one.
@@ -98,12 +99,15 @@ private:
     QPointer<QQuickItem> m_content;
     QList<geometry::Sample> m_samples;
     // Placed paths of the strokes, then of the samples.
-    QList<QList<geometry::InkPoint>> m_paths, m_samplePaths;
+    QList<DrawnStroke> m_paths;
+    QList<QList<geometry::InkPoint>> m_samplePaths;
+    // Strokes the samples erase once the pen lifts.
+    QSet<QString> m_fading;
     QVariantList m_selection;
     QPointF m_offset;
     QString m_source;
     bool m_selecting = false;
-    bool m_showSamples = true;
+    qreal m_eraser = 0;
     QColor m_inkColor = Qt::black;
     QColor m_lassoColor = Qt::gray;
     qreal m_unit = 1;

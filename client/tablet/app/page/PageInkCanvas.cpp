@@ -263,12 +263,21 @@ void PageInkCanvas::addSample(QPointF point, qreal pressure, qreal elapsedMs) {
     const std::optional<Anchor> previous = m_samples.isEmpty() ? std::nullopt : m_samples.last().anchor;
     const geometry::ProbeAt probeAt = [&page](QPointF at) { return probe(page, at); };
     m_samples.append({{point, pressure, elapsedMs}, geometry::anchorSample(point, previous, probeAt, placeIn(page))});
+    if (m_eraser > 0) {
+        // Only the newest part, so a long drag stays quick.
+        const QList<QPointF> part{m_samples[std::max<qsizetype>(0, m_samples.size() - 2)].point.at, point};
+        for (const DrawnStroke &stroke : m_paths)
+            for (const auto &path : stroke.paths)
+                if (!m_fading.contains(stroke.id) && geometry::hits(part, positions(path), m_eraser))
+                    m_fading.insert(stroke.id);
+    }
     emit samplesChanged();
 }
 
 void PageInkCanvas::clearSamples() {
     if (m_samples.isEmpty()) return;
     m_samples.clear();
+    m_fading.clear();
     emit samplesChanged();
 }
 
@@ -317,14 +326,14 @@ QVariantList PageInkCanvas::targets(bool selecting) const {
     return result;
 }
 
-QStringList PageInkCanvas::erased(qreal radius) const {
+QStringList PageInkCanvas::erased() const {
     const QList<QPointF> eraser = samplePoints();
     const Page page = laidOut(m_content);
     QStringList ids;
     for (const PageStroke &stroke : m_strokes) {
         const auto paths = placed(stroke.samples, page, m_unit);
         if (std::any_of(paths.begin(), paths.end(), [&](const QList<geometry::InkPoint> &path) {
-                return geometry::hits(eraser, positions(path), radius);
+                return geometry::hits(eraser, positions(path), m_eraser);
             }))
             ids.append(stroke.id);
     }
@@ -435,7 +444,7 @@ void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
     m_paths.clear();
     for (const PageStroke &stroke : m_strokes)
-        m_paths.append(placed(stroke.samples, page, m_unit));
+        m_paths.append({stroke.id, placed(stroke.samples, page, m_unit)});
     m_samplePaths = placed(m_samples, page, m_unit);
     update();
 }
@@ -449,9 +458,17 @@ void PageInkCanvas::paint(QPainter *painter) {
         const auto rect = m_bounds.constFind(target.toMap().value("id").toString());
         if (rect != m_bounds.constEnd()) painter->fillRect(*rect, highlight);
     }
-    for (const auto &path : m_paths)
-        drawPath(painter, path, m_inkColor, m_unit, false);
-    if (!m_showSamples) return;
+    if (m_eraser > 0) {
+        QColor band = m_inkColor;
+        band.setAlphaF(0.12f);
+        painter->setPen(QPen(band, 2 * m_eraser, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        for (const auto &path : m_samplePaths)
+            painter->drawPolyline(positions(path));
+    }
+    for (const DrawnStroke &stroke : m_paths)
+        for (const auto &path : stroke.paths)
+            drawPath(painter, path, m_fading.contains(stroke.id) ? QColor(180, 180, 180) : m_inkColor, m_unit, false);
+    if (m_eraser > 0) return;
     for (const auto &path : m_samplePaths)
         drawPath(painter, path, m_selecting ? m_lassoColor : m_inkColor, m_unit, m_selecting);
 }

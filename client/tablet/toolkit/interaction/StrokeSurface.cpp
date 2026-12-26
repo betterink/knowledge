@@ -58,6 +58,7 @@ void StrokeSurface::setFingerEnabled(bool enabled) {
 void StrokeSurface::geometryChange(const QRectF &next, const QRectF &old) {
     QQuickPaintedItem::geometryChange(next, old);
     if (m_captureOnly) return;
+    erase();
     // Grow only, so a smaller viewport keeps ink outside it.
     const QSize size =
         QSize(qMax(1, int(std::ceil(next.width()))), qMax(1, int(std::ceil(next.height())))).expandedTo(m_image.size());
@@ -98,6 +99,8 @@ void StrokeSurface::reportTiming() {
     emit timingSummaryChanged();
 }
 void StrokeSurface::clear() {
+    m_erasing = InkPen::Eraser::None;
+    m_kept = {};
     if (!m_image.isNull()) m_image.fill(Qt::white);
     m_strokeCount = 0;
     m_tabletActive = false;
@@ -126,7 +129,13 @@ void StrokeSurface::begin(const QPointF &point, float pressure, qint64 timestamp
     }
     m_report.stop();
     m_active = true;
-    ++m_strokeCount;
+    m_erasing = m_eraser;
+    if (m_erasing == InkPen::Eraser::None) ++m_strokeCount;
+    else {
+        m_kept = m_image;
+        m_erased = {};
+        m_eraserWidth = InkPen::eraserWidth(m_eraserThickness);
+    }
     emit drawingActiveChanged();
     m_lastPoint = point;
     m_pen = {m_penType, m_penThickness, m_penColor};
@@ -143,8 +152,11 @@ void StrokeSurface::append(const QPointF &point, float pressure, qint64 timestam
     const QPointF bounded(qBound(0.0, point.x(), width()), qBound(0.0, point.y(), height()));
     const qreal pressed = qBound(0.0f, pressure, 1.0f);
     // Eased, so a sudden change of pressure or direction leaves no step.
-    const qreal penWidth = (InkPen::width(m_pen, pressed, bounded - m_lastPoint) + m_lastWidth) / 2;
-    {
+    qreal penWidth = (InkPen::width(m_pen, pressed, bounded - m_lastPoint) + m_lastWidth) / 2;
+    if (m_erasing != InkPen::Eraser::None) {
+        penWidth = m_erasing == InkPen::Eraser::Rubber ? m_eraserWidth : 2;
+        preview(m_lastPoint, bounded);
+    } else {
         QPainter painter(&m_image);
         InkPen::draw(painter, m_pen, m_lastPoint, bounded, penWidth, pressed, m_strokeCount);
     }
@@ -159,12 +171,47 @@ void StrokeSurface::append(const QPointF &point, float pressure, qint64 timestam
     m_pendingSince.compare_exchange_strong(empty, started);
     update(dirty); // Request changed stroke regions, not a full canvas repaint.
 }
+void StrokeSurface::preview(const QPointF &from, const QPointF &to) {
+    m_erased.append(to);
+    QPainter painter(&m_image);
+    if (m_erasing == InkPen::Eraser::Selection) {
+        painter.setPen(QPen(Qt::gray, 2));
+        painter.drawLine(from, to);
+        return;
+    }
+    // Faded from the kept ink, so crossing the same place again fades it no further.
+    const qreal reach = m_eraserWidth / 2 + 1;
+    const QRect area = QRectF(from, to).normalized().adjusted(-reach, -reach, reach, reach).toAlignedRect();
+    QImage faded = m_kept.copy(area);
+    QPainter(&faded).fillRect(faded.rect(), QColor(222, 222, 222, 170));
+    painter.setBrushOrigin(area.topLeft());
+    painter.setPen(QPen(QBrush(faded), m_eraserWidth, Qt::SolidLine, Qt::RoundCap));
+    if (from == to) painter.drawPoint(from);
+    else painter.drawLine(from, to);
+}
+void StrokeSurface::erase() {
+    if (m_erasing == InkPen::Eraser::None) return;
+    m_image = std::exchange(m_kept, {});
+    QPainter painter(&m_image);
+    painter.setPen(Qt::NoPen);
+    if (m_erasing == InkPen::Eraser::Selection) {
+        painter.setBrush(Qt::white);
+        painter.drawPolygon(m_erased, Qt::WindingFill);
+    } else {
+        painter.setPen(QPen(Qt::white, m_eraserWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        if (m_erased.size() == 1) painter.drawPoint(m_erased.first());
+        else painter.drawPolyline(m_erased);
+    }
+    m_erasing = InkPen::Eraser::None;
+    update();
+}
 void StrokeSurface::finish() {
     if (m_captureOnly) {
         if (m_active) emit strokeCaptured();
         cancelCapture();
         return;
     }
+    erase();
     const bool wasActive = m_active;
     m_active = false;
     if (wasActive) {

@@ -50,7 +50,7 @@ Item {
         if (canvas.sampleCount === 0)
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
-            ink.inkStore.erase(canvas.erased(Tokens.dp(10)))
+            ink.inkStore.erase(canvas.erased())
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
@@ -86,7 +86,7 @@ Item {
         offset: Qt.point(ink.view.contentX, ink.view.contentY)
         source: ink.source
         selecting: ink.tool === WorkareaState.Tool.Select
-        showSamples: ink.tool !== WorkareaState.Tool.Eraser
+        eraser: ink.tool === WorkareaState.Tool.Eraser ? Tokens.dp(10) : 0
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale

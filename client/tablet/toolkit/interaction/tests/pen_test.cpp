@@ -37,10 +37,11 @@ import Ink.Strokes
 Window {
     width: 900; height: 1200; visible: true
     StrokeSurface {
-        objectName: "ink"; anchors.fill: parent; enabled: !toolbar.open; covers: toolbar.bar
+        id: ink; objectName: "ink"; anchors.fill: parent; enabled: !toolbar.open; covers: toolbar.bar
         penType: toolbar.pen.type; penThickness: toolbar.pen.thickness; penColor: toolbar.pen.color
+        eraser: toolbar.erasing ? toolbar.eraser.type : Pen.None; eraserThickness: toolbar.eraser.thickness
     }
-    PenToolbar { id: toolbar; objectName: "toolbar"; anchors.fill: parent }
+    PenToolbar { id: toolbar; objectName: "toolbar"; anchors.fill: parent; onEraseAll: ink.clear() }
 })",
                           {});
         root.reset(component.create());
@@ -108,11 +109,50 @@ void choosing() {
     check(page.ink->property("penType").value<Type>() == Type::MechanicalPencil, "each pen keeps its own choices");
 }
 
+void erasing() {
+    Page page;
+    if (!page.ink) return;
+    const auto shade = [&](int x, int y) { return page.window->grabWindow().pixelColor(x, y).lightness(); };
+    const auto line = [&](QPointF from, QPointF to) {
+        page.send(QEvent::TabletPress, from);
+        page.send(QEvent::TabletMove, to);
+    };
+    page.tap("slot1");
+    page.tap("slot1");
+    page.tap("thickness3");
+    page.tap("slot1");
+    line({400, 900}, {800, 900});
+    page.send(QEvent::TabletRelease, {800, 900});
+    page.tap("slot2");
+    line({600, 800}, {600, 1000});
+    const int faded = shade(600, 900), band = shade(600, 850);
+    check(faded > 100 && faded < band && band < 255, "ink under the eraser fades while the pen is down");
+    page.send(QEvent::TabletMove, {600, 800});
+    check(shade(600, 900) == faded, "crossing the same place again fades it no further");
+    check(shade(500, 900) < 50, "ink beside the eraser stays");
+    page.send(QEvent::TabletRelease, {600, 800});
+    check(shade(600, 900) == 255 && shade(600, 850) == 255, "the ink goes when the pen lifts");
+    check(shade(500, 900) < 50 && shade(700, 900) < 50, "the rest of the stroke stays");
+    page.tap("slot2");
+    page.tap("eraser2");
+    page.tap("slot2");
+    line({650, 850}, {750, 850});
+    page.send(QEvent::TabletMove, {750, 950});
+    page.send(QEvent::TabletMove, {650, 950});
+    check(shade(700, 900) < 50, "a selection erases nothing before the pen lifts");
+    page.send(QEvent::TabletRelease, {650, 850});
+    check(shade(700, 900) == 255 && shade(500, 900) < 50, "a selection erases what it encircles");
+    page.tap("slot2");
+    page.tap("eraseAll");
+    check(!page.isOpen() && shade(500, 900) == 255, "erasing all strokes clears the page and closes the menu");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     Ink::registerTypes();
     choosing();
+    erasing();
     return failures ? 1 : 0;
 }
