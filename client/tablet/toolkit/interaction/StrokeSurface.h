@@ -1,6 +1,7 @@
 #pragma once
 #include <QtQuick/QQuickPaintedItem>
 #include <QtGui/QImage>
+#include <QtCore/QPointer>
 #include <QtCore/QPointF>
 #include <QtCore/QTimer>
 #include <atomic>
@@ -15,11 +16,14 @@ class StrokeSurface : public QQuickPaintedItem {
     Q_PROPERTY(int strokeCount READ strokeCount NOTIFY inputSummaryChanged)
     Q_PROPERTY(bool drawingActive READ drawingActive NOTIFY drawingActiveChanged)
     Q_PROPERTY(bool captureOnly READ captureOnly WRITE setCaptureOnly NOTIFY captureOnlyChanged)
+    // Items above the ink that take the pen themselves.
+    Q_PROPERTY(QQmlListProperty<QQuickItem> covers READ covers)
     Q_PROPERTY(InkPen::Type penType MEMBER m_penType NOTIFY penChanged)
     Q_PROPERTY(int penThickness MEMBER m_penThickness NOTIFY penChanged)
     Q_PROPERTY(QColor penColor MEMBER m_penColor NOTIFY penChanged)
 public:
     explicit StrokeSurface(QQuickItem *parent = nullptr);
+    QQmlListProperty<QQuickItem> covers();
     QString timingSummary() const { return m_timingSummary; }
     bool fingerEnabled() const { return m_fingerEnabled; }
     void setFingerEnabled(bool enabled);
@@ -63,6 +67,7 @@ private:
     InkPen::Type m_penType = InkPen::Type::Ballpoint;
     int m_penThickness = 2;
     QColor m_penColor = Qt::black;
+    QList<QPointer<QQuickItem>> m_covers;
     InkPen::Style m_pen; // The stroke's, from its first point on.
     int m_strokeCount = 0;
     bool m_active = false;
