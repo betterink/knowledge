@@ -3,6 +3,7 @@
 #include <QtGui/QTabletEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <utility>
@@ -230,6 +231,20 @@ void StrokeSurface::finish() {
     }
     emit inputSummaryChanged();
 }
+namespace {
+// Popups and their scrims are drawn above every surface.
+bool underPopup(const QQuickWindow *window, const QPointF &scenePoint) {
+    const auto covered = [&](const QQuickItem *item) {
+        return item->isVisible() && item->contains(item->mapFromScene(scenePoint));
+    };
+    const auto layers = window->contentItem()->childItems();
+    return std::any_of(layers.cbegin(), layers.cend(), [&](const QQuickItem *layer) {
+        const auto popups = layer->childItems();
+        return layer->inherits("QQuickOverlay") && layer->isVisible()
+               && std::any_of(popups.cbegin(), popups.cend(), covered);
+    });
+}
+} // namespace
 bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     if (watched != window() || !isVisible() || !isEnabled()) return false;
     const auto type = event->type();
@@ -237,7 +252,7 @@ bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     auto *tablet = static_cast<QTabletEvent *>(event);
     const QPointF point = mapFromScene(tablet->position());
     if (type == QEvent::TabletPress) {
-        if (!contains(point)) return false;
+        if (!contains(point) || underPopup(window(), tablet->position())) return false;
         for (const auto &cover : std::as_const(m_covers))
             if (cover && cover->isVisible() && cover->contains(cover->mapFromScene(tablet->position()))) return false;
         cancelCapture();
