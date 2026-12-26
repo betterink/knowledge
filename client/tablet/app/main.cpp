@@ -22,6 +22,7 @@
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "ConflictStore.h"
+#include "DrawingStore.h"
 #include "VaultEvents.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -135,6 +136,7 @@ int main(int argc, char **argv) {
     VaultEvents vaultEvents(http.get());
     QueryClient queryClient(http.get(), *cache, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);
+    VaultQueries::defineDrawings(queryClient);
     VaultQueries::defineChanges(queryClient);
     VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
@@ -143,6 +145,8 @@ int main(int argc, char **argv) {
     fileInkStates.follow(workspaceStore);
     if (http) ConversionOutbox::serve(fileInkStates, *http, vaultEvents);
     ConflictStore conflictStore(http.get(), queryClient);
+    DrawingStore drawingStore(http.get(), queryClient, *inkDatabase);
+    QObject::connect(&vaultEvents, &VaultEvents::ready, &drawingStore, &DrawingStore::resume);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;
@@ -151,6 +155,7 @@ int main(int argc, char **argv) {
         {"queryClient", QVariant::fromValue(&queryClient)},
         {"fileInkStates", QVariant::fromValue(&fileInkStates)},
         {"conflictStore", QVariant::fromValue(&conflictStore)},
+        {"drawingStore", QVariant::fromValue(&drawingStore)},
         {"server", server},
         {"fullscreen", fullscreen},
         {"displayControl", QVariant::fromValue(&displayControl)},

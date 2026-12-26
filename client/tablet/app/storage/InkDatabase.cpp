@@ -6,6 +6,7 @@ static const QStringList migrations{
     "CREATE TABLE ink(position INTEGER PRIMARY KEY, file_id TEXT NOT NULL, key TEXT NOT NULL,"
     " unsettled INTEGER NOT NULL, value BLOB NOT NULL, UNIQUE(file_id, key));"
     "CREATE INDEX unsettled_ink ON ink(file_id) WHERE unsettled",
+    "CREATE TABLE drawing(path TEXT PRIMARY KEY, base TEXT NOT NULL, request BLOB NOT NULL, newer TEXT)",
 };
 
 std::unique_ptr<Database> openInkDatabase(const QString &dataPath, const QString &instanceId, QString *error) {
