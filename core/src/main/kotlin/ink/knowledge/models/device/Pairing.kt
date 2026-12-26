@@ -36,6 +36,7 @@ data class PendingPairing(
 data class PairingCode(
     val code: String,
     val fingerprint: String,
+    @SerialName("expires_at") val expiresAt: Long,
 )
 
 @Serializable
