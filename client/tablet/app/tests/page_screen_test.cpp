@@ -2136,6 +2136,17 @@ int main(int argc, char **argv) {
         before = failures;
         byPen = false;
         auto *tools = page()->property("workarea").value<WorkareaState *>();
+        // A finger taps the rail halfway through a line of the pen.
+        const auto tapDuring = [&](const QString &text) {
+            const QList<QPointF> points = line(0);
+            const qsizetype last = points.size() - 1;
+            tabletSample(shell, overlay(), points[0], QEvent::TabletPress, 1000, 0.5);
+            for (qsizetype i = 1; i < last; ++i) {
+                if (i == last / 2) check(rail(text), text + " is tapped while the pen is down");
+                tabletSample(shell, overlay(), points[i], QEvent::TabletMove, 1000 + i, 0.5);
+            }
+            tabletSample(shell, overlay(), points[last], QEvent::TabletRelease, 1000 + last, 0);
+        };
         check(rail("Pen") && penMenu(), "the pen's menu is open");
         tools->setTool(WorkareaState::Tool::Select);
         check(!penMenu() && onlyChecked("Select"), "a tool changed without a tap closes the pen's menu");
@@ -2143,7 +2154,15 @@ int main(int argc, char **argv) {
         tabletStroke(shell, overlay(), line(0));
         check(!penMenu() && inkCount() == 1, "the page takes ink once the pen is back");
         pageStore()->erase(strokeIds(overlay()));
-        pass(before, "the pen's menu closes with its tool");
+        tapDuring("Pen");
+        check(!penMenu() && inkCount() == 1
+                  && recorded(overlay())[0].toMap()["points"].toList().size() == line(0).size(),
+              "a tap on Pen during a stroke leaves the stroke whole");
+        tabletStroke(shell, overlay(), line(30));
+        check(inkCount() == 2 && rail("Pen") && penMenu() && rail("Pen") && !penMenu(),
+              "the next stroke draws and the next tap opens the menu");
+        pageStore()->erase(strokeIds(overlay()));
+        pass(before, "the pen's menu closes with its tool and stays shut during a stroke");
 
         before = failures;
         byPen = true;

@@ -19,6 +19,8 @@ Item {
     required property int convertible
     // The shown page's ink; null with none.
     required property InkStore inkStore
+    // The pen is down on the shown page.
+    required property bool drawing
     // Pages fill the pane between the rail and docked panels.
     default property alias content: pane.data
     readonly property alias pane: pane
@@ -56,6 +58,8 @@ Item {
     component ToolSettings: T.Popup {
         id: settings
         readonly property bool current: (parent as IconButton).checked
+        // Opening turns the page off, which would drop a stroke.
+        function toggle() { visible = current && !visible && !screen.drawing }
         onCurrentChanged: close()
         x: parent.width + Tokens.space8
         width: contentChildren[0].width
@@ -99,7 +103,7 @@ Item {
                 icon.name: "pen-line"
                 checked: screen.workarea.tool === WorkareaState.Tool.Pen
                 onClicked: {
-                    penSettings.visible = checked && !penSettings.visible
+                    penSettings.toggle()
                     screen.workarea.tool = WorkareaState.Tool.Pen
                 }
                 ToolSettings {
