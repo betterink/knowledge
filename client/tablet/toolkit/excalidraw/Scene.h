@@ -102,6 +102,8 @@ public:
     // Every other key of the file, such as appState and files.
     QJsonObject rest;
 
+    // Of the canvas, as the file names it.
+    QString canvasColor() const { return rest["appState"]["viewBackgroundColor"].toString("#ffffff"); }
     QColor background() const;
     // Arrow labels are placed on their arrow, as Excalidraw does.
     QList<Element> visible() const;
@@ -119,6 +121,9 @@ public:
     // By file ID; any may be a smaller copy.
     QHash<QString, QImage> files;
 };
+
+// A colour as Excalidraw's files name it.
+QColor toColor(const QString &css, const QColor &fallback);
 
 // Nothing when the text is not an Excalidraw scene.
 std::optional<Scene> parseScene(const QString &json);

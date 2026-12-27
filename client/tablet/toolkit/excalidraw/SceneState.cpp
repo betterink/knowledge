@@ -1130,6 +1130,15 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
     }
 }
 
+void paintCanvas(Scene &scene, const QString &color) {
+    if (color == scene.canvasColor()) return;
+    QJsonObject appState = scene.rest["appState"].toObject();
+    appState["viewBackgroundColor"] = color;
+    scene.rest["appState"] = appState;
+}
+
+void apply(SceneState &state, const SetCanvasColor &set, Stamp &) { paintCanvas(state.scene, set.color); }
+
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
     QJsonObject json = element.json;
@@ -1151,7 +1160,9 @@ QHash<QString, QString> underEach(const QList<Element> &elements, const QHash<QS
 void travel(SceneState &state, QList<Scene> &from, QList<Scene> &to, Stamp &stamp) {
     if (from.isEmpty()) return;
     to.append(state.scene);
-    const QList<Element> wanted = from.takeLast().elements;
+    const Scene last = from.takeLast();
+    paintCanvas(state.scene, last.canvasColor());
+    const QList<Element> &wanted = last.elements;
     const QHash<QString, Element> kept = byId(wanted), known = byId(state.scene.elements);
     const QHash<QString, QString> under = underEach(state.scene.elements, kept), underWanted = underEach(wanted, kept);
     auto next = wanted.begin();

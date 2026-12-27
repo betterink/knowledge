@@ -6,7 +6,6 @@
 #include <algorithm>
 
 namespace excalidraw {
-namespace {
 
 // CSS puts the alpha of a hex colour last, Qt first.
 QColor toColor(const QString &css, const QColor &fallback) {
@@ -14,6 +13,8 @@ QColor toColor(const QString &css, const QColor &fallback) {
     const QColor color = QColor::fromString(alphaLast ? '#' + css.right(2) + css.mid(1, 6) : css);
     return color.isValid() ? color : fallback;
 }
+
+namespace {
 
 QPainterPath rectangle(const QRectF &box, const QJsonValue &roundness) {
     qreal radius = roundness.isObject() ? std::min(box.width(), box.height()) / 4 : 0;
@@ -200,7 +201,7 @@ QPainterPath Element::outline() const { return rotation().map(unrotated(*this));
 
 QRectF Element::bounds() const { return rotation().map(sharpened(*this)).boundingRect(); }
 
-QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
+QColor Scene::background() const { return toColor(canvasColor(), Qt::white); }
 
 QList<Element> Scene::visible() const {
     QList<Element> visible;

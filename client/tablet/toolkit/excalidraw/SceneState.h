@@ -261,11 +261,15 @@ struct Paste {
 struct Unlock {
     QString id;
 };
+// Paints the canvas behind every element.
+struct SetCanvasColor {
+    QString color;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                           OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
                           DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
-                          SelectPoint, RemovePoint, Paste, Unlock>;
+                          SelectPoint, RemovePoint, Paste, Unlock, SetCanvasColor>;
 
 struct SceneAction {
     Edit edit;
