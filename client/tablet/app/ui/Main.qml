@@ -12,6 +12,7 @@ Window {
     required property QueryClient queryClient
     required property FileInkStates fileInkStates
     required property ConflictStore conflictStore
+    required property DrawingStore drawingStore
     required property string server
     required property bool fullscreen
     required property DisplayControl displayControl
@@ -44,7 +45,6 @@ Window {
     height: fullscreen ? Screen.height : 1200
     visible: true
     color: Tokens.paper
-    title: "knowledge"
     // Each is a quarter turn clockwise from the next.
     readonly property list<int> orientations: [Qt.PortraitOrientation, Qt.LandscapeOrientation,
         Qt.InvertedPortraitOrientation, Qt.InvertedLandscapeOrientation]
@@ -74,7 +74,6 @@ Window {
             onFileOpened: node => window.openFile(node)
             onFolderOpened: path => window.openFolder(path)
             onRotateRequested: surface.rotate()
-            onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
         }
         WorkareaScreen {
@@ -88,12 +87,12 @@ Window {
             blocks: window.page?.blocks ?? []
             convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
+            drawing: window.page?.drawing ?? false
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
             onConvertRequested: window.page?.conversion.convert()
             onRotateRequested: surface.rotate()
-            onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
             Repeater {
                 model: history
@@ -153,13 +152,8 @@ Window {
         }
     }
     Dialog {
-        id: aboutDialog
-        title: "knowledge"
-        message: "Your Obsidian vault on the reMarkable Paper Pro."
-    }
-    Dialog {
         id: exitDialog
-        title: "Exit knowledge?"
+        title: "Exit?"
         message: "The tablet returns to its home screen."
         acceptText: "Exit"
         rejectText: "Cancel"
