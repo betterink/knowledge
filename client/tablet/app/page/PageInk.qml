@@ -121,7 +121,7 @@ Item {
     Connections {
         target: ink.workarea
         // Pages kept for Back are hidden.
-        enabled: ink.visible
+        enabled: ink.visible && ink.inkStore.writable
         function onEraseAllRequested() {
             canvas.eraseAll()
         }

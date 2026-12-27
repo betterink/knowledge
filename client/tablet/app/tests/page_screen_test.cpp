@@ -2047,13 +2047,14 @@ int main(int argc, char **argv) {
                   && shows(root, "Couldn't save your ink, so the pen is off.") && shows(root, "PEN OFF"),
               "a failed save shows a toast with Retry");
         check(strokes() == kept, "a stroke that is not saved is not shown");
+        page()->property("workarea").value<WorkareaState *>()->eraseAllRequested();
         check(press("Retry") && waitUntil([&] { return shows(root, "Retry"); }), "a retry that fails keeps the toast");
         shellDatabase->exec("PRAGMA query_only=OFF");
         scribble();
         check(strokes() == kept, "the pen stays off until a save works");
         check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
               "a retry that works closes the toast");
-        check(strokes() == kept + 1, "the refused stroke comes back");
+        check(kept > 0 && strokes() == kept + 1, "only the refused stroke changes the page");
         scribble();
         check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
         pass(before, "a failed save turns the pen off until a retry works");
