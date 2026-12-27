@@ -10,6 +10,7 @@ Rectangle {
     signal closed
 
     readonly property var tools: [
+        { value: SceneCanvas.Tool.Select, icon: "mouse-pointer-2", text: "Select" },
         { value: SceneCanvas.Tool.Pen, icon: "pen-line", text: "Pen" },
         { value: SceneCanvas.Tool.Eraser, icon: "eraser", text: "Eraser" },
         { value: SceneCanvas.Tool.Rectangle, icon: "square", text: "Rectangle" },
@@ -29,6 +30,9 @@ Rectangle {
     readonly property var widths: [{ value: 1, text: "Thin" }, { value: 2, text: "Medium" }, { value: 4, text: "Thick" }]
     property string strokeColor: colors[0].value
     property real strokeWidth: widths[0].value
+
+    // An edit under a held selection would misplace it.
+    readonly property bool canEdit: store.writable && !editor.isSelecting
 
     anchors.fill: parent
     color: Tokens.paper
@@ -52,14 +56,20 @@ Rectangle {
         Command {
             text: "Undo"
             icon.name: "undo-2"
-            enabled: workspace.store.writable && workspace.store.canUndo
+            enabled: workspace.canEdit && workspace.store.canUndo
             onClicked: workspace.store.undo()
         }
         Command {
             text: "Redo"
             icon.name: "redo-2"
-            enabled: workspace.store.writable && workspace.store.canRedo
+            enabled: workspace.canEdit && workspace.store.canRedo
             onClicked: workspace.store.redo()
+        }
+        Command {
+            text: "Delete"
+            icon.name: "trash-2"
+            enabled: workspace.canEdit && workspace.store.hasSelection
+            onClicked: workspace.store.deleteSelection()
         }
     }
     Row {

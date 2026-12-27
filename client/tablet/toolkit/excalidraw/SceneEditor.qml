@@ -8,13 +8,19 @@ Item {
     property alias tool: canvas.tool
     property alias style: canvas.style
     readonly property alias view: shown
+    // Whether the pen is down with the selection or a lasso.
+    readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
 
-    onToolChanged: input.cancelCapture()
+    onToolChanged: {
+        input.cancelCapture()
+        store.clearSelection()
+    }
+    Component.onCompleted: store.clearSelection()
 
     SceneView {
         id: shown
         anchors.fill: parent
-        scene: editor.store.scene
+        scene: canvas.scene
         onViewportChanged: canvas.update()
     }
     SceneCanvas {
@@ -22,8 +28,10 @@ Item {
         anchors.fill: parent
         store: editor.store
         view: shown
-        eraserRadius: Tokens.dp(10)
+        unit: Tokens.scale
         trailColor: Tokens.rule
+        guideColor: Tokens.ink
+        handleColor: Tokens.paper
     }
     SceneStrokeSurface {
         id: input
