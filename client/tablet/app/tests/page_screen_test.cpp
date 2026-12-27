@@ -1349,6 +1349,13 @@ struct Inking {
         const auto *view = blockAt(page.screen, block)->findChild<excalidraw::SceneView *>();
         tabletStroke(window, ink, along(view->mapToItem(ink, from), view->mapToItem(ink, to)));
     }
+    void stroke(int block, const QList<QPointF> &corners) const {
+        const auto *view = blockAt(page.screen, block)->findChild<excalidraw::SceneView *>();
+        QList<QPointF> path;
+        for (int i = 1; i < corners.size(); ++i)
+            path += along(view->mapToItem(ink, corners[i - 1]), view->mapToItem(ink, corners[i]));
+        tabletStroke(window, ink, path);
+    }
     // Whether core has this many saves and the page agrees.
     bool saved(int saves) const {
         return waitUntil([&] {
@@ -1489,6 +1496,25 @@ void startsEmptyDrawings(const Inking &inking) {
     inking.stroke(2, {280, 60}, {340, 60});
     check(inking.saved(page.vault.saves + 1) && page.draws(2, {348, 150}), "a drawing that gets wider keeps its zoom");
     pass(before, "the pen starts an empty drawing");
+}
+
+void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    page.change(31, sceneOf({{100, 100, 180, 180}, {288, 140, 8, 8}, {306, 100, 180, 180}}));
+    check(waitUntil([&] { return inking.visible().size() == 3; }), "a drawing with three boxes");
+    const QVariantMap block = blockAt(page.screen, 1)->property("block").toMap();
+    page.drawings.setView(drawnPath + "#" + block["id"].toString(), {{"zoom", 2.5}, {"centre", 194}});
+    // The frame ends at 520 pixels, before the third box at 540.
+    check(page.draws(1, {1015, 500}), "zoomed wider than the column");
+    const auto boxes = inking.visible();
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    inking.stroke(1, {512, 40}, {555, 40});
+    check(inking.visible() == boxes, "an eraser that leaves the frame spares the hidden box");
+    inking.stroke(1, {{512, 40}, {555, 40}, {555, 250}, {460, 250}});
+    check(inking.visible() == boxes.mid(1), "one that comes back erases only where it is inside");
+    workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "the eraser removes only what the page shows");
 }
 
 } // namespace
@@ -2999,6 +3025,7 @@ int main(int argc, char **argv) {
         settlesConflicts(inking);
         retriesSaves(inking);
         startsEmptyDrawings(inking);
+        sparesHiddenParts(inking, workarea);
     }
     {
         int before = failures;
