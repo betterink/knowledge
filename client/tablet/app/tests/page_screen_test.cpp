@@ -381,7 +381,7 @@ static bool toastOpen(QQuickItem *screen) {
     return false;
 }
 
-// Sends touches as a screen does; Qt Test uses it too.
+// Sends touches as a screen does, like Qt Test.
 Q_GUI_EXPORT bool qt_handleTouchEventv2(QWindow *window, const QPointingDevice *device,
                                         const QList<QEventPoint> &points, Qt::KeyboardModifiers modifiers);
 
@@ -1118,7 +1118,7 @@ struct PenPage {
         return lift(points.last());
     }
     QImage picture() const { return pageImage(ink).image; }
-    // Whether the repaints so far left what one of the whole page draws.
+    // Whether partial repaints left what a whole repaint draws.
     bool whole() const {
         const QImage partial = picture();
         canvas->update();

@@ -1,7 +1,7 @@
 import QtQuick
 import Ink.Design
 
-// The panel around a tool's choices, and the parts that both menus and the toolbar share.
+// The menus' panel, and the parts the toolbar shares.
 Rectangle {
     id: menu
     required property real unit
@@ -9,9 +9,10 @@ Rectangle {
     readonly property real cell: 60 * unit
     readonly property real inset: 18 * unit
 
-    // Takes a pen as well as a finger, and keeps the press from what lies below.
+    // Takes pen and finger presses, hiding them from what's below.
     component Tap: TapHandler {
         gesturePolicy: TapHandler.ReleaseWithinBounds
+        longPressThreshold: 0
     }
     component Cell: Rectangle {
         id: tile

@@ -44,7 +44,7 @@ QVariantMap fromRect(const QRectF &rect) {
     return {{"x", rect.x()}, {"y", rect.y()}, {"width", rect.width()}, {"height", rect.height()}};
 }
 
-// Parts of a cut stroke share its captured id, hence their grain.
+// A cut stroke's parts share its captured id and grain.
 int strokeNumber(const QString &capturedId) { return QUuid::fromString(capturedId).data2; }
 
 // Eased as StrokeSurface::append does.
