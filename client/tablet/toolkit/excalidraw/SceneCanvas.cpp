@@ -23,8 +23,8 @@ Scene added(const Edit &edit) { return reduce({}, {edit, 0, 0}).scene; }
 constexpr qreal tapRadius = 10, handleSize = 10;
 // In dp: how far from a handle the pen holds it.
 constexpr qreal handleReach = 2 * handleSize;
-// In dp, as in Excalidraw: how far a shape snaps, and how large a guide marks its points.
-constexpr qreal snapReach = 8, snapMark = 4;
+// In dp, as in Excalidraw: how far a shape snaps, and how large a guide marks its points and gaps.
+constexpr qreal snapReach = 8, snapMark = 4, gapMark = 8;
 // In dp: the size of a link's mark, how far out of a corner it lies and how far a tap reaches.
 constexpr qreal linkSize = 14, linkGap = 12, linkReach = 16;
 // In dp, from the frame to the middle of the knob.
@@ -232,8 +232,13 @@ QRectF bounds(const Edit &edit) { return bounds(added(edit)); }
 QRectF bounds(const Grab &grab) {
     if (!grab.isMoved()) return {};
     QRectF all = bounds(grab.now.scene);
-    for (const QList<QPointF> &guide : grab.guides)
-        all |= QPolygonF(guide).boundingRect().adjusted(-grab.reach, -grab.reach, grab.reach, grab.reach);
+    const auto cover = [&](const QPolygonF &guide) {
+        all |= guide.boundingRect().adjusted(-grab.reach, -grab.reach, grab.reach, grab.reach);
+    };
+    for (const QList<QPointF> &guide : grab.aligned.guides)
+        cover(guide);
+    for (const QLineF &gap : grab.aligned.gaps)
+        cover({gap.p1(), gap.p2()});
     return all;
 }
 
@@ -308,12 +313,25 @@ bool isOnFrame(const Grip &grip) {
 
 QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
 
+// As in Excalidraw, with a bar at each end and two shorter ones in the middle.
+void paintGap(QPainter &painter, const QLineF &gap, qreal reach) {
+    const QPointF bar = gap.dx() == 0 ? QPointF(reach, 0) : QPointF(0, reach);
+    const QPointF beside = QPointF(bar.y(), bar.x()) / 4;
+    painter.drawLine(gap);
+    for (const QPointF end : {gap.p1(), gap.p2()})
+        painter.drawLine(end - bar, end + bar);
+    for (const QPointF middle : {gap.center() - beside, gap.center() + beside})
+        painter.drawLine(middle - bar / 2, middle + bar / 2);
+}
+
 void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
     if (!grab.isMoved()) return;
     paintScene(painter, grab.now.scene, guides.toItem, guides.pictures);
     painter.setPen(hairline(guides));
     const qreal arm = snapMark * guides.unit / 2;
-    for (const QList<QPointF> &guide : grab.guides) {
+    for (const QLineF &gap : grab.aligned.gaps)
+        paintGap(painter, guides.toItem.map(gap), gapMark * guides.unit);
+    for (const QList<QPointF> &guide : grab.aligned.guides) {
         const QPolygonF points = guides.toItem.map(QPolygonF(guide));
         painter.drawLine(points.first(), points.last());
         for (const QPointF at : points) {
@@ -531,7 +549,7 @@ void SceneCanvas::updatePolish() {
     if (!grab || !grab->isMoved()) return;
     const QRectF before = bounds(*grab);
     grab->now = moving(*grab, reduce(grab->held, {edit(*grab), 0, 0}));
-    grab->guides = align(grab->snapping, grab->to - grab->from).guides;
+    grab->aligned = align(grab->snapping, grab->to - grab->from);
     repaint(before | bounds(*grab));
     settle();
 }

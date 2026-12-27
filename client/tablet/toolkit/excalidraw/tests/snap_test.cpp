@@ -72,6 +72,39 @@ void aligning() {
     check(align({}, {5, 5}).shift.isNull(), "a selection that does not snap moves freely");
 }
 
+using Lines = QList<QLineF>;
+
+void spacing() {
+    // Two shapes 60 apart, and a third that is dragged there.
+    const Element low = box(ElementType::Rectangle, {200, 300, 40, 40});
+    const Element high = box(ElementType::Rectangle, {300, 280, 40, 80});
+    const auto at = [&](QPointF to, qreal size = 40, const QList<Element> &others = {}) {
+        const Element moved = box(ElementType::Rectangle, {700, 700, size, size});
+        return align(around(QList{moved, low, high} + others, {moved.id()}), to - QPointF(700, 700));
+    };
+    const Alignment after = at({405, 310});
+    check(after.shift == QPointF(-5, 0) && after.guides.isEmpty(), "a shape keeps the gap that two others have");
+    check(after.gaps == Lines{{240, 325, 300, 325}, {340, 325, 400, 325}},
+          "both gaps are marked, in the middle of what all three share");
+    const Alignment before = at({94, 310});
+    check(before.shift == QPointF(6, 0) && before.gaps == Lines{{140, 325, 200, 325}, {240, 325, 300, 325}},
+          "so it is before them");
+    const Alignment between = at({258, 304}, 10);
+    check(between.shift == QPointF(7, -4) && between.gaps == Lines{{240, 305, 265, 305}, {275, 305, 300, 305}},
+          "a small one goes to the middle between them");
+    check(at({250, 310}, 62).gaps.isEmpty(), "one with no room there does not");
+    check(at({403, 362}).shift.x() == 0 && at({403, 362}).gaps.isEmpty(), "nor does one that passes below");
+    check(at({409, 310}).shift.isNull() && at({409, 310}).gaps.isEmpty(), "or one that is far away");
+    const Alignment level = at({404, 310}, 40, {box(ElementType::Rectangle, {402, 500, 40, 40})});
+    check(level.shift == QPointF(-2, 0) && level.gaps.isEmpty() && !level.guides.isEmpty(), "a nearer corner wins");
+    const Element moved = box(ElementType::Rectangle, {700, 700, 40, 40});
+    const Element top = box(ElementType::Rectangle, {300, 200, 40, 40});
+    const Element middle = box(ElementType::Rectangle, {310, 300, 40, 40});
+    const Alignment below = align(around({moved, top, middle}, {moved.id()}), {-370, -297});
+    check(below.shift == QPointF(0, -3) && below.gaps == Lines{{335, 240, 335, 300}, {335, 340, 335, 400}},
+          "gaps between shapes above each other count as well");
+}
+
 void showing() {
     Workspace page;
     const auto diamond = [&] { return page.store.scene().elements[3].box(); };
@@ -98,6 +131,24 @@ void showing() {
     check(!page.isChecked("Grid") && !page.isChecked("Objects"), "both can be off");
 }
 
+void showingGaps() {
+    Workspace page;
+    page.tap("Select");
+    page.tap("Canvas");
+    page.tap("Objects");
+    page.tap("Close");
+    const QList<QPointF> away{page.at({480, 60}), page.at({700, 60}), page.at({700, 65})};
+    // The bar at the end of a gap, clear of all else that is drawn.
+    const auto isBarred = [&](QPointF at) { return page.pixel(page.at(at).toPoint()).lightness() < 128; };
+    page.press(away);
+    check(!isBarred({420, 54}), "a gap that is not even is not marked");
+    page.send(QEvent::TabletMove, page.at({484, 63}));
+    check(isBarred({420, 54}), "the gaps between a shape and its neighbours are, once they are even");
+    page.lift(page.at({484, 63}));
+    check(!isBarred({420, 54}) && page.store.scene().elements[3].box().topLeft() == QPointF(420, 20),
+          "the marks go with the pen, and the shape stays where it showed");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -105,6 +156,8 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     collecting();
     aligning();
+    spacing();
     showing();
+    showingGaps();
     return failures ? 1 : 0;
 }
