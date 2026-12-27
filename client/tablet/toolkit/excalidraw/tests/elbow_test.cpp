@@ -191,6 +191,40 @@ void dragging() {
           "its other points are not the writer's to move");
 }
 
+// Excalidraw 0.18.1 gives the same points and marks.
+void fixing() {
+    SceneState start = drawing({"Ring"});
+    QJsonObject &json = start.scene.elements[1].json;
+    json["points"] = QJsonArray{QJsonArray{0, 0}, QJsonArray{145, 0}, QJsonArray{145, 200}, QJsonArray{190, 200}};
+    json["fixedSegments"] =
+        QJsonArray{QJsonObject{{"index", 2}, {"start", json["points"][1]}, {"end", json["points"][2]}}};
+    const auto fixed = [](const SceneState &state) { return find(state, "Elbo").json.value("fixedSegments"); };
+    const auto isFixedAt = [&](const SceneState &state, int index) {
+        const QJsonValue points = find(state, "Elbo").json["points"];
+        return fixed(state)
+               == QJsonArray{QJsonObject{{"index", index}, {"start", points[index - 1]}, {"end", points[index]}}};
+    };
+    const SceneState moved = act(start, MoveSelection{40, 100});
+    check(isNear(points(moved), {{305, 150}, {450, 150}, {450, 450}, {535, 450}}) && isFixedAt(moved, 2),
+          "a part that was fixed by hand stays, however the ends move");
+    start.selection = {"Elbo"};
+    const SceneState below = act(start, MovePoint{0, {200, 206}});
+    check(isNear(points(below), {{200, 205}, {200, 245}, {450, 245}, {450, 350}, {495, 350}}) && isFixedAt(below, 3)
+              && find(below, "Elbo").json["startIsSpecial"] == true,
+          "one more part leads to it when the arrow leaves its shape along it");
+    const SceneState back = act(below, MovePoint{0, {306, 150}});
+    check(isNear(points(back), points(start)) && isFixedAt(back, 2)
+              && find(back, "Elbo").json["startIsSpecial"] == false,
+          "and goes when it no longer does");
+    start.selection = {"Boxx", "Elbo", "Ring"};
+    const SceneState flipped = act(start, FlipSelection{Qt::Horizontal});
+    check(isNear(points(flipped), {{495, 150}, {350, 150}, {350, 350}, {305, 350}}) && isFixedAt(flipped, 2),
+          "it is mirrored with the arrow and its shapes");
+    check(isLevelOrUpright(points(act(start, RotateSelection{0.5})))
+              && fixed(act(start, RotateSelection{0.5})).isNull(),
+          "but an arrow that turns is led anew, as the part would be slanted");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -202,5 +236,6 @@ int main(int argc, char **argv) {
     everywhere();
     following();
     dragging();
+    fixing();
     return failures ? 1 : 0;
 }

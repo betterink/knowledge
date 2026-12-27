@@ -246,9 +246,24 @@ void reroute(const Scene &scene, Element &arrow, const ElementIds &resized = {})
     };
     const ElbowEnd start = endAt(true), end = endAt(false);
     json["angle"] = 0;
-    setPoints(json, elbowRoute(start, end));
-    for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
-        json[key] = QJsonValue::Null;
+    const bool wasSpecial = json["startIsSpecial"].toBool();
+    const auto way = elbowRouteAlong({points, wasSpecial, json["endIsSpecial"].toBool()}, start, end);
+    QJsonArray fixed = json["fixedSegments"].toArray();
+    if (fixed.isEmpty() || !way) {
+        setPoints(json, elbowRoute(start, end));
+        for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
+            json[key] = QJsonValue::Null;
+        return;
+    }
+    setPoints(json, way->points);
+    // Excalidraw counts them by their last point.
+    for (QJsonValueRef each : fixed) {
+        const int index = each.toObject()["index"].toInt() + way->isStartSpecial - wasSpecial;
+        each = QJsonObject{{"index", index}, {"start", json["points"][index - 1]}, {"end", json["points"][index]}};
+    }
+    json["fixedSegments"] = fixed;
+    json["startIsSpecial"] = way->isStartSpecial;
+    json["endIsSpecial"] = way->isEndSpecial;
 }
 
 // As in Excalidraw, what was an elbow arrow keeps only its ends.
