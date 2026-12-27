@@ -118,6 +118,8 @@ struct Pictures {
 public:
     // By file ID; any may be a smaller copy.
     QHash<QString, QImage> files;
+    // How large each known file is, in pixels.
+    QHash<QString, QSizeF> sizes;
 };
 
 // Nothing when the text is not an Excalidraw scene.

@@ -303,6 +303,14 @@ Rectangle {
                         onTriggered: workspace.store.duplicateSelection()
                     },
                     T.Action {
+                        // In pixels; the pictures here may be smaller copies.
+                        readonly property size original: workspace.store.canCrop
+                                                         ? workspace.store.originalSize(workspace.pictures) : Qt.size(0, 0)
+                        text: "Crop"
+                        enabled: original.width > 0
+                        onTriggered: workspace.store.startCrop(original)
+                    },
+                    T.Action {
                         text: "Group"
                         enabled: workspace.store.canGroup
                         onTriggered: workspace.store.groupSelection()

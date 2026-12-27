@@ -1,4 +1,5 @@
 #include "SceneCanvas.h"
+#include "SceneCrop.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
 #include <QtCore/QLineF>
@@ -25,11 +26,19 @@ constexpr qreal knobGap = 30;
 // In dp, as Excalidraw outlines a shape: beside it, and how wide.
 constexpr qreal outlineGap = 4, outlineWidth = 10;
 constexpr Qt::Corner corners[] = {Qt::TopLeftCorner, Qt::TopRightCorner, Qt::BottomLeftCorner, Qt::BottomRightCorner};
+constexpr Qt::Edges cropEdges[] = {Qt::LeftEdge,
+                                   Qt::RightEdge,
+                                   Qt::TopEdge,
+                                   Qt::BottomEdge,
+                                   Qt::LeftEdge | Qt::TopEdge,
+                                   Qt::RightEdge | Qt::TopEdge,
+                                   Qt::LeftEdge | Qt::BottomEdge,
+                                   Qt::RightEdge | Qt::BottomEdge};
 
 // The selection and the arrows that follow it.
 SceneState held(const SceneState &state) {
     const QList<Element> moved = reduce(state, {MoveSelection{1, 1}, 0, 0}).scene.elements;
-    SceneState held{{}, {}, {}, state.selection, state.point};
+    SceneState held{{}, {}, {}, state.selection, state.point, state.cropping};
     for (qsizetype i = 0; i < moved.size(); ++i)
         if (moved[i] != state.scene.elements[i]) held.scene.elements.append(state.scene.elements[i]);
     return held;
@@ -66,6 +75,8 @@ Edit edit(const Grab &grab, LinePoint point) {
         point.isNew ? line.middleBefore(point.index) : line.rotation().map(line.points().value(point.index));
     return MovePoint{point.index, from + grab.to - grab.from, point.isNew, grab.reach};
 }
+
+Edit edit(const Grab &grab, CropEdges crop) { return CropImage{crop.edges, grab.to - grab.from}; }
 
 Edit edit(const Grab &grab) {
     return std::visit([&](auto grip) { return edit(grab, grip); }, grab.grip);
@@ -233,6 +244,22 @@ bool isNewPoint(const Grip &grip) {
     return point && point->isNew;
 }
 
+// These crowd out the inside of a small selection.
+bool isOnFrame(const Grip &grip) {
+    return std::holds_alternative<Qt::Corner>(grip) || std::holds_alternative<CropEdges>(grip);
+}
+
+// The corner between two edges, or the middle of one.
+QPointF placeOf(const QRectF &frame, Qt::Edges edges) {
+    const QPointF centre = frame.center();
+    return {edges & Qt::LeftEdge    ? frame.left()
+            : edges & Qt::RightEdge ? frame.right()
+                                    : centre.x(),
+            edges & Qt::TopEdge      ? frame.top()
+            : edges & Qt::BottomEdge ? frame.bottom()
+                                     : centre.y()};
+}
+
 QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
 
 void paintFrame(QPainter &painter, const QRectF &frame, const QTransform &turned, const Guides &guides) {
@@ -242,6 +269,40 @@ void paintFrame(QPainter &painter, const QRectF &frame, const QTransform &turned
     painter.setBrush(Qt::NoBrush);
     painter.setTransform(turned, true);
     painter.drawRect(frame);
+    painter.restore();
+}
+
+// Marks the sides too, as a pen has no cursor.
+void paintCropMarks(QPainter &painter, const QRectF &frame, const QTransform &turned, const Guides &guides) {
+    const qreal reach = std::min(12 * guides.unit, std::min(frame.width(), frame.height()) / 6);
+    QPainterPath marks;
+    marks.setFillRule(Qt::WindingFill);
+    for (const Qt::Edges edges : cropEdges)
+        marks.addRect(QRectF(placeOf(frame, edges) - QPointF(reach, reach), QSizeF(2 * reach, 2 * reach)));
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, !turned.isIdentity());
+    painter.setTransform(turned, true);
+    painter.setClipPath(marks, Qt::IntersectClip);
+    painter.setBrush(Qt::NoBrush);
+    // The light rim shows on dark pictures.
+    for (const auto &[colour, width] : {std::pair(guides.handle, 6), {guides.line, 4}}) {
+        painter.setPen(QPen(colour, width * guides.unit, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        painter.drawRect(frame);
+    }
+    painter.restore();
+}
+
+// What a crop leaves out shows faintly around the image.
+void paintCutOff(QPainter &painter, Element whole, const QPolygonF &shown, const Guides &guides) {
+    // Stronger than Excalidraw's 10 percent, for e-ink.
+    whole.json["opacity"] = whole.opacity() * 30;
+    QPainterPath around;
+    around.addRect(guides.toItem.mapRect(paintedBounds(whole)));
+    QPainterPath inside;
+    inside.addPolygon(shown);
+    painter.save();
+    painter.setClipPath(around - inside, Qt::IntersectClip);
+    paintScene(painter, {{whole}, {}}, guides.toItem, guides.pictures);
     painter.restore();
 }
 
@@ -340,12 +401,12 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
         qreal distance = handleReach * m_unit;
         for (const Handle &handle : handles()) {
             const qreal away = QLineF(position, handle.at).length();
-            if (away > distance || (isMiddle && std::holds_alternative<Qt::Corner>(handle.grip))) continue;
+            if (away > distance || (isMiddle && isOnFrame(handle.grip))) continue;
             nearest = handle.grip;
             distance = away;
         }
         if (nearest) return grab(*nearest);
-        if (hasFrame() && frame.contains(inFrame)) return grab(Middle{});
+        if (hasFrame() && frame.contains(inFrame)) return grab(m_whole ? Grip(CropEdges{}) : Middle{});
     }
     const Select select{at, reach};
     const SceneState picked = reduce(m_store->state(), {select, 0, 0});
@@ -459,8 +520,15 @@ void SceneCanvas::settle() {
     // As in Excalidraw, no frame shows while the selection turns.
     const bool isTurning = isMoved && std::holds_alternative<Knob>(grab->grip);
     const SelectionFrame frame = isTurning ? SelectionFrame() : state.selectionFrame();
-    const bool canTurn = state.pivot().has_value();
+    const bool canTurn = !state.cropping && state.pivot().has_value();
     const std::optional<Element> line = isTurning ? std::nullopt : state.line();
+    std::optional<Element> whole;
+    if (state.cropping) whole = uncropped(state.image().value_or(Element{}), state.cropping->original);
+    if (whole != m_whole && m_view) {
+        for (const std::optional<Element> &each : {m_whole, whole})
+            if (each) repaint(paintedBounds(*each));
+        m_whole = whole;
+    }
     const bool isSame = frame.box == m_frame.box && frame.angle == m_frame.angle;
     if ((isSame && canTurn == m_canTurn && line == m_line && state.point == m_point) || !m_view) return;
     const qreal reach = handleReach * m_unit, far = reach + knobGap * m_unit;
@@ -477,7 +545,7 @@ void SceneCanvas::settle() {
 
 QRectF SceneCanvas::frame(const QRectF &box) const {
     // As in Excalidraw, a line's points keep clear of the corners.
-    const qreal gap = handleSize * m_unit * (m_line ? 1.5 : 0.5);
+    const qreal gap = m_whole ? 0 : handleSize * m_unit * (m_line ? 1.5 : 0.5);
     return m_view->toItem().mapRect(box).adjusted(-gap, -gap, gap, gap);
 }
 
@@ -497,6 +565,11 @@ QPointF SceneCanvas::knob() const {
 
 QList<Handle> SceneCanvas::handles() const {
     QList<Handle> handles;
+    if (m_whole) {
+        for (const Qt::Edges edges : cropEdges)
+            handles.append({CropEdges{edges}, turned(m_frame).map(placeOf(frame(m_frame.box), edges))});
+        return handles;
+    }
     for (const Qt::Corner corner : corners)
         if (hasFrame()) handles.append({corner, turned(m_frame).map(cornerOf(frame(m_frame.box), corner))});
     if (hasFrame() && m_canTurn) handles.append({Knob{}, knob()});
@@ -520,10 +593,12 @@ void SceneCanvas::repaint(const QRectF &area) {
 void SceneCanvas::paint(QPainter *painter) {
     const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor, m_view->pictures()};
     if (m_target) paintOutline(*painter, *m_target, guides);
+    if (m_whole) paintCutOff(*painter, *m_whole, turned(m_frame).map(QPolygonF(frame(m_frame.box))), guides);
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
         paintLock(*painter, guides.toItem.map(at), guides);
     if (hasFrame()) paintFrame(*painter, frame(m_frame.box), turned(m_frame), guides);
+    if (m_whole) return paintCropMarks(*painter, frame(m_frame.box), turned(m_frame), guides);
     for (const Handle &handle : handles())
         paintHandle(*painter, handle, guides);
 }

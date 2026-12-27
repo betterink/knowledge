@@ -1,9 +1,16 @@
+#include "InkDesign.h"
 #include "SceneState.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
+#include "WorkspacePage.h"
 #include <QtCore/QJsonArray>
+#include <QtCore/QLineF>
+#include <QtGui/QPainter>
 #include <QtGui/QPolygonF>
+#include <QtQml/QQmlExtensionPlugin>
 #include <cmath>
+
+Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 
 using namespace excalidraw;
 
@@ -149,14 +156,137 @@ void keeping() {
     check(isNear(partOf(wider), {100, 50, 225, 100, 400, 200}), "and is then cropped at its new size");
 }
 
+// The fixture's image spans (420, 140) to (540, 220).
+struct CropPage : Workspace {
+    explicit CropPage(const QHash<QString, QSizeF> &sizes = {{fileId, {1200, 800}}}) {
+        QImage halves(120, 80, QImage::Format_RGB32);
+        halves.fill(Qt::blue);
+        QPainter(&halves).fillRect(0, 0, 60, 80, Qt::red);
+        root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves}}, sizes}));
+        tap("Select");
+    }
+    void choose(QPointF point) { stroke({at(point)}); }
+    void drag(QPointF from, QPointF to) { stroke({at(from), at((from + to) / 2), at(to)}); }
+    bool offersCrop() {
+        tap("Arrange");
+        window.grabWindow();
+        const bool offers = find(window.contentItem(), "Crop");
+        touch(QEventPoint::Pressed, {600, 1100});
+        touch(QEventPoint::Released, {600, 1100});
+        return offers;
+    }
+    void start() {
+        choose({480, 180});
+        tap("Arrange");
+        tap("Crop");
+    }
+    QColor colour(QPointF point) { return pixel(at(point).toPoint()); }
+    bool isClear(QPointF from, QPointF to) {
+        const QLineF line(from, to);
+        for (int i = 0; i <= 40; ++i)
+            if (colour(line.pointAt(i / 40.)) != Qt::white) return false;
+        return true;
+    }
+    QJsonObject image() const { return store.scene().elements[7].json; }
+    QJsonValue crop() const { return image().value("crop"); }
+    static inline const QString fileId = "7f3c0d9a1b2e4f5061728394a5b6c7d8e9f00112";
+};
+
+bool isPale(const QColor &colour) { return colour.blue() == 255 && colour.red() > 100 && colour.red() < 250; }
+
+void pulling() {
+    CropPage page;
+    page.start();
+    check(page.store.state().cropping.has_value() && !page.store.canUndo(), "Crop alone changes nothing");
+    check(page.isClear({480, 103}, {480, 136}), "neither a knob nor a gap surrounds the image meanwhile");
+    check(page.colour({480, 140}) == Qt::black, "its edges are marked");
+    page.press({page.at({540, 180}), page.at({520, 180}), page.at({510, 180})});
+    check(page.colour({500, 190}) == Qt::blue && isPale(page.colour({525, 190})),
+          "what the pen cuts off shows faintly at once");
+    page.lift(page.at({510, 180}));
+    const QJsonObject cut{
+        {"x", 0}, {"y", 0}, {"width", 900}, {"height", 800}, {"naturalWidth", 1200}, {"naturalHeight", 800}};
+    check(page.crop() == cut && page.image()["width"] == 90, "the crop counts the pixels of the file");
+    page.choose({460, 200});
+    page.drag({460, 200}, {430, 200});
+    check(page.crop()["x"].toDouble() == 300 && page.image()["x"] == 420 && page.colour({455, 190}) == Qt::blue
+              && page.colour({425, 190}) == Qt::red,
+          "a drag inside moves the picture");
+    page.drag({420, 140}, {430, 160});
+    check(page.crop()["x"].toDouble() == 400 && page.crop()["y"].toDouble() == 200 && page.image()["y"] == 160,
+          "a corner moves two edges");
+    check(page.colour({460, 150}) == QColor(page.colour({460, 145})) && isPale(page.colour({480, 150})),
+          "the rest of the picture lies around it");
+    page.choose({700, 420});
+    check(!page.store.state().cropping && !page.store.hasSelection() && page.colour({480, 150}) == Qt::white,
+          "a tap beside it ends the crop");
+    page.takeBack("a crop of several pulls");
+    check(page.crop().isNull() && page.colour({535, 215}) == Qt::blue, "undo shows the whole picture again");
+}
+
+void showing() {
+    CropPage page;
+    page.choose({480, 180});
+    page.store.dispatch(SetStyle{{{"opacity", 50}}});
+    const QColor before = page.colour({450, 200});
+    page.tap("Arrange");
+    page.tap("Crop");
+    check(isPale(QColor(before.blue(), before.green(), before.red())) && page.colour({450, 200}) == before,
+          "the image itself looks as before");
+    page.drag({540, 180}, {460, 180});
+    page.drag({440, 180}, {360, 180});
+    check(!page.isClear({345, 200}, {350, 200}), "the rest of the picture shows however far it reaches");
+    page.choose({700, 420});
+    check(page.isClear({345, 200}, {350, 200}), "until the crop ends");
+}
+
+void pullingTurned() {
+    CropPage page;
+    page.choose({480, 180});
+    page.store.dispatch(RotateSelection{M_PI_2});
+    page.tap("Arrange");
+    page.tap("Crop");
+    page.drag({480, 240}, {480, 210});
+    check(page.crop()["width"].toDouble() == 900 && page.colour({480, 205}) == Qt::blue
+              && isPale(page.colour({480, 225})),
+          "the edges of a turned image are pulled where they show");
+}
+
+void offering() {
+    CropPage page;
+    page.choose({480, 60});
+    check(!page.offersCrop(), "a shape is not cropped");
+    page.choose({480, 180});
+    check(!page.offersCrop(), "nor an image among others");
+    page.choose({700, 420});
+    page.start();
+    check(!page.offersCrop() && page.store.state().cropping, "nor one that is being cropped");
+    page.tap("Pen");
+    check(!page.store.state().cropping, "another tool ends the crop");
+
+    CropPage unknown({});
+    unknown.choose({480, 180});
+    check(!unknown.offersCrop(), "without the size of its file an image cannot be cropped");
+    unknown.store.dispatch(StartCrop{{1200, 800}});
+    unknown.store.dispatch(CropImage{Qt::RightEdge, {-30, 0}});
+    unknown.store.dispatch(ClearSelection{});
+    unknown.choose({450, 180});
+    check(unknown.offersCrop(), "but its own crop tells that size");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
+    InkDesign::install(app);
     cropping();
     panning();
     undoing();
     starting();
     keeping();
+    pulling();
+    showing();
+    pullingTurned();
+    offering();
     return failures ? 1 : 0;
 }
