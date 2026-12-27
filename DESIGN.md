@@ -113,6 +113,12 @@ components:
     textColor: "{colors.paper}"
   keyboard-key-checked:
     backgroundColor: "{colors.wash}"
+  text-entry:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.none}"
+    padding: "8px"
   tree-row:
     textColor: "{colors.ink}"
     typography: "{typography.nav}"
@@ -309,6 +315,9 @@ Icon segments inside a one-hairline Hairline Grey frame. The chosen segment is W
 
 ### Keyboard
 56dp keys on a 12-column grid, 8dp apart, Paper with a Hairline Grey border and a Body Strong label. Command keys are labelled with words. Pressed: Ink fill, Paper text. Shift is Wash while it holds and reads Caps when locked. The second layer changes the labels and moves no key.
+
+### Text Entry
+Paper panel across the bottom of the screen under a one-hairline Ink rule: a field that shows four lines and scrolls, a secondary Cancel button beside it and the Keyboard below. The field has a one-hairline Ink border, 12dp padding, Body text and a Pencil placeholder. Its caret is Ink and does not blink.
 
 ### Folder Tile
 48dp, Paper, Hairline Grey border, square. Graphite folder icon, Body name, Meta `[nn]` child count in Pencil at the right. Pressed Wash.
