@@ -1,0 +1,313 @@
+#include "InkDesign.h"
+#include "TestApplication.h"
+#include "WorkspacePage.h"
+#include <QtCore/QTimer>
+#include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
+#include <iterator>
+
+Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
+
+using namespace excalidraw;
+
+namespace {
+
+void drawing() {
+    Workspace page;
+    check(page.isChecked("Pen") && page.isChecked("Black") && page.isChecked("Thin"), "it opens with a thin black pen");
+    page.tap("Rectangle");
+    page.tap("Red");
+    page.tap("Thick");
+    check(!page.isChecked("Pen") && page.isChecked("Rectangle") && page.isChecked("Red") && page.isChecked("Thick"),
+          "the toolbar shows what is chosen");
+    check(!page.store.canUndo(), "a tap on the toolbar draws nothing");
+    page.stroke({{200, 900}, {300, 1000}});
+    check(page.last().type() == ElementType::Rectangle && page.last().strokeWidth() == 4
+              && page.last().json["strokeColor"] == "#e03131",
+          "the next shape uses the tool, colour and width");
+    page.tap("Pen");
+    page.tap("Blue");
+    page.stroke({{400, 900}, {500, 1000}});
+    check(page.last().type() == ElementType::Freedraw && page.last().json["strokeColor"] == "#1971c2",
+          "the pen takes the new colour");
+}
+
+void styling() {
+    Workspace page;
+    const auto checked = [&](const QStringList &texts) {
+        return std::all_of(texts.begin(), texts.end(), [&](const QString &text) { return page.isChecked(text); });
+    };
+    check(checked({"No fill", "Solid line", "Solid fill"}), "it opens with a solid line and no fill");
+    const QQuickItem *last = page.button("Cross-hatched fill");
+    check(last->mapToScene({last->width(), 0}).x() <= 900, "the last button is on the screen");
+    page.tap("Rectangle");
+    page.tap("Yellow fill");
+    page.tap("Dashed line");
+    page.stroke({{200, 900}, {300, 1000}});
+    const auto is = [&](const char *key, const QString &value) { return page.last().json[key] == value; };
+    check(is("backgroundColor", "#ffec99") && is("strokeStyle", "dashed") && is("fillStyle", "solid"),
+          "the next shape has the fill and line chosen");
+    page.tap("Hatched fill");
+    page.stroke({{400, 900}, {500, 1000}});
+    check(is("fillStyle", "hachure") && is("backgroundColor", "#ffec99"), "a fill style alone reaches the next shape");
+    page.tap("Cross-hatched fill");
+    page.tap("Dotted line");
+    page.stroke({{600, 900}, {700, 1000}});
+    check(is("fillStyle", "cross-hatch") && is("strokeStyle", "dotted"), "so does every other kind");
+}
+
+void restyling() {
+    Workspace page;
+    const auto tapAt = [&](QPointF at) { page.stroke({page.view()->mapToScene(page.view()->toItem().map(at))}); };
+    const auto is = [&](const char *key, const QJsonValue &value) {
+        return page.store.scene().elements[3].json[key] == value;
+    };
+    const auto filled = [&] {
+        const QStringList fills{"No fill", "Red fill", "Green fill", "Blue fill", "Yellow fill"};
+        QStringList checked;
+        std::copy_if(fills.begin(), fills.end(), std::back_inserter(checked),
+                     [&](const QString &text) { return page.isChecked(text); });
+        return checked.join(' ');
+    };
+    page.tap("Select");
+    tapAt({480, 60});
+    check(filled() == "Green fill" && page.isChecked("Medium") && page.isChecked("Dashed line"),
+          "the toolbar shows the style of the selected shape");
+    page.tap("Blue fill");
+    check(is("backgroundColor", "#a5d8ff") && filled() == "Blue fill" && page.store.state().undo.size() == 1,
+          "a choice restyles it in one step");
+    check(is("strokeStyle", "dashed") && is("strokeWidth", 2), "and changes nothing else about it");
+    page.tap("Red");
+    page.tap("Thick");
+    page.tap("Dotted line");
+    page.tap("Hatched fill");
+    check(is("strokeColor", "#e03131") && is("strokeWidth", 4) && is("strokeStyle", "dotted")
+              && is("fillStyle", "hachure"),
+          "so does every other kind of choice");
+    page.tap("Undo");
+    check(is("fillStyle", "solid") && page.isChecked("Solid fill"), "undo shows in the toolbar");
+    tapAt({300, 20});
+    check(filled().isEmpty() && page.isChecked("Red"), "a mixed selection shows only what its shapes share");
+    page.tap("Yellow fill");
+    check(filled() == "Yellow fill" && is("backgroundColor", "#ffec99"), "a choice makes them alike");
+    page.tap("Pen");
+    check(filled() == "Yellow fill" && page.isChecked("Thick"), "the next stroke takes the last choices");
+    page.tap("Select");
+    tapAt({480, 180});
+    check(filled().isEmpty() && !page.isChecked("Thick"), "an image has no style to show");
+}
+
+void undoing() {
+    Workspace page;
+    const auto enabled = [&](const QString &text) { return page.button(text)->isEnabled(); };
+    check(!enabled("Undo") && !enabled("Redo"), "there is nothing to undo at first");
+    page.stroke({{200, 900}, {300, 900}});
+    check(enabled("Undo") && !enabled("Redo"), "a stroke can be undone");
+    page.tap("Undo");
+    check(page.store.scene().visible().size() == 10 && !enabled("Undo") && enabled("Redo"), "undo takes it back");
+    page.tap("Redo");
+    check(page.store.scene().visible().size() == 11 && enabled("Undo") && !enabled("Redo"), "redo draws it again");
+    page.isDiskFull = true;
+    page.stroke({{200, 1000}, {300, 1000}});
+    check(!enabled("Undo") && !enabled("Red fill"), "nothing can change while saving fails");
+    check(waitUntil([&] { return Workspace::find(page.window.contentItem(), "Retry"); }), "the writer can retry");
+    page.isDiskFull = false;
+    page.tap("Retry");
+    check(page.store.writable() && page.store.scene().visible().size() == 12 && enabled("Undo"),
+          "a retry keeps the stroke");
+}
+
+void deleting() {
+    Workspace page;
+    const auto canDelete = [&] { return page.button("Delete")->isEnabled(); };
+    check(!canDelete(), "nothing is selected at first");
+    page.tap("Select");
+    page.stroke({page.view()->mapToScene(page.view()->toItem().map(QPointF(480, 60)))});
+    check(canDelete(), "a selected shape can be deleted");
+    page.tap("Delete");
+    check(page.store.scene().visible().size() == 9 && !canDelete(), "it is gone");
+    page.takeBack("deleting");
+}
+
+void holding() {
+    Workspace page;
+    const auto enabled = [&] {
+        QStringList enabled;
+        for (const char *text : {"Undo", "Redo", "Delete"})
+            if (page.button(text)->isEnabled()) enabled << text;
+        return enabled.join(' ');
+    };
+    const auto at = [&](QPointF point) { return page.view()->mapToScene(page.view()->toItem().map(point)); };
+    page.tap("Select");
+    page.stroke({at({480, 60}), at({480, 160})});
+    page.stroke({at({480, 160}), at({480, 260})});
+    page.tap("Undo");
+    check(enabled() == "Undo Redo Delete", "a moved shape can be moved back, again, and deleted");
+    page.press({at({480, 160}), at({480, 200})});
+    check(enabled().isEmpty(), "nothing else changes the drawing while the pen holds a shape");
+    page.lift(at({480, 200}));
+    check(enabled() == "Undo Delete", "it can once the pen lets go");
+}
+
+void zooming() {
+    Workspace page;
+    const SceneView *view = page.view();
+    const auto middle = [&] { return view->toScene({view->width() / 2, view->height() / 2}); };
+    // The scene spans 520 by 300 from (20, 20).
+    check(view->zoom() == 1 && middle() == QPointF(280, 170), "the whole scene is in the middle at first");
+    page.tap("Zoom in");
+    check(view->zoom() == 1.25 && middle() == QPointF(280, 170), "zooming in keeps the middle");
+    page.tap("Zoom out");
+    page.tap("Zoom out");
+    check(qFuzzyCompare(view->zoom(), 0.8) && QLineF(middle(), {280, 170}).length() < 0.001, "so does zooming out");
+    page.tap("Fit");
+    check(view->zoom() == 1 && middle() == QPointF(280, 170), "fit shows the whole scene again");
+    page.window.resize(326, 900);
+    check(waitUntil([&] { return view->width() == 270; }) && view->zoom() == 0.5 && middle() == QPointF(280, 170),
+          "a narrower screen fits the scene again");
+}
+
+void panning() {
+    Workspace page;
+    using State = QEventPoint::State;
+    const auto offset = [&] { return page.view()->offset(); };
+    const QPointF start = offset();
+    page.tap("Hand");
+    page.stroke({{300, 300}, {330, 330}, {400, 350}});
+    check(offset() == start - QPointF(100, 50), "the hand drags the drawing along");
+    page.tap("Pen");
+    page.touch(State::Pressed, {400, 350});
+    page.touch(State::Updated, {370, 330});
+    page.touch(State::Updated, {300, 300});
+    page.touch(State::Released, {300, 300});
+    check(offset() == start, "so does a finger while the pen is chosen");
+    check(!page.store.canUndo(), "neither draws");
+    page.press({{200, 900}, {300, 900}});
+    page.touch(State::Pressed, {400, 350});
+    page.touch(State::Updated, {370, 330});
+    page.touch(State::Updated, {300, 300});
+    check(offset() == start, "a hand at rest moves nothing under a writing pen");
+    page.touch(State::Released, {300, 300});
+    page.lift({300, 900});
+    page.takeBack("a stroke beside a resting hand");
+    page.tap("Zoom in");
+    page.tap("Hand");
+    page.root->setRotation(180);
+    const QPointF held = page.view()->toScene(page.view()->mapFromScene({500, 500}));
+    page.stroke({{500, 500}, {530, 530}, {600, 550}});
+    check(QLineF(page.view()->toScene(page.view()->mapFromScene({600, 550})), held).length() < 0.001,
+          "what the hand holds stays under it, zoomed in on a turned screen");
+}
+
+struct PinchPage : Workspace {
+    using State = QEventPoint::State;
+    QPointF under(QPointF at) const { return view()->toScene(view()->mapFromScene(at)); }
+    // Leaves two fingers down.
+    void pinch(const QList<QPointF> &from, const QList<QPointF> &to) {
+        touch(State::Pressed, from);
+        touch(State::Updated, to);
+    }
+};
+
+bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.001; }
+
+void pinching() {
+    PinchPage page;
+    using State = QEventPoint::State;
+    const SceneView *view = page.view();
+    const QPointF held = page.under({400, 300});
+    page.pinch({{300, 300}, {500, 300}}, {{200, 300}, {600, 300}});
+    check(view->zoom() == 2 && isNear(page.under({400, 300}), held), "spreading two fingers zooms in around them");
+    page.touch(State::Updated, {{250, 400}, {650, 400}});
+    check(view->zoom() == 2 && isNear(page.under({450, 400}), held), "moving both drags the drawing");
+    page.touch(State::Released, {{250, 400}, {650, 400}});
+    check(view->zoom() == 2 && isNear(page.under({450, 400}), held) && !page.store.canUndo(),
+          "it stays there when they lift, and nothing is drawn");
+    page.root->setRotation(180);
+    const QPointF turned = page.under({400, 300});
+    page.pinch({{300, 300}, {500, 300}}, {{350, 300}, {450, 300}});
+    check(view->zoom() == 1 && isNear(page.under({400, 300}), turned), "so does a pinch on a turned screen");
+}
+
+void limiting() {
+    PinchPage page;
+    using State = QEventPoint::State;
+    const QList<QPointF> close{{440, 600}, {480, 600}}, apart{{60, 600}, {860, 600}};
+    const auto pinch = [&](const QList<QPointF> &from, const QList<QPointF> &to) {
+        page.pinch(from, to);
+        page.touch(State::Released, to);
+        return page.view()->zoom();
+    };
+    const auto zoomed = [&](const QString &button) {
+        page.tap(button);
+        return page.view()->zoom();
+    };
+    check(pinch(close, apart) == 20 && pinch(close, apart) == 30 && zoomed("Zoom in") == 30,
+          "a pinch and the button stop at the same largest zoom");
+    check(pinch(apart, close) == 1.5 && pinch(apart, close) == 0.1 && zoomed("Zoom out") == 0.1,
+          "and at the same smallest zoom");
+    check(zoomed("Fit") == 1 && isNear(page.view()->toScene({422, 548}), {280, 170}), "fit works after a pinch");
+}
+
+void interrupting() {
+    PinchPage page;
+    using State = QEventPoint::State;
+    const SceneView *view = page.view();
+    const QPointF start = view->offset();
+    page.pinch({{300, 300}, {500, 300}}, {{200, 350}, {600, 350}});
+    page.press({{200, 900}});
+    check(view->zoom() == 1 && view->offset() == start, "the pen takes a pinch back");
+    page.touch(State::Updated, {{100, 350}, {700, 350}});
+    page.send(QEvent::TabletMove, {300, 900});
+    page.lift({300, 900});
+    check(view->zoom() == 1 && page.last().points().value(0) == page.under({200, 900}), "and draws where it is");
+    page.takeBack("a stroke that ends a pinch");
+    page.touch(State::Released, {{100, 350}, {700, 350}});
+    page.pinch({{300, 300}, {500, 300}}, {{200, 350}, {600, 350}});
+    page.window.resize(326, 900);
+    check(waitUntil([&] { return view->width() == 270; }), "the screen turns narrow");
+    page.touch(State::Updated, {{100, 350}, {200, 350}});
+    check(view->zoom() == 0.5 && isNear(view->toScene({135, view->height() / 2}), {280, 170}),
+          "a turned screen fits the drawing, whatever the fingers do");
+}
+
+void turning() {
+    Workspace page;
+    page.root->setRotation(180);
+    page.stroke({{200, 200}, {300, 200}});
+    const QPointF first = page.view()->toScene(page.view()->mapFromScene({200, 200}));
+    check(page.last().points().value(0) == first && page.last().points().value(1) == first - QPointF(100, 0),
+          "the pen draws where it is on a turned screen");
+}
+
+void closing() {
+    Workspace page;
+    QTimer closed;
+    QObject::connect(page.root.get(), SIGNAL(closed()), &closed, SLOT(start()));
+    page.tap("Pen");
+    check(!closed.isActive(), "it stays open while the writer works");
+    page.tap("Done");
+    check(closed.isActive(), "Done asks to close");
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
+    InkDesign::install(app);
+    drawing();
+    styling();
+    restyling();
+    undoing();
+    deleting();
+    holding();
+    zooming();
+    panning();
+    pinching();
+    limiting();
+    interrupting();
+    turning();
+    closing();
+    return failures ? 1 : 0;
+}

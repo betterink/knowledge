@@ -14,7 +14,6 @@ Window {
     height: fullscreen ? Screen.height : 1200
     visible: true
     color: Tokens.paper
-    title: "knowledge"
     Binding {
         target: Tokens
         property: "scale"
@@ -35,7 +34,7 @@ Window {
     }
     Dialog {
         id: exitDialog
-        title: "Exit knowledge?"
+        title: "Exit?"
         message: "The tablet returns to its home screen."
         acceptText: "Exit"
         rejectText: "Cancel"

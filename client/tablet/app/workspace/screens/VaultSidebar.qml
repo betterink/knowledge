@@ -24,7 +24,6 @@ Item {
     signal fileOpened(var node)
     signal toggled(string path)
     signal rotateRequested()
-    signal aboutRequested()
     signal exitRequested()
     // The time when it is today, otherwise the date.
     function stamp(time: date): string {
@@ -93,10 +92,6 @@ Item {
             id: menu
             x: Tokens.space8
             y: -height - Tokens.space8
-            T.Action {
-                text: "About"
-                onTriggered: sidebar.aboutRequested()
-            }
             T.Action {
                 text: "Exit"
                 onTriggered: sidebar.exitRequested()

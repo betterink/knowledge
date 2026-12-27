@@ -14,8 +14,9 @@
 namespace excalidraw {
 
 // Unknown elements are kept as read and never drawn.
-enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Text, Unknown };
+enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Text, Image, Frame, Unknown };
 enum class StrokeStyle { Solid, Dashed, Dotted };
+enum class FillStyle { Solid, Hachure, CrossHatch };
 
 // An element as read, so keys unknown here survive a save.
 struct Element {
@@ -28,6 +29,8 @@ struct Element {
     bool isEditable() const { return type() != ElementType::Unknown && !json["locked"].toBool(); }
     // The outermost group it is in, or empty.
     QString groupId() const;
+    // The frame that holds it, or empty.
+    QString frameId() const { return json["frameId"].toString(); }
     // Clockwise radians about the centre of box().
     qreal angle() const { return json["angle"].toDouble(); }
     QColor strokeColor() const;
@@ -36,6 +39,9 @@ struct Element {
     bool isFilled() const;
     qreal strokeWidth() const { return json["strokeWidth"].toDouble(2); }
     StrokeStyle strokeStyle() const;
+    FillStyle fillStyle() const;
+    // The keys of Style that show on its type.
+    QStringList styleKeys() const;
     // From 0 to 1.
     qreal opacity() const { return json["opacity"].toDouble(100) / 100; }
 
@@ -49,6 +55,8 @@ struct Element {
 
     // Text as wrapped by Excalidraw.
     QString text() const { return json["text"].toString(); }
+    // Text as typed; Obsidian's plugin keeps links only in rawText.
+    QString typedText() const { return json["rawText"].toString(json["originalText"].toString(text())); }
     qreal fontSize() const { return json["fontSize"].toDouble(20); }
     // Excalidraw's font number.
     int fontFamily() const { return json["fontFamily"].toInt(); }
@@ -62,6 +70,8 @@ struct Element {
     QRectF box() const;
     // Turns the unrotated element into place.
     QTransform rotation() const;
+    // Where Excalidraw centres its label.
+    QPointF labelPoint() const;
     // The rotated geometry, without the width of its stroke.
     QPainterPath outline() const;
     QRectF bounds() const { return outline().boundingRect(); }
@@ -70,6 +80,9 @@ struct Element {
 };
 
 using ElementIds = std::set<QString>;
+
+// How far a frame's name reaches above it.
+constexpr qreal frameNameHeight = 20.5;
 
 struct Scene {
     Q_GADGET
@@ -83,7 +96,7 @@ public:
     QColor background() const;
     // Arrow labels are placed on their arrow, as Excalidraw does.
     QList<Element> visible() const;
-    // Of the visible elements; null when there are none.
+    // Of the visible elements and the names of frames; null when there are none.
     QRectF bounds() const;
     friend bool operator==(const Scene &a, const Scene &b) { return a.elements == b.elements && a.rest == b.rest; }
     friend bool operator!=(const Scene &a, const Scene &b) { return !(a == b); }

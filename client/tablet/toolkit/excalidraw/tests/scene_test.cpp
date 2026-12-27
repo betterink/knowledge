@@ -70,7 +70,10 @@ void accessors() {
               && text.textAlign() == Qt::AlignLeft && find("Labl0001").textAlign() == Qt::AlignHCenter,
           "text is read as wrapped");
     check(scene.background() == QColor(Qt::white), "the canvas colour is read");
-    check(find("Imag0001").type() == ElementType::Unknown, "an image is an unknown element");
+    check(find("Imag0001").type() == ElementType::Image
+              && drawn({R"("type": "magicframe")"}).elements.first().type() == ElementType::Frame
+              && drawn({R"("type": "embeddable")"}).elements.first().type() == ElementType::Unknown,
+          "images and frames are known, embedded pages are not");
     check(drawn({R"("strokeColor": "#11223380")"}).elements.first().strokeColor() == QColor(0x11, 0x22, 0x33, 0x80),
           "a CSS colour's alpha comes last");
 }
@@ -95,6 +98,9 @@ void bounds() {
     check(drawn({box, dot}).bounds() == QRectF(10, 5, 290, 65), "a dot counts although it has no size");
     check(drawn({box, dot + R"(, "isDeleted": true)"}).bounds() == QRectF(10, 20, 100, 50),
           "deleted elements take no room");
+    check(drawn({R"("type": "frame", "x": 10, "y": 50, "width": 100, "height": 50)"}).bounds()
+              == QRectF(10, 29.5, 100, 70.5),
+          "a frame has room for its name");
     check(parsed(R"({"elements": []})").bounds().isNull(), "an empty drawing has no bounds");
 }
 
