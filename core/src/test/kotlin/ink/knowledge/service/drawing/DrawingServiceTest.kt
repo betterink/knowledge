@@ -13,10 +13,12 @@ import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -72,6 +74,46 @@ class DrawingServiceTest : ApplicationFixture() {
         assertEquals(saved, drawings.read(path))
         listOf(save, save.copy(requestId = "other")).forEach { assertEquals(saved, drawings.save(path, it)) }
         assertContentEquals(listOf(DrawingFactory.compressed), displaced())
+    }
+
+    @Test
+    fun servesTheVaultPathOfEachImage() {
+        Files.writeString(root.resolve("A/image.png"), "other")
+        state.reconcile()
+        val list = "a1b2c3: [[image.png]]\n\na2: [[A/image.png|100%]]\n\na3: [[Missing.png]]\n\na4: [[Home]]\n\na5: https://x.org/y.png\n\n"
+        Files.writeString(drawing, DrawingFactory.plain(files = "## Embedded Files\n$list"))
+        assertEquals(mapOf("a1b2c3" to "Projects/image.png", "a2" to "A/image.png"), drawings.read(path).images)
+    }
+
+    @Test
+    fun savesTheVaultPathOfANewImage() {
+        Files.write(drawing, original)
+        val added = save.copy(scene = pictures("a1b2c3", "abc123"), images = mapOf("abc123" to "Projects/image.png"))
+        val saved = drawings.save(path, added)
+        assertEquals(mapOf("abc123" to "Projects/image.png", "a1b2c3" to "Projects/image.png"), saved.images)
+        assertContains(Files.readString(drawing), "## Embedded Files\nabc123: [[Projects/image.png]]\n\na1b2c3: [[image.png]]\n\n%%")
+        assertEquals(saved, drawings.save(path, added))
+        val deleted = drawings.save(path, save.copy(baseHash = saved.hash, scene = pictures("a1b2c3"), images = saved.images))
+        assertEquals(mapOf("a1b2c3" to "Projects/image.png"), deleted.images)
+    }
+
+    @Test
+    fun linksOnlyImagesThatFilesServes() {
+        Files.write(drawing, original)
+        Files.writeString(Files.createDirectory(root.resolve(".trash")).resolve("Old.png"), "png")
+        Files.writeString(root.resolve("Projects/a#b.png"), "png")
+        Files.createSymbolicLink(root.resolve("Leak.png"), Files.createTempFile("outside", ".png"))
+        state.reconcile()
+        val refused = listOf("../image.png", "/etc/x.png", ".trash/Old.png", "Leak.png", "A/Same.md", "Projects/a#b.png")
+        refused.forEach { assertFailsWith<IllegalArgumentException>(it) { saveImage("abc123", it) } }
+        listOf("Projects/Missing.png", "notes.txt", "Projects", "Projects/./image.png", "Projects//image.png").forEach {
+            assertFailsWith<NotFoundException>(it) { saveImage("abc123", it) }
+        }
+        listOf("", "a-1", "a]\nb").forEach { id -> assertFailsWith<IllegalArgumentException>(id) { saveImage(id, "Projects/image.png") } }
+        assertContentEquals(original, Files.readAllBytes(drawing))
+        assertFailsWith<StaleDrawingException> {
+            drawings.save(path, save.copy(baseHash = "old", scene = pictures("abc123"), images = mapOf("abc123" to "../image.png")))
+        }
     }
 
     @Test
@@ -161,6 +203,17 @@ class DrawingServiceTest : ApplicationFixture() {
         Files.write(drawing, original)
         drawings.save(path, save)
     }
+
+    private fun saveImage(
+        id: String,
+        image: String,
+    ) = drawings.save(path, save.copy(scene = pictures(id), images = mapOf(id to image)))
+
+    private fun pictures(vararg ids: String) =
+        ids.joinToString(
+            prefix = """{"elements":[""",
+            postfix = "]}",
+        ) { """{"type":"image","fileId":${JsonPrimitive(it)},"isDeleted":false}""" }
 
     /** The desktop writes [desktop] during the first exchange; [later] runs any other. */
     private fun racing(
