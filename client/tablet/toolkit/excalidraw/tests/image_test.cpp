@@ -214,6 +214,11 @@ void styling() {
     check(page.pixel(page.at({430, 180}).toPoint()) == Qt::red && !page.store.canUndo(), "and then shows it in full");
 }
 
+Element find(const Workspace &page, const QString &id) {
+    const QList<Element> &all = page.store.scene().elements;
+    return *std::find_if(all.begin(), all.end(), [&](const Element &each) { return each.id() == id; });
+}
+
 void arranging() {
     Workspace page;
     page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
@@ -227,10 +232,7 @@ void arranging() {
     const auto shows = [&](QPointF point, const QColor &colour) {
         return page.pixel(page.at(point).toPoint()) == colour;
     };
-    const auto image = [&](const QString &id) {
-        const QList<Element> &all = page.store.scene().elements;
-        return *std::find_if(all.begin(), all.end(), [&](const Element &each) { return each.id() == id; });
-    };
+    const auto image = [&](const QString &id) { return find(page, id); };
     const ElementIds &selection = page.store.state().selection;
     page.tap("Select");
     tapAt({480, 180});
@@ -263,6 +265,9 @@ void arranging() {
     tapAt({480, 60});
     choose("Arrange", {"Lock"});
     tapAt({480, 180});
+    // Closes the menu of the locked image.
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
     page.tap("Eraser");
     tapAt({480, 180});
     check(selection.empty() && !image(first).isDeleted() && !image(copy).isDeleted(),
