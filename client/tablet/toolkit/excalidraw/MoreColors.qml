@@ -11,6 +11,12 @@ IconButton {
     required property color color
     signal chosen(color: string)
 
+    // What was typed as Excalidraw's files name it, or empty.
+    function named(typed: string): string {
+        const name = typed.toLowerCase()
+        return name === "transparent" ? name : /^#?([0-9a-f]{3}){1,2}$/.test(name) ? "#" + name.replace("#", "") : ""
+    }
+
     checked: current !== "" && !picks.some(pick => pick.value === current)
     contentItem: Item {
         Swatch {
@@ -27,13 +33,58 @@ IconButton {
     onClicked: shades.open()
     Panel {
         id: shades
+        // What was typed last, if it names no colour.
+        property string refused
+        function choose(color: string) {
+            shades.close()
+            more.chosen(color)
+        }
         y: more.height
-        contentItem: ColorGrid {
-            current: more.current
-            onChosen: color => {
-                shades.close()
-                more.chosen(color)
+        onAboutToShow: refused = ""
+        contentItem: Column {
+            spacing: Tokens.space8
+            ColorGrid {
+                current: more.current
+                onChosen: color => shades.choose(color)
             }
+            Row {
+                spacing: Tokens.space8
+                IconButton {
+                    id: field
+                    text: "Hex colour"
+                    implicitWidth: Tokens.dp(160)
+                    contentItem: InkText {
+                        verticalAlignment: Text.AlignVCenter
+                        text: shades.refused || more.current
+                    }
+                    background: Rectangle {
+                        color: field.down ? Tokens.wash : Tokens.paper
+                        border.width: Tokens.hairline
+                        border.color: Tokens.ink
+                    }
+                    onClicked: {
+                        typing.text = shades.refused
+                        typing.open()
+                    }
+                }
+                InkText {
+                    anchors.verticalCenter: field.verticalCenter
+                    visible: shades.refused !== ""
+                    variant: "small"
+                    text: "Use 3 or 6 digits, or transparent"
+                }
+            }
+        }
+    }
+    TextEntry {
+        id: typing
+        // Keeps the pen and fingers off everything behind it.
+        modal: true
+        placeholder: more.current || "Hex colour"
+        onAccepted: text => {
+            const typed = text.trim(), color = more.named(typed)
+            if (color) shades.choose(color)
+            else shades.refused = typed
         }
     }
 }
