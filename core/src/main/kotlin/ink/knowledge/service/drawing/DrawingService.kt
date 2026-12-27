@@ -1,6 +1,7 @@
 package ink.knowledge.service.drawing
 
 import ink.knowledge.enums.vault.FileFormat
+import ink.knowledge.enums.vault.PublicationOutcome
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
@@ -21,7 +22,10 @@ import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.vault.decodeNoteOrNull
 import ink.knowledge.util.workspace.LinkResolver
 import kotlinx.serialization.json.JsonObject
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Serves and replaces the Excalidraw scenes kept inside vault drawings. */
 class DrawingService(
@@ -31,33 +35,48 @@ class DrawingService(
     private val publisher: PublicationService,
     private val state: VaultStateService,
 ) {
+    private val log = LoggerFactory.getLogger(DrawingService::class.java)
+
+    /** The hash core last wrote to each drawing. */
+    private val written = ConcurrentHashMap<String, String>()
+
     fun read(path: String): DrawingScene {
         requireDrawing(path)
         return served(path, files.read(path)) ?: throw NotFoundException("No readable scene in $path")
     }
 
-    /** Replaces the scene once; an external change since the base wins. */
+    /** Replaces the scene once, or creates a missing drawing; an external change since the base wins. */
     fun save(
         path: String,
         save: DrawingSave,
     ): DrawingScene {
-        requireDrawing(path)
+        val creates = save.baseHash == null && files.newFile(path) != null
+        if (creates) requireFormat(path) else requireDrawing(path)
         val scene = requireNotNull(parseScene(save.scene)) { "Not an Excalidraw scene" }
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                replace(path, scene, save.images, save.baseHash.lowercase())
+                if (creates) create(path, scene)
+                replace(path, scene, save.images, save.baseHash?.lowercase())
             } finally {
                 state.reconcile()
             }
         }
     }
 
+    private fun create(
+        path: String,
+        scene: JsonObject,
+    ) {
+        val created = publisher.create(path, DrawingFile.create(scene).encodeToByteArray())
+        if (!created && files.newFile(path) != null) throw unsaved(path)
+    }
+
     private fun replace(
         path: String,
         scene: JsonObject,
         images: Map<String, String>,
-        base: String,
+        base: String?,
     ): DrawingScene {
         exchanges.unsettled(path)?.let { settle(it, finished = true) }
         val bytes = files.read(path)
@@ -83,8 +102,22 @@ class DrawingService(
     ) {
         val exchange = StoredExchange(path, UUID.randomUUID().toString(), sha256(expected), sha256(candidate))
         exchanges.open(exchange)
-        publisher.publish(path, exchange.attemptId, expected, candidate)
+        val outcome = publisher.publish(path, exchange.attemptId, expected, candidate)
         settle(exchange, finished = false)
+        if (outcome == PublicationOutcome.PUBLISHED) prune(exchange)
+    }
+
+    /** Lets the copy of a version core wrote expire. */
+    private fun prune(latest: StoredExchange) {
+        val written = written.put(latest.path, latest.candidateHash)
+        try {
+            if (written == latest.baseHash) publisher.expire(latest.attemptId, latest.baseHash)
+            publisher.sweep()
+        } catch (e: IllegalStateException) {
+            log.warn("Recovery copies stay", e)
+        } catch (e: IOException) {
+            log.warn("Recovery copies stay", e)
+        }
     }
 
     /** Puts back an external write the exchange displaced, or throws. */
@@ -109,7 +142,7 @@ class DrawingService(
 
     private fun requireDrawing(path: String) {
         files.existingFile(path)
-        require(FileFormat.of(path) == FileFormat.EXCALIDRAW) { "Not an Excalidraw drawing: $path" }
+        requireFormat(path)
     }
 
     /** Accepts what `/v1/files` serves as an image and a link can name. */
@@ -122,6 +155,8 @@ class DrawingService(
         require(FileFormat.of(path).isImage) { "Not an image: $path" }
         require(id.isFileId() && path.isLinkable()) { "A drawing cannot link $id to $path" }
     }
+
+    private fun requireFormat(path: String) = require(FileFormat.of(path) == FileFormat.EXCALIDRAW) { "Not an Excalidraw drawing: $path" }
 
     /** Null when [bytes] hold no readable scene. */
     private fun served(
