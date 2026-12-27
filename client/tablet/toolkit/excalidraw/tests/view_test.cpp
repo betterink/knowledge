@@ -8,6 +8,7 @@
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtQuick/QQuickWindow>
+#include <functional>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
@@ -122,8 +123,39 @@ void repainting() {
     shown.window.grabWindow();
     check(shown.view.repaints.isEmpty(), "the same scene repaints nothing");
     scene.rest["appState"] = QJsonObject{{"viewBackgroundColor", "#ffec99"}};
+    find(scene, "Elps0001").json["y"] = 60;
     shown.view.setScene(scene);
     check(shown.window.grabWindow().pixelColor(5, 5) == QColor("#ffec99"), "the canvas has its own colour");
+}
+
+// A change of the whole picture in one frame with a change of a part, in either order.
+void repaintingTogether(const std::function<void(SceneView &)> &whole, const QString &what) {
+    Scene scene = fixture();
+    find(scene, "Elps0001").json["y"] = 40;
+    Shown expected(scene);
+    whole(expected.view);
+    const QImage picture = expected.window.grabWindow();
+    for (const bool wholeFirst : {true, false}) {
+        Shown shown(fixture());
+        if (wholeFirst) whole(shown.view);
+        shown.view.setScene(scene);
+        if (!wholeFirst) whole(shown.view);
+        check(shown.window.grabWindow() == picture, what + " with an edit shows the whole scene");
+    }
+}
+
+void relabelling() {
+    Scene scene = fixture();
+    const auto set = [&](const char *key, const QJsonValue &value) { find(scene, "Labl0001").json[key] = value; };
+    set("containerId", "Arrw0001");
+    set("width", 40);
+    Shown shown(scene);
+    set("width", 20);
+    shown.change(scene, {180, 35, 60, 50}, "narrowing an arrow's label");
+    set("width", 40);
+    shown.change(scene, {180, 35, 60, 50}, "widening an arrow's label");
+    set("isDeleted", true);
+    shown.change(scene, {180, 35, 60, 50}, "deleting an arrow's label");
 }
 
 } // namespace
@@ -134,5 +166,8 @@ int main(int argc, char **argv) {
     fromQml();
     fitting();
     repainting();
+    repaintingTogether([](SceneView &view) { view.setZoom(0.5); }, "zooming");
+    repaintingTogether([](SceneView &view) { view.setSize({500, 300}); }, "resizing");
+    relabelling();
     return failures ? 1 : 0;
 }

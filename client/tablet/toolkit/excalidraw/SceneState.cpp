@@ -210,23 +210,48 @@ void place(Element &element, const QTransform &by) {
     json["y"] = origin.y();
 }
 
+// Turning is about the centre, which moves with an end.
+void moveEnd(Element &arrow, bool isStart, const QTransform &by) {
+    QPolygonF shown = arrow.rotation().map(QPolygonF(arrow.points()));
+    QPointF &end = isStart ? shown.first() : shown.last();
+    end = by.map(end);
+    const QTransform turn = QTransform().rotateRadians(arrow.angle());
+    setPoints(arrow.json, turn.inverted().map(shown));
+    const QPointF centre = arrow.box().center();
+    place(arrow, QTransform::fromTranslate(turn.map(centre).x() - centre.x(), turn.map(centre).y() - centre.y()));
+}
+
+// Where a label dragged along its arrow belongs.
+QPointF pointAlong(const Element &arrow, qreal share) {
+    const QPainterPath path = arrow.outline();
+    return path.pointAtPercent(path.percentAtLength(std::clamp(share, 0., 1.) * path.length()));
+}
+
 // Those in reframed may end up in another frame.
 void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp) {
     if (by.isIdentity()) return;
     const auto isBound = [&](const Element &arrow, const char *end) {
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
     };
+    QHash<QString, std::pair<Element, Element>> followed;
     for (Element &element : scene.elements) {
         if (element.isDeleted()) continue;
+        const Element before = element;
+        const bool isSelected = ids.count(element.id()) > 0;
         const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
-        QList<QPointF> points = element.points();
-        if (ids.count(element.id()) || (start && end)) place(element, by);
-        else if ((start || end) && !points.isEmpty()) {
-            QPointF &bound = start ? points.first() : points.last();
-            bound = by.map(bound);
-            setPoints(element.json, points);
-        } else continue;
+        if (isSelected || (start && end)) place(element, by);
+        else if ((start || end) && !element.points().isEmpty()) moveEnd(element, start, by);
+        else continue;
         stamp.touch(element);
+        if (!isSelected) followed.insert(element.id(), {before, element});
+    }
+    for (Element &label : scene.elements) {
+        const QJsonValue share = label.json["labelPosition"];
+        const auto arrow = followed.constFind(label.containerId());
+        if (label.isDeleted() || !share.isDouble() || arrow == followed.constEnd()) continue;
+        const QPointF shift = pointAlong(arrow->second, share.toDouble()) - pointAlong(arrow->first, share.toDouble());
+        place(label, QTransform::fromTranslate(shift.x(), shift.y()));
+        stamp.touch(label);
     }
     reframe(scene, reframed, stamp);
 }
