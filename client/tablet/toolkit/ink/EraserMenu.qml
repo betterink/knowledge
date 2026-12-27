@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Ink.Design
 
 // The kind of eraser and its thickness. Its owner shows it and keeps what is picked.
 ToolMenu {
@@ -44,12 +45,20 @@ ToolMenu {
         objectName: "eraseAll"
         width: 3 * menu.cell
         height: menu.cell
-        ToolMenu.Tap { onTapped: menu.eraseAll() }
+        ToolMenu.Tap {
+            id: touch
+            onTapped: menu.eraseAll()
+        }
+        Rectangle {
+            anchors { fill: parent; margins: -menu.inset; topMargin: 0; bottomMargin: Tokens.hairline - menu.inset / 2 }
+            color: touch.pressed ? Tokens.wash : Tokens.paper
+        }
         ToolIcon {
             id: all
             anchors.verticalCenter: parent.verticalCenter
             width: 28 * menu.unit
             height: width
+            color: Tokens.ink
             outline: "M9 21 L5 17 L13 9 L18 14 L11 21 Z M9 13 L14 18 M4 11 V3 H22 V21 H17"
         }
         ToolMenu.Title {

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Ink.Design
 
 // A pen's type, thickness and colour. Its owner shows it and keeps what is picked.
 ToolMenu {
@@ -69,12 +70,11 @@ ToolMenu {
                     y: 10 * menu.unit
                     width: 21 * menu.unit
                     color: swatch.modelData.color
-                    outline: swatch.chosen ? "white" : swatch.modelData.name === "White" ? "black" : color
                 }
                 Text {
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 7 * menu.unit }
                     text: swatch.modelData.name
-                    color: swatch.ink
+                    color: Tokens.ink
                     font.pixelSize: 13 * menu.unit
                 }
             }
