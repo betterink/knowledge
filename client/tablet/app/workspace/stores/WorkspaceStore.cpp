@@ -98,6 +98,11 @@ static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMa
             }
             links.insert(page->path, targets);
             outgoing.insert(page->path, linked);
+        } else if (const auto *diagram = std::get_if<api::Diagram>(&child)) {
+            QVariantMap targets;
+            for (const api::Link &link : diagram->links)
+                targets.insert(link.raw, link.target.value_or(QString()));
+            links.insert(diagram->path, targets);
         } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
             indexLinks(*subfolder, links, outgoing, backlinks);
         }
