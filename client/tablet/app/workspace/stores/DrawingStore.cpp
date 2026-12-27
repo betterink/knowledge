@@ -215,9 +215,13 @@ void DrawingStore::restore(const QString &fileId) {
     QString path = last;
     for (int i = 1; taken(path, fileId); ++i)
         path = last.left(suffix) + QString(" %1").arg(i) + last.mid(suffix);
+    // Core refuses new files that name missing images.
+    std::map<QString, QString> images;
+    for (const auto &[image, file] : held->request.images)
+        if (const QString id = m_ids.value(file); m_listed && m_listed->contains(id)) images[image] = m_paths.value(id);
     m_paths[fileId] = path;
     m_ids[path] = fileId;
-    keep(fileId, {{newId(), std::nullopt, held->scene()}, {}, Sending{}});
+    keep(fileId, {{newId(), std::nullopt, held->scene(), images}, {}, Sending{}});
     send(fileId);
     emit savesChanged();
 }
