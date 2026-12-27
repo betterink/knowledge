@@ -51,6 +51,7 @@ static QString shown(const QVariantMap &in) {
     if (kind == "tag") return "#" + in.value("name").toString();
     if (kind == "lineBreak") return QString(QChar(0x2028));
     if (kind == "url" && in.value("text").toString().isEmpty()) return in.value("href").toString();
+    if (kind == "footnote") return in.value("number").toString();
     return in.value("text").toString();
 }
 
@@ -404,6 +405,80 @@ static void provenance() {
           "open task marker and frames", items.value(2));
 }
 
+namespace {
+QVariantMap marker(const QString &label, int number, const QStringList &marks = {}) {
+    return {{"kind", "footnote"}, {"label", label}, {"number", number}, {"marks", marks}};
+}
+
+// The footnotes source defines, as "number label: text slice".
+QStringList footnotes(const QString &source) {
+    consistent(source);
+    QStringList out;
+    for (const QVariant &value : MarkdownParser::parse(source)) {
+        const QVariantMap block = value.toMap();
+        if (block.value("kind") != "footnote") continue;
+        QString shows;
+        for (const QVariant &in : block.value("inlines").toList())
+            shows += shown(in.toMap());
+        out << block.value("number").toString() + ' ' + block.value("label").toString() + ": " + shows + " <"
+                   + slice(source, block) + '>';
+    }
+    return out;
+}
+
+void footnoteKinds() {
+    const QString remark = "Grouped by ==pause==[^1] and proximity.\n\n[^1]: and by line?\n";
+    const QVariantList blocks = plain(MarkdownParser::parse(remark)).toList();
+    check(blocks.size() == 2 && slice(remark, blocks.value(0).toMap()) == "Grouped by ==pause==[^1] and proximity."
+              && blocks.value(0).toMap().value("inlines").toList()
+                     == QVariantList{text("Grouped by "), text("pause", {"HIGHLIGHT"}), marker("1", 1),
+                                     text(" and proximity.")},
+          "a remark on a highlighted word", blocks);
+    check(footnotes(remark) == QStringList{"1 1: and by line? <[^1]: and by line?>"}, "its footnote",
+          footnotes(remark));
+
+    const QString order = "b[^b] a[^7] b[^b]\n\n- c[^c]\n\n[^7]: seven\n[^c]: *see*\n[^b]: bee\n";
+    check(footnotes(order) == QStringList{"1 b: bee <[^b]: bee>", "2 7: seven <[^7]: seven>", "3 c: see <[^c]: *see*>"},
+          "footnotes are numbered by first appearance", footnotes(order));
+    check(plain(MarkdownParser::parse(order).value(0).toMap().value("inlines")).toList()
+              == QVariantList{text("b"), marker("b", 1), text(" a"), marker("7", 2), text(" b"), marker("b", 1)},
+          "references share their footnote's number", MarkdownParser::parse(order).value(0));
+
+    check(footnotes("Levy[^1]\n\n[^1]: tax?") == QStringList{"1 1: tax? <[^1]: tax?>"}, "a one-word definition",
+          footnotes("Levy[^1]\n\n[^1]: tax?"));
+    const QString list = "- one[^1]\n- [ ] two\n\n[^1]: after the list\n";
+    const QVariantList items = MarkdownParser::parse(list);
+    check(footnotes(list) == QStringList{"1 1: after the list <[^1]: after the list>"} && items.size() == 3
+              && slice(list, items.value(1).toMap()) == "- [ ] two",
+          "a definition after a list", items);
+    check(footnotes("> q[^1]\n>\n> [^1]: in\n> two lines\n\nafter")
+              == QStringList{"1 1: in two lines <[^1]: in\n> two lines>"},
+          "a quoted definition", footnotes("> q[^1]\n>\n> [^1]: in\n> two lines\n\nafter"));
+    check(footnotes("x[^R&D] y[^e]\n\n[^e]:\n[^R&D]: lab") == QStringList{"1 R&D: lab <[^R&D]: lab>", "2 e:  <[^e]:>"},
+          "a label with an ampersand and an empty footnote", footnotes("x[^R&D] y[^e]\n\n[^e]:\n[^R&D]: lab"));
+    check(inlines("no definition[^1]") == QVariantList{text("no definition[^1]")}, "an undefined reference is text");
+    check(plain(MarkdownParser::parse("==a[^1]==\n\n[^1]: x").value(0).toMap().value("inlines")).toList()
+              == QVariantList{text("a", {"HIGHLIGHT"}), marker("1", 1, {"HIGHLIGHT"})},
+          "a marker inside a highlight is highlighted");
+}
+
+// Markers and definitions leave every other offset alone.
+void footnoteSpans() {
+    const QString note = "\n\n[^1]: n";
+    spans("a ==b==[^1] c" + note, "0-2 | 4-5 | 7-11:1 | 11-13", "HIGHLIGHT 2-7/4-5, FOOTNOTE 7-11/9-10");
+    spans("==a[^1] b== c" + note, "2-3 | 3-7:1 | 7-9 | 11-13", "HIGHLIGHT 0-11/2-9, FOOTNOTE 3-7/5-6");
+    spans("**[^1]** b" + note, "2-6:1 | 8-10", "STRONG 0-8/2-6, FOOTNOTE 2-6/4-5");
+    spans("😀[^1]\n[^1] b" + note, "0-2 | 2-6:1 | 6-7:1 | 7-11:1 | 11-13", "FOOTNOTE 2-6/4-5, FOOTNOTE 7-11/9-10");
+    spans("![a[^1]](u) b" + note, "2-3 3-7:1 | 11-13", "IMAGE 0-11/2-7, FOOTNOTE 3-7/5-6");
+    spans("> [!note] T[^1] x\n> body" + note, "10-11 | 11-15:1 | 15-17", "FOOTNOTE 11-15/13-14");
+    for (const QString definition : {"[^1]: used\nstill used", "[^9]: unused"}) {
+        const QString page = "a[^1]\n\n" + definition + "\n\n---\n\nb\n\n[^1]: later";
+        check(slice(page, MarkdownParser::parse(page).value(1).toMap()) == "---",
+              "a definition is not the break below it in " + page, MarkdownParser::parse(page));
+    }
+}
+} // namespace
+
 // Every block's [start, end) is its source text, through emoji, accents and frontmatter.
 static void referenceSlices() {
     QFile file(FIXTURES "/reference.md");
@@ -452,6 +527,8 @@ int main() {
     blockKinds();
     inlineKinds();
     provenance();
+    footnoteKinds();
+    footnoteSpans();
     referenceSlices();
     if (failures) return 1;
     qInfo() << "PASS: parser block kinds, inline kinds, UTF-16 offsets, ids, source spans";

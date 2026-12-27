@@ -8,10 +8,13 @@ Item {
     property alias tool: canvas.tool
     property alias style: canvas.style
     readonly property alias view: shown
+    // Whether the pen is down with the selection or a lasso.
+    readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
     // What the text panel changes while it is open.
     property excalidrawTextTarget target
     // The drawing with what was typed so far, while the text panel is open.
-    readonly property var draft: panel.visible ? store.draft(target, panel.text, style) : null
+    // Reading the scene follows it, as it may change meanwhile.
+    readonly property var draft: panel.visible && store.scene ? store.draft(target, panel.text, style) : null
     // Moves the drawing up, so that the text shows above the panel.
     readonly property real lift: {
         if (!draft) return 0
@@ -58,6 +61,7 @@ Item {
         unit: Tokens.scale
         trailColor: Tokens.rule
         guideColor: Tokens.ink
+        handleColor: Tokens.paper
         onTextChosen: target => {
             editor.target = target
             panel.text = target.text

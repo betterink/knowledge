@@ -7,6 +7,7 @@ import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.device.DeviceRepository
+import ink.knowledge.repository.drawing.DrawingRepository
 import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.FileIdentityRepository
 import ink.knowledge.service.ai.AiService
@@ -19,6 +20,7 @@ import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.conversion.RecognitionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
+import ink.knowledge.service.drawing.DrawingService
 import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
@@ -59,6 +61,8 @@ fun Application.configureDependencies(
         provide(::FileService)
         provide(::PublicationService)
         provide(::NoteService)
+        provide(::DrawingRepository)
+        provide(::DrawingService)
         provide(::FileIdentityRepository)
         provide(::ConversionRepository)
         provide(::PublicationRepository)

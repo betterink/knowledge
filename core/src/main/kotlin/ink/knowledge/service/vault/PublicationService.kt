@@ -131,7 +131,7 @@ class PublicationService(
     private fun uuid(value: String): String = UUID.fromString(value).toString().also { require(it == value) }
 
     private fun note(path: String): Path {
-        require(FileFormat.of(path) == FileFormat.MARKDOWN)
+        require(FileFormat.of(path) in NOTES)
         val target = files.existingFile(path)
         require(files.root.relativize(target).toString() == path && target.toRealPath() == target)
         return target
@@ -160,6 +160,7 @@ class PublicationService(
     }
 
     private companion object {
+        val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW)
         const val STAGE = ".write-recovery"
         const val WITHDRAWN = ".withdrawn"
         const val INSTALLED = 0

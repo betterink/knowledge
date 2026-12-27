@@ -45,6 +45,8 @@ class SceneCanvas : public QQuickPaintedItem {
     Q_PROPERTY(QColor trailColor MEMBER m_trailColor NOTIFY changed)
     // Of the lasso and the box around the selection.
     Q_PROPERTY(QColor guideColor MEMBER m_guideColor NOTIFY changed)
+    // Fills the corners that resize the selection.
+    Q_PROPERTY(QColor handleColor MEMBER m_handleColor NOTIFY changed)
 public:
     enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Frame, Hand };
     Q_ENUM(Tool)
@@ -85,7 +87,7 @@ private:
     Tool m_tool = Tool::Pen;
     Style m_style;
     qreal m_unit = 1;
-    QColor m_trailColor = Qt::gray, m_guideColor = Qt::black;
+    QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
     QRectF m_box;
     bool m_canTurn = false;

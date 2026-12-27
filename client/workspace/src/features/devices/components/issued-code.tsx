@@ -43,9 +43,8 @@ export const IssuedCode: FC<Props> = ({ issued, onClose }) => {
         </div>
       </div>
       <p className="body">
-        The tablet must show the same fingerprint before you type the code. If it
-        differs, another server is answering, so do not type it. A dismissed code
-        cannot be shown again.
+        If the fingerprints differ, another server is answering: do not type the
+        code. A dismissed code cannot be shown again.
       </p>
       <Button className="self-start" onClick={onClose}>
         Dismiss

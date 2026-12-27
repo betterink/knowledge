@@ -55,6 +55,12 @@ class ConversionRepository(
         /** The oldest job's queued groups that are still their latest revision. */
         fun nextQueued(): QueuedJob?
 
+        /** Outcomes of every request that captured [notePath] as [source]. */
+        fun outcomes(
+            notePath: String,
+            source: String,
+        ): List<GroupOutcome>
+
         /** Records [outcome] only while the group is queued and latest; true when recorded. */
         fun record(
             jobId: String,
@@ -124,6 +130,15 @@ class ConversionRepository(
                         it[ConversionJobs.noteSource],
                     )
                 }
+
+        override fun outcomes(
+            notePath: String,
+            source: String,
+        ): List<GroupOutcome> =
+            (ConversionGroups innerJoin ConversionJobs)
+                .select(ConversionGroups.outcome)
+                .where { (ConversionGroups.notePath eq notePath) and (ConversionJobs.noteSource eq source) }
+                .map { ApiJson.decodeFromString(it[ConversionGroups.outcome]) }
 
         override fun record(
             jobId: String,

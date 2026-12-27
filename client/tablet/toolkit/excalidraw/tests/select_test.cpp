@@ -30,8 +30,10 @@ struct Editor : PenPage {
 
 void selecting() {
     Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
     page.stroke({diamond});
     check(page.isSelected({"Dmnd0001"}) && page.pixel({415, 60}) == Qt::black, "a tap selects and frames a shape");
+    check(page.pixel({415, 15}) == Qt::red, "the handles take their colour from the editor");
     page.stroke({{700, 700}});
     check(page.isSelected({}) && page.pixel({415, 60}) == Qt::white, "a tap beside every shape lets go");
     const QList<QPointF> loop{{200, 5}, {560, 5}, {560, 115}, {200, 115}};

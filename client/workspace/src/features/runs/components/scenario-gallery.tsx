@@ -17,7 +17,6 @@ export const ScenarioGallery: FC<Props> = ({ run, filter }) => {
   return (
     <>
       <section className="band flex flex-col gap-3 px-8 py-7">
-        <Label tone="accent">Run</Label>
         <h1 className="display display--heading">{run.name}</h1>
         <Label>
           {steps(shown).length} of {run.scenarios.length} scenarios

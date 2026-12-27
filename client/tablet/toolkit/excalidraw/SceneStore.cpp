@@ -3,14 +3,6 @@
 #include <QtCore/QRandomGenerator>
 
 namespace excalidraw {
-namespace {
-
-Edit writing(const TextTarget &target, const QString &text, const Style &style) {
-    if (!target.textId.isEmpty()) return SetText{target.textId, text};
-    return AddText{target.box.topLeft(), text, style, target.containerId};
-}
-
-} // namespace
 
 SceneAction dateNow(const Edit &edit) {
     return {edit, QDateTime::currentMSecsSinceEpoch(), QRandomGenerator::global()->generate()};
@@ -18,15 +10,23 @@ SceneAction dateNow(const Edit &edit) {
 
 void SceneStore::dispatch(const Edit &edit) { settle(reduce(m_unsaved.value_or(m_state), m_date(edit))); }
 
+std::optional<Edit> SceneStore::writing(const TextTarget &target, const QString &text, const Style &style) const {
+    if (contains(target.textId)) return SetText{target.textId, text};
+    // Deleted elsewhere meanwhile, what the writer typed still counts.
+    if (text == target.text) return std::nullopt;
+    return AddText{target.box.topLeft(), text, style, target.containerId};
+}
+
 void SceneStore::write(const TextTarget &target, const QString &text, const Style &style) {
-    dispatch(writing(target, text, style));
+    if (const std::optional<Edit> edit = writing(target, text, style)) dispatch(*edit);
 }
 
 TextDraft SceneStore::draft(const TextTarget &target, const QString &text, const Style &style) const {
-    TextDraft draft{reduce(m_state, {writing(target, text, style), 0, 0}).scene, target.box};
-    const QString framed = target.textId.isEmpty() ? target.containerId : target.textId;
+    const std::optional<Edit> edit = writing(target, text, style);
+    TextDraft draft{edit ? reduce(m_state, {*edit, 0, 0}).scene : scene(), target.box};
+    const QString framed = contains(target.textId) ? target.textId : target.containerId;
     for (const Element &element : draft.scene.visible())
-        if (framed.isEmpty() ? !m_state.scene.elements.contains(element) : element.id() == framed)
+        if (framed.isEmpty() ? !scene().elements.contains(element) : element.id() == framed)
             draft.box |= (element.type() == ElementType::Frame ? nameOf(element) : element).bounds();
     return draft;
 }

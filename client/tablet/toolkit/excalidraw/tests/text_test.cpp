@@ -170,6 +170,11 @@ void labelling() {
     check(isNear(labelOf(turned, "Elps0001").box().center(), grown.box().center()) && grown.box().width() == 120
               && grown.box().height() > 80,
           "a turned shape grows along its own sides");
+    const SceneState twice = act(state, AddText{{250, 30}, "Late", {}, "Elps0001"});
+    const Element late = twice.scene.elements.last();
+    check(late.text() == "Late" && late.containerId().isEmpty() && late.box().topLeft() == QPointF(250, 30)
+              && find(twice, "Elps0001") == shape,
+          "a second label for a shape stays a text of its own");
 }
 
 void wrapping() {
@@ -275,6 +280,20 @@ void resizing() {
           "a link stays a link in another size");
 }
 
+void changingDraggedLabels() {
+    SceneState start = labelled("Arrw0001", "Reads");
+    const QString id = labelOf(start, "Arrw0001").id();
+    for (Element &element : start.scene.elements) {
+        if (element.id() != id) continue;
+        element.json["labelPosition"] = 0.9;
+        element.json["x"] = element.json["x"].toDouble() + 24;
+    }
+    const SceneState changed = act(start, SetText{id, "Reads and writes"});
+    check(isNear(find(start, id).box().center(), {234, 60}) && isNear(find(changed, id).box().center(), {234, 60})
+              && find(changed, id).box().width() > find(start, id).box().width(),
+          "a label dragged along its arrow stays there when it changes");
+}
+
 void emptying() {
     const SceneState start = fixture();
     const SceneState emptied = act(start, SetText{"Labl0001", "  "});
@@ -336,6 +355,7 @@ int main(int argc, char **argv) {
     placing();
     changing();
     resizing();
+    changingDraggedLabels();
     emptying();
     saving();
     targeting();

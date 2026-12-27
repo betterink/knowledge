@@ -169,6 +169,14 @@ QSet<QString> WorkspaceStore::fileIds() const {
     return ids;
 }
 
+QHash<QString, QString> WorkspaceStore::filePaths() const {
+    QHash<QString, QString> paths;
+    const QVariantMap files = workspace().value("files").toMap();
+    for (const auto &[path, file] : files.asKeyValueRange())
+        paths.insert(file.toMap().value("id").toString(), path);
+    return paths;
+}
+
 QVariantList WorkspaceStore::outgoing(const QString &path) const {
     QVariantList nodes;
     for (const QString &target : workspace().value("outgoing").toMap().value(path).toStringList())

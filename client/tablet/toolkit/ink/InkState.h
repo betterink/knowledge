@@ -225,6 +225,8 @@ bool retryable(const InkState &ink, const Change &change);
 struct Draw {
     InkStroke stroke;
     bool localOnly = false;
+    // The clock origin its times count from.
+    std::optional<qint64> originMs = {};
 };
 struct Erase {
     StrokeIds strokeIds;

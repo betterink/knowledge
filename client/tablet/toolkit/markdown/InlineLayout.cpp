@@ -66,6 +66,7 @@ void InlineLayout::relayout() {
     }
     m_layout.endLayout();
     setImplicitHeight(m_layout.lineCount() * m_lineHeight + topPadding() + bottomPadding());
+    setBaselineOffset(topPadding() + (m_layout.lineCount() ? m_layout.lineAt(0).ascent() : 0));
     update();
 }
 
