@@ -90,6 +90,8 @@ QString DrawingStore::pathOf(const QString &fileId) const {
     return m_ids.value(path) == fileId ? path : QString();
 }
 
+QString DrawingStore::currentPath(const QString &path) const { return m_paths.value(m_ids.value(path), path); }
+
 void DrawingStore::follow(const WorkspaceStore &workspace) {
     QHash<QString, QString> before, moves;
     for (const QString &fileId : m_paths.keys())
@@ -218,7 +220,7 @@ void DrawingStore::restore(const QString &fileId) {
     // Core refuses new files that name missing images.
     std::map<QString, QString> images;
     for (const auto &[image, file] : held->request.images)
-        if (const QString id = m_ids.value(file); m_listed && m_listed->contains(id)) images[image] = m_paths.value(id);
+        if (m_listed && m_listed->contains(m_ids.value(file))) images[image] = currentPath(file);
     m_paths[fileId] = path;
     m_ids[path] = fileId;
     keep(fileId, {{newId(), std::nullopt, held->scene(), images}, {}, Sending{}});
@@ -258,7 +260,10 @@ void DrawingStore::send(const QString &fileId) {
         };
         if (path.isEmpty()) return done({0, {}, {}, "The drawing is not in the vault"});
         if (!m_http) return done({0, {}, {}, "No server is configured"});
-        m_http->postJson(VaultQueries::drawingUrl(path), api::encode(draft(fileId)->request), this, done);
+        api::DrawingSave request = draft(fileId)->request;
+        for (auto &[image, file] : request.images)
+            file = currentPath(file);
+        m_http->postJson(VaultQueries::drawingUrl(path), api::encode(request), this, done);
     });
 }
 

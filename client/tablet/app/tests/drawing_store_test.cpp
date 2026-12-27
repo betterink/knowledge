@@ -370,6 +370,19 @@ void images(const QString &directory) {
           "a conflict keeps the images of both");
 }
 
+void movesImages(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine", {{"f1", drawings.other}, {"f2", "Gone.png"}});
+    check(run.reaches(State::Failed), "an edit with images waits for core");
+    drawings.other = "Moved.png";
+    run.refresh();
+    run.store.resume();
+    check(run.settles() && drawings.images == std::map<QString, QString>{{"f1", "Moved.png"}, {"f2", "Gone.png"}},
+          "it names each image file where it is now, and one that is gone where it was");
+}
+
 // The saved listing still has the old path when the next run starts.
 void renames(const QString &directory) {
     Drawings drawings;
@@ -644,6 +657,7 @@ int main(int argc, char **argv) {
     reconnects(directory.filePath("reconnects"));
     refusedLaterEdits(directory.filePath("refused-later-edits"));
     images(directory.filePath("images"));
+    movesImages(directory.filePath("moves-images"));
     renames(directory.filePath("renames"));
     renamesDuringRun(directory.filePath("renames-during-run"));
     deletions(directory.filePath("deletions"));
