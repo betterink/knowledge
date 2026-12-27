@@ -11,7 +11,7 @@ qt_add_qml_module(rm-excalidraw
     SOURCES Scene.cpp Scene.h ScenePainter.cpp ScenePainter.h SceneView.cpp SceneView.h
         SceneGeometry.cpp SceneGeometry.h SceneState.cpp SceneState.h
         SceneStore.cpp SceneStore.h SceneCanvas.cpp SceneCanvas.h SceneStrokeSurface.h
-    QML_FILES SceneEditor.qml)
+    QML_FILES SceneEditor.qml Workspace.qml)
 add_library(rm::excalidraw ALIAS rm-excalidraw)
 target_include_directories(rm-excalidraw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(rm-excalidraw PUBLIC rm::interaction rm::design Qt6::Qml Qt6::Quick)
