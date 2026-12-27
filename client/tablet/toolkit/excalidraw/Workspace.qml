@@ -31,6 +31,9 @@ Rectangle {
     property string strokeColor: colors[0].value
     property real strokeWidth: widths[0].value
 
+    // An edit under a held selection would misplace it.
+    readonly property bool canEdit: store.writable && !editor.isSelecting
+
     anchors.fill: parent
     color: Tokens.paper
 
@@ -53,19 +56,19 @@ Rectangle {
         Command {
             text: "Undo"
             icon.name: "undo-2"
-            enabled: workspace.store.writable && workspace.store.canUndo
+            enabled: workspace.canEdit && workspace.store.canUndo
             onClicked: workspace.store.undo()
         }
         Command {
             text: "Redo"
             icon.name: "redo-2"
-            enabled: workspace.store.writable && workspace.store.canRedo
+            enabled: workspace.canEdit && workspace.store.canRedo
             onClicked: workspace.store.redo()
         }
         Command {
             text: "Delete"
             icon.name: "trash-2"
-            enabled: workspace.store.writable && workspace.store.hasSelection
+            enabled: workspace.canEdit && workspace.store.hasSelection
             onClicked: workspace.store.deleteSelection()
         }
     }
