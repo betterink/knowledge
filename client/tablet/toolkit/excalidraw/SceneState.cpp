@@ -295,16 +295,22 @@ void apply(SceneState &state, const Erase &erase, Stamp &stamp) {
     remove(state.scene, withFrameContents(visible, withCompanions(visible, touched)), stamp);
 }
 
-// The topmost element there with its companions, or nothing.
-ElementIds idsAt(const Scene &scene, QPointF point, qreal radius) {
-    const QList<Element> visible = scene.visible();
+// The topmost element there that is locked or not, or empty.
+QString topAt(const QList<Element> &visible, QPointF point, qreal radius, bool isLocked) {
     const auto top = std::find_if(visible.rbegin(), visible.rend(), [&](const Element &element) {
-        if (!element.isEditable()) return false;
+        if (element.type() == ElementType::Unknown || element.isLocked() != isLocked) return false;
         // As in Excalidraw, a name is part of its frame.
         return touches(element, {point}, radius)
                || (element.type() == ElementType::Frame && touches(nameOf(element), {point}, radius));
     });
-    return top == visible.rend() ? ElementIds() : withCompanions(visible, {top->id()});
+    return top == visible.rend() ? QString() : top->id();
+}
+
+// The topmost element there with its companions, or nothing.
+ElementIds idsAt(const Scene &scene, QPointF point, qreal radius) {
+    const QList<Element> visible = scene.visible();
+    const QString top = topAt(visible, point, radius, false);
+    return top.isEmpty() ? ElementIds() : withCompanions(visible, {top});
 }
 
 void apply(SceneState &state, const Select &select, Stamp &) {
@@ -934,6 +940,12 @@ void apply(SceneState &state, const UnlockAll &, Stamp &stamp) {
     state.selection = withCompanions(state.scene.visible(), locked);
 }
 
+void apply(SceneState &state, const Unlock &unlock, Stamp &stamp) {
+    const QList<Element> visible = state.scene.visible();
+    state.selection = withCompanions(visible, {unlock.id});
+    setLocked(state.scene, withFrameContents(visible, state.selection), false, stamp);
+}
+
 QRectF boundsOf(const QList<Element> &visible, const ElementIds &ids) {
     QPolygonF corners;
     for (const Element &element : visible) {
@@ -1192,6 +1204,8 @@ bool SceneState::canUngroup() const {
 int SceneState::alignable() const { return int(alignableIn(*this).size()); }
 
 bool SceneState::hasLocked() const { return !lockedIn(scene).empty(); }
+
+QString SceneState::lockedAt(QPointF point, qreal radius) const { return topAt(scene.visible(), point, radius, true); }
 
 SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;

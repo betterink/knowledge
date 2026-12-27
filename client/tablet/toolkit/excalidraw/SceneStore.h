@@ -109,6 +109,7 @@ public:
     Q_INVOKABLE void ungroupSelection() { dispatch(UngroupSelection{}); }
     Q_INVOKABLE void lockSelection() { dispatch(LockSelection{}); }
     Q_INVOKABLE void unlockAll() { dispatch(UnlockAll{}); }
+    Q_INVOKABLE void unlock(const QString &id) { dispatch(Unlock{id}); }
     Q_INVOKABLE void alignSelection(Qt::Orientation along, qreal at) { dispatch(AlignSelection{along, at}); }
     Q_INVOKABLE void distributeSelection(Qt::Orientation along) { dispatch(DistributeSelection{along}); }
     Q_INVOKABLE void flipSelection(Qt::Orientation along) { dispatch(FlipSelection{along}); }

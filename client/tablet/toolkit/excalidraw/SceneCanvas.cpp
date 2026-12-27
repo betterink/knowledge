@@ -204,6 +204,30 @@ void paintFrame(QPainter &painter, const QRectF &frame, const Guides &guides) {
     painter.drawRect(frame);
 }
 
+void paintLock(QPainter &painter, QPointF at, const Guides &guides) {
+    QPainterPath shackle({-3, 0});
+    shackle.arcTo(QRectF(-3, -6, 6, 6), 180, -180);
+    shackle.lineTo(3, 0);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(at);
+    painter.scale(guides.unit, guides.unit);
+    painter.setPen(QPen(guides.line, 1.5));
+    painter.setBrush(guides.handle);
+    painter.drawPath(shackle);
+    painter.drawRect(QRectF(-5, -1, 10, 8));
+    painter.restore();
+}
+
+// The upper right corners of what is locked, but for labels.
+QList<QPointF> lockedCorners(const Scene &scene) {
+    QList<QPointF> corners;
+    for (const Element &element : scene.visible())
+        if (element.isLocked() && element.type() != ElementType::Unknown && element.containerId().isEmpty())
+            corners.append(element.rotation().map(element.box().topRight()));
+    return corners;
+}
+
 void paintHandle(QPainter &painter, const Handle &handle, const Guides &guides) {
     const bool isCorner = std::holds_alternative<Qt::Corner>(handle.grip);
     const qreal half = handleSize * guides.unit / (isNewPoint(handle.grip) ? 4 : 2);
@@ -315,7 +339,9 @@ void SceneCanvas::finish() {
         const qreal line = m_style.fontSize * lineHeightOf(m_style.fontFamily);
         if (target.box.isNull()) target.box = QRectF(write->at - QPointF(0, line / 2), QSizeF(0, line));
         emit textChosen(target);
-    } else
+    } else if (const QString locked = tappedLock(done); !locked.isEmpty())
+        emit lockedChosen(locked, m_view->toItem().map(std::get<SelectInside>(done).loop.first()));
+    else
         std::visit(
             [&](const auto &gesture) {
                 if constexpr (std::is_constructible_v<Edit, decltype(gesture)>) m_store->dispatch(gesture);
@@ -334,6 +360,14 @@ void SceneCanvas::tap(const Select &select) {
         emit textChosen(target);
 }
 
+QString SceneCanvas::tappedLock(const Gesture &done) const {
+    const auto *select = std::get_if<SelectInside>(&done);
+    if (!select) return {};
+    const QSizeF size = QPolygonF(select->loop).boundingRect().size();
+    const bool isTap = std::hypot(size.width(), size.height()) * m_view->zoom() <= slip();
+    return isTap ? m_store->state().lockedAt(select->loop.first(), tapRadius * m_unit / m_view->zoom()) : QString();
+}
+
 void SceneCanvas::cancel() {
     drop();
     settle();
@@ -350,6 +384,10 @@ void SceneCanvas::settle() {
     const auto *grab = std::get_if<Grab>(&m_gesture);
     const bool isMoved = grab && grab->isMoved();
     const SceneState state = isMoved ? grab->now : m_store ? m_store->state() : SceneState();
+    if (const QList<QPointF> locks = m_store ? lockedCorners(m_store->scene()) : QList<QPointF>(); locks != m_locks) {
+        m_locks = locks;
+        update();
+    }
     // As in Excalidraw, no frame shows while the selection turns.
     const bool isTurning = isMoved && std::holds_alternative<Knob>(grab->grip);
     const QRectF box = isTurning ? QRectF() : state.selectionBounds();
@@ -403,6 +441,8 @@ void SceneCanvas::repaint(const QRectF &area) {
 void SceneCanvas::paint(QPainter *painter) {
     const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor};
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
+    for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
+        paintLock(*painter, guides.toItem.map(at), guides);
     if (hasFrame()) paintFrame(*painter, frame(m_box), guides);
     for (const Handle &handle : handles())
         paintHandle(*painter, handle, guides);
