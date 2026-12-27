@@ -130,6 +130,8 @@ void choosing() {
     menus.tap("eraserMenu", "eraser2");
     check(tools.eraser == EraserStyle{Eraser::Selection, 1}, "a tap changes the kind of eraser");
     check(menus.chosen("eraserMenu") == QStringList{"eraser2", "thickness1"}, "the menu marks the app's eraser");
+    check(!Menus::named(Menus::named(menus.window->contentItem(), "eraserMenu"), "thickness1")->isVisible(),
+          "the selection eraser offers no thickness");
     menus.tap("eraserMenu", "eraseAll");
     check(menus.root->property("erasedAll") == 1, "erasing all strokes is reported once");
     const QQuickItem *eraseAll = Menus::named(menus.window->contentItem(), "eraseAll");
@@ -196,6 +198,14 @@ void showing() {
     check(look("penMenu", "thickness3") == "#ebebeb#000000", "the chosen one is black on grey");
     check(look("eraserMenu", "eraseAll", true).startsWith("#ebebeb"), "erasing all strokes is grey while pressed");
     check(look("eraserMenu", "eraseAll").startsWith("#ffffff"), "and white again after");
+    const QImage image = menus.window->grabWindow();
+    const auto pixel = [&](const QString &name, QPointF at) {
+        return image.pixelColor(Menus::named(menus.window->contentItem(), name)->mapToScene(at).toPoint()).name();
+    };
+    check(pixel("colorWhite", {30, 11}) == "#000000" && pixel("colorYellow", {30, 11}) == "#f7e851",
+          "only the white dot has an outline");
+    check(pixel("penMenu", {0, 300}) == "#000000" && pixel("eraserMenu", {0, 300}) == "#000000",
+          "each menu has a border over its choices");
 }
 
 void holding() {
