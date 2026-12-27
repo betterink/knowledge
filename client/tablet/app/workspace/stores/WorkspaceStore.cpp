@@ -121,6 +121,7 @@ WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(p
                                     return workspace ? QVariant(toWorkspace(*workspace)) : QVariant();
                                 }});
     m_query.setClient(&client);
+    connect(&m_query, &Query::dataChanged, this, &WorkspaceStore::listed);
     connect(&m_query, &Query::dataChanged, this, &WorkspaceStore::changed);
     connect(&m_query, &Query::stateChanged, this, [this] {
         qInfo().noquote() << "Workspace:" << QMetaEnum::fromType<SyncState>().valueToKey(int(syncState()))
