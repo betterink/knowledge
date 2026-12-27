@@ -1,4 +1,5 @@
 #include "SceneState.h"
+#include "SceneBinding.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
 #include "SceneText.h"
@@ -153,6 +154,63 @@ void add(Scene &scene, const QJsonObject &json, Stamp &stamp) {
     reframe(scene, {json["id"].toString()}, stamp);
 }
 
+// The place of a visible element, or -1.
+qsizetype indexOf(const Scene &scene, const QString &id) {
+    const auto found = std::find_if(scene.elements.begin(), scene.elements.end(),
+                                    [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
+    return found == scene.elements.end() ? -1 : found - scene.elements.begin();
+}
+
+// Lets a shape forget a label or an arrow.
+void unbind(Scene &scene, const QString &shape, const QString &id, Stamp &stamp) {
+    const qsizetype index = indexOf(scene, shape);
+    if (index < 0) return;
+    Element &container = scene.elements[index];
+    QJsonArray bound;
+    for (const QJsonValue &each : container.json["boundElements"].toArray())
+        if (each["id"] != id) bound.append(each);
+    container.json["boundElements"] = bound;
+    stamp.touch(container);
+}
+
+// An arrow's points where they show.
+QPolygonF shownPoints(const Element &arrow) { return arrow.rotation().map(QPolygonF(arrow.points())); }
+
+const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
+
+// The shape an arrow's end is bound to, or empty.
+QString boundTo(const Element &arrow, bool isStart) {
+    return arrow.json.value(bindingKey(isStart))["elementId"].toString();
+}
+
+// Binds an arrow's end to this shape, or to none.
+void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Element> &shape, Stamp &stamp) {
+    const QString left = boundTo(arrow, isStart);
+    QPolygonF points = shownPoints(arrow);
+    if (isStart) std::reverse(points.begin(), points.end());
+    arrow.json[bindingKey(isStart)] =
+        shape ? bindingTo(*shape, points[points.size() - 2], points.last()) : QJsonValue();
+    const bool isKept = left == boundTo(arrow, isStart) || left == boundTo(arrow, !isStart);
+    if (!isKept) unbind(scene, left, arrow.id(), stamp);
+    if (!shape) return;
+    Element &container = scene.elements[indexOf(scene, shape->id())];
+    QJsonArray bound = container.json["boundElements"].toArray();
+    const QJsonObject own{{"id", arrow.id()}, {"type", "arrow"}};
+    if (bound.contains(own)) return;
+    bound.append(own);
+    container.json["boundElements"] = bound;
+    stamp.touch(container);
+}
+
+// Binds an arrow's end to the shape it lies on, or to none.
+void land(Scene &scene, Element &arrow, bool isStart, qreal reach, Stamp &stamp) {
+    const QPolygonF points = shownPoints(arrow);
+    std::optional<Element> shape = bindableAt(scene.visible(), isStart ? points.first() : points.last(), reach);
+    // As in Excalidraw, an arrow of two points never goes from a shape to itself.
+    if (shape && points.size() == 2 && shape->id() == boundTo(arrow, !isStart)) shape.reset();
+    attach(scene, arrow, isStart, shape, stamp);
+}
+
 void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
     if (ink.points.isEmpty()) return;
     QList<QPointF> points = ink.points;
@@ -196,6 +254,9 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     }
     if (added.shape != Shape::Ellipse)
         restyle(element, "edges", added.shape == Shape::Arrow ? "round" : added.style.edges);
+    if (added.shape == Shape::Arrow)
+        for (const bool isStart : {true, false})
+            land(state.scene, element, isStart, added.reach, stamp);
     add(state.scene, json, stamp);
 }
 
@@ -302,10 +363,11 @@ void mirror(Element &element, const QTransform &by) {
 // Keeps an arrow at the same spot of a mirrored shape.
 void mirrorBinding(Element &arrow, const char *end, const QTransform &by) {
     QJsonObject binding = arrow.json.value(end).toObject();
-    const QJsonValue spot = binding.value("fixedPoint");
-    if (!spot.isArray()) return;
+    if (binding.isEmpty()) return;
+    const QJsonValue spot = binding.value("fixedPoint"), focus = binding.value("focus");
     const qreal x = spot[0].toDouble(), y = spot[1].toDouble();
-    binding["fixedPoint"] = QJsonArray{by.m11() < 0 ? 1 - x : x, by.m22() < 0 ? 1 - y : y};
+    if (spot.isArray()) binding["fixedPoint"] = QJsonArray{by.m11() < 0 ? 1 - x : x, by.m22() < 0 ? 1 - y : y};
+    if (focus.isDouble()) binding["focus"] = -focus.toDouble();
     arrow.json[end] = binding;
 }
 
@@ -384,9 +446,28 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
     reframe(scene, reframed, stamp);
 }
 
+// Selected arrows that left a shape that did not move let go of it.
+void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp &stamp) {
+    Scene &scene = state.scene;
+    for (Element &arrow : scene.elements) {
+        if (!state.selection.count(arrow.id()) || arrow.isDeleted() || isElbowed(arrow)) continue;
+        const QPolygonF points = shownPoints(arrow);
+        for (const bool isStart : {true, false}) {
+            const QString id = boundTo(arrow, isStart);
+            const qsizetype index = indexOf(scene, id);
+            if (index < 0 || moved.count(id) || points.size() < 2) continue;
+            const Element shape = scene.elements[index];
+            const bool isBound = isOn(shape, isStart ? points.first() : points.last(), reach);
+            attach(scene, arrow, isStart, isBound ? std::optional(shape) : std::nullopt, stamp);
+        }
+    }
+}
+
 void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
+    if (move.dx == 0 && move.dy == 0) return;
     const ElementIds moved = withFrameContents(state.scene.visible(), state.selection);
     transform(state.scene, moved, QTransform::fromTranslate(move.dx, move.dy), moved, stamp);
+    letGoBeside(state, moved, move.reach, stamp);
 }
 
 void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
@@ -406,31 +487,14 @@ void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
     const QPointF anchor = cornerOf(state.selectionBounds(), resize.anchor);
     const QTransform by =
         QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y());
+    if (by.isIdentity()) return;
     transform(state.scene, state.selection, by, holdsFrame ? all : state.selection, stamp);
-}
-
-// The place of a visible element, or -1.
-qsizetype indexOf(const Scene &scene, const QString &id) {
-    const auto found = std::find_if(scene.elements.begin(), scene.elements.end(),
-                                    [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
-    return found == scene.elements.end() ? -1 : found - scene.elements.begin();
+    letGoBeside(state, state.selection, resize.reach, stamp);
 }
 
 bool isOnArrow(const Scene &scene, const Element &label) {
     const qsizetype index = indexOf(scene, label.containerId());
     return index >= 0 && scene.elements[index].type() == ElementType::Arrow;
-}
-
-// Lets a shape forget a label or an arrow.
-void unbind(Scene &scene, const QString &shape, const QString &id, Stamp &stamp) {
-    const qsizetype index = indexOf(scene, shape);
-    if (index < 0) return;
-    Element &container = scene.elements[index];
-    QJsonArray bound;
-    for (const QJsonValue &each : container.json["boundElements"].toArray())
-        if (each["id"] != id) bound.append(each);
-    container.json["boundElements"] = bound;
-    stamp.touch(container);
 }
 
 // Arrows let go of the shapes that stay.

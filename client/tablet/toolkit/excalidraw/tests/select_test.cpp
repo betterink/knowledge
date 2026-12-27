@@ -180,6 +180,24 @@ void turningMore() {
     check(page.store.state().undo.size() == 1, "and does not turn");
 }
 
+void binding() {
+    Editor page;
+    page.view()->setZoom(0.4);
+    page.choose(Tool::Arrow);
+    // The ring's lowest point is (300, 100), so this ends 25 below it and 10 on the screen.
+    page.stroke({{120, 200}, {120, 100}, {120, 50}});
+    const auto end = [&] { return page.store.scene().elements.last().json["endBinding"]["elementId"].toString(); };
+    check(end() == "Elps0001", "an arrow binds to the shape that the pen lifts beside");
+    page.store.undo();
+    page.stroke({{120, 200}, {120, 100}, {120, 40.4}});
+    page.choose(Tool::Select);
+    page.stroke({{120, 150}, {120, 160.6}});
+    check(end() == "Elps0001" && page.store.scene().elements.last().points().last() == QPointF(300, 127.5),
+          "it stays bound while it ends beside the shape on the screen");
+    page.stroke({{120, 150}, {120, 165}});
+    check(end().isEmpty(), "and lets go further away");
+}
+
 void small() {
     Editor page;
     page.store.addShape(Shape::Rectangle, {600, 600}, {620, 620}, {});
@@ -202,6 +220,7 @@ int main(int argc, char **argv) {
     resizing();
     turning();
     turningMore();
+    binding();
     small();
     return failures ? 1 : 0;
 }

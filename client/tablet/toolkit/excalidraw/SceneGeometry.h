@@ -6,6 +6,9 @@ namespace excalidraw {
 // Whether the path passes within radius of an element's paint.
 bool touches(const Element &element, const QList<QPointF> &path, qreal radius);
 
+// How far a point lies from an element's outline.
+qreal distanceTo(const Element &element, QPointF point);
+
 // Whether a loop crosses an element's outline or goes around it.
 bool encircles(QList<QPointF> loop, const Element &element);
 

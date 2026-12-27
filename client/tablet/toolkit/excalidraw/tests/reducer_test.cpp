@@ -130,7 +130,7 @@ void adding() {
     arrow["elbowed"] = false;
     arrow["endArrowhead"] = "arrow";
     adds(AddShape{Shape::Line, {60, 20}, {10, 50}, red}, expected("line", {60, 20, 50, 30}, line), "a line");
-    adds(AddShape{Shape::Arrow, {60, 20}, {10, 50}, red}, expected("arrow", {60, 20, 50, 30}, arrow), "an arrow");
+    adds(AddShape{Shape::Arrow, {60, 420}, {10, 450}, red}, expected("arrow", {60, 420, 50, 30}, arrow), "an arrow");
 
     const Style hatched{"#e03131", "#b2f2bb", 4, "dotted", "cross-hatch"};
     QJsonObject styled = box;
