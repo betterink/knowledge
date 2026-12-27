@@ -29,6 +29,7 @@ Item {
         unit: Tokens.scale
         trailColor: Tokens.rule
         guideColor: Tokens.ink
+        handleColor: Tokens.paper
     }
     SceneStrokeSurface {
         id: input
