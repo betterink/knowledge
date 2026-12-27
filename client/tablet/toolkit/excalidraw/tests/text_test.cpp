@@ -50,13 +50,18 @@ QStringList textsOf(const Element &text) {
 
 const Style red{"#e03131", "transparent", 2, "solid", "solid", 40};
 
-// The columns and rows an element's paint takes up.
-QRect painted(const Element &element) {
+QImage pixels(const Element &element) {
     QImage image(1000, 1000, QImage::Format_RGB32);
     image.fill(Qt::white);
     QPainter painter(&image);
     paintScene(painter, {{element}, {}}, {});
     painter.end();
+    return image;
+}
+
+// The columns and rows an element's paint takes up.
+QRect painted(const Element &element) {
+    const QImage image = pixels(element);
     QRect paint;
     for (int y = 0; y < image.height(); ++y)
         for (int x = 0; x < image.width(); ++x)
@@ -126,6 +131,32 @@ void measuring() {
         return act(fixture(), AddText{{600, 100}, "Code", style}).scene.elements.last().box().height();
     };
     check(height(5) == 25 && height(3) == 24 && height(2) == 23, "a line is as high as Excalidraw makes it");
+}
+
+void typefaces() {
+    const auto written = [](int family, const QString &words) {
+        Style style{"#1e1e1e", "transparent", 1, "solid", "solid", 100};
+        style.fontFamily = family;
+        return act(fixture(), AddText{{100, 100}, words, style}).scene.elements.last();
+    };
+    const auto look = [&](int family) {
+        Element text = written(family, "Hand");
+        text.json["lineHeight"] = 1.25;
+        return std::pair(text.box().width(), pixels(text));
+    };
+    const auto handDrawn = look(5), normal = look(6), code = look(8), heading = look(7);
+    check(handDrawn.second != normal.second && handDrawn.second != code.second && normal.second != code.second,
+          "hand-drawn, normal and code texts look different");
+    check(heading.second != normal.second && heading.first > normal.first,
+          "a heading font is heavier than a normal one");
+    check(look(1) == handDrawn && look(2) == normal && look(9) == normal && look(3) == code,
+          "fonts of one kind look alike");
+    for (const int family : {5, 6, 7, 8})
+        for (const char *words : {"fjord", "jiff", "JET /", "Wolf"}) {
+            const Element text = written(family, words);
+            check(paintedBounds(text).toAlignedRect().contains(painted(text)),
+                  QString("%1 in font %2 paints inside its painted bounds").arg(words).arg(family));
+        }
 }
 
 void framing() {
@@ -423,6 +454,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     adding();
     measuring();
+    typefaces();
     framing();
     labelling();
     wrapping();
