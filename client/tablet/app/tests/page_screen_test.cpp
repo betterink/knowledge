@@ -111,7 +111,9 @@ static QJsonObject link(const QString &raw, const QJsonValue &target, const QStr
 }
 
 // The IDs of renamed files; any other file's is its path.
-static QHash<QString, QString> renamedIds;
+namespace {
+QHash<QString, QString> renamedIds;
+}
 
 static QJsonObject file(const QString &kind, const QString &path, const QString &format, const QByteArray &body) {
     return {{"kind", kind},
@@ -139,9 +141,10 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
 
 // What Notes/Drawn.md embeds.
 static const QString drawnPath = "Notes/Drawn.md", planPath = "Notes/Plan.excalidraw.md";
-static QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"),
-                                   link("Plan.excalidraw|300", planPath, "EMBED"),
-                                   link("image.png", "Notes/image.png", "EMBED")};
+namespace {
+QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"), link("Plan.excalidraw|300", planPath, "EMBED"),
+                      link("image.png", "Notes/image.png", "EMBED")};
+}
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
 static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files,
@@ -2382,7 +2385,8 @@ void followsRenames(const Inking &inking) {
     check(held(moved) == 4, "the next stroke joins it");
     const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
     const QQuickItem *embed = view ? view->parentItem()->parentItem()->parentItem() : nullptr;
-    check(embed && embed->property("drawing").value<PageDrawing *>() == inking.plan, "the embed shows the same drawing");
+    check(embed && embed->property("drawing").value<PageDrawing *>() == inking.plan,
+          "the embed shows the same drawing");
     page.vault.drawings.remove(moved);
     page.vault.drawings[planPath] = scene;
     renamedIds.clear();
