@@ -122,13 +122,13 @@ FillStyle Element::fillStyle() const {
 
 QStringList Element::styleKeys() const {
     switch (type()) {
-    case ElementType::Image:
-    case ElementType::Frame:
     case ElementType::Unknown: return {};
-    case ElementType::Text: return {"strokeColor", "fontSize"};
-    case ElementType::Arrow: return {"strokeColor", "strokeWidth", "strokeStyle"};
-    case ElementType::Freedraw: return {"strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
-    default: return {"strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle"};
+    case ElementType::Image:
+    case ElementType::Frame: return {"opacity"};
+    case ElementType::Text: return {"opacity", "strokeColor", "fontSize"};
+    case ElementType::Arrow: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle"};
+    case ElementType::Freedraw: return {"opacity", "strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
+    default: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle"};
     }
 }
 

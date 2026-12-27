@@ -175,7 +175,44 @@ void paintImage(QPainter &painter, const Element &image, const QImage &picture) 
     painter.drawImage(box.translated(-box.center()), picture, part);
 }
 
+void paintElement(QPainter &painter, const Element &element, const Scene &scene, const QList<Element> &visible) {
+    const QColor paper = scene.background();
+    switch (element.type()) {
+    case ElementType::Unknown: break;
+    case ElementType::Freedraw: paintInk(painter, element); break;
+    case ElementType::Text: paintText(painter, element); break;
+    case ElementType::Image: paintImage(painter, element, pictureOf(scene, element.json["fileId"].toString())); break;
+    case ElementType::Frame:
+        paintShape(painter, element, paper);
+        paintText(painter, nameOf(element));
+        break;
+    case ElementType::Arrow: cutLabel(painter, element, visible); [[fallthrough]];
+    default: paintShape(painter, element, paper);
+    }
+}
+
 } // namespace
+
+void paintSheet(QPainter &painter, const QRectF &bounds, qreal opacity, const std::function<void(QPainter &)> &paint) {
+    if (opacity >= 1) return paint(painter);
+    const QTransform toDevice = painter.combinedTransform();
+    const QRectF shown = painter.hasClipping() ? bounds & painter.clipBoundingRect() : bounds;
+    const QRect area =
+        toDevice.mapRect(shown).toAlignedRect() & QRect(0, 0, painter.device()->width(), painter.device()->height());
+    if (area.isEmpty()) return;
+    QImage sheet(area.size(), QImage::Format_ARGB32_Premultiplied);
+    sheet.fill(Qt::transparent);
+    QPainter onSheet(&sheet);
+    onSheet.setRenderHints(painter.renderHints());
+    onSheet.setTransform(toDevice * QTransform::fromTranslate(-area.x(), -area.y()));
+    paint(onSheet);
+    onSheet.end();
+    painter.save();
+    painter.setTransform(toDevice.inverted(), true);
+    painter.setOpacity(painter.opacity() * opacity);
+    painter.drawImage(area.topLeft(), sheet);
+    painter.restore();
+}
 
 void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPainter) {
     painter.save();
@@ -183,32 +220,20 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
     painter.setTransform(toPainter, true);
     const bool clipped = painter.hasClipping();
     const QRectF clip = painter.clipBoundingRect();
-    const qreal opacity = painter.opacity();
-    const QColor paper = scene.background();
     const QList<Element> visible = scene.visible();
-    QHash<QString, QPainterPath> frames;
+    QHash<QString, Element> frames;
     for (const Element &element : visible)
-        if (element.type() == ElementType::Frame) frames.insert(element.id(), element.outline());
+        if (element.type() == ElementType::Frame) frames.insert(element.id(), element);
     for (const Element &element : visible) {
-        if (clipped && !clip.intersects(paintedBounds(element))) continue;
+        const QRectF bounds = paintedBounds(element);
+        if (clipped && !clip.intersects(bounds)) continue;
         painter.save();
-        painter.setOpacity(opacity * element.opacity());
-        if (const auto frame = frames.constFind(element.frameId()); frame != frames.constEnd())
-            painter.setClipPath(*frame, Qt::IntersectClip);
-        switch (element.type()) {
-        case ElementType::Unknown: break;
-        case ElementType::Freedraw: paintInk(painter, element); break;
-        case ElementType::Text: paintText(painter, element); break;
-        case ElementType::Image:
-            paintImage(painter, element, pictureOf(scene, element.json["fileId"].toString()));
-            break;
-        case ElementType::Frame:
-            paintShape(painter, element, paper);
-            paintText(painter, nameOf(element));
-            break;
-        case ElementType::Arrow: cutLabel(painter, element, visible); [[fallthrough]];
-        default: paintShape(painter, element, paper);
+        qreal opacity = element.opacity();
+        if (const auto frame = frames.constFind(element.frameId()); frame != frames.constEnd()) {
+            painter.setClipPath(frame->outline(), Qt::IntersectClip);
+            opacity *= frame->opacity();
         }
+        paintSheet(painter, bounds, opacity, [&](QPainter &on) { paintElement(on, element, scene, visible); });
         painter.restore();
     }
     painter.restore();

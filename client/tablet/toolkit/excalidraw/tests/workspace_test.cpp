@@ -39,7 +39,7 @@ void styling() {
         return std::all_of(texts.begin(), texts.end(), [&](const QString &text) { return page.isChecked(text); });
     };
     check(checked({"No fill", "Solid line", "Solid fill"}), "it opens with a solid line and no fill");
-    const QQuickItem *last = page.button("Cross-hatched fill");
+    const QQuickItem *last = page.button("Opacity");
     check(last->mapToScene({last->width(), 0}).x() <= 900, "the last button is on the screen");
     page.tap("Rectangle");
     page.tap("Yellow fill");
@@ -96,6 +96,45 @@ void restyling() {
     page.tap("Select");
     tapAt({480, 180});
     check(filled().isEmpty() && !page.isChecked("Thick"), "an image has no style to show");
+}
+
+void fading() {
+    Workspace page;
+    const auto shown = [&] {
+        return page.button("Opacity")->property("contentItem").value<QQuickItem *>()->property("text");
+    };
+    const auto choose = [&](const QString &opacity) {
+        page.tap("Opacity");
+        page.tap(opacity);
+        page.window.grabWindow();
+        check(!Workspace::find(page.window.contentItem(), opacity), "a choice closes the menu");
+    };
+    check(shown() == "100%", "it opens with an opaque pen");
+    choose("40%");
+    check(shown() == "40%" && !page.store.canUndo(), "the button shows the choice, which draws nothing");
+    page.stroke({{200, 900}, {300, 900}});
+    check(page.last().type() == ElementType::Freedraw && page.last().json["opacity"] == 40, "the next stroke is faint");
+    page.tap("Frame");
+    page.stroke({{400, 900}, {500, 1000}});
+    check(page.last().type() == ElementType::Frame && page.last().json["opacity"] == 40, "so is the next frame");
+    page.tap("Opacity");
+    page.stroke({{600, 900}, {700, 1000}});
+    check(page.store.state().undo.size() == 2, "a stroke beside the open menu draws nothing");
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
+    check(!Workspace::find(page.window.contentItem(), "60%"), "a touch beside it closes it");
+    page.tap("Select");
+    page.stroke({page.at({480, 180})});
+    check(shown() == "100%", "an image shows its own opacity");
+    page.stroke({page.at({90, 270})});
+    check(shown() == "%", "a mixed selection shows none");
+    choose("20%");
+    const QList<Element> &elements = page.store.scene().elements;
+    check(elements[7].json["opacity"] == 20 && elements[8].json["opacity"] == 20 && shown() == "20%"
+              && page.store.state().undo.size() == 3,
+          "a choice fades the whole selection in one step");
+    page.tap("Undo");
+    check(elements[7].json["opacity"] == 100 && elements[8].json["opacity"] == 50, "undo brings each back");
 }
 
 void undoing() {
@@ -279,6 +318,7 @@ int main(int argc, char **argv) {
     drawing();
     styling();
     restyling();
+    fading();
     undoing();
     deleting();
     zooming();

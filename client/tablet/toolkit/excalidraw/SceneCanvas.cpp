@@ -139,7 +139,12 @@ void paint(QPainter &, std::monostate, const Guides &) {}
 void paint(QPainter &, const Write &, const Guides &) {}
 void paint(QPainter &painter, const AddFreedraw &ink, const Guides &guides) {
     const QRectF clip = guides.toItem.inverted().mapRect(painter.clipBoundingRect());
-    paintScene(painter, painter.hasClipping() ? near(ink, clip) : added(ink), guides.toItem);
+    // The runs meet, so they fade together.
+    AddFreedraw opaque = ink;
+    opaque.style.opacity = 100;
+    const Scene shown = painter.hasClipping() ? near(opaque, clip) : added(opaque);
+    paintSheet(painter, guides.toItem.mapRect(bounds(shown)), ink.style.opacity / 100.,
+               [&](QPainter &on) { paintScene(on, shown, guides.toItem); });
 }
 void paint(QPainter &painter, const Edit &edit, const Guides &guides) {
     paintScene(painter, added(edit), guides.toItem);
@@ -201,7 +206,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
     case Tool::Line: return AddShape{Shape::Line, at, at, m_style};
     case Tool::Arrow: return AddShape{Shape::Arrow, at, at, m_style};
     case Tool::Text: return Write{at};
-    case Tool::Frame: return AddFrame{at, at};
+    case Tool::Frame: return AddFrame{at, at, m_style.opacity};
     case Tool::Hand: break;
     }
     return {};

@@ -22,6 +22,8 @@ struct Style {
     Q_PROPERTY(QString fillStyle MEMBER fillStyle)
     // Only of texts.
     Q_PROPERTY(qreal fontSize MEMBER fontSize)
+    // From 0 to 100.
+    Q_PROPERTY(int opacity MEMBER opacity)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
@@ -29,10 +31,11 @@ public:
     QString strokeStyle = "solid";
     QString fillStyle = "solid";
     qreal fontSize = 20;
+    int opacity = 100;
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
-               && a.fontSize == b.fontSize;
+               && a.fontSize == b.fontSize && a.opacity == b.opacity;
     }
 };
 
@@ -65,6 +68,7 @@ struct AddShape {
 // Fills its box and takes in the shapes that lie wholly inside.
 struct AddFrame {
     QPointF from, to;
+    int opacity = 100;
 };
 // Excalidraw's number for the font it starts with.
 constexpr int excalifont = 5;
