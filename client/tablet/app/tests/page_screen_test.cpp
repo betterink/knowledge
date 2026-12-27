@@ -381,7 +381,7 @@ static bool toastOpen(QQuickItem *screen) {
     return false;
 }
 
-// Sends touches as a screen does; Qt Test uses it too.
+// Sends touches as a screen does, like Qt Test.
 Q_GUI_EXPORT bool qt_handleTouchEventv2(QWindow *window, const QPointingDevice *device,
                                         const QList<QEventPoint> &points, Qt::KeyboardModifiers modifiers);
 
