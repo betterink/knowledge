@@ -1,0 +1,95 @@
+#pragma once
+#include "SceneState.h"
+#include "SceneText.h"
+#include <QtCore/QObject>
+#include <algorithm>
+#include <functional>
+#include <optional>
+
+namespace excalidraw {
+
+// Makes a change durable before it shows; false refuses it.
+using SaveScene = std::function<bool(const Scene &scene)>;
+// Gives an edit its time and chance.
+using DateEdit = std::function<SceneAction(const Edit &edit)>;
+SceneAction dateNow(const Edit &edit);
+
+class SceneStore : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("A store needs a scene and a way to save it")
+    Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY changed)
+    // Without the width of strokes, in scene coordinates.
+    Q_PROPERTY(QRectF selectionBounds READ selectionBounds NOTIFY changed)
+    // Each style key of the selection, null where elements differ.
+    Q_PROPERTY(QJsonObject selectionStyle READ selectionStyle NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
+    // Whether an edit would be kept; false from a failed save until one succeeds.
+    Q_PROPERTY(bool writable READ writable NOTIFY saveSettled)
+public:
+    SceneStore(Scene scene, SaveScene save, QObject *parent = nullptr, DateEdit date = dateNow)
+        : QObject(parent), m_state{std::move(scene)}, m_save(std::move(save)), m_date(std::move(date)) {}
+    const SceneState &state() const { return m_state; }
+    const Scene &scene() const { return m_state.scene; }
+    bool hasSelection() const { return !m_state.selection.empty(); }
+    QRectF selectionBounds() const { return m_state.selectionBounds(); }
+    QJsonObject selectionStyle() const { return m_state.selectionStyle(); }
+    bool canUndo() const { return !m_state.undo.isEmpty(); }
+    bool canRedo() const { return !m_state.redo.isEmpty(); }
+    bool writable() const { return !m_unsaved; }
+    // An edit that cannot be saved leaves state() as it was and waits for resave.
+    void dispatch(const Edit &edit);
+    // Saves the refused edits again.
+    Q_INVOKABLE void resave();
+    Q_INVOKABLE void addFreedraw(const QList<QPointF> &points, const QList<qreal> &pressures,
+                                 const excalidraw::Style &style) {
+        dispatch(AddFreedraw{points, pressures, style});
+    }
+    Q_INVOKABLE void addShape(excalidraw::Shape shape, QPointF from, QPointF to, const excalidraw::Style &style) {
+        dispatch(AddShape{shape, from, to, style});
+    }
+    // Leave containerId empty for a text of its own.
+    Q_INVOKABLE void addText(QPointF position, const QString &text, const excalidraw::Style &style,
+                             const QString &containerId = {}) {
+        dispatch(AddText{position, text, style, containerId});
+    }
+    Q_INVOKABLE void setText(const QString &id, const QString &text) { dispatch(SetText{id, text}); }
+    // Whether it is in the scene and not deleted.
+    Q_INVOKABLE bool contains(const QString &id) const {
+        return std::any_of(m_state.scene.elements.begin(), m_state.scene.elements.end(),
+                           [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
+    }
+    Q_INVOKABLE excalidraw::TextTarget textAt(QPointF point, qreal radius) const {
+        return excalidraw::textAt(m_state.scene, point, radius);
+    }
+    Q_INVOKABLE void erase(const QList<QPointF> &path, qreal radius, const QRectF &shown = {}) {
+        dispatch(Erase{path, radius, shown});
+    }
+    Q_INVOKABLE void select(QPointF point, qreal radius) { dispatch(Select{point, radius}); }
+    Q_INVOKABLE void toggleSelect(QPointF point, qreal radius) { dispatch(ToggleSelect{point, radius}); }
+    Q_INVOKABLE void selectInside(const QList<QPointF> &loop) { dispatch(SelectInside{loop}); }
+    Q_INVOKABLE void clearSelection() { dispatch(ClearSelection{}); }
+    Q_INVOKABLE void moveSelection(qreal dx, qreal dy) { dispatch(MoveSelection{dx, dy}); }
+    Q_INVOKABLE void resizeSelection(Qt::Corner anchor, qreal scaleX, qreal scaleY) {
+        dispatch(ResizeSelection{anchor, scaleX, scaleY});
+    }
+    Q_INVOKABLE void setStyle(const QJsonObject &style) { dispatch(SetStyle{style}); }
+    Q_INVOKABLE void deleteSelection() { dispatch(DeleteSelection{}); }
+    Q_INVOKABLE void undo() { dispatch(Undo{}); }
+    Q_INVOKABLE void redo() { dispatch(Redo{}); }
+signals:
+    void changed();
+    // A save failed, or succeeded after one that did.
+    void saveSettled();
+private:
+    void settle(SceneState next);
+    SceneState m_state;
+    SaveScene m_save;
+    DateEdit m_date;
+    // The state with every refused edit in it.
+    std::optional<SceneState> m_unsaved;
+};
+
+} // namespace excalidraw

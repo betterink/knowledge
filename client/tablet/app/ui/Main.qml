@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Window
 import Ink.Design
+import Ink.Excalidraw
 import Ink.Query
 import "qrc:/toolkit" as Toolkit
 
@@ -16,8 +17,10 @@ Window {
     required property string server
     required property bool fullscreen
     required property DisplayControl displayControl
-    // The display holds its fast pen mode while a page takes ink.
-    readonly property bool inking: noteOpen && panels.tool !== WorkareaState.Tool.Pointer
+    // The drawing last opened in the workspace.
+    property PageDrawing editing: null
+    // The display holds its fast pen mode while a page or a drawing takes ink.
+    readonly property bool inking: drawingWorkspace.active || (noteOpen && panels.tool !== WorkareaState.Tool.Pointer)
     onInkingChanged: displayControl.setCanvasActive(inking)
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
     readonly property string folderPath: noteOpen
@@ -35,17 +38,33 @@ Window {
         workspaceScreen.reveal(path)
         history.open(NavigationHistory.Folder, path, "")
     }
+    function openDrawing(drawing: PageDrawing) {
+        window.editing = drawing
+        drawingWorkspace.active = true
+    }
+    function closeDrawing() {
+        pageDrawings.refit(window.editing)
+        drawingWorkspace.active = false
+    }
+    Connections {
+        target: window.editing
+        function onLost() { drawingWorkspace.active = false }
+    }
     function exists(kind: int, path: string): bool {
         return kind === NavigationHistory.Folder
             ? path === "" || !!window.workspaceStore.folders[path]
             : window.workspaceStore.file(path).format === "MARKDOWN"
     }
     NavigationHistory { id: history }
+    PageDrawings {
+        id: pageDrawings
+        client: window.queryClient
+        saves: window.drawingStore
+    }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
     visible: true
     color: Tokens.paper
-    title: "knowledge"
     // Each is a quarter turn clockwise from the next.
     readonly property list<int> orientations: [Qt.PortraitOrientation, Qt.LandscapeOrientation,
         Qt.InvertedPortraitOrientation, Qt.InvertedLandscapeOrientation]
@@ -75,13 +94,13 @@ Window {
             onFileOpened: node => window.openFile(node)
             onFolderOpened: path => window.openFolder(path)
             onRotateRequested: surface.rotate()
-            onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
         }
         WorkareaScreen {
             id: workareaScreen
             anchors.fill: parent
-            visible: window.noteOpen
+            // Hidden pages take no ink.
+            visible: window.noteOpen && !drawingWorkspace.active
             workspace: workspaceScreen
             client: window.queryClient
             conflictStore: window.conflictStore
@@ -89,12 +108,12 @@ Window {
             blocks: window.page?.blocks ?? []
             convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
+            drawing: window.page?.drawing ?? false
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
             onConvertRequested: window.page?.conversion.convert()
             onRotateRequested: surface.rotate()
-            onAboutRequested: aboutDialog.open()
             onExitRequested: exitDialog.open()
             Repeater {
                 model: history
@@ -123,9 +142,11 @@ Window {
                         client: window.queryClient
                         workarea: panels
                         fileInkStates: window.fileInkStates
+                        drawings: pageDrawings
                         server: window.server
                         onPageOpened: node => window.openFile(node)
                         onFolderOpened: path => window.openFolder(path)
+                        onDrawingOpened: drawing => window.openDrawing(drawing)
                     }
                 }
             }
@@ -152,15 +173,20 @@ Window {
                 onClicked: history.forward()
             }
         }
-    }
-    Dialog {
-        id: aboutDialog
-        title: "knowledge"
-        message: "Your Obsidian vault on the reMarkable Paper Pro."
+        // Loaded late, so its pen comes before TabletNavigation's.
+        Loader {
+            id: drawingWorkspace
+            anchors.fill: parent
+            active: false
+            sourceComponent: Workspace {
+                store: window.editing.store
+                onClosed: window.closeDrawing()
+            }
+        }
     }
     Dialog {
         id: exitDialog
-        title: "Exit knowledge?"
+        title: "Exit?"
         message: "The tablet returns to its home screen."
         acceptText: "Exit"
         rejectText: "Cancel"

@@ -1,0 +1,334 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Templates as T
+import Ink.Design
+
+// Edits one drawing, over the whole of its parent.
+Rectangle {
+    id: workspace
+    required property SceneStore store
+    signal closed
+
+    readonly property var tools: [
+        { value: SceneCanvas.Tool.Select, icon: "mouse-pointer-2", text: "Select" },
+        { value: SceneCanvas.Tool.Pen, icon: "pen-line", text: "Pen" },
+        { value: SceneCanvas.Tool.Eraser, icon: "eraser", text: "Eraser" },
+        { value: SceneCanvas.Tool.Rectangle, icon: "square", text: "Rectangle" },
+        { value: SceneCanvas.Tool.Ellipse, icon: "circle", text: "Ellipse" },
+        { value: SceneCanvas.Tool.Diamond, icon: "diamond", text: "Diamond" },
+        { value: SceneCanvas.Tool.Line, icon: "minus", text: "Line" },
+        { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" },
+        { value: SceneCanvas.Tool.Text, icon: "type", text: "Text" },
+        { value: SceneCanvas.Tool.Frame, icon: "frame", text: "Frame" },
+        { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" }
+    ]
+    // Excalidraw's own quick picks, as its files name them.
+    readonly property var colors: [
+        { value: "#1e1e1e", text: "Black" },
+        { value: "#e03131", text: "Red" },
+        { value: "#2f9e44", text: "Green" },
+        { value: "#1971c2", text: "Blue" },
+        { value: "#f08c00", text: "Orange" }
+    ]
+    readonly property var widths: [{ value: 1, text: "Thin" }, { value: 2, text: "Medium" }, { value: 4, text: "Thick" }]
+    // Their samples are 20dp long.
+    readonly property var lines: [
+        { value: "solid", text: "Solid line", dashes: 1, dash: 20, gap: 0 },
+        { value: "dashed", text: "Dashed line", dashes: 3, dash: 5, gap: 2.5 },
+        { value: "dotted", text: "Dotted line", dashes: 4, dash: 2, gap: 4 }
+    ]
+    readonly property var fills: [
+        { value: "transparent", text: "No fill" },
+        { value: "#ffc9c9", text: "Red fill" },
+        { value: "#b2f2bb", text: "Green fill" },
+        { value: "#a5d8ff", text: "Blue fill" },
+        { value: "#ffec99", text: "Yellow fill" }
+    ]
+    readonly property var hatches: [
+        { value: "solid", text: "Solid fill", lines: 0 },
+        { value: "hachure", text: "Hatched fill", lines: 4 },
+        { value: "cross-hatch", text: "Cross-hatched fill", lines: 8 }
+    ]
+    readonly property var sizes: [
+        { value: 16, label: "S", text: "Small text" },
+        { value: 20, label: "M", text: "Medium text" },
+        { value: 28, label: "L", text: "Large text" },
+        { value: 36, label: "XL", text: "Extra large text" }
+    ]
+    // Of the next element, under Excalidraw's names.
+    property var nextStyle: ({
+        strokeColor: "#1e1e1e",
+        strokeWidth: 1,
+        strokeStyle: "solid",
+        backgroundColor: "transparent",
+        fillStyle: "solid",
+        fontSize: 20
+    })
+    // What the style buttons show; a mixed selection checks none.
+    readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
+    readonly property real barHeight: Tokens.headerHeight + Tokens.target + Tokens.space8
+
+    // Styles the selection, and whatever comes next.
+    function choose(key: string, value: var) {
+        nextStyle = Object.assign({}, nextStyle, { [key]: value })
+        if (store.hasSelection) store.setStyle({ [key]: value })
+    }
+
+    // An edit under a held selection would misplace it.
+    readonly property bool canEdit: store.writable && !editor.isSelecting
+
+    anchors.fill: parent
+    color: Tokens.paper
+
+    component Command: IconButton {
+        icon.color: enabled ? Tokens.ink : Tokens.ink3
+    }
+
+    // One value for one key of the style.
+    component Choice: IconButton {
+        required property var modelData
+        required property string key
+        text: modelData.text
+        checked: workspace.shownStyle[key] === modelData.value
+        onClicked: workspace.choose(key, modelData.value)
+    }
+
+    // Keeps touches from what lies under the workspace.
+    MouseArea {
+        anchors.fill: parent
+    }
+    Row {
+        x: Tokens.space8
+        y: Tokens.space8
+        spacing: Tokens.space8
+        Button {
+            text: "Done"
+            onClicked: workspace.closed()
+        }
+        Command {
+            text: "Undo"
+            icon.name: "undo-2"
+            enabled: workspace.canEdit && workspace.store.canUndo
+            onClicked: workspace.store.undo()
+        }
+        Command {
+            text: "Redo"
+            icon.name: "redo-2"
+            enabled: workspace.canEdit && workspace.store.canRedo
+            onClicked: workspace.store.redo()
+        }
+        Command {
+            text: "Delete"
+            icon.name: "trash-2"
+            enabled: workspace.canEdit && workspace.store.hasSelection
+            onClicked: workspace.store.deleteSelection()
+        }
+        Row {
+            leftPadding: Tokens.space8
+            enabled: workspace.store.writable
+            // Only texts have a size.
+            visible: workspace.store.hasSelection ? workspace.shownStyle.fontSize !== undefined
+                                                  : editor.tool === SceneCanvas.Tool.Text
+            Repeater {
+                model: workspace.sizes
+                Choice {
+                    id: size
+                    key: "fontSize"
+                    contentItem: InkText {
+                        variant: "bodyStrong"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideNone
+                        text: size.modelData.label
+                    }
+                }
+            }
+        }
+    }
+    Row {
+        anchors.right: workspace.right
+        anchors.rightMargin: Tokens.space8
+        y: Tokens.space8
+        IconButton {
+            text: "Zoom out"
+            icon.name: "minus"
+            onClicked: editor.view.zoomBy(0.8)
+        }
+        IconButton {
+            text: "Zoom in"
+            icon.name: "plus"
+            onClicked: editor.view.zoomBy(1.25)
+        }
+        IconButton {
+            text: "Fit"
+            icon.name: "scan"
+            onClicked: editor.fit()
+        }
+    }
+    Row {
+        x: Tokens.space8
+        y: Tokens.headerHeight
+        spacing: Tokens.space16
+        enabled: workspace.store.writable
+        Row {
+            Repeater {
+                model: workspace.colors
+                Choice {
+                    id: swatch
+                    key: "strokeColor"
+                    contentItem: Rectangle {
+                        color: swatch.modelData.value
+                    }
+                }
+            }
+        }
+        Row {
+            Repeater {
+                model: workspace.widths
+                Choice {
+                    id: step
+                    key: "strokeWidth"
+                    contentItem: Item {
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width
+                            height: Tokens.stroke * step.modelData.value
+                            color: Tokens.ink
+                        }
+                    }
+                }
+            }
+        }
+        Row {
+            Repeater {
+                model: workspace.lines
+                Choice {
+                    id: line
+                    key: "strokeStyle"
+                    contentItem: Item {
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: Tokens.dp(line.modelData.gap)
+                            Repeater {
+                                model: line.modelData.dashes
+                                Rectangle {
+                                    width: Tokens.dp(line.modelData.dash)
+                                    height: Tokens.dp(2)
+                                    color: Tokens.ink
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row {
+            Repeater {
+                model: workspace.fills
+                Choice {
+                    id: fill
+                    key: "backgroundColor"
+                    contentItem: Rectangle {
+                        color: fill.modelData.value
+                        border.width: Tokens.hairline
+                        border.color: Tokens.ink3
+                        Rectangle {
+                            visible: fill.modelData.value === "transparent"
+                            anchors.centerIn: parent
+                            width: parent.width * 1.4
+                            height: Tokens.hairline
+                            rotation: -45
+                            color: Tokens.ink3
+                        }
+                    }
+                }
+            }
+        }
+        Row {
+            Repeater {
+                model: workspace.hatches
+                Choice {
+                    id: hatch
+                    key: "fillStyle"
+                    contentItem: Rectangle {
+                        clip: true
+                        color: hatch.modelData.lines ? Tokens.paper : Tokens.rule
+                        border.width: Tokens.hairline
+                        border.color: Tokens.ink
+                        Repeater {
+                            model: hatch.modelData.lines
+                            Rectangle {
+                                required property int index
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: (index % 4 - 1.5) * Tokens.dp(7)
+                                width: parent.width * 1.5
+                                height: Tokens.hairline
+                                rotation: index < 4 ? -45 : 45
+                                color: Tokens.ink
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Column {
+        x: Tokens.space8
+        y: workspace.barHeight + Tokens.space12
+        spacing: Tokens.space8
+        Repeater {
+            model: workspace.tools
+            IconButton {
+                required property var modelData
+                text: modelData.text
+                icon.name: modelData.icon
+                checked: editor.tool === modelData.value
+                onClicked: editor.tool = modelData.value
+            }
+        }
+    }
+    SceneEditor {
+        id: editor
+        x: Tokens.railWidth
+        y: workspace.barHeight
+        width: workspace.width - x
+        height: workspace.height - y
+        store: workspace.store
+        style: workspace.nextStyle
+        function fit() {
+            view.center(Tokens.scale)
+        }
+        onWidthChanged: fit()
+        onHeightChanged: fit()
+        Component.onCompleted: fit()
+    }
+    Rule {
+        y: workspace.barHeight - height
+        width: workspace.width
+    }
+    Rule {
+        vertical: true
+        x: Tokens.railWidth - width
+        y: workspace.barHeight
+        height: editor.height
+    }
+    T.Action {
+        id: resave
+        text: "Retry"
+        onTriggered: workspace.store.resave()
+    }
+    Toast {
+        id: unsaved
+        // Stays until the drawing is saved.
+        duration: 0x7fffffff
+        parent: editor
+    }
+    Connections {
+        target: workspace.store
+        function onSaveSettled() {
+            // Retry closes the toast after it has run.
+            if (workspace.store.writable) unsaved.close()
+            else Qt.callLater(unsaved.show, "Couldn't save your drawing, so the pen is off.", resave)
+        }
+    }
+}
