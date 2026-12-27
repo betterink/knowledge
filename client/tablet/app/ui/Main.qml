@@ -12,6 +12,7 @@ Window {
     required property QueryClient queryClient
     required property FileInkStates fileInkStates
     required property ConflictStore conflictStore
+    required property DrawingStore drawingStore
     required property string server
     required property bool fullscreen
     required property DisplayControl displayControl
