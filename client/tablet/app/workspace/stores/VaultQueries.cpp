@@ -51,6 +51,19 @@ void VaultQueries::defineDrawings(QueryClient &client) {
                               [](const QVariant &drawing) { return drawing.toMap()["hash"].toString(); }});
 }
 
+QString VaultQueries::libraryUrl(const QString &path) { return "v1/libraries/" + encoded(path, "/"); }
+
+void VaultQueries::defineLibraries(QueryClient &client) {
+    client.define("library", {[](const QStringList &key) { return libraryUrl(key.value(1)); },
+                              [](const QByteArray &body, QString *error) {
+                                  const auto file = api::parse<api::LibraryFile>(body, error);
+                                  if (!file) return QVariant();
+                                  return QVariant(QVariantMap{{"hash", file->hash}, {"library", file->library}});
+                              },
+                              {},
+                              [](const QVariant &library) { return library.toMap()["hash"].toString(); }});
+}
+
 namespace {
 
 QStringList toList(const std::vector<QString> &values) { return {values.begin(), values.end()}; }
@@ -175,11 +188,13 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
                          for (const auto &[path, version] : change->upserted) {
                              client.setVersion({"file", path}, version.hash);
                              client.setVersion({"drawing", path}, version.hash);
+                             client.setVersion({"library", path}, version.hash);
                              client.invalidate({"changes", path});
                          }
                          for (const QString &path : change->removed) {
                              client.invalidate({"file", path});
                              client.invalidate({"drawing", path});
+                             client.invalidate({"library", path});
                              client.invalidate({"changes", path});
                          }
                          for (const auto &[id, hash] : change->views)
