@@ -85,7 +85,8 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
 }
 
 QVariantMap DrawingStore::describe(const Draft &draft) {
-    QVariantMap map{{"state", int(State::Saving)}, {"hash", draft.request.baseHash}, {"scene", draft.scene()}};
+    QVariantMap map{
+        {"state", int(State::Saving)}, {"hash", draft.request.baseHash.value_or(QString())}, {"scene", draft.scene()}};
     if (const auto *stale = std::get_if<Stale>(&draft.state)) {
         map["state"] = int(State::Stale);
         map["theirs"] = QVariantMap{{"hash", stale->theirs.hash}, {"scene", stale->theirs.scene}};

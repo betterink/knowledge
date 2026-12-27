@@ -1113,7 +1113,7 @@ QJsonValue write(const ResolutionChoice &value) {
 QJsonValue write(const DrawingSave &value) {
     return QJsonObject{
         {"requestId", value.requestId},
-        {"baseHash", value.baseHash},
+        {"baseHash", value.baseHash ? QJsonValue(*value.baseHash) : QJsonValue(QJsonValue::Null)},
         {"scene", value.scene},
     };
 }
