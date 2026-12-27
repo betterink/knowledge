@@ -7,8 +7,9 @@ Item {
     required property var block
     required property BlockView view
     implicitHeight: label.implicitHeight
+    baselineOffset: label.baselineOffset
     InkText {
-        y: label.topPadding
+        anchors.baseline: label.baseline
         variant: "small"
         color: label.color
         text: footnote.block.number

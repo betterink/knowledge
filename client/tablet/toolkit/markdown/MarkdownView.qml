@@ -7,6 +7,8 @@ BlockView {
     id: markdown
     // Maps with kind, id, start and end plus the kind's fields. A new list keeps the first visible block on top.
     property var blocks: []
+    // Whether the right margin has room for footnotes; without it they follow the last block.
+    readonly property bool roomy: margin.width >= Tokens.dp(160)
     // Markdown text; setting it replaces blocks, whose offsets index into it.
     property string source
     builtins: ({
@@ -27,7 +29,7 @@ BlockView {
     leftMargin: Tokens.space24
     rightMargin: Tokens.space24
     topMargin: Tokens.space16
-    bottomMargin: Tokens.space24
+    bottomMargin: Tokens.space24 + margin.overhang
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     boundsMovement: Flickable.StopAtBounds
@@ -39,19 +41,54 @@ BlockView {
         view: markdown
     }
     onSourceChanged: markdown.blocks = MarkdownParser.parse(markdown.source)
-    onBlocksChanged: {
+    onBlocksChanged: markdown.lay()
+    onRoomyChanged: if (markdown.blocks.some(block => block.kind === "footnote")) markdown.lay()
+
+    function lay() {
+        const column = markdown.roomy ? markdown.blocks.filter(block => block.kind !== "footnote") : markdown.blocks
         const top = markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
         const item = top >= 0 ? markdown.itemAtIndex(top) : null
         const anchor = item ? { id: markdown.model[top].id, index: top, offset: markdown.contentY - item.y } : null
-        markdown.model = markdown.blocks
+        markdown.model = column
+        notes.model = markdown.roomy ? markdown.blocks.filter(block => block.kind === "footnote") : []
         if (!anchor || markdown.count === 0) return
-        const found = markdown.blocks.findIndex(block => block.id === anchor.id)
+        const found = column.findIndex(block => block.id === anchor.id)
         const index = found >= 0 ? found : Math.min(anchor.index, markdown.count - 1)
         markdown.positionViewAtIndex(index, ListView.Beginning)
         markdown.contentY = markdown.itemAtIndex(index).y + anchor.offset
         markdown.returnToBounds()
     }
 
+    FootnoteMargin {
+        id: margin
+        parent: markdown.contentItem
+        x: markdown.width - markdown.leftMargin - markdown.rightMargin + Tokens.space32
+        width: markdown.rightMargin - Tokens.space32 - Tokens.space16
+        page: markdown.contentItem
+        spacing: Tokens.space8
+        Repeater {
+            id: notes
+            Item {
+                id: note
+                required property var modelData
+                readonly property int reference: note.modelData.reference
+                width: margin.width
+                height: entry.height
+                baselineOffset: entry.baselineOffset
+                Rule {
+                    vertical: true
+                    height: note.height
+                }
+                FootnoteBlock {
+                    id: entry
+                    x: Tokens.space12
+                    width: note.width - x
+                    block: note.modelData
+                    view: markdown
+                }
+            }
+        }
+    }
     Component {
         id: heading
         HeadingBlock {}
