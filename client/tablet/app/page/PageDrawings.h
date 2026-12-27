@@ -43,6 +43,8 @@ public:
     QString saveError() const { return m_answer["error"].toString(); }
     // Sends the unsaved scene again, over theirs while Stale.
     Q_INVOKABLE void keepMine();
+    // Adds an image of this file; see WorkspaceStore and SceneStore.
+    Q_INVOKABLE void addImage(const QVariantMap &file, const QPointF &center, const QSizeF &size);
     // Shows the scene without the room that edits left around it.
     Q_INVOKABLE void refit();
     // Drops the unsaved scene for core's.

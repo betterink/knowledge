@@ -143,6 +143,8 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
                             const QHash<QString, QByteArray> &drawings) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
+    image["version"] = QJsonObject{
+        {"id", "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}, {"hash", sha256("png")}, {"size", 3}, {"modified", 0}};
     QJsonArray children{
         markdownPage(pagePath, page,
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
@@ -273,6 +275,7 @@ struct FakeVault {
         ++saves;
         if (saveError.isEmpty() && !stale)
             drawings[path] = QJsonDocument::fromJson(sent["scene"].toString().toUtf8()).toJson(QJsonDocument::Indented);
+        if (saveError.isEmpty() && !stale) images = sent["images"].toObject();
         const QByteArray status = stale ? "412 Precondition Failed" : "200 OK";
         const QByteArray body = saveError.isEmpty() ? drawingScene(path) : R"({"message":"Saving is off"})";
         socket->readAll();
@@ -1710,14 +1713,66 @@ void stylesInWorkspace(const Desk &desk) {
     pass(before, "a drawing written and styled in the workspace is saved and shown on the page");
 }
 
+QByteArray redPicture() {
+    QImage image(60, 30, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+void insertsImages(const Desk &desk) {
+    int before = failures;
+    const int errors = qmlErrors;
+    const QString picture = "Notes/image.png";
+    const auto picks = [&](const QString &text) {
+        return waitUntil([&] {
+            desk.window.grabWindow();
+            return showing(desk.window.contentItem(), text) != nullptr;
+        });
+    };
+    desk.open();
+    const qsizetype elements = desk.plan->scene().visible().size();
+    desk.press("Image");
+    desk.draw({200, 160}, {200, 160});
+    check(picks("Insert image") && picks("Newest first") && picks(picture), "a tap lists the vault's images");
+    desk.press("Cancel");
+    check(!showing(desk.window.contentItem(), "Insert image") && desk.plan->scene().visible().size() == elements,
+          "Cancel adds nothing");
+
+    desk.page.vault.files[picture] = "no picture";
+    desk.draw({200, 160}, {200, 160});
+    desk.press(picture);
+    check(picks("Couldn't load image") && desk.plan->scene().visible().size() == elements,
+          "a file that is no picture adds nothing");
+    desk.page.vault.files[picture] = redPicture();
+    desk.press(picture);
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == elements + 1; }) && desk.saved()
+              && !showing(desk.window.contentItem(), "Insert image"),
+          "a picture that loads is added");
+    const QJsonObject image = desk.sent("type", "image");
+    const QString fileId = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+    check(image["fileId"] == fileId && image["x"] == 170 && image["y"] == 145 && image["width"] == 60
+              && image["height"] == 30,
+          "it has its own size around the tapped point");
+    check(desk.page.vault.images == QJsonObject{{fileId, picture}}, "core is told which file it is");
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    check(waitUntil([&] { return view->property("pictures").value<excalidraw::Pictures>().files.contains(fileId); }),
+          "the workspace shows it");
+    desk.press("Undo");
+    check(desk.saved() && desk.plan->scene().visible().size() == elements, "one undo takes it back");
+    desk.press("Done");
+    check(qmlErrors == errors + 2, "Qt reports only the thumbnail and the picture that it could not read");
+    pass(before, "the Image tool inserts a picture from the vault");
+}
+
 void showsPictures(const Desk &desk) {
     int before = failures;
     const QJsonObject image{{"id", "Image001"}, {"type", "image"}, {"fileId", "f1"}, {"x", 100},
                             {"y", 100},         {"width", 180},    {"height", 180}};
-    QBuffer png(&desk.page.vault.files["Notes/image.png"]);
-    QImage red(30, 30, QImage::Format_RGB32);
-    red.fill(Qt::red);
-    red.save(&png, "PNG");
+    desk.page.vault.files["Notes/image.png"] = redPicture();
     desk.page.vault.images = {{"f1", "Notes/image.png"}};
     desk.page.change(39, QJsonDocument(QJsonObject{{"elements", QJsonArray{image}}}).toJson(QJsonDocument::Compact));
     check(waitUntil([&] { return desk.plan->images().size() == 1; }), "the drawing has an image");
@@ -3327,6 +3382,7 @@ int main(int argc, char **argv) {
         writesInWorkspace(desk);
         stylesInWorkspace(desk);
         check(recorded(desk.ink).size() == pageInk && qmlErrors == errors, "that leaves no page ink and no QML errors");
+        insertsImages(desk);
         showsPictures(desk);
         returnsWithTrouble(desk);
     }
