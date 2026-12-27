@@ -253,7 +253,7 @@ void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
     paintArrowhead(painter, shape, shape.endArrowhead(), lines.currentPosition(), points[points.size() - 2], paper);
 }
 
-// Excalidraw's fonts are not on the tablet, so the app's stand in.
+// Only Excalifont is Excalidraw's own; the rest stand in.
 void paintText(QPainter &painter, const Element &text) {
     const QFont font = textFont(text.fontFamily());
     const QStringList lines = text.text().split('\n');
@@ -382,13 +382,13 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
 
 QRectF paintedBounds(const Element &element) {
     const qreal width = element.strokeWidth();
-    // Slanted letters lean out of their box.
-    const qreal lean = element.type() == ElementType::Text ? 0.15 * element.fontSize() : 0;
+    // Excalifont's accents and tails reach out of their box.
+    const qreal overhang = element.type() == ElementType::Text ? 0.25 * element.fontSize() : 0;
     // Half the widest ink, the widest arrowhead or a label's gap.
     const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
                         : element.type() == ElementType::Arrow  ? 15 + width
-                        : !element.containerId().isEmpty()      ? std::max({width, labelGap, lean})
-                                                                : std::max(width, lean);
+                        : !element.containerId().isEmpty()      ? std::max({width, labelGap, overhang})
+                                                                : std::max(width, overhang);
     const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
     // A corner that strays, and between corners a bow that strays twice.
     const qreal sloppy = 2.5 * stray * roughnessOf(element);

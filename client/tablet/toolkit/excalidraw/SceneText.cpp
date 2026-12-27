@@ -41,12 +41,14 @@ qreal inscribed(const Element &shape) {
 } // namespace
 
 QFont textFont(int fontFamily) {
-    // Excalidraw numbers its code fonts 3 and 8.
-    QFont font(fontFamily == 3 || fontFamily == 8 ? "OpenMono" : "Geist");
-    // Slanted for its handwriting, 1 and 5, and bold for its headings.
-    font.setItalic(fontFamily == 1 || fontFamily == 5);
+    // Excalidraw's own numbers.
+    const bool isHandwriting = fontFamily == 1 || fontFamily == 5, isCode = fontFamily == 3 || fontFamily == 8;
+    QFont font(isHandwriting ? "Excalifont" : isCode ? "OpenMono" : "Geist");
+    // Bold stands in for its headings.
     font.setBold(fontFamily == 7);
     font.setPixelSize(textEm);
+    // Hinting rounds the letters' widths, which Excalidraw does not.
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
