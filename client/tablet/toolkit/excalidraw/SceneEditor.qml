@@ -8,6 +8,8 @@ Item {
     property alias tool: canvas.tool
     property alias style: canvas.style
     readonly property alias view: shown
+    // Whether the pen is down with the selection or a lasso.
+    readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
 
     onToolChanged: {
         input.cancelCapture()
@@ -29,6 +31,7 @@ Item {
         unit: Tokens.scale
         trailColor: Tokens.rule
         guideColor: Tokens.ink
+        handleColor: Tokens.paper
     }
     SceneStrokeSurface {
         id: input
