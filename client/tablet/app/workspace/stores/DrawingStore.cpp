@@ -22,13 +22,13 @@ QString errorOf(const HttpResponse &response) {
 
 DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, int retryDelayMs, QObject *parent)
     : QObject(parent), m_http(http), m_client(client), m_db(db), m_retryDelayMs(retryDelayMs) {
-    const auto rows = m_db.query("SELECT path, base, request, newer FROM drawing");
+    const auto rows = m_db.query("SELECT path, request, newer FROM drawing");
     if (!rows) qCritical().noquote() << "Unsaved drawings unreadable:" << m_db.lastError();
     for (const QVariantList &row : rows.value_or(QList<QVariantList>())) {
         QString error;
-        const auto request = api::parse<api::DrawingSave>(row[2].toByteArray(), &error);
-        const auto newer = row[3].isNull() ? std::nullopt : std::optional(row[3].toString());
-        if (request) m_saves[row[0].toString()] = Draft{row[1].toString(), *request, newer, Failed{"Not saved yet"}};
+        const auto request = api::parse<api::DrawingSave>(row[1].toByteArray(), &error);
+        const auto newer = row[2].isNull() ? std::nullopt : std::optional(row[2].toString());
+        if (request) m_saves[row[0].toString()] = Draft{*request, newer, Failed{"Not saved yet"}};
         else qCritical().noquote() << "Unsaved drawing" << row[0].toString() << "left as it is:" << error;
     }
 }
@@ -41,7 +41,7 @@ QVariantMap DrawingStore::saves() const {
 }
 
 QVariantMap DrawingStore::describe(const Draft &draft) {
-    QVariantMap map{{"state", int(State::Saving)}, {"hash", draft.base}, {"scene", draft.scene()}};
+    QVariantMap map{{"state", int(State::Saving)}, {"hash", draft.request.baseHash}, {"scene", draft.scene()}};
     if (const auto *stale = std::get_if<Stale>(&draft.state)) {
         map["state"] = int(State::Stale);
         map["theirs"] = QVariantMap{{"hash", stale->theirs.hash}, {"scene", stale->theirs.scene}};
@@ -67,8 +67,8 @@ DrawingStore::Draft *DrawingStore::draft(const QString &path) {
 }
 
 void DrawingStore::keep(const QString &path, Draft draft) {
-    if (!m_db.exec("REPLACE INTO drawing(path, base, request, newer) VALUES(?, ?, ?, ?)",
-                   {path, draft.base, api::encode(draft.request), draft.newer ? QVariant(*draft.newer) : QVariant()}))
+    if (!m_db.exec("REPLACE INTO drawing(path, request, newer) VALUES(?, ?, ?)",
+                   {path, api::encode(draft.request), draft.newer ? QVariant(*draft.newer) : QVariant()}))
         qCritical().noquote() << "Unsaved drawing" << path << "not kept:" << m_db.lastError();
     m_saves[path] = std::move(draft);
 }
@@ -83,8 +83,8 @@ void DrawingStore::save(const QString &path, const QString &baseHash, const QStr
     const bool sending = held && std::holds_alternative<Sending>(held->state);
     const bool unanswered = sending || (held && std::holds_alternative<Failed>(held->state));
     // Core may have saved an unanswered request, so later scenes wait.
-    const bool follows = unanswered && held->base == baseHash;
-    Draft next = follows ? *held : Draft{baseHash, {newId(), baseHash, scene}, {}, Sending{}};
+    const bool follows = unanswered && held->request.baseHash == baseHash;
+    Draft next = follows ? *held : Draft{{newId(), baseHash, scene}, {}, Sending{}};
     next.newer = scene == next.request.scene ? std::nullopt : std::optional(scene);
     const bool underway = follows && sending;
     if (!underway) next.state = Sending{};
@@ -151,11 +151,11 @@ void DrawingStore::proceed(const QString &path, const HttpResponse &response,
     Draft next = *draft(path);
     auto &sending = std::get<Sending>(next.state);
     if (live && response.ok()) {
-        next = {next.base, {newId(), live->hash, next.scene()}, {}, Sending{}};
+        next = {{newId(), live->hash, next.scene()}, {}, Sending{}};
     } else if (live) {
-        next = {next.base, {newId(), next.base, next.scene()}, {}, Stale{*live}};
+        next = {{newId(), next.request.baseHash, next.scene()}, {}, Stale{*live}};
     } else if (refused && next.newer) {
-        next = {next.base, {newId(), next.request.baseHash, next.scene()}, {}, Sending{}};
+        next = {{newId(), next.request.baseHash, next.scene()}, {}, Sending{}};
     } else if (refused) {
         next.state = Refused{error};
     } else if (!answered && sending.failures < maxRetries) {

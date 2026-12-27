@@ -252,6 +252,25 @@ void reconnects(const QString &directory) {
           "a reconnect during the last attempt sends the scene again");
 }
 
+void refusedLaterEdits(const QString &directory) {
+    const CoreAnswer unreadable{404, R"({"status":404,"message":"No readable scene"})"};
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.during = [&] {
+        run.save("second");
+        drawings.during = [&] { drawings.script = {unreadable}; };
+    };
+    run.save("first");
+    check(run.reaches(State::Refused) && drawings.scene == "first" && run.preview()["scene"] == "second",
+          "a later edit is refused after core saved the first");
+    drawings.script = {unreadable};
+    run.save("second");
+    check(waitUntil([&] { return drawings.saves.size() == 3; }) && run.reaches(State::Refused), "a retry is refused");
+    run.save("third");
+    check(run.settles() && drawings.scene == "third" && drawings.hash == "h2",
+          "a retry does not conflict with the writer's own save");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -265,6 +284,7 @@ int main(int argc, char **argv) {
     laterEdits(directory.filePath("later-edits"));
     restarts(directory.filePath("restarts"));
     reconnects(directory.filePath("reconnects"));
+    refusedLaterEdits(directory.filePath("refused-later-edits"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";

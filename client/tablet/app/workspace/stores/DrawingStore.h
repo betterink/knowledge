@@ -15,7 +15,7 @@ class DrawingStore : public QObject {
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
     // By path: {state, hash, scene, error, theirs: {hash, scene}}; a path not listed is Idle.
-    // hash: the version edited, else the one saved. scene: set while the {"drawing", path} query lacks it; show it
+    // hash: the version to edit from. scene: set while the {"drawing", path} query lacks it; show it
     // instead. theirs: core's version while Stale.
     Q_PROPERTY(QVariantMap saves READ saves NOTIFY savesChanged)
 public:
@@ -49,7 +49,6 @@ private:
     };
     // A scene core is not known to have.
     struct Draft {
-        QString base;                 // The version the writer edited.
         api::DrawingSave request;     // Repeated as it is until core answers.
         std::optional<QString> newer; // A later scene, sent after the request.
         std::variant<Sending, Stale, Refused, Failed> state;
