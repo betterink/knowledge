@@ -18,6 +18,8 @@ Scene added(const Edit &edit) { return reduce({}, {edit, 0, 0}).scene; }
 
 // In dp: the radius of a tap and the eraser, and the size of a handle.
 constexpr qreal tapRadius = 10, handleSize = 10;
+// In dp: how far from a handle the pen holds it.
+constexpr qreal handleReach = 2 * handleSize;
 // In dp, from the frame to the middle of the knob.
 constexpr qreal knobGap = 30;
 constexpr Qt::Corner corners[] = {Qt::TopLeftCorner, Qt::TopRightCorner, Qt::BottomLeftCorner, Qt::BottomRightCorner};
@@ -53,6 +55,13 @@ Edit edit(const Grab &grab, Knob) {
     const qreal angle = pivot.angle + direction(grab.to) - direction(grab.from);
     const qreal nearest = std::round(angle / step) * step;
     return RotateSelection{(std::abs(angle - nearest) < reach ? nearest : angle) - pivot.angle};
+}
+
+Edit edit(const Grab &grab, LinePoint point) {
+    const Element line = grab.held.line().value_or(Element{});
+    const QPointF from =
+        point.isNew ? line.middleBefore(point.index) : line.rotation().map(line.points().value(point.index));
+    return MovePoint{point.index, from + grab.to - grab.from, point.isNew, grab.reach};
 }
 
 Edit edit(const Grab &grab) {
@@ -181,17 +190,28 @@ void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
     if (grab.isMoved()) paintScene(painter, grab.now.scene, guides.toItem);
 }
 
-void paintFrame(QPainter &painter, const QRectF &frame, const std::optional<QPointF> &knob, const Guides &guides) {
+bool isNewPoint(const Grip &grip) {
+    const auto *point = std::get_if<LinePoint>(&grip);
+    return point && point->isNew;
+}
+
+QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
+
+void paintFrame(QPainter &painter, const QRectF &frame, const Guides &guides) {
     painter.setRenderHint(QPainter::Antialiasing, false);
-    painter.setPen(QPen(guides.line, std::max(1., std::round(guides.unit))));
+    painter.setPen(hairline(guides));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(frame);
+}
+
+void paintHandle(QPainter &painter, const Handle &handle, const Guides &guides) {
+    const bool isCorner = std::holds_alternative<Qt::Corner>(handle.grip);
+    const qreal half = handleSize * guides.unit / (isNewPoint(handle.grip) ? 4 : 2);
+    painter.setRenderHint(QPainter::Antialiasing, !isCorner);
+    painter.setPen(hairline(guides));
     painter.setBrush(guides.handle);
-    const QPointF half = QPointF(handleSize, handleSize) * guides.unit / 2;
-    for (const Qt::Corner corner : corners)
-        painter.drawRect(QRectF(cornerOf(frame, corner) - half, cornerOf(frame, corner) + half));
-    painter.setRenderHint(QPainter::Antialiasing);
-    if (knob) painter.drawEllipse(*knob, half.x(), half.y());
+    const QRectF box(handle.at - QPointF(half, half), handle.at + QPointF(half, half));
+    isCorner ? painter.drawRect(box) : painter.drawEllipse(box);
 }
 
 } // namespace
@@ -240,15 +260,19 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
     if (m_store->hasSelection()) {
         const QPointF position = m_view->toItem().map(at);
         const QRectF frame = this->frame(m_box);
-        const std::optional<QPointF> knob = this->knob();
-        if (knob && QLineF(position, *knob).length() <= 2 * handleSize * m_unit) return grab(Knob{});
         const qreal x = frame.width() / 4, y = frame.height() / 4;
         // A small selection can still be moved by its middle.
         const bool isMiddle = frame.adjusted(x, y, -x, -y).contains(position);
-        for (const Qt::Corner corner : corners)
-            if (!isMiddle && QLineF(position, cornerOf(frame, corner)).length() <= 2 * handleSize * m_unit)
-                return grab(corner);
-        if (frame.contains(position)) return grab(Middle{});
+        std::optional<Grip> nearest;
+        qreal distance = handleReach * m_unit;
+        for (const Handle &handle : handles()) {
+            const qreal away = QLineF(position, handle.at).length();
+            if (away > distance || (isMiddle && std::holds_alternative<Qt::Corner>(handle.grip))) continue;
+            nearest = handle.grip;
+            distance = away;
+        }
+        if (nearest) return grab(*nearest);
+        if (hasFrame() && frame.contains(position)) return grab(Middle{});
     }
     const Select select{at, reach};
     const SceneState picked = reduce(m_store->state(), {select, 0, 0});
@@ -284,7 +308,7 @@ void SceneCanvas::finish() {
             // A shape dragged from outside the selection moves alone.
             if (grab->held.selection != m_store->state().selection) m_store->dispatch(select);
             m_store->dispatch(edit(*grab));
-        } else if (std::holds_alternative<Middle>(grab->grip)) tap(select);
+        } else if (std::holds_alternative<Middle>(grab->grip) || isNewPoint(grab->grip)) tap(select);
     } else if (const auto *write = std::get_if<Write>(&done)) {
         TextTarget target = textAt(m_store->scene(), write->at, tapRadius * m_unit / m_view->zoom());
         // Excalidraw centres the first line on the pointer.
@@ -330,24 +354,46 @@ void SceneCanvas::settle() {
     const bool isTurning = isMoved && std::holds_alternative<Knob>(grab->grip);
     const QRectF box = isTurning ? QRectF() : state.selectionBounds();
     const bool canTurn = state.pivot().has_value();
-    if ((box == m_box && canTurn == m_canTurn) || !m_view) return;
-    const qreal reach = handleSize * m_unit, far = reach + knobGap * m_unit;
+    const std::optional<Element> line = isTurning ? std::nullopt : state.line();
+    if ((box == m_box && canTurn == m_canTurn && line == m_line) || !m_view) return;
+    const qreal reach = handleReach * m_unit, far = reach + knobGap * m_unit;
     for (const QRectF &each : {m_box, box})
         if (!each.isNull()) update(frame(each).adjusted(-reach, -far, reach, far).toAlignedRect());
     m_box = box;
     m_canTurn = canTurn;
+    m_line = line;
 }
 
 QRectF SceneCanvas::frame(const QRectF &box) const {
-    const qreal gap = handleSize * m_unit / 2;
+    // As in Excalidraw, a line's points keep clear of the corners.
+    const qreal gap = handleSize * m_unit * (m_line ? 1.5 : 0.5);
     return m_view->toItem().mapRect(box).adjusted(-gap, -gap, gap, gap);
 }
 
-std::optional<QPointF> SceneCanvas::knob() const {
-    if (m_box.isNull() || !m_canTurn) return std::nullopt;
+bool SceneCanvas::hasFrame() const { return !m_box.isNull() && (!m_line || m_line->points().size() > 2); }
+
+QPointF SceneCanvas::knob() const {
     const QRectF frame = this->frame(m_box);
     const qreal gap = knobGap * m_unit, above = frame.top() - gap;
-    return QPointF(frame.center().x(), above > handleSize * m_unit ? above : frame.bottom() + gap);
+    return {frame.center().x(), above > handleSize * m_unit ? above : frame.bottom() + gap};
+}
+
+QList<Handle> SceneCanvas::handles() const {
+    QList<Handle> handles;
+    for (const Qt::Corner corner : corners)
+        if (hasFrame()) handles.append({corner, cornerOf(frame(m_box), corner)});
+    if (hasFrame() && m_canTurn) handles.append({Knob{}, knob()});
+    if (!m_line) return handles;
+    const QTransform toItem = m_view->toItem();
+    const QPolygonF points = (m_line->rotation() * toItem).map(QPolygonF(m_line->points()));
+    for (qsizetype i = 1; i < points.size(); ++i)
+        // Leaves room to hold the line itself.
+        if (QLineF(points[i - 1], points[i]).length() >= 6 * handleReach * m_unit)
+            handles.append({LinePoint{i, true}, toItem.map(m_line->middleBefore(i))});
+    // Of two in one place, the last is held.
+    for (qsizetype i = 0; i < points.size(); ++i)
+        handles.append({LinePoint{i, false}, points[i]});
+    return handles;
 }
 
 void SceneCanvas::repaint(const QRectF &area) {
@@ -357,7 +403,9 @@ void SceneCanvas::repaint(const QRectF &area) {
 void SceneCanvas::paint(QPainter *painter) {
     const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor};
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
-    if (!m_box.isNull()) paintFrame(*painter, frame(m_box), knob(), guides);
+    if (hasFrame()) paintFrame(*painter, frame(m_box), guides);
+    for (const Handle &handle : handles())
+        paintHandle(*painter, handle, guides);
 }
 
 } // namespace excalidraw

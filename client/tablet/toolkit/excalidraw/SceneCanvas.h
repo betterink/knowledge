@@ -10,7 +10,18 @@ namespace excalidraw {
 // What the pen can hold a selection by besides a corner; the knob turns it.
 struct Middle {};
 struct Knob {};
-using Grip = std::variant<Middle, Qt::Corner, Knob>;
+// A point of a line, or a new one before the point there.
+struct LinePoint {
+    qsizetype index;
+    bool isNew;
+};
+using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint>;
+
+struct Handle {
+    Grip grip;
+    // In item coordinates.
+    QPointF at;
+};
 
 struct Grab {
     QPointF from, to;
@@ -81,8 +92,12 @@ private:
     void settle();
     // Where the frame around a box shows, in item coordinates.
     QRectF frame(const QRectF &box) const;
+    // As in Excalidraw, a line of two points has none.
+    bool hasFrame() const;
     // Above the frame, or below it where there is no room.
-    std::optional<QPointF> knob() const;
+    QPointF knob() const;
+    // What shows of the selection to hold it by.
+    QList<Handle> handles() const;
     void repaint(const QRectF &area);
     QPointer<SceneStore> m_store;
     QPointer<SceneView> m_view;
@@ -93,6 +108,8 @@ private:
     // Of the selection as shown, in scene coordinates.
     QRectF m_box;
     bool m_canTurn = false;
+    // Whose points can be moved, as shown.
+    std::optional<Element> m_line;
     Gesture m_gesture;
 };
 

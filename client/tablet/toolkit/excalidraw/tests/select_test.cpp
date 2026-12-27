@@ -194,8 +194,73 @@ void binding() {
     page.stroke({{120, 150}, {120, 160.6}});
     check(end() == "Elps0001" && page.store.scene().elements.last().points().last() == QPointF(300, 127.5),
           "it stays bound while it ends beside the shape on the screen");
-    page.stroke({{120, 150}, {120, 165}});
+    page.stroke({{120, 180}, {120, 195}});
     check(end().isEmpty(), "and lets go further away");
+    page.stroke({{120, 65.6}, {120, 90}, {120, 50}});
+    check(end() == "Elps0001", "its end binds again where the pen leaves it");
+}
+
+void bending() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    const auto points = [&] { return page.store.scene().elements.last().points(); };
+    page.store.addShape(Shape::Line, {600, 500}, {800, 500}, {});
+    page.stroke({{640, 500}});
+    check(page.pixel({600, 500}) == Qt::red && page.pixel({800, 500}) == Qt::red && page.pixel({700, 500}) == Qt::red,
+          "a line that is selected alone has a handle at each point and one between");
+    check(page.pixel({585, 485}) == Qt::white && page.pixel({700, 450}) == Qt::white, "but no frame and no knob");
+    page.press({{803, 502}, {803, 560}, {853, 602}});
+    check(page.pixel({850, 600}) == Qt::red && page.pixel({700, 500}) == Qt::white
+              && points().last() == QPointF(800, 500),
+          "an end follows the pen, and nothing is stored yet");
+    page.lift({853, 602});
+    check(points() == QList<QPointF>{{600, 500}, {850, 600}}, "it moves as far as the pen");
+    page.stroke({{640, 590}, {640, 570}});
+    check(points().size() == 2 && !page.store.hasSelection(), "beside the line nothing holds it");
+    page.stroke({{640, 516}});
+    page.stroke({{725, 550}, {725, 600}, {725, 700}});
+    check(points() == QList<QPointF>{{600, 500}, {725, 700}, {850, 600}}, "the handle between adds a point");
+    check(page.pixel({725, 700}) == Qt::red && page.pixel({585, 485}) == Qt::red,
+          "which has a handle itself, and the line has corners now");
+    page.stroke({{725, 700}, {725, 650}});
+    check(points() == QList<QPointF>{{600, 500}, {725, 650}, {850, 600}}, "a point between moves");
+    page.stroke({{650, 640}, {650, 660}, {660, 660}});
+    check(points() == QList<QPointF>{{610, 520}, {735, 670}, {860, 620}}, "the frame still moves the line");
+    page.store.undo();
+    page.stroke({{840, 595}});
+    check(page.store.state().undo.size() == 4 && page.store.hasSelection(), "a tap on a handle does nothing");
+    page.store.dispatch(SetStyle{{{"edges", "sharp"}}});
+    page.stroke({{725, 650}, {725, 580}});
+    page.stroke({{725, 580}, {700, 540}});
+    check(page.pixel({700, 540}) == Qt::red, "a handle moves with its point, also within the same frame");
+    page.stroke({{862, 612}, {862, 662}});
+    check(points().last() == QPointF(850, 650) && points()[1] == QPointF(700, 560),
+          "between a corner and a point the nearer one is held");
+    const QPointF knob(725, 455);
+    page.press({knob, {800, 470}, {840, 520}});
+    const QImage turning = page.window.grabWindow();
+    page.lift({840, 520});
+    const Element line = page.store.scene().elements.last();
+    const QPoint first = line.rotation().map(points().first()).toPoint();
+    check(line.angle() > 0 && page.pixel(first) == Qt::red && turning.pixelColor(first) != Qt::red,
+          "the handles are away while the line turns");
+    page.store.undo();
+    page.view()->setZoom(0.3);
+    page.window.grabWindow();
+    const QPointF middle = page.view()->toItem().map(QPointF(650, 530));
+    check(page.pixel(middle.toPoint()) != Qt::red, "a short stretch leaves room to hold the line");
+}
+
+void naming() {
+    Editor page;
+    page.store.addShape(Shape::Arrow, {600, 500}, {800, 500}, {});
+    page.store.dispatch(AddText{{}, "Word", {}, page.store.scene().elements.last().id()});
+    QString chosen;
+    QObject::connect(page.root->findChild<SceneCanvas *>(), &SceneCanvas::textChosen,
+                     [&](const TextTarget &target) { chosen = target.text; });
+    page.stroke({{640, 500}});
+    page.stroke({{700, 500}});
+    check(chosen == "Word", "a tap on the handle over a label still opens it");
 }
 
 void small() {
@@ -221,6 +286,8 @@ int main(int argc, char **argv) {
     turning();
     turningMore();
     binding();
+    bending();
+    naming();
     small();
     return failures ? 1 : 0;
 }
