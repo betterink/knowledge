@@ -103,7 +103,9 @@ void DrawingStore::discard(const QString &path) {
 void DrawingStore::resume() {
     for (auto &[path, save] : m_saves) {
         auto *held = std::get_if<Draft>(&save);
-        if (!held || !std::holds_alternative<Failed>(held->state)) continue;
+        if (!held) continue;
+        if (auto *sending = std::get_if<Sending>(&held->state)) sending->failures = 0;
+        if (!std::holds_alternative<Failed>(held->state)) continue;
         held->state = Sending{};
         send(path);
     }

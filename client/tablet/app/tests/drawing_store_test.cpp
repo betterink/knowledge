@@ -241,6 +241,17 @@ void restarts(const QString &directory) {
     check(run.state() == State::Idle && run.preview()["scene"] == "second", "a saved scene is not kept");
 }
 
+void reconnects(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(waitUntil([&] { return drawings.saves.size() == 3; }), "three attempts fail");
+    drawings.during = [&] { run.store.resume(); };
+    check(run.settles() && drawings.scene == "mine" && drawings.repeats(0, 4),
+          "a reconnect during the last attempt sends the scene again");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -253,6 +264,7 @@ int main(int argc, char **argv) {
     retries(directory.filePath("retries"));
     laterEdits(directory.filePath("later-edits"));
     restarts(directory.filePath("restarts"));
+    reconnects(directory.filePath("reconnects"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";
