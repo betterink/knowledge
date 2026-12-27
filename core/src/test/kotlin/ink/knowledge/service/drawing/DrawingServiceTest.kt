@@ -1,16 +1,19 @@
 package ink.knowledge.service.drawing
 
+import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
 import ink.knowledge.models.drawing.DrawingSave
+import ink.knowledge.repository.drawing.DrawingRepository
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
@@ -124,6 +127,41 @@ class DrawingServiceTest : ApplicationFixture() {
         assertEquals(external, Files.readString(drawing))
     }
 
+    @Test
+    fun noSaveReplacesAnUnrestoredWrite() {
+        Files.write(drawing, original)
+        val broken = racing("exit 1")
+        assertFailsWith<ConflictException> { broken.save(path, save) }
+        val shown = sha256(Files.readAllBytes(drawing))
+        val later = save.copy(requestId = "later", baseHash = shown, scene = """{"elements":[],"from":"later"}""")
+        listOf(save, save.copy(requestId = "new"), later).forEach {
+            assertFailsWith<ConflictException> { broken.save(path, it) }
+            assertEquals(shown, sha256(Files.readAllBytes(drawing)))
+        }
+        assertFailsWith<StaleDrawingException> { drawings(publisher, openDatabase(directory)).save(path, later) }
+        assertEquals(external, Files.readString(drawing))
+    }
+
+    @Test
+    fun anUnreadableWriteIsRestoredByTheNextSave() {
+        Files.write(drawing, original)
+        val desktop = "# No longer a drawing\n"
+        assertFailsWith<ConflictException> { racing("exec \"$helper\" \"$@\"", desktop).save(path, save) }
+        listOf("request", "new").forEach { id ->
+            assertFailsWith<ConflictException> { drawings.save(path, save.copy(requestId = id)) }
+            assertEquals(desktop, Files.readString(drawing))
+        }
+    }
+
+    @Test
+    fun aHalfWrittenDrawingCanBeSavedAgain() {
+        Files.writeString(drawing, DrawingFactory.compressed.dropLast(200))
+        assertFailsWith<ConflictException> { drawings.save(path, save) }
+        assertFailsWith<NotFoundException> { drawings.read(path) }
+        Files.write(drawing, original)
+        drawings.save(path, save)
+    }
+
     /** The desktop writes [desktop] during the first exchange; [later] runs any other. */
     private fun racing(
         later: String,
@@ -141,7 +179,10 @@ class DrawingServiceTest : ApplicationFixture() {
 
     private fun exchange(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
 
-    private fun drawings(exchange: PublicationService) = DrawingService(files, journal(database, exchange), exchange, state)
+    private fun drawings(
+        exchange: PublicationService,
+        database: Database = this.database,
+    ) = DrawingService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
 
     private fun displaced() = Files.list(root.resolve(".write-recovery")).use { slots -> slots.map(Files::readString).toList() }
 }
