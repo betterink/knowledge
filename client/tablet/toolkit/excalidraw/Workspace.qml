@@ -202,10 +202,7 @@ Rectangle {
         }
     }
 
-    component Title: InkText {
-        leftPadding: Tokens.space8
-        variant: "small"
-    }
+    component Title: InkText { leftPadding: Tokens.space8; variant: "small" }
 
     component OpacityStep: T.Action {
         required property int value

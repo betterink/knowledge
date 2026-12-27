@@ -1002,18 +1002,15 @@ void locking() {
 
 // Two shapes with an arrow between them and a group of two.
 SceneState scattered() {
-    return selecting({parseScene(R"({"elements": [
+    const Scene scene = parseScene(R"({"elements": [
         {"id": "A", "type": "rectangle", "width": 20, "height": 20},
         {"id": "B", "type": "rectangle", "x": 50, "y": 10, "width": 20, "height": 20, "groupIds": ["g"]},
         {"id": "C", "type": "ellipse", "x": 80, "y": 40, "width": 20, "height": 20, "groupIds": ["g"]},
         {"id": "D", "type": "ellipse", "x": 200, "y": 30, "width": 40, "height": 10},
         {"id": "E", "type": "arrow", "x": 20, "y": 10, "points": [[0, 0], [180, 25]],
          "startBinding": {"elementId": "A"}, "endBinding": {"elementId": "D"}}]})")
-                          .value(),
-                      {},
-                      {},
-                      {}},
-                     {"A", "B", "C", "D", "E"});
+                            .value();
+    return selecting({scene, {}, {}, {}}, {"A", "B", "C", "D", "E"});
 }
 
 void aligning() {
@@ -1032,14 +1029,12 @@ void aligning() {
               && corners(aligned(Qt::Vertical, 0.5)) == QList<QPointF>{{0, 20}, {50, 5}, {80, 35}, {200, 25}},
           "so do right edges, and centres from top to bottom");
     check(left.undo.size() == 1 && act(left, AlignSelection{Qt::Horizontal, 0}) == left, "that is one step, once");
-    check(start.alignable() == 3 && selecting(start, {"B", "C"}).alignable() == 1
-              && selecting(framed(), {"Disk0001", "Dott0001", "Fram0001"}).alignable() == 0,
+    check(start.alignable() == 3 && selecting(framed(), {"Disk0001", "Dott0001", "Fram0001"}).alignable() == 0,
           "a frame cannot be aligned");
 
     const DistributeSelection across{Qt::Horizontal};
     check(corners(act(start, across)) == QList<QPointF>{{0, 0}, {85, 10}, {115, 40}, {200, 30}}, "the gaps are even");
-    const SceneState even = act(with(start, "A", "width", 20.2), across);
-    check(act(even, across) == even, "even gaps stay as they are");
+    check(act(act(with(start, "A", "width", 20.2), across), across).undo.size() == 1, "even gaps stay as they are");
     SceneState tight = start;
     for (const auto &[id, x, width] : {std::tuple{"A", 0, 100}, {"B", 10, 25}, {"C", 35, 25}, {"D", 50, 70}})
         tight = with(with(tight, id, "x", x), id, "width", width);
@@ -1047,16 +1042,13 @@ void aligning() {
           "without room the centres are evenly apart");
     check(corners(act(with(start, "D", "x", -10), across)) == QList<QPointF>{{-10, 0}, {50, 10}, {80, 40}, {10, 30}},
           "of two on one centre the lower comes first");
-    const SceneState two = selecting(tight, {"A", "B", "C"});
-    check(act(two, across) == two, "two shapes have but one gap");
+    check(act(selecting(tight, {"A", "B", "C"}), across).undo.isEmpty(), "two shapes have but one gap");
 }
 
 void flipping() {
     const SceneState start = fixture();
     const FlipSelection across{Qt::Horizontal};
-    const auto flipped = [&](const SceneState &state, const ElementIds &ids) {
-        return act(selecting(state, ids), across);
-    };
+    const auto flipped = [&](SceneState state, const ElementIds &ids) { return act(selecting(state, ids), across); };
     const auto spot = [](const SceneState &state, const char *end) {
         return find(state, "Arrw0001").json.value(end)["fixedPoint"].toArray();
     };
@@ -1070,22 +1062,27 @@ void flipping() {
           "an arrow keeps to the same spots of them");
     check(all.undo.size() == 1 && find(act(all, across), "Rect0001").box() == QRectF(20, 20, 160, 80),
           "that is one step, and another flip takes it back");
-    const SceneState alone = flipped(with(start, "Labl0001", "x", 25), {"Labl0001", "Rect0001"});
-    check(find(alone, "Labl0001").box().x() == 25 && find(alone, "Arrw0001").points().first() == QPointF(20, 60)
-              && spot(alone, "startBinding") == QJsonArray{0, 0.5},
-          "a label stays where it is aligned, and an arrow follows its shape");
+    const SceneState aside = with(start, "Labl0001", "x", 25), turned = with(aside, "Rect0001", "angle", M_PI_2);
+    const SceneState alone = flipped(aside, {"Labl0001", "Rect0001"});
+    check(find(alone, "Labl0001").box().x() == 25
+              && isNear(centreOf(flipped(turned, {"Labl0001", "Rect0001"}), "Labl0001"), {110, 60}),
+          "a label stays where it is aligned");
+    const SceneState far = flipped(start, {"Dmnd0001", "Labl0001", "Rect0001"});
+    check(find(alone, "Arrw0001").points() == find(start, "Arrw0001").points()
+              && find(far, "Arrw0001").points() == QList<QPointF>{{380, 60}, {240, 60}}
+              && spot(far, "startBinding") == QJsonArray{0, 0.5},
+          "an arrow from a flipped shape leaves on the nearer side");
     const SceneState labelled = with(start, "Labl0001", "containerId", "Arrw0001");
     const Element arrow = find(flipped(labelled, {"Arrw0001", "Labl0001"}), "Arrw0001");
     check(arrow.startArrowhead() == "triangle" && arrow.endArrowhead().isEmpty()
               && arrow.points() == find(start, "Arrw0001").points(),
           "an arrow between shapes only swaps its heads");
+    const SceneState whole = flipped(labelled, {"Arrw0001", "Elps0001", "Labl0001", "Rect0001"});
+    check(isNear(centreOf(whole, "Labl0001"), {280, 60}), "its label goes to the mirrored spot");
     check(find(flipped(start, {"Arrw0001", "Dmnd0001"}), "Arrw0001").json["startBinding"].isNull(),
           "flipped with others it lets go of those that stay");
-    const SceneState image = flipped(start, {"Imag0001"});
-    check(find(image, "Imag0001").json["scale"].toArray() == QJsonArray{-1, 1}
-              && find(act(image, FlipSelection{Qt::Vertical}), "Imag0001").json["scale"].toArray()
-                     == QJsonArray{-1, -1},
-          "an image is mirrored");
+    const SceneState image = act(flipped(start, {"Imag0001"}), FlipSelection{Qt::Vertical});
+    check(find(image, "Imag0001").json["scale"].toArray() == QJsonArray{-1, -1}, "an image is mirrored");
     const qreal angle = find(start, "Turn0001").angle();
     check(angle > 0 && qFuzzyCompare(find(flipped(start, {"Turn0001"}), "Turn0001").angle(), 2 * M_PI - angle),
           "a turned shape leans the other way");

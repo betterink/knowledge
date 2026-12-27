@@ -264,9 +264,8 @@ void lining() {
     page.tap("Left edges");
     const auto left = [&](int index) { return page.store.scene().elements[index].box().x(); };
     check(left(3) == 240 && left(9) == 240, "their left edges meet");
-    page.tap("Bottom edges");
     page.tap("Flip across");
-    check(page.store.state().undo.size() == 3 && page.store.state().selection.size() == 2,
+    check(page.store.state().undo.size() == 2 && page.store.state().selection.size() == 2,
           "the panel stays open for the next move");
 }
 

@@ -326,6 +326,25 @@ QPointF pointAlong(const Element &arrow, qreal share) {
     return path.pointAtPercent(path.percentAtLength(std::clamp(share, 0., 1.) * path.length()));
 }
 
+// Takes what lies on a shape to the same spot once it is mirrored.
+QTransform sameSpot(const Element &shape, const QTransform &by) {
+    Element mirrored = shape;
+    mirror(mirrored, by);
+    const QPointF shift = mirrored.box().center() - shape.box().center();
+    return shape.rotation().inverted() * QTransform::fromTranslate(shift.x(), shift.y()) * mirrored.rotation();
+}
+
+// The end takes the side of its mirrored shape that is nearer.
+void moveMirroredEnd(Element &arrow, bool isStart, const QHash<QString, Element> &shapes, const QTransform &by) {
+    const auto length = [](const QList<QPointF> &points) { return QLineF(points.first(), points.last()).length(); };
+    const char *end = isStart ? "startBinding" : "endBinding";
+    Element same = arrow;
+    moveEnd(same, isStart, sameSpot(shapes[arrow.json.value(end)["elementId"].toString()], by));
+    moveEnd(arrow, isStart, by);
+    if (length(same.points()) <= length(arrow.points())) arrow = same;
+    else mirrorBinding(arrow, end, by);
+}
+
 // Those in reframed may end up in another frame; angle is how far by turns.
 void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp,
                qreal angle = 0) {
@@ -334,10 +353,12 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
     };
     const bool isMirror = by.determinant() < 0;
+    const QHash<QString, Element> known = isMirror ? byId(scene.visible()) : QHash<QString, Element>();
     const auto move = [&](Element &element) {
-        if (isMirror) mirror(element, by);
-        else if (angle == 0) place(element, by);
-        else turn(element, by, angle);
+        if (!isMirror) return angle == 0 ? place(element, by) : turn(element, by, angle);
+        mirror(element, by);
+        for (const char *end : {"startBinding", "endBinding"})
+            if (isBound(element, end)) mirrorBinding(element, end, by);
     };
     QHash<QString, std::pair<Element, Element>> followed;
     for (Element &element : scene.elements) {
@@ -346,10 +367,9 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         const bool isSelected = ids.count(element.id()) > 0;
         const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
         if (isSelected || (start && end)) move(element);
-        else if ((start || end) && !element.points().isEmpty()) moveEnd(element, start, by);
+        else if ((start || end) && !element.points().isEmpty())
+            isMirror ? moveMirroredEnd(element, start, known, by) : moveEnd(element, start, by);
         else continue;
-        if (isMirror && start) mirrorBinding(element, "startBinding", by);
-        if (isMirror && end) mirrorBinding(element, "endBinding", by);
         stamp.touch(element);
         if (!isSelected) followed.insert(element.id(), {before, element});
     }
@@ -864,17 +884,15 @@ void apply(SceneState &state, const DistributeSelection &distribute, Stamp &stam
 }
 
 void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
-    if (state.selection.empty()) return;
     Scene &scene = state.scene;
-    const auto isTied = [](const Element &arrow) {
-        return arrow.type() == ElementType::Arrow
-               && (arrow.json["startBinding"].isObject() || arrow.json["endBinding"].isObject());
-    };
-    if (std::all_of(scene.elements.begin(), scene.elements.end(), [&](const Element &element) {
-            // A label is as tied as its arrow.
-            return !state.selection.count(element.id()) || isTied(element)
-                   || state.selection.count(element.containerId());
-        })) {
+    const QHash<QString, Element> before = byId(scene.visible());
+    bool isTied = true;
+    // A label is as tied as its arrow.
+    for (const Element &element : before)
+        if (state.selection.count(element.id()) && !state.selection.count(element.containerId()))
+            isTied &= element.type() == ElementType::Arrow
+                      && (element.json["startBinding"].isObject() || element.json["endBinding"].isObject());
+    if (isTied) {
         for (Element &arrow : scene.elements) {
             if (!state.selection.count(arrow.id()) || arrow.startArrowhead() == arrow.endArrowhead()) continue;
             const QJsonValue start = arrow.json["startArrowhead"];
@@ -884,25 +902,20 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
         }
         return;
     }
-    const QHash<QString, Element> before = byId(scene.visible());
     const ElementIds flipped = withFrameContents(scene.visible(), state.selection);
     const QPointF centre = state.selectionBounds().center();
     const bool isAcross = flip.along == Qt::Horizontal;
     letGo(state, stamp);
-    transform(scene, flipped,
-              QTransform::fromTranslate(centre.x(), centre.y())
-                  .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
-                  .translate(-centre.x(), -centre.y()),
-              flipped, stamp);
+    const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
+                              .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
+                              .translate(-centre.x(), -centre.y());
+    transform(scene, flipped, by, flipped, stamp);
     // A label keeps to the side of its shape that it is aligned to.
-    const QHash<QString, Element> after = byId(scene.visible());
     for (Element &label : scene.elements) {
-        const Element shape = after.value(label.containerId());
+        const Element shape = before.value(label.containerId());
         if (!flipped.count(label.id()) || shape.id().isEmpty() || shape.type() == ElementType::Arrow) continue;
-        const Element was = before[shape.id()];
-        const QPointF aside = was.rotation().inverted().map(before[label.id()].box().center()) - was.box().center();
-        const QPointF by = shape.rotation().map(shape.box().center() + aside) - label.box().center();
-        place(label, QTransform::fromTranslate(by.x(), by.y()));
+        const QPointF shift = sameSpot(shape, by).map(before[label.id()].box().center()) - label.box().center();
+        place(label, QTransform::fromTranslate(shift.x(), shift.y()));
     }
 }
 
