@@ -21,6 +21,15 @@ Item {
     property string captureId
     property var selection: []
     readonly property int tool: workarea.tool
+    // Items over the page that take the pen themselves.
+    property list<Item> covers
+    // A drawing's ink has one look, whatever the rail's pen.
+    property penStyle drawingPen
+    // The drawing the stroke started on.
+    property DrawingBlock drawn: null
+    // The stroke in that drawing's scene; an eraser's breaks off outside.
+    property var sceneRuns: [[]]
+    property var pressures: []
     // True from pen-down to pen-up.
     readonly property bool drawing: input.drawingActive
     readonly property var blocks: {
@@ -37,6 +46,35 @@ Item {
     }
     // Strokes placed on the shown revision.
     readonly property alias strokeCount: canvas.strokeCount
+
+    // The drawing at a point, also inside a callout.
+    function drawingAt(at: point): DrawingBlock {
+        let item = ink.view.itemAt(at.x, at.y)
+        while (item && !(item as DrawingBlock)) {
+            const inside = item.mapFromItem(ink.view.contentItem, at)
+            item = item.childAt(inside.x, inside.y)
+        }
+        const drawing = item as DrawingBlock
+        return drawing?.holds(drawing.mapFromItem(ink.view.contentItem, at)) ? drawing : null
+    }
+    function begin(at: point) {
+        ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
+        if (ink.drawn && ink.tool === WorkareaState.Tool.Pen) canvas.begin(ink.captureId, ink.drawingPen)
+    }
+    function sample(at: point, pressure: real, elapsedMs: real) {
+        if (canvas.sampleCount === 0)
+            ink.begin(at)
+        if (ink.drawn) {
+            const inside = ink.drawn.mapFromItem(ink.view.contentItem, at)
+            const shown = ink.contains(ink.mapFromItem(ink.view.contentItem, at)) && ink.drawn.holds(inside)
+            if (shown || ink.tool !== WorkareaState.Tool.Eraser)
+                ink.sceneRuns[ink.sceneRuns.length - 1].push(ink.drawn.toScene(inside))
+            else
+                ink.sceneRuns.push([])
+            ink.pressures.push(pressure)
+        }
+        canvas.addSample(at, pressure, elapsedMs)
+    }
 
     function resetOverlay() {
         input.cancelCapture()
@@ -55,6 +93,11 @@ Item {
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
+            if (canvas.encircles()) ink.drawn?.eraseInside([].concat(...ink.sceneRuns))
+            else ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius(),
+                                  ink.drawn.mapFromItem(ink, 0, 0, ink.width, ink.height))
+        } else if (ink.drawn) {
+            ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
@@ -145,11 +188,14 @@ Item {
             else canvas.begin(strokeId, ink.pen)
             ink.inkStore.startClock(timestampMs)
         }
-        onSampleCaptured: (position, pressure, timestampMs) => canvas.addSample(
+        covers: ink.covers
+        onSampleCaptured: (position, pressure, timestampMs) => ink.sample(
             ink.mapToItem(ink.view.contentItem, position.x, position.y), pressure, timestampMs - ink.inkStore.originMs)
         onStrokeCaptured: ink.finish()
         onDrawingActiveChanged: {
             ink.captureId = ""
+            ink.sceneRuns = [[]]
+            ink.pressures = []
             canvas.clearSamples()
         }
     }
