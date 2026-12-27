@@ -58,6 +58,22 @@ QPainterPath polyline(const QList<QPointF> &points, bool rounded) {
     return path;
 }
 
+// Excalidraw's elbow arrows have corners of this radius, or less without room.
+QPainterPath elbow(const QList<QPointF> &points) {
+    constexpr qreal radius = 16;
+    QPainterPath path(points.first());
+    for (qsizetype i = 1; i + 1 < points.size(); ++i) {
+        QLineF back(points[i], points[i - 1]), on(points[i], points[i + 1]);
+        const qreal room = std::min({radius, back.length() / 2, on.length() / 2});
+        back.setLength(room);
+        on.setLength(room);
+        path.lineTo(back.p2());
+        path.quadTo(points[i], on.p2());
+    }
+    path.lineTo(points.last());
+    return path;
+}
+
 QPainterPath unrotated(const Element &element) {
     const QJsonObject &json = element.json;
     const QRectF box =
@@ -70,8 +86,10 @@ QPainterPath unrotated(const Element &element) {
     case ElementType::Rectangle:
     case ElementType::Image: return rectangle(box, roundness);
     case ElementType::Diamond: return diamond(box, rounded);
-    case ElementType::Line:
-    case ElementType::Arrow: return polyline(element.points(), rounded);
+    case ElementType::Arrow:
+        if (json["elbowed"].toBool() && element.points().size() > 2) return elbow(element.points());
+        [[fallthrough]];
+    case ElementType::Line: return polyline(element.points(), rounded);
     case ElementType::Freedraw: return polyline(element.points(), false);
     case ElementType::Ellipse: path.addEllipse(box); break;
     case ElementType::Frame: path.addRoundedRect(box, 8, 8); break;

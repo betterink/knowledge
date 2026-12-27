@@ -80,7 +80,8 @@ Rectangle {
     ]
     readonly property var arrowTypes: [
         { value: "sharp", text: "Sharp arrow", path: "M4 20 V10 L20 6 M14 3 L20 6 L16 12" },
-        { value: "round", text: "Curved arrow", path: "M4 20 C4 11 10 7 20 7 M15 2 L20 7 L15 12" }
+        { value: "round", text: "Curved arrow", path: "M4 20 C4 11 10 7 20 7 M15 2 L20 7 L15 12" },
+        { value: "elbow", text: "Elbow arrow", path: "M4 19 H11 V7 H20 M15 2 L20 7 L15 12" }
     ]
     readonly property var sloppiness: [
         { value: 0, text: "Architect", path: "M3 12 H21" },

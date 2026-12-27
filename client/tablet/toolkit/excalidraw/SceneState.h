@@ -39,7 +39,7 @@ struct Style {
     Q_PROPERTY(QString edges MEMBER edges)
     // Excalidraw's sloppiness from 0 to 2, which the painter does not show.
     Q_PROPERTY(int roughness MEMBER roughness)
-    // Only of arrows; sharp or round. Those of older drawings may be elbow.
+    // Only of arrows; sharp, round or elbow.
     Q_PROPERTY(QString arrowType MEMBER arrowType)
     // Only of arrows; Excalidraw's name or none.
     Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)
@@ -98,7 +98,7 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
-    // The line or arrow that is selected alone, unless it is an elbow arrow.
+    // The line or arrow that is selected alone.
     std::optional<Element> line() const;
     // The shape that can take a link, which has to be selected alone.
     std::optional<Element> linkable() const;
@@ -242,6 +242,7 @@ struct RotateSelection {
 };
 // Moves a point of line(), or puts a new one before the point there.
 // An end binds or lets go where it lands, and closes the line on its other end.
+// Of an elbow arrow only the ends move, and the rest is led there anew.
 struct MovePoint {
     qsizetype index;
     QPointF to;
