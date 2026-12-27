@@ -14,4 +14,10 @@ QPointF cornerOf(const QRectF &box, Qt::Corner corner);
 // Adds the labels, labelled shapes and groups that belong with these.
 ElementIds withCompanions(const QList<Element> &visible, ElementIds ids);
 
+// Adds the contents of the frames among these.
+ElementIds withFrameContents(const QList<Element> &visible, ElementIds ids);
+
+// The frame that elements belong to as one by where they lie, or empty.
+QString frameAround(const QList<Element> &frames, const QList<Element> &together);
+
 } // namespace excalidraw

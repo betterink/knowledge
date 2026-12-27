@@ -58,7 +58,7 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
 };
-// Deletes every element whose paint the path passes within radius of.
+// Deletes what the path passes within radius of; frames go with their contents.
 struct Erase {
     QList<QPointF> path;
     qreal radius;
@@ -79,10 +79,12 @@ struct SelectInside {
 };
 struct ClearSelection {};
 // Arrows bound to what moves or resizes keep their ends on it.
+// Frames take their contents along.
 struct MoveSelection {
     qreal dx, dy;
 };
-// Scales away from a corner of selectionBounds(); evenly for text and turned elements.
+// Scales away from a corner of selectionBounds(); evenly for text, images and turned elements.
+// Frames leave their contents in place.
 struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
@@ -91,6 +93,7 @@ struct ResizeSelection {
 struct SetStyle {
     QJsonObject style;
 };
+// Frames deleted alone leave their contents, which are then selected.
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};

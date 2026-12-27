@@ -14,7 +14,7 @@
 namespace excalidraw {
 
 // Unknown elements are kept as read and never drawn.
-enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Text, Unknown };
+enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Text, Image, Frame, Unknown };
 enum class StrokeStyle { Solid, Dashed, Dotted };
 enum class FillStyle { Solid, Hachure, CrossHatch };
 
@@ -29,6 +29,8 @@ struct Element {
     bool isEditable() const { return type() != ElementType::Unknown && !json["locked"].toBool(); }
     // The outermost group it is in, or empty.
     QString groupId() const;
+    // The frame that holds it, or empty.
+    QString frameId() const { return json["frameId"].toString(); }
     // Clockwise radians about the centre of box().
     qreal angle() const { return json["angle"].toDouble(); }
     QColor strokeColor() const;

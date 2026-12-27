@@ -66,12 +66,14 @@ QPainterPath unrotated(const Element &element) {
     const bool rounded = roundness.isObject();
     QPainterPath path;
     switch (element.type()) {
-    case ElementType::Rectangle: return rectangle(box, roundness);
+    case ElementType::Rectangle:
+    case ElementType::Image: return rectangle(box, roundness);
     case ElementType::Diamond: return diamond(box, rounded);
     case ElementType::Line:
     case ElementType::Arrow: return polyline(element.points(), rounded);
     case ElementType::Freedraw: return polyline(element.points(), false);
     case ElementType::Ellipse: path.addEllipse(box); break;
+    case ElementType::Frame: path.addRoundedRect(box, 8, 8); break;
     case ElementType::Text:
     case ElementType::Unknown: path.addRect(box); break;
     }
@@ -92,13 +94,11 @@ QPointF middle(const Element &arrow) {
 } // namespace
 
 ElementType Element::type() const {
-    static const QHash<QString, ElementType> types{{"rectangle", ElementType::Rectangle},
-                                                   {"ellipse", ElementType::Ellipse},
-                                                   {"diamond", ElementType::Diamond},
-                                                   {"line", ElementType::Line},
-                                                   {"arrow", ElementType::Arrow},
-                                                   {"freedraw", ElementType::Freedraw},
-                                                   {"text", ElementType::Text}};
+    static const QHash<QString, ElementType> types{
+        {"rectangle", ElementType::Rectangle}, {"ellipse", ElementType::Ellipse}, {"diamond", ElementType::Diamond},
+        {"line", ElementType::Line},           {"arrow", ElementType::Arrow},     {"freedraw", ElementType::Freedraw},
+        {"text", ElementType::Text},           {"image", ElementType::Image},     {"frame", ElementType::Frame},
+        {"magicframe", ElementType::Frame}};
     return types.value(json["type"].toString(), ElementType::Unknown);
 }
 
@@ -133,6 +133,8 @@ FillStyle Element::fillStyle() const {
 
 QStringList Element::styleKeys() const {
     switch (type()) {
+    case ElementType::Image:
+    case ElementType::Frame:
     case ElementType::Unknown: return {};
     case ElementType::Text: return {"strokeColor"};
     case ElementType::Arrow: return {"strokeColor", "strokeWidth", "strokeStyle"};

@@ -46,7 +46,8 @@ bool passes(const QList<QPointF> &path, const QPainterPath &outline, qreal reach
 
 bool touches(const Element &element, const QList<QPointF> &path, qreal radius) {
     const QPainterPath outline = element.outline();
-    const bool solid = element.isFilled() || element.type() == ElementType::Text;
+    const bool solid =
+        element.isFilled() || element.type() == ElementType::Text || element.type() == ElementType::Image;
     if (solid && std::any_of(path.begin(), path.end(), [&](QPointF point) { return outline.contains(point); }))
         return true;
     // Ink is about six stroke widths wide.
@@ -80,6 +81,29 @@ ElementIds withCompanions(const QList<Element> &visible, ElementIds ids) {
         }
     }
     return ids;
+}
+
+ElementIds withFrameContents(const QList<Element> &visible, ElementIds ids) {
+    const ElementIds frames = ids;
+    for (const Element &element : visible)
+        if (frames.count(element.frameId())) ids.insert(element.id());
+    return withCompanions(visible, ids);
+}
+
+QString frameAround(const QList<Element> &frames, const QList<Element> &together) {
+    QList<QRectF> bounds;
+    // Level lines have no height, and such rectangles meet nothing.
+    for (const Element &element : together)
+        bounds << element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5);
+    QString around;
+    for (const Element &frame : frames) {
+        const QRectF box = frame.box();
+        for (qsizetype i = 0; i < together.size(); ++i)
+            if (together[i].frameId() == frame.id() && box.intersects(bounds[i])) return frame.id();
+        if (std::all_of(bounds.begin(), bounds.end(), [&](const QRectF &each) { return box.contains(each); }))
+            around = frame.id();
+    }
+    return around;
 }
 
 } // namespace excalidraw

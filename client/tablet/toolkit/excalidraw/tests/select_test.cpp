@@ -59,6 +59,10 @@ void moving() {
     page.takeBack("moving");
     check(page.box("Dmnd0001").topLeft() == QPointF(420, 20) && page.pixel(diamond.toPoint()) == green,
           "undo moves it back");
+    page.press({{480, 180}, {500, 320}, {480, 380}});
+    check(page.pixel({480, 380}) == QColor("#e7e7e7") && page.pixel({480, 180}) == Qt::white, "so does an image");
+    page.lift({480, 380});
+    page.takeBack("moving an image");
     page.stroke({diamond, diamond + QPointF(5, 5)});
     check(!page.store.canUndo(), "a slip in a tap moves nothing");
     page.press({{300, 20}, {300, 420}});
