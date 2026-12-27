@@ -3,7 +3,9 @@
 #include <QtCore/QHash>
 #include <QtCore/QMap>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace excalidraw {
@@ -34,6 +36,11 @@ AddImage snap(const SceneState &, AddImage image, qreal size) {
 }
 
 MovePoint snap(const SceneState &, MovePoint move, qreal size) {
+    move.to = onGrid(move.to, size);
+    return move;
+}
+
+MovePart snap(const SceneState &, MovePart move, qreal size) {
     move.to = onGrid(move.to, size);
     return move;
 }
@@ -84,15 +91,18 @@ CropImage snap(const SceneState &state, CropImage crop, qreal size) {
     return crop;
 }
 
+// Around all of these as they show.
+QRectF boundsOf(const QList<Element> &together) {
+    QPolygonF corners;
+    for (const Element &element : together)
+        corners << element.bounds().topLeft() << element.bounds().bottomRight();
+    return corners.boundingRect();
+}
+
 // As in Excalidraw, a diamond or an ellipse on its own has no corners.
 QList<QPointF> pointsOf(const QList<Element> &together) {
     const bool isAlone = together.size() == 1;
-    QPolygonF corners;
-    for (const Element &element : together) {
-        const QRectF box = isAlone ? element.box() : element.bounds();
-        corners << box.topLeft() << box.bottomRight();
-    }
-    const QRectF box = corners.boundingRect();
+    const QRectF box = isAlone ? together.first().box() : boundsOf(together);
     const QPointF centre = box.center();
     QPolygonF points{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft(), centre};
     if (!isAlone) return points;
@@ -110,14 +120,62 @@ using Coordinate = qreal (*)(QPointF);
 qreal xOf(QPointF at) { return at.x(); }
 qreal yOf(QPointF at) { return at.y(); }
 
-qreal nearestShift(const Snapping &snapping, QPointF by, Coordinate along) {
-    std::optional<qreal> nearest;
-    for (const QPointF from : snapping.moved)
-        for (const QPointF to : snapping.still) {
-            const qreal shift = along(to) - along(from + by);
-            if (std::abs(shift) <= snapping.reach && (!nearest || std::abs(shift) < std::abs(*nearest)))
-                nearest = shift;
+QRectF swapped(const QRectF &box) { return {box.y(), box.x(), box.height(), box.width()}; }
+
+QList<Gap> gapsBetween(const QList<QRectF> &boxes) {
+    QList<Gap> gaps;
+    for (const QRectF &one : boxes)
+        for (const QRectF &next : boxes) {
+            const QPointF from(one.right(), std::max(one.top(), next.top()));
+            const QPointF to(next.left(), std::min(one.bottom(), next.bottom()));
+            if (from.x() < to.x() && from.y() <= to.y()) gaps.append({{from, to}, one.left(), next.right()});
         }
+    return gaps;
+}
+
+// Where a box makes two gaps even.
+struct Place {
+    // How far it lies from there.
+    qreal shift;
+    // Where the two start and end once it is there.
+    std::pair<qreal, qreal> one, other;
+};
+
+// In the middle of a gap, or as far away on either side.
+std::array<Place, 3> placesAt(const Gap &gap, const QRectF &box) {
+    const qreal from = gap.space.left(), to = gap.space.right(), width = gap.space.width();
+    const bool isBeside = box.top() <= gap.space.bottom() && box.bottom() >= gap.space.top();
+    const auto when = [](bool fits, qreal shift) { return fits ? shift : std::numeric_limits<qreal>::infinity(); };
+    return {{{when(isBeside && width > box.width(), (from + to) / 2 - box.center().x()),
+              {from, box.left()},
+              {box.right(), to}},
+             {when(isBeside, gap.last + width - box.left()), {from, to}, {gap.last, box.left()}},
+             {when(isBeside, gap.first - width - box.right()), {box.right(), gap.first}, {from, to}}}};
+}
+
+QList<QLineF> evenGaps(const QList<Gap> &gaps, const QRectF &box) {
+    QList<QLineF> even;
+    for (const Gap &gap : gaps)
+        for (const Place &place : placesAt(gap, box)) {
+            if (std::abs(place.shift) > 1e-6) continue;
+            const qreal y = (std::max(box.top(), gap.space.top()) + std::min(box.bottom(), gap.space.bottom())) / 2;
+            for (const auto &[from, to] : {place.one, place.other})
+                even.append({from, y, to, y});
+        }
+    return even;
+}
+
+qreal nearestShift(const Snapping &snapping, QPointF by, Coordinate along, const QList<Gap> &gaps, const QRectF &box) {
+    std::optional<qreal> nearest;
+    const auto consider = [&](qreal shift) {
+        if (std::abs(shift) <= snapping.reach && (!nearest || std::abs(shift) < std::abs(*nearest))) nearest = shift;
+    };
+    for (const QPointF from : snapping.moved)
+        for (const QPointF to : snapping.still)
+            consider(along(to) - along(from + by));
+    for (const Gap &gap : gaps)
+        for (const Place &place : placesAt(gap, box))
+            consider(place.shift);
     return nearest.value_or(0);
 }
 
@@ -153,18 +211,32 @@ Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &sh
         if (changing.count(element.id()) || !isShown || element.type() == ElementType::Unknown) continue;
         still[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
     }
-    Snapping snapping{moved.isEmpty() ? QList<QPointF>() : pointsOf(moved), {}, reach};
-    for (const QList<Element> &together : std::as_const(still))
+    if (moved.isEmpty()) return {};
+    Snapping snapping{pointsOf(moved), {}, reach, boundsOf(moved)};
+    QList<QRectF> boxes, turned;
+    for (const QList<Element> &together : std::as_const(still)) {
         snapping.still += pointsOf(together);
+        boxes.append(boundsOf(together));
+        turned.append(swapped(boxes.last()));
+    }
+    snapping.across = gapsBetween(boxes);
+    snapping.down = gapsBetween(turned);
     return snapping;
 }
 
 Alignment align(const Snapping &snapping, QPointF by) {
-    const QPointF shift(nearestShift(snapping, by, xOf), nearestShift(snapping, by, yOf));
+    QRectF box = snapping.box.translated(by);
+    const QPointF shift(nearestShift(snapping, by, xOf, snapping.across, box),
+                        nearestShift(snapping, by, yOf, snapping.down, swapped(box)));
+    box.translate(shift);
     QList<QPointF> moved = snapping.moved;
     for (QPointF &point : moved)
         point += by + shift;
-    return {shift, guidesThrough(moved, snapping.still, xOf, yOf) + guidesThrough(moved, snapping.still, yOf, xOf)};
+    QList<QLineF> gaps = evenGaps(snapping.across, box);
+    for (const QLineF &gap : evenGaps(snapping.down, swapped(box)))
+        gaps.append({gap.y1(), gap.x1(), gap.y2(), gap.x2()});
+    return {shift, guidesThrough(moved, snapping.still, xOf, yOf) + guidesThrough(moved, snapping.still, yOf, xOf),
+            gaps};
 }
 
 Edit snapped(const SceneState &state, const Edit &edit) {

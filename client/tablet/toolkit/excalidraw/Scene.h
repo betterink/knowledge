@@ -81,6 +81,8 @@ struct Element {
     QTransform rotation() const;
     // Halfway along a line to this point from the one before.
     QPointF middleBefore(qsizetype index) const;
+    // The parts of an elbow arrow that its writer fixed, counted by their last point.
+    std::set<qsizetype> fixedParts() const;
     // Where Excalidraw centres its label.
     QPointF labelPoint() const;
     // The rotated geometry, without the width of its stroke.

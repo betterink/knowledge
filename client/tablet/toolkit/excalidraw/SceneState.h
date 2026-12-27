@@ -265,6 +265,12 @@ struct MovePoint {
     bool isNew = false;
     qreal reach = 0;
 };
+// Moves the part of an elbow arrow before the point there sideways, and fixes it.
+// Its other parts follow, and one in line with the next is free again.
+struct MovePart {
+    qsizetype index;
+    QPointF to;
+};
 // Chooses a point of line(), unless it has only two.
 struct SelectPoint {
     qsizetype index;
@@ -306,7 +312,7 @@ using Edit =
                  ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                  OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
                  DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, SelectPoint,
-                 RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink, StartCrop, CropImage>;
+                 RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink, StartCrop, CropImage, MovePart>;
 
 struct SceneAction {
     Edit edit;
