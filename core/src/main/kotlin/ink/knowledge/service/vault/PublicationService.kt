@@ -122,6 +122,12 @@ class PublicationService(
         }
     }
 
+    /** Creates [path] whole; false when it exists or could not be created. */
+    fun create(
+        path: String,
+        content: ByteArray,
+    ): Boolean = files.newFile(path) != null && install(content, path, UUID.randomUUID().toString(), CREATE) in setOf(INSTALLED, UNSYNCED)
+
     /** True once the companion of [path] exists; an existing file is never replaced. */
     fun createCompanion(
         path: String,
@@ -164,9 +170,9 @@ class PublicationService(
         bytes: ByteArray,
         path: String,
         slot: String,
-        vararg companion: String,
+        vararg mode: String,
     ): Int {
-        val command = ProcessBuilder(helper, path, slot, bytes.size.toString(), *companion).directory(files.root.toFile())
+        val command = ProcessBuilder(helper, path, slot, bytes.size.toString(), *mode).directory(files.root.toFile())
         val process =
             try {
                 command.start()
@@ -185,8 +191,10 @@ class PublicationService(
         val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW)
         const val STAGE = ".write-recovery"
         const val WITHDRAWN = ".withdrawn"
+        const val CREATE = "--create"
         const val INSTALLED = 0
         const val REFUSED = 1
+        const val UNSYNCED = 2
         const val NOT_STARTED = -1
     }
 }

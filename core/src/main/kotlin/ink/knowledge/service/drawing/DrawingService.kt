@@ -41,28 +41,37 @@ class DrawingService(
         return served(path, files.read(path)) ?: throw NotFoundException("No readable scene in $path")
     }
 
-    /** Replaces the scene once; an external change since the base wins. */
+    /** Replaces the scene once, or creates a missing drawing; an external change since the base wins. */
     fun save(
         path: String,
         save: DrawingSave,
     ): DrawingScene {
-        requireDrawing(path)
+        val creates = save.baseHash == null && files.newFile(path) != null
+        if (creates) requireFormat(path) else requireDrawing(path)
         val scene = requireNotNull(parseScene(save.scene)) { "Not an Excalidraw scene" }
-        val base = requireNotNull(save.baseHash) { "Drawings cannot be created yet" }
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                replace(path, scene, base.lowercase())
+                if (creates) create(path, scene)
+                replace(path, scene, save.baseHash?.lowercase())
             } finally {
                 state.reconcile()
             }
         }
     }
 
+    private fun create(
+        path: String,
+        scene: JsonObject,
+    ) {
+        val created = publisher.create(path, DrawingFile.create(scene).encodeToByteArray())
+        if (!created && files.newFile(path) != null) throw unsaved(path)
+    }
+
     private fun replace(
         path: String,
         scene: JsonObject,
-        base: String,
+        base: String?,
     ): DrawingScene {
         exchanges.unsettled(path)?.let { settle(it, finished = true) }
         val bytes = files.read(path)
@@ -125,8 +134,10 @@ class DrawingService(
 
     private fun requireDrawing(path: String) {
         files.existingFile(path)
-        require(FileFormat.of(path) == FileFormat.EXCALIDRAW) { "Not an Excalidraw drawing: $path" }
+        requireFormat(path)
     }
+
+    private fun requireFormat(path: String) = require(FileFormat.of(path) == FileFormat.EXCALIDRAW) { "Not an Excalidraw drawing: $path" }
 
     /** Null when [bytes] hold no readable scene. */
     private fun served(

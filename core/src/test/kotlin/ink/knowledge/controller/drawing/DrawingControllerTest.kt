@@ -61,6 +61,17 @@ class DrawingControllerTest {
         }
 
     @Test
+    fun createsADrawingThatIsMissing() =
+        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+            Files.delete(vault.resolve("Projects/My Diagram.excalidraw.md"))
+            val save = DrawingSave("request", "gone", """{"elements":[]}""")
+            assertEquals(HttpStatusCode.NotFound, client.save(save).status)
+            val created = client.save(save.copy(baseHash = null))
+            assertEquals(HttpStatusCode.OK, created.status)
+            assertEquals(client.get(drawing).bodyAsText(), created.bodyAsText())
+        }
+
+    @Test
     fun refusesToSaveWithoutPublication() =
         AppFactory.testApp(vault) {
             val response = client.save(DrawingSave("request", "", """{"elements":[]}"""))
