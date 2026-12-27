@@ -73,6 +73,8 @@ struct Element {
     QRectF box() const;
     // Turns the unrotated element into place.
     QTransform rotation() const;
+    // Halfway along a line to this point from the one before.
+    QPointF middleBefore(qsizetype index) const;
     // Where Excalidraw centres its label.
     QPointF labelPoint() const;
     // The rotated geometry, without the width of its stroke.

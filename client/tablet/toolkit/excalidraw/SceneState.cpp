@@ -371,15 +371,19 @@ void mirrorBinding(Element &arrow, const char *end, const QTransform &by) {
     arrow.json[end] = binding;
 }
 
-// Turning is about the centre, which moves with an end.
+// Turning is about the centre, which moves with the points.
+void showPoints(Element &line, const QPolygonF &shown) {
+    const QTransform turn = QTransform().rotateRadians(line.angle());
+    setPoints(line.json, turn.inverted().map(shown));
+    const QPointF centre = line.box().center();
+    place(line, QTransform::fromTranslate(turn.map(centre).x() - centre.x(), turn.map(centre).y() - centre.y()));
+}
+
 void moveEnd(Element &arrow, bool isStart, const QTransform &by) {
-    QPolygonF shown = arrow.rotation().map(QPolygonF(arrow.points()));
+    QPolygonF shown = shownPoints(arrow);
     QPointF &end = isStart ? shown.first() : shown.last();
     end = by.map(end);
-    const QTransform turn = QTransform().rotateRadians(arrow.angle());
-    setPoints(arrow.json, turn.inverted().map(shown));
-    const QPointF centre = arrow.box().center();
-    place(arrow, QTransform::fromTranslate(turn.map(centre).x() - centre.x(), turn.map(centre).y() - centre.y()));
+    showPoints(arrow, shown);
 }
 
 // Where a label dragged along its arrow belongs.
@@ -415,6 +419,18 @@ void move(Element &element, const ElementIds &ids, const QTransform &by, qreal a
         if (ids.count(element.json.value(end)["elementId"].toString())) mirrorBinding(element, end, by);
 }
 
+// Labels dragged along these arrows stay at the same share of them.
+void carryLabels(Scene &scene, const QHash<QString, std::pair<Element, Element>> &changed, Stamp &stamp) {
+    for (Element &label : scene.elements) {
+        const QJsonValue share = label.json.value("labelPosition");
+        const auto arrow = changed.constFind(label.containerId());
+        if (label.isDeleted() || !share.isDouble() || arrow == changed.constEnd()) continue;
+        const QPointF shift = pointAlong(arrow->second, share.toDouble()) - pointAlong(arrow->first, share.toDouble());
+        place(label, QTransform::fromTranslate(shift.x(), shift.y()));
+        stamp.touch(label);
+    }
+}
+
 // Those in reframed may end up in another frame; angle is how far by turns.
 void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp,
                qreal angle = 0) {
@@ -435,14 +451,7 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         stamp.touch(element);
         if (!isSelected) followed.insert(element.id(), {before, element});
     }
-    for (Element &label : scene.elements) {
-        const QJsonValue share = label.json.value("labelPosition");
-        const auto arrow = followed.constFind(label.containerId());
-        if (label.isDeleted() || !share.isDouble() || arrow == followed.constEnd()) continue;
-        const QPointF shift = pointAlong(arrow->second, share.toDouble()) - pointAlong(arrow->first, share.toDouble());
-        place(label, QTransform::fromTranslate(shift.x(), shift.y()));
-        stamp.touch(label);
-    }
+    carryLabels(scene, followed, stamp);
     reframe(scene, reframed, stamp);
 }
 
@@ -541,6 +550,39 @@ void layOut(Scene &scene, Element &text, Stamp &stamp) {
                   .scale(laid.container.width() / box.width(), laid.container.height() / box.height())
                   .translate(-box.x(), -box.y()),
               {container->id()}, stamp);
+}
+
+void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
+    const std::optional<Element> before = state.line();
+    if (!before) return;
+    Scene &scene = state.scene;
+    QPolygonF points = shownPoints(*before);
+    if (move.isNew) points.insert(move.index, move.to);
+    QPointF &point = points[move.index], &first = points.first(), &last = points.last();
+    const bool isStart = move.index == 0, isEnd = move.index == points.size() - 1;
+    point = move.to;
+    if ((isStart || isEnd) && before->json["polygon"].toBool()) first = last = move.to;
+    // Excalidraw closes a line whose ends come close.
+    else if ((isStart || isEnd) && points.size() > 2 && QLineF(first, last).length() <= move.reach)
+        point = isStart ? last : first;
+    Element &line = scene.elements[indexOf(scene, before->id())];
+    showPoints(line, points);
+    for (const bool side : {true, false}) {
+        if (line.type() != ElementType::Arrow) break;
+        const qsizetype shape = indexOf(scene, boundTo(line, side));
+        if (side ? isStart : isEnd) land(scene, line, side, move.reach, stamp);
+        // Its arrow may now come from another side.
+        else if (shape >= 0 && line.json.value(bindingKey(side))["focus"].isDouble())
+            attach(scene, line, side, scene.elements[shape], stamp);
+    }
+    stamp.touch(line);
+    carryLabels(scene, {{line.id(), {*before, line}}}, stamp);
+    for (Element &label : scene.elements)
+        if (label.containerId() == line.id() && !label.isDeleted()) {
+            layOut(scene, label, stamp);
+            stamp.touch(label);
+        }
+    reframe(scene, {line.id()}, stamp);
 }
 
 void write(Scene &scene, Element &text, const QString &words, Stamp &stamp) {
@@ -1034,6 +1076,15 @@ void apply(SceneState &state, const Undo &, Stamp &stamp) { travel(state, state.
 
 void apply(SceneState &state, const Redo &, Stamp &stamp) { travel(state, state.redo, state.undo, stamp); }
 
+// What is selected without the labels of selected shapes, which go with them.
+QList<Element> unlabelled(const SceneState &state) {
+    QList<Element> chosen;
+    for (const Element &element : state.scene.visible())
+        if (state.selection.count(element.id()) && !state.selection.count(element.containerId()))
+            chosen.append(element);
+    return chosen;
+}
+
 // Any edit can delete what is selected.
 void deselectDeleted(SceneState &state) {
     for (const Element &element : std::as_const(state.scene.elements))
@@ -1060,17 +1111,20 @@ QJsonObject SceneState::selectionStyle() const {
 }
 
 std::optional<Pivot> SceneState::pivot() const {
-    QList<Element> turned;
-    for (const Element &element : scene.visible()) {
-        if (!selection.count(element.id())) continue;
-        if (element.type() == ElementType::Frame) return std::nullopt;
-        // A label turns with its shape.
-        if (!selection.count(element.containerId())) turned.append(element);
-    }
-    if (turned.isEmpty()) return std::nullopt;
+    const QList<Element> turned = unlabelled(*this);
+    const bool holdsFrame = std::any_of(turned.begin(), turned.end(),
+                                        [](const Element &element) { return element.type() == ElementType::Frame; });
+    if (turned.isEmpty() || holdsFrame) return std::nullopt;
     if (turned.size() > 1) return Pivot{selectionBounds().center()};
     if (isElbowed(turned.first())) return std::nullopt;
     return Pivot{turned.first().box().center(), turned.first().angle()};
+}
+
+std::optional<Element> SceneState::line() const {
+    const QList<Element> chosen = unlabelled(*this);
+    if (chosen.size() != 1 || isElbowed(chosen.first()) || chosen.first().points().size() < 2) return std::nullopt;
+    const ElementType type = chosen.first().type();
+    return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
 }
 
 bool SceneState::canGroup() const {

@@ -171,16 +171,20 @@ QTransform Element::rotation() const {
     return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
 }
 
+QPointF Element::middleBefore(qsizetype index) const {
+    const QList<QPointF> points = this->points();
+    const QPointF ends = points[index - 1] + points[index];
+    const QPointF beyond = points[std::max<qsizetype>(index - 2, 0)] + points[std::min(index + 1, points.size() - 1)];
+    const qreal bend = json["roundness"].isObject() ? 1 / 16. : 0;
+    return rotation().map(ends / 2 + (ends - beyond) * bend);
+}
+
 QPointF Element::labelPoint() const {
     const QList<QPointF> points = this->points();
     if (type() != ElementType::Arrow || points.isEmpty()) return box().center();
     // The middle point, or halfway between the middle two.
-    const qsizetype after = points.size() / 2, before = std::max<qsizetype>(after - 1, 0);
-    if (points.size() % 2 == 1) return rotation().map(points[after]);
-    const QPointF ends = points[before] + points[after];
-    const QPointF beyond = points[std::max<qsizetype>(before - 1, 0)] + points[std::min(after + 1, points.size() - 1)];
-    const qreal bend = json["roundness"].isObject() ? 1 / 16. : 0;
-    return rotation().map(ends / 2 + (ends - beyond) * bend);
+    const qsizetype middle = points.size() / 2;
+    return points.size() % 2 == 1 ? rotation().map(points[middle]) : middleBefore(middle);
 }
 
 QPainterPath Element::outline() const { return rotation().map(unrotated(*this)); }
