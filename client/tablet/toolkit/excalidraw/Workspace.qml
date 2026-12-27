@@ -143,6 +143,23 @@ Rectangle {
             enabled: workspace.canEdit && workspace.store.hasSelection
             onClicked: workspace.store.deleteSelection()
         }
+        Command {
+            id: arrange
+            text: "Arrange"
+            icon.name: "more-horizontal"
+            enabled: workspace.canEdit && workspace.store.hasSelection
+            onClicked: arrangements.open()
+            Menu {
+                id: arrangements
+                y: arrange.height
+                // Keeps the pen off the drawing behind it.
+                modal: true
+                T.Action {
+                    text: "Duplicate"
+                    onTriggered: workspace.store.duplicateSelection()
+                }
+            }
+        }
         Row {
             leftPadding: Tokens.space8
             spacing: Tokens.space16

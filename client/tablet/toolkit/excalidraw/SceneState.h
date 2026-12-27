@@ -142,6 +142,8 @@ struct SetStyle {
 };
 // Frames deleted alone leave their contents, which are then selected.
 struct DeleteSelection {};
+// Selects copies, which lie right above what they copy.
+struct DuplicateSelection {};
 struct Undo {};
 struct Redo {};
 // Clockwise radians about pivot(). Arrows let go of the shapes that stay.
@@ -149,8 +151,8 @@ struct RotateSelection {
     qreal angle;
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
-                          RotateSelection>;
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                          Undo, Redo, RotateSelection>;
 
 struct SceneAction {
     Edit edit;
