@@ -42,6 +42,7 @@
 #include <QtGui/QPolygonF>
 #include <QtGui/QScreen>
 #include <QtGui/QTabletEvent>
+#include <QtGui/qtestsupport_gui.h>
 #include <QtCore/QUrlQuery>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -1517,8 +1518,47 @@ struct Desk {
             return button = showing(window.contentItem(), name);
         });
         if (!shown) return check(false, "shows " + name);
-        const QPointF middle(button->width() / 2, button->height() / 2);
-        tabletStroke(window, button, {middle, middle});
+        tapMiddle(button);
+    }
+    void tapMiddle(QQuickItem *item) const {
+        const QPointF middle(item->width() / 2, item->height() / 2);
+        tabletStroke(window, item, {middle, middle});
+    }
+    // The layer of the open text panel; null while it is closed.
+    QQuickItem *panel() const {
+        window.grabWindow();
+        for (QQuickItem *layer : window.contentItem()->childItems())
+            if (layer->inherits("QQuickOverlay") && showing(layer, "Cancel")) return layer;
+        return nullptr;
+    }
+    // Taps keys of the text panel.
+    void type(const QStringList &keys) const {
+        for (const QString &text : keys) {
+            QQuickItem *layer = panel(), *key = nullptr;
+            for (QQuickItem *item : layer ? descendants(layer) : QList<QQuickItem *>())
+                if (item->inherits("QQuickAbstractButton") && item->property("text") == text) key = item;
+            if (!key) return check(false, "has a key " + text);
+            tapMiddle(key);
+        }
+    }
+    // Moves two fingers over the canvas, each from one point to another.
+    void pinch(const QList<QLineF> &fingers) const {
+        static QPointingDevice *screen = QTest::createTouchDevice();
+        for (const auto state : {QEventPoint::Pressed, QEventPoint::Updated, QEventPoint::Released}) {
+            QList<QEventPoint> points;
+            for (const QLineF &finger : fingers) {
+                const QPointF at = canvas()->mapToScene(state == QEventPoint::Pressed ? finger.p1() : finger.p2());
+                points.append(QEventPoint(int(points.size()), state, at, window.mapToGlobal(at)));
+            }
+            qt_handleTouchEventv2(&window, screen, points, Qt::NoModifier);
+        }
+    }
+    // The element core was sent whose key has this value.
+    QJsonObject sent(const QString &key, const QString &value) const {
+        const auto scene = QJsonDocument::fromJson(page.vault.drawings[planPath]).object();
+        for (const QJsonValue &element : scene["elements"].toArray())
+            if (element[key] == value) return element.toObject();
+        return {};
     }
     void open() const {
         window.grabWindow();
@@ -1596,6 +1636,74 @@ void editsInWorkspace(const Desk &desk) {
     pass(before, "the page makes only the room a drawing needs");
 }
 
+void writesInWorkspace(const Desk &desk) {
+    int before = failures;
+    desk.open();
+    // The page's own pen waits under the workspace.
+    desk.workarea->setTool(WorkareaState::Tool::Pen);
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    const qreal zoom = view->zoom();
+    desk.pinch({{{300, 300}, {200, 300}}, {{500, 300}, {600, 300}}});
+    check(view->zoom() == 2 * zoom, "two fingers zoom the drawing");
+    desk.press("Fit");
+    desk.press("Text");
+    desk.draw({100, 400}, {100, 400});
+    check(desk.panel() && desk.inking(), "a tap opens the panel and the display keeps its pen mode");
+    desk.type({"Shift", "O", "u", "t", "Done"});
+    check(!desk.panel() && desk.saved(), "Done sends the text");
+    const QJsonObject text = desk.sent("text", "Out");
+    check(text["type"] == "text" && text["originalText"] == "Out" && text["rawText"] == "Out",
+          "core gets its words under each of Excalidraw's keys");
+    pass(before, "a text is written on the on-screen keys");
+
+    before = failures;
+    QQuickItem *surface = nullptr;
+    for (QQuickItem *item : descendants(desk.window.contentItem()))
+        if (item->property("quarterTurns").isValid()) surface = item;
+    desk.draw({390, 190}, {390, 190});
+    desk.type({"o"});
+    surface->setProperty("quarterTurns", 1);
+    const QQuickItem *layer = desk.panel();
+    check(layer && layer->rotation() == 90 && layer->size() == surface->size()
+              && layer->mapToItem(surface, QPointF()) == QPointF(),
+          "the panel turns with the screen");
+    desk.type({"k", "Done"});
+    check(desk.saved() && desk.sent("text", "ok")["containerId"] == "Box00001",
+          "a label can be finished on the turned screen");
+    surface->setProperty("quarterTurns", 0);
+    pass(before, "the text panel follows the screen");
+}
+
+// Goes on where writesInWorkspace stopped, and closes the workspace.
+void stylesInWorkspace(const Desk &desk) {
+    const int before = failures;
+    const DrawnPage &page = desk.page;
+    desk.press("Select");
+    desk.draw({100, 190}, {100, 190});
+    desk.press("Blue fill");
+    desk.press("Hatched fill");
+    desk.press("Dashed line");
+    check(desk.saved(), "the styles are sent");
+    const QJsonObject box = desk.sent("id", "Box00000");
+    check(box["backgroundColor"] == "#a5d8ff" && box["fillStyle"] == "hachure" && box["strokeStyle"] == "dashed",
+          "core gets the shape's new style");
+    desk.press("Frame");
+    desk.draw({90, 90}, {290, 290});
+    check(desk.saved() && desk.sent("frameId", desk.sent("type", "frame")["id"].toString())["id"] == "Box00000",
+          "core gets the frame around it");
+    desk.press("Done");
+    // From 90 to 480 across, and from the frame's name to the text's last line.
+    check(page.draws(1, {410, 363}), "the preview makes room for the text and the frame's name");
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QRectF words = view->toItem().mapRect(QRectF(100, 387.5, 30, 25));
+    const QImage shown = desk.window.grabWindow().copy(view->mapRectToScene(words).toAlignedRect());
+    QImage blank = shown;
+    blank.fill(Qt::white);
+    check(view->scene() == desk.plan->scene() && shown != blank, "and shows the text");
+    desk.workarea->setTool(WorkareaState::Tool::Pointer);
+    pass(before, "a drawing written and styled in the workspace is saved and shown on the page");
+}
+
 void returnsWithTrouble(const Desk &desk) {
     int before = failures;
     const DrawnPage &page = desk.page;
@@ -1628,9 +1736,13 @@ void returnsWithTrouble(const Desk &desk) {
           "the workspace shows another program's change");
     desk.draw({150, 120}, {250, 120});
     check(desk.saved() && desk.plan->scene().visible().size() == 2, "the pen adds to it");
+    desk.press("Text");
+    desk.draw({200, 240}, {200, 240});
+    check(desk.panel(), "the panel is open");
     page.vault.drawings.remove(planPath);
     page.vault.change(41, {}, {planPath});
     check(waitUntil([&] { return !desk.canvas(); }) && page.screen->isVisible(), "a deleted drawing closes it");
+    check(!desk.panel(), "and its text panel");
     desk.window.grabWindow();
     const QQuickItem *button = showing(page.screen, "Open drawing");
     check(button && !button->isEnabled(), "a deleted drawing cannot be opened");
@@ -3180,6 +3292,11 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the note with the drawing opens");
         const Desk desk{{vault, deskSaves, *shell.findChild<PageDrawings *>(), page()}, shell};
         editsInWorkspace(desk);
+        const qsizetype pageInk = recorded(desk.ink).size();
+        const int errors = qmlErrors;
+        writesInWorkspace(desk);
+        stylesInWorkspace(desk);
+        check(recorded(desk.ink).size() == pageInk && qmlErrors == errors, "that leaves no page ink and no QML errors");
         returnsWithTrouble(desk);
     }
     {
