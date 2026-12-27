@@ -1,8 +1,10 @@
 package ink.knowledge.util.conversion.recognition
 
+import ink.knowledge.models.conversion.AddComment
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.Choice
 import ink.knowledge.models.conversion.ConversionRequest
+import ink.knowledge.models.conversion.Footnote
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.Proposal
@@ -30,12 +32,14 @@ internal fun Recognition.outcomes(
     groups: List<InkGroup>,
     source: String,
     request: ConversionRequest,
+    proposed: List<Splice> = emptyList(),
 ): Verified {
     val owners = groups.flatMap { group -> group.strokes.map { it to group } }
     val known = owners.map { (stroke, _) -> stroke.id }.toSet()
     val pass =
         edits.foldIndexed(Pass()) { index, pass, edit ->
-            val checked = edit.readings.mapIndexed { at, reading -> reading.check(index, at, groups, known, source, request) }
+            val earlier = proposed + pass.accepted.flatMap(Accepted::splices)
+            val checked = edit.readings.mapIndexed { at, reading -> reading.check(index, at, groups, known, source, request, earlier) }
             val choices = checked.mapNotNull(Checked::choice)
             val consumed = checked.flatMap(Checked::consumed).toSet()
             val splices = choices.flatMap { it.proposal.splices }
@@ -47,7 +51,9 @@ internal fun Recognition.outcomes(
                     else -> null
                 }
             val dropped = pass.dropped + checked.mapNotNull(Checked::dropped) + listOfNotNull(reason?.let { Dropped(index, null, it) })
-            Pass(if (reason == null) pass.accepted + pass.accept(choices, consumed, owners, request) else pass.accepted, dropped)
+            val last = edit.readings.any { it.operation is AddComment || it.operation is Footnote }
+            val position = pass.accepted.size + if (last) edits.size else 0
+            Pass(if (reason == null) pass.accepted + pass.accept(choices, consumed, owners, request, position) else pass.accepted, dropped)
         }
     val used = pass.accepted.flatMap(Accepted::strokeIds).toSet()
     return Verified(
@@ -81,12 +87,13 @@ private fun Reading.check(
     known: Set<String>,
     source: String,
     request: ConversionRequest,
+    earlier: List<Splice>,
 ): Checked {
     val ids = strokes.map(StrokeUse::strokeId).distinct()
     val group = groups.find { it.groupId == groupId } ?: return Checked(dropped = Dropped(edit, reading, DropReason.UNKNOWN_GROUP))
     if (ids.isEmpty()) return Checked(dropped = Dropped(edit, reading, DropReason.NO_STROKES))
     if (!known.containsAll(ids)) return Checked(dropped = Dropped(edit, reading, DropReason.UNKNOWN_STROKE))
-    val outcome = operation.compile(group.candidates, ids, "", source, request)
+    val outcome = operation.compile(group.candidates, ids, "", source, request, earlier)
     return (outcome as? Proposal)?.let { proposal ->
         Checked(
             Choice(operation.label(group.candidates), proposal),
@@ -101,6 +108,7 @@ private fun Pass.accept(
     consumed: Set<String>,
     owners: List<Pair<Stroke, InkGroup>>,
     request: ConversionRequest,
+    position: Int,
 ): Accepted {
     val used = choices.flatMap { it.proposal.strokeIds }
     val carrier =
@@ -115,7 +123,7 @@ private fun Pass.accept(
         editId(request.requestId, carrier.groupId, carrier.revision, carried.size),
         choices.mapIndexed { index, choice ->
             val id = proposalId(request.requestId, carrier.groupId, carrier.revision, first + index)
-            choice.copy(proposal = choice.proposal.copy(proposalId = id, position = accepted.size))
+            choice.copy(proposal = choice.proposal.copy(proposalId = id, position = position))
         },
         consumed,
     )
