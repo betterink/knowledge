@@ -145,7 +145,7 @@ int main(int argc, char **argv) {
     fileInkStates.follow(workspaceStore);
     if (http) ConversionOutbox::serve(fileInkStates, *http, vaultEvents);
     ConflictStore conflictStore(http.get(), queryClient);
-    DrawingStore drawingStore(http.get(), queryClient, *inkDatabase);
+    DrawingStore drawingStore(http.get(), queryClient, *inkDatabase, workspaceStore);
     QObject::connect(&vaultEvents, &VaultEvents::ready, &drawingStore, &DrawingStore::resume);
     Ink::registerTypes();
     EpaperDisplayControl displayControl;

@@ -1,6 +1,7 @@
 #pragma once
 #include "ApiModels.h"
 #include "QueryClient.h"
+#include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -9,7 +10,10 @@
 #include <optional>
 #include <variant>
 
+class WorkspaceStore;
+
 // Sends edited scenes to core and keeps each, across restarts, until it is saved or discarded.
+// Drafts are saved under core's ID for the file, so they follow renames.
 class DrawingStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -22,10 +26,11 @@ public:
     // Refused: core will not take the scene. Failed: core may have it; resume sends it again.
     enum class State { Idle, Saving, Saved, Stale, Refused, Failed };
     Q_ENUM(State)
-    DrawingStore(HttpClient *http, QueryClient &client, Database &db, int retryDelayMs = 1000,
-                 QObject *parent = nullptr);
+    DrawingStore(HttpClient *http, QueryClient &client, Database &db, const WorkspaceStore &workspace,
+                 int retryDelayMs = 1000, QObject *parent = nullptr);
     QVariantMap saves() const;
-    // Saves a scene edited from version baseHash; the last call wins. To replace theirs, pass its hash.
+    // Saves a scene of a file the workspace lists, edited from version baseHash; the last call wins. To replace theirs,
+    // pass its hash.
     Q_INVOKABLE void save(const QString &path, const QString &baseHash, const QString &scene);
     // Drops the unsaved scene; a request already sent may still be saved.
     Q_INVOKABLE void discard(const QString &path);
@@ -60,19 +65,26 @@ private:
     };
     static QVariantMap describe(const Draft &draft);
     static QVariantMap describe(const Saved &saved);
-    Draft *draft(const QString &path);
-    void keep(const QString &path, Draft draft);
-    void forget(const QString &path);
-    void send(const QString &path);
-    void receive(const QString &path, const HttpResponse &response);
+    // The file's current path, or its last; empty when unknown or another file's now.
+    QString pathOf(const QString &fileId) const;
+    // Takes the workspace's paths; unsaved scenes of moved files are sent again.
+    void follow(const WorkspaceStore &workspace);
+    Draft *draft(const QString &fileId);
+    void keep(const QString &fileId, Draft draft);
+    void forget(const QString &fileId);
+    void send(const QString &fileId);
+    void receive(const QString &fileId, const HttpResponse &response);
     // After an answer that left something unsaved.
-    void proceed(const QString &path, const HttpResponse &response, const std::optional<api::DrawingScene> &live,
+    void proceed(const QString &fileId, const HttpResponse &response, const std::optional<api::DrawingScene> &live,
                  const QString &error);
-    void accept(const QString &path, const api::DrawingScene &live);
-    void release(const QString &path);
+    void accept(const QString &fileId, const api::DrawingScene &live);
+    void release(const QString &fileId);
     HttpClient *m_http;
     QueryClient &m_client;
     Database &m_db;
     int m_retryDelayMs;
+    // The file last listed at each path, and each file's last path.
+    QHash<QString, QString> m_ids, m_paths;
+    // By file ID.
     std::map<QString, std::variant<Draft, Saved>> m_saves;
 };

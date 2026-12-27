@@ -1334,7 +1334,7 @@ int main(int argc, char **argv) {
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         QQmlComponent component(&engine);
         EpaperDisplayControl display;
-        DrawingStore drawingStore(&http, queries, *shellDatabase);
+        DrawingStore drawingStore(&http, queries, *shellDatabase, store);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
