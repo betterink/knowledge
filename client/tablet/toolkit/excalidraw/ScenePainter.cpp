@@ -202,6 +202,10 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
         case ElementType::Image:
             paintImage(painter, element, pictureOf(scene, element.json["fileId"].toString()));
             break;
+        case ElementType::Frame:
+            paintShape(painter, element, paper);
+            paintText(painter, nameOf(element));
+            break;
         case ElementType::Arrow: cutLabel(painter, element, visible); [[fallthrough]];
         default: paintShape(painter, element, paper);
         }
@@ -216,7 +220,8 @@ QRectF paintedBounds(const Element &element) {
     const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
                         : element.type() == ElementType::Arrow  ? 15 + width
                                                                 : width;
-    return element.bounds().adjusted(-reach, -reach, reach, reach);
+    const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
+    return element.bounds().adjusted(-reach, -reach - name, reach, reach);
 }
 
 } // namespace excalidraw

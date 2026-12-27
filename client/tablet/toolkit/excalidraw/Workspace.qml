@@ -19,6 +19,7 @@ Rectangle {
         { value: SceneCanvas.Tool.Line, icon: "minus", text: "Line" },
         { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" },
         { value: SceneCanvas.Tool.Text, icon: "type", text: "Text" },
+        { value: SceneCanvas.Tool.Frame, icon: "frame", text: "Frame" },
         { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" }
     ]
     // Excalidraw's own quick picks, as its files name them.

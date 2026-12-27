@@ -161,6 +161,21 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     add(state.scene, json, stamp);
 }
 
+void apply(SceneState &state, const AddFrame &added, Stamp &stamp) {
+    if (added.from == added.to) return;
+    // Every frame of Excalidraw's looks like this.
+    const Style style{"#bbb", "transparent", 2};
+    QJsonObject json = created("frame", QRectF(added.from, added.to).normalized(), style, state.scene, stamp);
+    json["name"] = QJsonValue::Null;
+    const QList<Element> visible = state.scene.visible();
+    ElementIds inside;
+    for (const Element &element : visible)
+        if (!frameAround({{json}}, element).isEmpty()) inside.insert(element.id());
+    state.scene.elements.append({json});
+    // Those inside another frame stay there.
+    reframe(state.scene, withCompanions(visible, inside), stamp);
+}
+
 void apply(SceneState &state, const Erase &erase, Stamp &stamp) {
     const QList<Element> visible = state.scene.visible();
     ElementIds touched;
@@ -325,10 +340,20 @@ void apply(SceneState &state, const AddText &added, Stamp &stamp) {
     reframe(scene, {text.id()}, stamp);
 }
 
+void rename(Element &frame, const QString &words, Stamp &stamp) {
+    // Excalidraw keeps names on one line.
+    const QString name = words.simplified();
+    if (frame.json.value("name").toString() == name) return;
+    frame.json["name"] = name.isEmpty() ? QJsonValue() : name;
+    stamp.touch(frame);
+}
+
 void apply(SceneState &state, const SetText &set, Stamp &stamp) {
     Scene &scene = state.scene;
     const qsizetype index = indexOf(scene, set.id);
-    if (index < 0 || scene.elements[index].typedText() == set.text) return;
+    if (index < 0) return;
+    if (scene.elements[index].type() == ElementType::Frame) return rename(scene.elements[index], set.text, stamp);
+    if (scene.elements[index].typedText() == set.text) return;
     Element text = scene.elements[index];
     if (!set.text.trimmed().isEmpty()) write(scene, text, set.text, stamp);
     else {
@@ -413,10 +438,14 @@ void deselectDeleted(SceneState &state) {
 } // namespace
 
 QRectF SceneState::selectionBounds() const {
-    Scene selected;
-    for (const Element &element : scene.visible())
-        if (selection.count(element.id())) selected.elements.append(element);
-    return selected.bounds();
+    // Without names, which keep their size when frames are resized.
+    QPolygonF corners;
+    for (const Element &element : scene.visible()) {
+        if (!selection.count(element.id())) continue;
+        const QRectF bounds = element.bounds();
+        corners << bounds.topLeft() << bounds.bottomRight();
+    }
+    return corners.boundingRect();
 }
 
 QJsonObject SceneState::selectionStyle() const {

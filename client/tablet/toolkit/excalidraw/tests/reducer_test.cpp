@@ -398,6 +398,43 @@ void movingFrames() {
           "the contents stay in the frame without being selected");
 }
 
+void addingFrames() {
+    const QJsonValue null = QJsonValue::Null;
+    adds(AddFrame{{60, 50}, {10, 20}}, expected("frame", {10, 20, 50, 30}, {{"strokeColor", "#bbb"}, {"name", null}}),
+         "a frame");
+    check(act(fixture(), AddFrame{{10, 20}, {10, 20}}) == fixture(), "a tap adds no frame");
+    // Its label is wider than the box.
+    const SceneState start = act(act(with(framed(), "Labl0001", "width", 300), frameEdge), DeleteSelection{});
+    const SceneState state = act(start, AddFrame{{110, 110}, {330, 190}});
+    const QString frame = state.scene.elements.last().id();
+    check(frameOf(state, "Boxx0001") == frame && frameOf(state, "Labl0001") == frame
+              && frameOf(state, "Dott0001") == frame && version(state, "Boxx0001") == version(start, "Boxx0001") + 1,
+          "a frame takes in the shapes wholly inside, with their labels");
+    check(frameOf(state, "Arrw0001") == frame && frameOf(state, "Disk0001").isEmpty()
+              && version(state, "Disk0001") == version(start, "Disk0001"),
+          "and leaves one across its edge alone");
+    check(state.undo.size() == start.undo.size() + 1 && drawing(act(state, Undo{})) == drawing(start),
+          "that is one step to undo");
+    const SceneState second = act(framed(), AddFrame{{90, 90}, {400, 210}});
+    check(frameOf(second, "Boxx0001") == "Fram0001" && frameOf(second, "Disk0001") == second.scene.elements.last().id(),
+          "shapes in another frame stay there");
+    const SceneState beside = act(framed(), AddFrame{{500, 500}, {600, 600}});
+    check(frameOf(beside, "Dott0001").isEmpty(), "a frame elsewhere changes nothing");
+}
+
+void namingFrames() {
+    const SceneState start = framed();
+    const auto name = [](const SceneState &state) -> QJsonValue { return find(state, "Fram0001").json["name"]; };
+    const SceneState named = act(start, SetText{"Fram0001", " Read\npath "});
+    check(name(named) == "Read path" && version(named, "Fram0001") == 1 && named.undo.size() == 1,
+          "a frame's name is kept on one line");
+    check(act(named, SetText{"Fram0001", "Read path"}) == named && act(start, SetText{"Fram0001", " "}) == start,
+          "the same name is no edit");
+    check(act(named, frameEdge).selectionBounds() == QRectF(100, 100, 200, 100), "a frame is held without its name");
+    const SceneState plain = act(named, SetText{"Fram0001", ""});
+    check(name(plain).isNull() && !find(plain, "Fram0001").isDeleted(), "a frame without a name stays");
+}
+
 void joiningFrames() {
     const SceneState start = framed();
     const SceneState box = act(start, Select{{120, 125}, 2});
@@ -465,6 +502,8 @@ int main() {
     resizing();
     deleting();
     movingFrames();
+    addingFrames();
+    namingFrames();
     joiningFrames();
     resizingFrames();
     deletingFrames();

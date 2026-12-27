@@ -98,6 +98,9 @@ void bounds() {
     check(drawn({box, dot}).bounds() == QRectF(10, 5, 290, 65), "a dot counts although it has no size");
     check(drawn({box, dot + R"(, "isDeleted": true)"}).bounds() == QRectF(10, 20, 100, 50),
           "deleted elements take no room");
+    check(drawn({R"("type": "frame", "x": 10, "y": 50, "width": 100, "height": 50)"}).bounds()
+              == QRectF(10, 29.5, 100, 70.5),
+          "a frame has room for its name");
     check(parsed(R"({"elements": []})").bounds().isNull(), "an empty drawing has no bounds");
 }
 

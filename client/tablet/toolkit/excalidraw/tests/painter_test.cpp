@@ -208,6 +208,28 @@ void frames() {
     check(image.pixelColor(80, 190) == QColor("#b2f2bb"), "but nothing else");
 }
 
+void frameNames() {
+    // The columns its name takes up, above a frame 200 wide.
+    const auto name = [](const QString &keys, int width = 200) {
+        const QImage image = painted(drawn(QString(R"({"id": "Fram0001", "type": "frame", "x": 100, "y": 100,
+            "width": %1, "height": 100, "strokeColor": "#bbb"%2})")
+                                               .arg(width)
+                                               .arg(keys)));
+        QRect ink;
+        for (int y = 0; y < 98; ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixelColor(x, y) != Qt::white) ink |= QRect(x, y, 1, 1);
+        return ink;
+    };
+    const QRect plain = name("");
+    check(plain.left() >= 100 && plain.left() < 104 && plain.top() > 79 && plain.width() > 30 && plain.width() < 60,
+          "a frame without a name shows a short one above its corner");
+    check(name(R"(, "name": null)") == plain && name(R"(, "name": "Frame")") == plain, "which is Frame");
+    const QRect lengthy = name(R"(, "name": "Everything that happens between a tap and a save")");
+    check(lengthy.width() > 150 && lengthy.right() <= 300, "a long name is cut to the frame's width");
+    check(name("", 3).isEmpty(), "a tiny frame shows none");
+}
+
 void arrowheads() {
     for (const char *name : {"arrow", "bar", "triangle", "triangle_outline", "circle", "circle_outline", "diamond",
                              "diamond_outline", "cardinality_many"}) {
@@ -247,7 +269,9 @@ void arrowLabels() {
 }
 
 void bounds() {
-    const Scene scene = read(FIXTURE);
+    Scene scene = read(FIXTURE);
+    scene.elements +=
+        drawn(R"({"id": "Fram0001", "type": "frame", "x": 200, "y": 80, "width": 90, "height": 60})").elements;
     for (const Element &element : scene.visible()) {
         const QImage image = painted({{element}, {}});
         const QRect inside = paintedBounds(element).toAlignedRect();
@@ -277,6 +301,7 @@ int main(int argc, char **argv) {
     text();
     images();
     frames();
+    frameNames();
     arrowheads();
     arrowLabels();
     bounds();
