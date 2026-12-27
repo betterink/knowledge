@@ -2343,7 +2343,9 @@ void followsRenames(const Inking &inking) {
           "a renamed drawing keeps showing its unsaved stroke");
     draw(140);
     check(held(moved) == 4, "the next stroke joins it");
-    check(page.drawings.at(moved) == inking.plan, "the embed shows the same drawing");
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QQuickItem *embed = view ? view->parentItem()->parentItem()->parentItem() : nullptr;
+    check(embed && embed->property("drawing").value<PageDrawing *>() == inking.plan, "the embed shows the same drawing");
     page.vault.drawings.remove(moved);
     page.vault.drawings[planPath] = scene;
     renamedIds.clear();
