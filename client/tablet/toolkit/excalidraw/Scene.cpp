@@ -2,6 +2,7 @@
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QLineF>
 #include <algorithm>
 
 namespace excalidraw {
@@ -77,6 +78,17 @@ QPainterPath unrotated(const Element &element) {
     return path;
 }
 
+// Excalidraw's place for a label: the middle point, or halfway between the middle two.
+QPointF middle(const Element &arrow) {
+    const QList<QPointF> points = arrow.points();
+    const qsizetype after = points.size() / 2, before = std::max<qsizetype>(after - 1, 0);
+    if (points.size() % 2 == 1) return arrow.rotation().map(points[after]);
+    const QPointF ends = points[before] + points[after];
+    const QPointF beyond = points[std::max<qsizetype>(before - 1, 0)] + points[std::min(after + 1, points.size() - 1)];
+    const qreal bend = arrow.json["roundness"].isObject() ? 1 / 16. : 0;
+    return arrow.rotation().map(ends / 2 + (ends - beyond) * bend);
+}
+
 } // namespace
 
 ElementType Element::type() const {
@@ -93,6 +105,13 @@ ElementType Element::type() const {
 QColor Element::strokeColor() const { return toColor(json["strokeColor"].toString(), Qt::black); }
 
 QColor Element::backgroundColor() const { return toColor(json["backgroundColor"].toString(), Qt::transparent); }
+
+bool Element::isFilled() const {
+    if (type() == ElementType::Arrow || backgroundColor().alpha() == 0) return false;
+    if (type() != ElementType::Line && type() != ElementType::Freedraw) return true;
+    const QList<QPointF> points = this->points();
+    return points.size() > 2 && QLineF(points.first(), points.last()).length() <= 8;
+}
 
 StrokeStyle Element::strokeStyle() const {
     const QString style = json["strokeStyle"].toString();
@@ -135,6 +154,17 @@ QList<Element> Scene::visible() const {
     QList<Element> visible;
     std::copy_if(elements.begin(), elements.end(), std::back_inserter(visible),
                  [](const Element &element) { return !element.isDeleted(); });
+    QHash<QString, Element> arrows;
+    for (const Element &element : std::as_const(visible))
+        if (element.type() == ElementType::Arrow && element.points().size() > 1) arrows.insert(element.id(), element);
+    for (Element &label : visible) {
+        const auto arrow = arrows.constFind(label.containerId());
+        // A label the writer dragged along its arrow keeps its place.
+        if (arrow == arrows.constEnd() || label.json["labelPosition"].isDouble()) continue;
+        const QPointF corner = middle(*arrow) - QPointF(label.box().width(), label.box().height()) / 2;
+        label.json["x"] = corner.x();
+        label.json["y"] = corner.y();
+    }
     return visible;
 }
 

@@ -1,6 +1,6 @@
-foreach(name scene)
+foreach(name scene painter)
     add_executable(excalidraw-${name}-test ${name}_test.cpp)
-    target_link_libraries(excalidraw-${name}-test PRIVATE rm::excalidraw rm::testing)
+    target_link_libraries(excalidraw-${name}-test PRIVATE rm::excalidraw rm::design rm::testing)
     target_compile_definitions(excalidraw-${name}-test PRIVATE FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/scene.json")
     add_test(NAME excalidraw-${name} COMMAND excalidraw-${name}-test)
 endforeach()

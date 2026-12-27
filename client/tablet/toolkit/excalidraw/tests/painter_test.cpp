@@ -1,0 +1,185 @@
+#include "InkDesign.h"
+#include "ScenePainter.h"
+#include "TestApplication.h"
+#include "TestSupport.h"
+#include <QtCore/QFile>
+#include <QtGui/QImage>
+#include <QtGui/QPainter>
+#include <cmath>
+
+using namespace excalidraw;
+
+namespace {
+
+Scene read(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
+    const auto scene = parseScene(QString::fromUtf8(file.readAll()));
+    if (!scene) qFatal("%s is not a scene", qPrintable(path));
+    return *scene;
+}
+
+Scene drawn(const QString &elements) {
+    return parseScene(QString(R"({"elements": [%1]})").arg(elements)).value_or(Scene());
+}
+
+QImage painted(const Scene &scene, const QTransform &toPainter = {}, const QRect &clip = {}, QSize size = {560, 340}) {
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    if (!clip.isNull()) painter.setClipRect(clip);
+    paintScene(painter, scene, toPainter);
+    return image;
+}
+
+// Pixels that are not paper.
+int marked(const QImage &image, const QRect &area) {
+    int count = 0;
+    for (int y = area.top(); y <= area.bottom(); ++y)
+        for (int x = area.left(); x <= area.right(); ++x)
+            count += image.pixelColor(x, y) != QColor(Qt::white);
+    return count;
+}
+
+int column(const QImage &image, int x, int top, int height) { return marked(image, {x, top, 1, height}); }
+
+void shapes() {
+    const QImage image = painted(read(FIXTURE));
+    const auto at = [&](int x, int y) { return image.pixelColor(x, y); };
+    check(at(30, 80) == QColor("#a5d8ff") && at(100, 20) == QColor("#1e1e1e"), "a rectangle has its fill and stroke");
+    check(at(21, 21) == QColor(Qt::white), "a rounded rectangle has round corners");
+    check(at(300, 20) == QColor("#e03131") && at(300, 60) == QColor(Qt::white), "an ellipse without a fill is a ring");
+    check(at(480, 60) == QColor("#b2f2bb") && at(424, 24) == QColor(Qt::white), "a diamond leaves its corners blank");
+    int dark = 0;
+    for (int x = 430; x < 470; ++x)
+        dark += at(x, qRound(60 - (x - 420) * 40 / 60.)).lightness() < 60;
+    check(dark > 10 && dark < 30, "a dashed stroke has gaps");
+    check(at(210, 60) == QColor("#1e1e1e") && at(231, 63) == QColor("#1e1e1e") && at(210, 63) == QColor(Qt::white),
+          "an arrow widens into its head");
+    check(at(100, 199) == QColor("#1971c2") && at(180, 159) == QColor("#1971c2"), "a line passes through its points");
+    check(at(90, 312) == QColor(255, 228, 228) && marked(image, {42, 262, 20, 16}) == 0,
+          "a turned shape is painted where it turned to, as opaque as it says");
+    check(marked(image, {410, 130, 140, 100}) == 0, "an unknown element is left out");
+    check(marked(painted(read(FIXTURE), QTransform::fromTranslate(-1900, -1900)), {0, 0, 560, 340}) == 0,
+          "a deleted element is left out");
+    check(painted(read(FIXTURE), QTransform::fromScale(0.5, 0.5)).pixelColor(15, 40) == QColor("#a5d8ff"),
+          "the transform places the scene");
+}
+
+void fills() {
+    for (const char *type : {"line", "freedraw", "arrow"}) {
+        const QString loop = R"({"id": "Loop0001", "type": "%1", "x": 50, "y": 50, "backgroundColor": "#b2f2bb",
+            "points": [[0, 0], [80, 0], [80, 80], %2]})";
+        const auto inside = [&](const char *last) { return painted(drawn(loop.arg(type, last))).pixelColor(110, 80); };
+        const QColor blank = Qt::white, filled("#b2f2bb");
+        check(inside("[2, 2]") == (QString(type) == "arrow" ? blank : filled), QString("a %1 loop").arg(type));
+        check(inside("[0, 80]") == blank, QString("an open %1 has no fill").arg(type));
+    }
+}
+
+void ink() {
+    const QImage image = painted(read(FIXTURE));
+    const int light = column(image, 244, 160, 40), heavy = column(image, 354, 160, 50);
+    check(light >= 3 && light <= 6 && heavy >= 8 && heavy <= 11, "pressing harder draws wider");
+    const QImage crossed = painted(drawn(R"({"type": "freedraw", "x": 50, "y": 50, "strokeWidth": 4, "opacity": 50,
+        "strokeColor": "#000000", "points": [[0, 0], [80, 80], [80, 0], [0, 80]]})"));
+    check(crossed.pixelColor(90, 90) == crossed.pixelColor(70, 70)
+              && std::abs(crossed.pixelColor(90, 90).lightness() - 127) <= 1,
+          "a translucent stroke is even where it crosses itself");
+    check(marked(painted(drawn(R"({"type": "freedraw", "x": 50, "y": 50, "points": [[0, 0]]})")), {40, 40, 20, 20})
+              > 80,
+          "a dot is painted");
+}
+
+void text() {
+    const QImage image = painted(read(FIXTURE));
+    const auto darkest = [&](const QRect &area) {
+        int lightness = 255;
+        for (int y = area.top(); y <= area.bottom(); ++y)
+            for (int x = area.left(); x <= area.right(); ++x)
+                lightness = std::min(lightness, image.pixelColor(x, y).lightness());
+        return lightness;
+    };
+    check(darkest({70, 48, 60, 24}) < 80 && darkest({30, 48, 38, 24}) > 150, "a label is centred over its shape");
+    check(marked(image, {240, 240, 200, 25}) > 100 && marked(image, {240, 265, 200, 25}) > 100, "each line is painted");
+    const QString narrow = R"({"type": "text", "x": 100, "y": 100, "width": 60, "height": 25, "fontSize": 20,
+        "text": "Far wider than its box", "textAlign": "%1"})";
+    for (const char *align : {"left", "center", "right"}) {
+        const QImage squeezed = painted(drawn(narrow.arg(align)));
+        check(marked(squeezed, {100, 100, 60, 25}) > 50 && marked(squeezed, {164, 100, 200, 25}) == 0
+                  && marked(squeezed, {0, 100, 96, 25}) == 0,
+              QString("wide text aligned %1 stays inside its box").arg(align));
+    }
+}
+
+void arrowheads() {
+    for (const char *name : {"arrow", "bar", "triangle", "triangle_outline", "circle", "circle_outline", "diamond",
+                             "diamond_outline", "cardinality_many"}) {
+        const QString arrow =
+            R"({"id": "Arrw0001", "type": "arrow", "x": 40, "y": 40, "points": [[0, 0], [100, 0]], "%1": "%2"})";
+        const auto spread = [&](const char *end, const QRect &area) {
+            const QImage image = painted(drawn(arrow.arg(end, name)));
+            int rows = 0;
+            for (int y = area.top(); y <= area.bottom(); ++y)
+                rows += marked(image, {area.left(), y, area.width(), 1}) > 0;
+            return rows;
+        };
+        const QRect start(30, 20, 40, 40), end(110, 20, 40, 40);
+        check(spread("startArrowhead", start) > 8 && spread("endArrowhead", end) > 8,
+              QString("%1 is painted at the end it names").arg(name));
+        check(spread("startArrowhead", end) < 5, QString("%1 is painted at no other end").arg(name));
+    }
+}
+
+void arrowLabels() {
+    const QString label = R"({"type": "text", "containerId": "Arrw0001", "x": 0, "y": 0, "width": 40, "height": 20,
+        "fontSize": 16, "text": "ref"%1})";
+    const QString arrow = R"({"id": "Arrw0001", "type": "arrow", "x": 100, "y": 100, "points": %1%2})";
+    const auto placed = [&](const QString &points, const QString &style = {}, const QString &position = {}) {
+        return drawn(arrow.arg(points, style) + "," + label.arg(position)).visible().last().box().center();
+    };
+    check(placed("[[0, 0], [200, 0]]") == QPointF(200, 100), "a label sits halfway along a straight arrow");
+    check(placed("[[0, 0], [30, 50], [200, 0]]") == QPointF(130, 150), "a label sits on the middle point");
+    const QString bend = "[[0, 0], [0, 80], [80, 80], [80, 0]]";
+    check(placed(bend) == QPointF(140, 180) && placed(bend, R"(, "roundness": {"type": 2})") == QPointF(140, 190),
+          "a label sits halfway along the middle segment, bent or not");
+    check(placed(bend, {}, R"(, "labelPosition": 0.2)") == QPointF(20, 10), "a label that was dragged stays there");
+    const QImage image = painted(drawn(arrow.arg("[[0, 0], [200, 0]]", "") + "," + label.arg("")));
+    check(marked(image, {176, 95, 4, 10}) == 0 && marked(image, {221, 95, 4, 10}) == 0
+              && marked(image, {150, 95, 4, 10}) > 0,
+          "an arrow leaves room for its label");
+}
+
+void bounds() {
+    const Scene scene = read(FIXTURE);
+    for (const Element &element : scene.visible()) {
+        const QImage image = painted({{element}, {}});
+        const QRect inside = paintedBounds(element).toAlignedRect();
+        check(marked(image, image.rect()) == marked(image, inside & image.rect()),
+              element.id() + " paints inside its painted bounds");
+    }
+    const QRect clip(150, 40, 200, 150);
+    check(painted(scene, {}, clip).copy(clip) == painted(scene).copy(clip), "a clipped repaint matches a full one");
+}
+
+} // namespace
+
+// With --capture <scene> <png> it paints that scene to a picture instead.
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
+    InkDesign::install(app);
+    if (argc == 4 && QString(argv[1]) == "--capture") {
+        const Scene scene = read(argv[2]);
+        const QRectF bounds = scene.bounds().adjusted(-20, -20, 20, 20);
+        const QTransform toImage = QTransform::fromScale(2, 2).translate(-bounds.x(), -bounds.y());
+        return painted(scene, toImage, {}, (bounds.size() * 2).toSize()).save(argv[3]) ? 0 : 1;
+    }
+    shapes();
+    fills();
+    ink();
+    text();
+    arrowheads();
+    arrowLabels();
+    bounds();
+    return failures ? 1 : 0;
+}
