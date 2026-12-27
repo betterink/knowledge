@@ -2491,6 +2491,15 @@ int main(int argc, char **argv) {
         tools->setTool(WorkareaState::Tool::Eraser);
         tapDuring("Eraser");
         check(!eraserMenu() && inkCount() == 0, "a tap on Eraser during a pass leaves the pass whole");
+        for (const int order : {0, 1, 2, 3}) {
+            tools->setTool(WorkareaState::Tool::Pen);
+            check(!write(0).isEmpty() && !write(30).isEmpty(), "two lines are written");
+            tools->setTool(WorkareaState::Tool::Eraser);
+            palmDuring("Eraser", order & 1, order & 2);
+            check(nextFrame() && !eraserMenu() && inkCount() == 1, "a palm on Eraser leaves the pass whole");
+            rub(30);
+            check(inkCount() == 0, "the next pass erases after a palm on Eraser");
+        }
         byPen = true;
         const auto writeTwo = [&] {
             check(rail("Pointer") && rail("Pen") && !write(0).isEmpty() && !write(20).isEmpty() && rail("Eraser"),
