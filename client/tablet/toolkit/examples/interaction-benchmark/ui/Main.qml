@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
+import Ink.Design
 import Ink.Toolkit 1.0
 import "qrc:/toolkit"
 
@@ -17,6 +18,11 @@ Window {
         displayControl.requestCleanup()
     }
     property real u: Math.max(0.65, surface.width / 900)
+    Binding {
+        target: Tokens
+        property: "scale"
+        value: Math.max(0.65, Math.min(surface.width, surface.height) / 900)
+    }
     RotatedSurface {
     id: surface
     Column {
@@ -28,16 +34,16 @@ Window {
         Row {
             width: parent.width; spacing: 8 * window.u
             Repeater {
-                model: ["Scroll", "Drag", "Pen / canvas", "Rotate", "Exit"]
+                model: ["Scroll", "Drag", "Pen", "Type", "Rotate", "Exit"]
                 Button {
                     required property string modelData
                     required property int index
-                    width: (header.width - 32 * window.u) / 5
+                    width: (header.width - 40 * window.u) / 6
                     height: 54 * window.u
                     label: modelData
                     onClicked: {
-                        if (index === 4) Qt.quit()
-                        else if (index === 3) surface.rotate()
+                        if (index === 5) Qt.quit()
+                        else if (index === 4) surface.rotate()
                         else window.page = index
                     }
                 }
@@ -116,6 +122,21 @@ Window {
                 }
             }
         }
+        InkText {
+            id: note
+            visible: window.page === 3
+            width: parent.width
+            wrapMode: Text.Wrap
+        }
+    }
+    Keyboard {
+        visible: window.page === 3
+        anchors.bottom: parent.bottom
+        width: parent.width
+        onTyped: text => note.text += text
+        onBackspace: note.text = note.text.slice(0, -1)
+        onNewline: note.text += "\n"
+        onDone: note.text = ""
     }
     }
 }
