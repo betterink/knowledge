@@ -346,15 +346,6 @@ static void tapAt(QQuickWindow &window, QPointF point) {
     QCoreApplication::sendEvent(&window, &release);
 }
 
-// Sends a finger to a screen, as Qt Test does.
-Q_GUI_EXPORT bool qt_handleTouchEventv2(QWindow *window, const QPointingDevice *device,
-                                        const QList<QEventPoint> &points, Qt::KeyboardModifiers modifiers);
-static void finger(QQuickWindow &window, QPointF point, QEventPoint::State state) {
-    static const QPointingDevice screen("screen", 1, QInputDevice::DeviceType::TouchScreen,
-                                        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 5, 0);
-    qt_handleTouchEventv2(&window, &screen, {QEventPoint(1, state, point, window.mapToGlobal(point))}, {});
-}
-
 static void tap(QQuickWindow &window, QQuickItem *item) {
     tapAt(window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
 }
@@ -390,7 +381,17 @@ static bool toastOpen(QQuickItem *screen) {
     return false;
 }
 
+// Sends touches as a screen does; Qt Test uses it too.
+Q_GUI_EXPORT bool qt_handleTouchEventv2(QWindow *window, const QPointingDevice *device,
+                                        const QList<QEventPoint> &points, Qt::KeyboardModifiers modifiers);
+
 namespace {
+void finger(QQuickWindow &window, QPointF point, QEventPoint::State state) {
+    static const QPointingDevice screen("screen", 1, QInputDevice::DeviceType::TouchScreen,
+                                        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 5, 0);
+    qt_handleTouchEventv2(&window, &screen, {QEventPoint(1, state, point, window.mapToGlobal(point))}, {});
+}
+
 // Pen samples 3 px apart from one point to another.
 QList<QPointF> along(QPointF from, QPointF to) {
     const int steps = std::max(1, qCeil(QLineF(from, to).length() / 3));
@@ -2375,7 +2376,7 @@ int main(int argc, char **argv) {
             tabletSample(shell, overlay(), points[last], QEvent::TabletRelease, 1000 + last, 0);
         };
         const auto write = [&](qreal down) { return penStroke(shell, overlay(), line(down))["id"].toString(); };
-        // A palm presses the rail before or during a stroke and lifts during or after it.
+        // A palm on the rail that overlaps a pen stroke.
         const auto palmDuring = [&](const QString &text, bool before, bool after) {
             const QPointF at = showing(root, text)->mapToScene({4, 4});
             const QList<QPointF> points = line(0);
