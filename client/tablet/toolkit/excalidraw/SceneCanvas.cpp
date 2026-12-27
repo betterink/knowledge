@@ -40,8 +40,9 @@ Edit edit(const Grab &grab, Middle) {
 }
 
 Edit edit(const Grab &grab, Qt::Corner corner) {
-    const QPointF by = grab.to - grab.from;
-    const QRectF box = grab.held.selectionBounds();
+    const auto [box, angle] = grab.held.selectionFrame();
+    // Along the sides of the frame.
+    const QPointF by = QTransform().rotateRadians(-angle).map(grab.to - grab.from);
     const auto anchor = Qt::Corner(Qt::BottomRightCorner - corner);
     const QPointF sides = cornerOf(box, corner) - cornerOf(box, anchor);
     // A corner stops one unit before the anchor.
@@ -234,11 +235,14 @@ bool isNewPoint(const Grip &grip) {
 
 QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
 
-void paintFrame(QPainter &painter, const QRectF &frame, const Guides &guides) {
-    painter.setRenderHint(QPainter::Antialiasing, false);
+void paintFrame(QPainter &painter, const QRectF &frame, const QTransform &turned, const Guides &guides) {
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, !turned.isIdentity());
     painter.setPen(hairline(guides));
     painter.setBrush(Qt::NoBrush);
+    painter.setTransform(turned, true);
     painter.drawRect(frame);
+    painter.restore();
 }
 
 void paintOutline(QPainter &painter, const Element &shape, const Guides &guides) {
@@ -327,10 +331,11 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
     const auto grab = [&](const Grip &grip) { return Grab{at, at, grip, held(m_store->state()), {}, reach}; };
     if (m_store->hasSelection()) {
         const QPointF position = m_view->toItem().map(at);
-        const QRectF frame = this->frame(m_box);
+        const QRectF frame = this->frame(m_frame.box);
+        const QPointF inFrame = turned(m_frame).inverted().map(position);
         const qreal x = frame.width() / 4, y = frame.height() / 4;
         // A small selection can still be moved by its middle.
-        const bool isMiddle = frame.adjusted(x, y, -x, -y).contains(position);
+        const bool isMiddle = frame.adjusted(x, y, -x, -y).contains(inFrame);
         std::optional<Grip> nearest;
         qreal distance = handleReach * m_unit;
         for (const Handle &handle : handles()) {
@@ -340,7 +345,7 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
             distance = away;
         }
         if (nearest) return grab(*nearest);
-        if (hasFrame() && frame.contains(position)) return grab(Middle{});
+        if (hasFrame() && frame.contains(inFrame)) return grab(Middle{});
     }
     const Select select{at, reach};
     const SceneState picked = reduce(m_store->state(), {select, 0, 0});
@@ -453,14 +458,18 @@ void SceneCanvas::settle() {
     }
     // As in Excalidraw, no frame shows while the selection turns.
     const bool isTurning = isMoved && std::holds_alternative<Knob>(grab->grip);
-    const QRectF box = isTurning ? QRectF() : state.selectionBounds();
+    const SelectionFrame frame = isTurning ? SelectionFrame() : state.selectionFrame();
     const bool canTurn = state.pivot().has_value();
     const std::optional<Element> line = isTurning ? std::nullopt : state.line();
-    if ((box == m_box && canTurn == m_canTurn && line == m_line && state.point == m_point) || !m_view) return;
+    const bool isSame = frame.box == m_frame.box && frame.angle == m_frame.angle;
+    if ((isSame && canTurn == m_canTurn && line == m_line && state.point == m_point) || !m_view) return;
     const qreal reach = handleReach * m_unit, far = reach + knobGap * m_unit;
-    for (const QRectF &each : {m_box, box})
-        if (!each.isNull()) update(frame(each).adjusted(-reach, -far, reach, far).toAlignedRect());
-    m_box = box;
+    for (const SelectionFrame &each : {m_frame, frame}) {
+        if (each.box.isNull()) continue;
+        const QRectF held = this->frame(each.box).adjusted(-reach, -far, reach, far);
+        update(turned(each).mapRect(held).toAlignedRect());
+    }
+    m_frame = frame;
     m_canTurn = canTurn;
     m_line = line;
     m_point = state.point;
@@ -472,18 +481,24 @@ QRectF SceneCanvas::frame(const QRectF &box) const {
     return m_view->toItem().mapRect(box).adjusted(-gap, -gap, gap, gap);
 }
 
-bool SceneCanvas::hasFrame() const { return !m_box.isNull() && (!m_line || m_line->points().size() > 2); }
+QTransform SceneCanvas::turned(const SelectionFrame &around) const {
+    return turnAbout(frame(around.box).center(), around.angle);
+}
+
+bool SceneCanvas::hasFrame() const { return !m_frame.box.isNull() && (!m_line || m_line->points().size() > 2); }
 
 QPointF SceneCanvas::knob() const {
-    const QRectF frame = this->frame(m_box);
-    const qreal gap = knobGap * m_unit, above = frame.top() - gap;
-    return {frame.center().x(), above > handleSize * m_unit ? above : frame.bottom() + gap};
+    const QRectF frame = this->frame(m_frame.box);
+    const qreal gap = knobGap * m_unit, margin = handleSize * m_unit, middle = frame.center().x();
+    const QPointF above = turned(m_frame).map(QPointF(middle, frame.top() - gap));
+    const bool hasRoom = boundingRect().adjusted(margin, margin, -margin, -margin).contains(above);
+    return hasRoom ? above : turned(m_frame).map(QPointF(middle, frame.bottom() + gap));
 }
 
 QList<Handle> SceneCanvas::handles() const {
     QList<Handle> handles;
     for (const Qt::Corner corner : corners)
-        if (hasFrame()) handles.append({corner, cornerOf(frame(m_box), corner)});
+        if (hasFrame()) handles.append({corner, turned(m_frame).map(cornerOf(frame(m_frame.box), corner))});
     if (hasFrame() && m_canTurn) handles.append({Knob{}, knob()});
     if (!m_line) return handles;
     const QTransform toItem = m_view->toItem();
@@ -508,7 +523,7 @@ void SceneCanvas::paint(QPainter *painter) {
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
         paintLock(*painter, guides.toItem.map(at), guides);
-    if (hasFrame()) paintFrame(*painter, frame(m_box), guides);
+    if (hasFrame()) paintFrame(*painter, frame(m_frame.box), turned(m_frame), guides);
     for (const Handle &handle : handles())
         paintHandle(*painter, handle, guides);
 }

@@ -368,6 +368,15 @@ void turn(Element &element, const QTransform &by, qreal angle) {
     element.json["angle"] = normalized(element.angle() + angle);
 }
 
+// Resizes a turned element along its own sides.
+void stretch(Element &element, const QTransform &by) {
+    const QTransform turned = element.rotation();
+    place(element, turned * by * turned.inverted());
+    // It turns about its new centre from now on.
+    const QPointF centre = element.box().center(), shift = turned.map(centre) - centre;
+    place(element, QTransform::fromTranslate(shift.x(), shift.y()));
+}
+
 // Words change sides but stay readable.
 void mirror(Element &element, const QTransform &by) {
     QJsonObject &json = element.json;
@@ -435,8 +444,11 @@ void follow(Element &arrow, bool isStart, const QHash<QString, Element> &shapes,
     else mirrorBinding(arrow, end, by);
 }
 
-void move(Element &element, const ElementIds &ids, const QTransform &by, qreal angle) {
-    if (by.determinant() > 0) return angle == 0 ? place(element, by) : turn(element, by, angle);
+// Gives an element its place after a change of the scene.
+using Put = std::function<void(Element &element, const QTransform &by)>;
+
+void move(Element &element, const ElementIds &ids, const QTransform &by, const Put &put) {
+    if (by.determinant() > 0) return put(element, by);
     mirror(element, by);
     for (const char *end : {"startBinding", "endBinding"})
         if (ids.count(element.json.value(end)["elementId"].toString())) mirrorBinding(element, end, by);
@@ -454,9 +466,9 @@ void carryLabels(Scene &scene, const QHash<QString, std::pair<Element, Element>>
     }
 }
 
-// Those in reframed may end up in another frame; angle is how far by turns.
+// Those in reframed may end up in another frame.
 void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp,
-               qreal angle = 0) {
+               const Put &put = place) {
     if (by.isIdentity()) return;
     const auto isBound = [&](const Element &arrow, const char *end) {
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
@@ -468,7 +480,7 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         const Element before = element;
         const bool isSelected = ids.count(element.id()) > 0;
         const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
-        if (isSelected || (start && end)) move(element, ids, by, angle);
+        if (isSelected || (start && end)) move(element, ids, by, put);
         else if ((start || end) && !element.points().isEmpty()) follow(element, start, known, by);
         else continue;
         stamp.touch(element);
@@ -504,23 +516,26 @@ void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
 
 void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
     if (resize.scaleX <= 0 || resize.scaleY <= 0) return;
+    const SelectionFrame frame = state.selectionFrame();
     bool isRigid = false, holdsFrame = false;
     ElementIds all;
     for (const Element &element : std::as_const(state.scene.elements)) {
         all.insert(element.id());
         if (!state.selection.count(element.id())) continue;
         const ElementType type = element.type();
-        isRigid |= element.angle() != 0 || type == ElementType::Text || type == ElementType::Image;
+        isRigid |= element.angle() != frame.angle || type == ElementType::Text || type == ElementType::Image;
         holdsFrame |= type == ElementType::Frame;
     }
     qreal x = resize.scaleX, y = resize.scaleY;
     // Whichever side the writer changed more decides.
     if (isRigid) x = y = std::abs(std::log(x)) > std::abs(std::log(y)) ? x : y;
-    const QPointF anchor = cornerOf(state.selectionBounds(), resize.anchor);
+    const QPointF anchor = cornerOf(frame.box, resize.anchor);
+    const QTransform turned = turnAbout(frame.box.center(), frame.angle);
     const QTransform by =
-        QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y());
+        turned.inverted()
+        * QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y()) * turned;
     if (by.isIdentity()) return;
-    transform(state.scene, state.selection, by, holdsFrame ? all : state.selection, stamp);
+    transform(state.scene, state.selection, by, holdsFrame ? all : state.selection, stamp, stretch);
     letGoBeside(state, state.selection, resize.reach, stamp);
 }
 
@@ -546,11 +561,8 @@ void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
     const std::optional<Pivot> pivot = state.pivot();
     if (!pivot || rotate.angle == 0) return;
     letGo(state, stamp);
-    const QPointF centre = pivot->centre;
-    const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
-                              .rotateRadians(rotate.angle)
-                              .translate(-centre.x(), -centre.y());
-    transform(state.scene, state.selection, by, state.selection, stamp, rotate.angle);
+    transform(state.scene, state.selection, turnAbout(pivot->centre, rotate.angle), state.selection, stamp,
+              [&](Element &element, const QTransform &by) { turn(element, by, rotate.angle); });
     // Labels stay level on their arrows.
     for (Element &label : state.scene.elements)
         if (state.selection.count(label.id()) && isOnArrow(state.scene, label)) label.json["angle"] = 0;
@@ -1221,6 +1233,12 @@ void deselectPoint(SceneState &state, const ElementIds &before) {
 QRectF SceneState::selectionBounds() const {
     // Without names, which keep their size when frames are resized.
     return boundsOf(scene.visible(), selection);
+}
+
+SelectionFrame SceneState::selectionFrame() const {
+    const QList<Element> chosen = unlabelled(*this);
+    if (chosen.size() != 1 || chosen.first().angle() == 0) return {selectionBounds()};
+    return {chosen.first().box(), chosen.first().angle()};
 }
 
 QJsonObject SceneState::selectionStyle() const {

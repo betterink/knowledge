@@ -103,11 +103,13 @@ private:
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
-    // Where the frame around a box shows, in item coordinates.
+    // The frame around a box in item coordinates, before it turns.
     QRectF frame(const QRectF &box) const;
+    // Turns what belongs to a frame into place.
+    QTransform turned(const SelectionFrame &around) const;
     // As in Excalidraw, a line of two points has none.
     bool hasFrame() const;
-    // Above the frame, or below it where there is no room.
+    // Above the turned frame, or below it where there is no room.
     QPointF knob() const;
     // Outlines the shape that would take a dragged end.
     void aim();
@@ -121,7 +123,7 @@ private:
     qreal m_unit = 1;
     QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
-    QRectF m_box;
+    SelectionFrame m_frame;
     bool m_canTurn = false;
     // Whose points can be moved, as shown.
     std::optional<Element> m_line;
