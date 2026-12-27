@@ -338,6 +338,11 @@ qsizetype indexOf(const Scene &scene, const QString &id) {
     return found == scene.elements.end() ? -1 : found - scene.elements.begin();
 }
 
+bool isOnArrow(const Scene &scene, const Element &label) {
+    const qsizetype index = indexOf(scene, label.containerId());
+    return index >= 0 && scene.elements[index].type() == ElementType::Arrow;
+}
+
 // Lets a shape forget a label or an arrow.
 void unbind(Scene &scene, const QString &shape, const QString &id, Stamp &stamp) {
     const qsizetype index = indexOf(scene, shape);
@@ -367,11 +372,9 @@ void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
                               .rotateRadians(rotate.angle)
                               .translate(-centre.x(), -centre.y());
     transform(state.scene, state.selection, by, state.selection, stamp, rotate.angle);
-    for (Element &label : state.scene.elements) {
-        const qsizetype container = state.selection.count(label.id()) ? indexOf(state.scene, label.containerId()) : -1;
-        // Labels stay level on their arrows.
-        if (container >= 0 && state.scene.elements[container].type() == ElementType::Arrow) label.json["angle"] = 0;
-    }
+    // Labels stay level on their arrows.
+    for (Element &label : state.scene.elements)
+        if (state.selection.count(label.id()) && isOnArrow(state.scene, label)) label.json["angle"] = 0;
 }
 
 // Gives a text the box its words fill, and its container the size to hold them.
