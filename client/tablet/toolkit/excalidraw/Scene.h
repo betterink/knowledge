@@ -81,7 +81,7 @@ struct Element {
     QPointF labelPoint() const;
     // The rotated geometry, without the width of its stroke.
     QPainterPath outline() const;
-    QRectF bounds() const { return outline().boundingRect(); }
+    QRectF bounds() const;
     friend bool operator==(const Element &a, const Element &b) { return a.json == b.json; }
     friend bool operator!=(const Element &a, const Element &b) { return !(a == b); }
 };

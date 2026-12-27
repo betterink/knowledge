@@ -80,6 +80,13 @@ QPainterPath unrotated(const Element &element) {
     return path;
 }
 
+// Excalidraw measures shapes as if their corners were sharp.
+QPainterPath sharpened(Element element) {
+    if (element.type() != ElementType::Line && element.type() != ElementType::Arrow)
+        element.json["roundness"] = QJsonValue::Null;
+    return unrotated(element);
+}
+
 } // namespace
 
 ElementType Element::type() const {
@@ -163,7 +170,7 @@ Qt::Alignment Element::textAlign() const {
     return align == "center" ? Qt::AlignHCenter : align == "right" ? Qt::AlignRight : Qt::AlignLeft;
 }
 
-QRectF Element::box() const { return unrotated(*this).boundingRect(); }
+QRectF Element::box() const { return sharpened(*this).boundingRect(); }
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};
@@ -184,6 +191,8 @@ QPointF Element::labelPoint() const {
 }
 
 QPainterPath Element::outline() const { return rotation().map(unrotated(*this)); }
+
+QRectF Element::bounds() const { return rotation().map(sharpened(*this)).boundingRect(); }
 
 QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
 
