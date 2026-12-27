@@ -10,10 +10,10 @@ data class DrawingScene(
     val scene: String,
 )
 
-/** Replaces the scene of the drawing whose file still hashes to [baseHash]. */
+/** Replaces the scene of the drawing hashing to [baseHash], or creates the drawing when null. */
 @Serializable
 data class DrawingSave(
     val requestId: String,
-    val baseHash: String,
+    val baseHash: String?,
     val scene: String,
 )

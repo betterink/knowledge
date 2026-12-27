@@ -39,10 +39,11 @@ class DrawingService(
     ): DrawingScene {
         requireDrawing(path)
         val scene = requireNotNull(parseScene(save.scene)) { "Not an Excalidraw scene" }
+        val base = requireNotNull(save.baseHash) { "Drawings cannot be created yet" }
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                replace(path, scene, save.baseHash.lowercase())
+                replace(path, scene, base.lowercase())
             } finally {
                 state.reconcile()
             }
