@@ -1591,6 +1591,18 @@ void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
     inking.stroke(1, {{512, 40}, {555, 40}, {555, 250}, {460, 250}});
     check(inking.visible() == boxes.mid(1) && inking.saved(page.vault.saves + 1),
           "one that comes back erases only where it is inside");
+    page.change(32, sceneOf({{100, 100, 80, 60}, {100, 700, 80, 60}}));
+    page.drawings.setView(drawnPath + "#" + block["id"].toString(), {{"zoom", 2}, {"centre", 140}});
+    check(page.draws(1, {200, 1360}), "a drawing taller than the page's view");
+    // The first box ends 30 pixels above the view.
+    QQuickItem *view = markdownView(page.screen);
+    const auto *drawing = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    auto *content = view->property("contentItem").value<QQuickItem *>();
+    view->setProperty("contentY", drawing->mapToItem(content, QPointF(0, 170)).y());
+    inking.window.grabWindow();
+    inking.stroke(1, {100, 190}, {100, 130});
+    check(inking.visible().size() == 2, "an eraser that leaves the page's view spares what is scrolled out of it");
+    QMetaObject::invokeMethod(view, "positionViewAtBeginning");
     workarea.setTool(WorkareaState::Tool::Pen);
     pass(before, "the eraser removes only what the page shows");
 }

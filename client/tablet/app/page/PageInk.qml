@@ -25,8 +25,8 @@ Item {
     property list<Item> covers
     // The drawing the stroke started on.
     property DrawingBlock drawn: null
-    // The stroke in that drawing's scene.
-    property var scenePoints: []
+    // The stroke in that drawing's scene; an eraser's breaks off outside.
+    property var sceneRuns: [[]]
     property var pressures: []
     // True from pen-down to pen-up.
     readonly property bool drawing: input.drawingActive
@@ -59,7 +59,12 @@ Item {
         if (canvas.sampleCount === 0)
             ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
         if (ink.drawn) {
-            ink.scenePoints.push(ink.drawn.toScene(ink.drawn.mapFromItem(ink.view.contentItem, at)))
+            const inside = ink.drawn.mapFromItem(ink.view.contentItem, at)
+            const shown = ink.contains(ink.mapFromItem(ink.view.contentItem, at)) && ink.drawn.holds(inside)
+            if (shown || ink.tool !== WorkareaState.Tool.Eraser)
+                ink.sceneRuns[ink.sceneRuns.length - 1].push(ink.drawn.toScene(inside))
+            else
+                ink.sceneRuns.push([])
             ink.pressures.push(pressure)
         }
         canvas.addSample(at, pressure, elapsedMs)
@@ -82,9 +87,9 @@ Item {
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
-            ink.drawn?.erase(ink.scenePoints, canvas.eraserRadius())
+            ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius())
         } else if (ink.drawn) {
-            ink.drawn.write(ink.scenePoints, ink.pressures)
+            ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
@@ -181,7 +186,7 @@ Item {
         onStrokeCaptured: ink.finish()
         onDrawingActiveChanged: {
             ink.captureId = ""
-            ink.scenePoints = []
+            ink.sceneRuns = [[]]
             ink.pressures = []
             canvas.clearSamples()
         }
