@@ -63,7 +63,7 @@ Window {
     }
     PenToolbar {
         id: toolbar; objectName: "toolbar"; y: 600; width: 300; height: 200; unit: 0.3; open: true
-        pens: ["red", "black"].map(color => ({ type: Pen.Ballpoint, thickness: 2, color: color }))
+        pens: [{ color: "red" }, { color: "black" }, {}].map(pen => Object.assign({ type: Pen.Ballpoint, thickness: 2 }, pen))
     }
 })",
                           {});
@@ -150,6 +150,12 @@ void choosing() {
     menus.tap("toolbar", "slot1");
     check(menus.chosen("toolbar").contains("colorBlack") && menus.root->property("toolbarColor") == QString("black"),
           "the toolbar marks the swatch of a pen the app wrote as black");
+    menus.tap("toolbar", "slot2");
+    menus.tap("toolbar", "slot2");
+    menus.tap("toolbar", "type2");
+    check(!menus.root->property("toolbarColor").isValid(), "a new type leaves out the colour the app left out");
+    menus.tap("toolbar", "colorBlack");
+    check(menus.root->property("toolbarColor") == QString("#000000"), "a pen without a colour can be made black");
 }
 
 void covering() {
