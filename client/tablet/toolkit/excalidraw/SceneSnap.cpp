@@ -155,7 +155,7 @@ QList<QLineF> evenGaps(const QList<Gap> &gaps, const QRectF &box) {
             if (std::abs(place.shift) > 1e-6) continue;
             const qreal y = (std::max(box.top(), gap.space.top()) + std::min(box.bottom(), gap.space.bottom())) / 2;
             for (const auto &[from, to] : {place.one, place.other})
-                if (const QLineF line(from, y, to, y); !even.contains(line)) even.append(line);
+                even.append({from, y, to, y});
         }
     return even;
 }
@@ -206,7 +206,8 @@ Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &sh
         if (changing.count(element.id()) || !isShown || element.type() == ElementType::Unknown) continue;
         still[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
     }
-    Snapping snapping{moved.isEmpty() ? QList<QPointF>() : pointsOf(moved), {}, reach, boundsOf(moved)};
+    if (moved.isEmpty()) return {};
+    Snapping snapping{pointsOf(moved), {}, reach, boundsOf(moved)};
     QList<QRectF> boxes, turned;
     for (const QList<Element> &together : std::as_const(still)) {
         snapping.still += pointsOf(together);

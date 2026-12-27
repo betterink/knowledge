@@ -75,6 +75,24 @@ SceneState moving(const Grab &grab, SceneState state) {
     return state;
 }
 
+// What a grab lines up as it goes on; only a level frame snaps by its corner.
+Snapping snappingFor(const Grab &grab, const Scene &scene, const QRectF &shown, qreal reach) {
+    const auto *corner = std::get_if<Qt::Corner>(&grab.grip);
+    const SelectionFrame frame = grab.held.selectionFrame();
+    if (corner ? frame.angle != 0 : !std::holds_alternative<Middle>(grab.grip)) return {};
+    const Snapping whole = snappingOf(scene, moving(grab, grab.held), shown, reach);
+    return corner ? Snapping{{cornerOf(frame.box, *corner)}, whole.still, reach} : whole;
+}
+
+// What is in line as the grab shows now.
+Alignment alignedNow(const Grab &grab) {
+    if (!std::holds_alternative<Qt::Corner>(grab.grip)) return align(grab.snapping, grab.to - grab.from);
+    Snapping pulled{{}, grab.snapping.still};
+    for (const Qt::Corner corner : corners)
+        pulled.moved.append(cornerOf(grab.now.selectionFrame().box, corner));
+    return align(pulled, {});
+}
+
 Edit edit(const Grab &grab, Middle) {
     const QPointF by = grab.to - grab.from, to = by + align(grab.snapping, by).shift;
     return MoveSelection{to.x(), to.y(), grab.reach};
@@ -82,8 +100,9 @@ Edit edit(const Grab &grab, Middle) {
 
 Edit edit(const Grab &grab, Qt::Corner corner) {
     const auto [box, angle] = grab.held.selectionFrame();
+    const QPointF pulled = grab.to - grab.from;
     // Along the sides of the frame.
-    const QPointF by = QTransform().rotateRadians(-angle).map(grab.to - grab.from);
+    const QPointF by = QTransform().rotateRadians(-angle).map(pulled + align(grab.snapping, pulled).shift);
     const auto anchor = Qt::Corner(Qt::BottomRightCorner - corner);
     const QPointF sides = cornerOf(box, corner) - cornerOf(box, anchor);
     // A corner stops one unit before the anchor.
@@ -533,11 +552,9 @@ void SceneCanvas::addSample(QPointF position, qreal pressure) {
         m_gesture = begin(at, pressure);
         // The stored shape keeps the strokes that the pen showed.
         if (auto *shape = std::get_if<AddShape>(&m_gesture)) shape->seed = QRandomGenerator::global()->bounded(INT_MAX);
-        if (auto *grab = std::get_if<Grab>(&m_gesture);
-            grab && m_snapsToObjects && std::holds_alternative<Middle>(grab->grip))
-            grab->snapping =
-                snappingOf(m_store->scene(), moving(*grab, grab->held),
-                           m_view->toItem().inverted().mapRect(boundingRect()), snapReach * m_unit / m_view->zoom());
+        if (auto *grab = std::get_if<Grab>(&m_gesture); grab && m_snapsToObjects)
+            grab->snapping = snappingFor(*grab, m_store->scene(), m_view->toItem().inverted().mapRect(boundingRect()),
+                                         snapReach * m_unit / m_view->zoom());
     } else std::visit([&](auto &gesture) { extend(gesture, at, pressure, slip() / m_view->zoom()); }, m_gesture);
     repaint(before | latestBounds(placed(m_store->state(), m_gesture)));
     polish();
@@ -549,7 +566,7 @@ void SceneCanvas::updatePolish() {
     if (!grab || !grab->isMoved()) return;
     const QRectF before = bounds(*grab);
     grab->now = moving(*grab, reduce(grab->held, {edit(*grab), 0, 0}));
-    grab->aligned = align(grab->snapping, grab->to - grab->from);
+    grab->aligned = alignedNow(*grab);
     repaint(before | bounds(*grab));
     settle();
 }

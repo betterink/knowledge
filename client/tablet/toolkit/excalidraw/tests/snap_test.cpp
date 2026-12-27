@@ -92,17 +92,24 @@ void spacing() {
     const Alignment between = at({258, 304}, 10);
     check(between.shift == QPointF(7, -4) && between.gaps == Lines{{240, 305, 265, 305}, {275, 305, 300, 305}},
           "a small one goes to the middle between them");
-    check(at({250, 310}, 62).gaps.isEmpty(), "one with no room there does not");
-    check(at({403, 362}).shift.x() == 0 && at({403, 362}).gaps.isEmpty(), "nor does one that passes below");
+    check(at({235, 310}, 70).gaps.isEmpty(), "one with no room there does not");
+    for (const qreal x : {403, 97})
+        check(at({x, 362}).shift.x() == 0 && at({x, 362}).gaps.isEmpty(), "nor does one that passes below");
     check(at({409, 310}).shift.isNull() && at({409, 310}).gaps.isEmpty(), "or one that is far away");
     const Alignment level = at({404, 310}, 40, {box(ElementType::Rectangle, {402, 500, 40, 40})});
     check(level.shift == QPointF(-2, 0) && level.gaps.isEmpty() && !level.guides.isEmpty(), "a nearer corner wins");
     const Element moved = box(ElementType::Rectangle, {700, 700, 40, 40});
+    const Element tall = box(ElementType::Rectangle, {700, 0, 40, 900});
+    const Element lower = box(ElementType::Rectangle, {300, 500, 40, 40});
+    check(align(around({tall, low, lower}, {tall.id()}), {-303, 0}).shift.x() == 0,
+          "shapes that do not lie side by side have no gap");
     const Element top = box(ElementType::Rectangle, {300, 200, 40, 40});
     const Element middle = box(ElementType::Rectangle, {310, 300, 40, 40});
     const Alignment below = align(around({moved, top, middle}, {moved.id()}), {-370, -297});
     check(below.shift == QPointF(0, -3) && below.gaps == Lines{{335, 240, 335, 300}, {335, 340, 335, 400}},
           "gaps between shapes above each other count as well");
+    const Element label = box(ElementType::Text, {0, 0, 9, 9}, {{"containerId", "elsewhere"}});
+    check(align(around({label, low, high}, {label.id()}), {405, 310}).shift.isNull(), "a label alone moves freely");
 }
 
 void showing() {
@@ -137,16 +144,50 @@ void showingGaps() {
     page.tap("Canvas");
     page.tap("Objects");
     page.tap("Close");
-    const QList<QPointF> away{page.at({480, 60}), page.at({700, 60}), page.at({700, 65})};
-    // The bar at the end of a gap, clear of all else that is drawn.
-    const auto isBarred = [&](QPointF at) { return page.pixel(page.at(at).toPoint()).lightness() < 128; };
-    page.press(away);
-    check(!isBarred({420, 54}), "a gap that is not even is not marked");
-    page.send(QEvent::TabletMove, page.at({484, 63}));
-    check(isBarred({420, 54}), "the gaps between a shape and its neighbours are, once they are even");
-    page.lift(page.at({484, 63}));
-    check(!isBarred({420, 54}) && page.store.scene().elements[3].box().topLeft() == QPointF(420, 20),
-          "the marks go with the pen, and the shape stays where it showed");
+    // Marked where nothing else is drawn: at the shape and between the two others.
+    const auto isMarked = [&](QPointF at) { return page.pixel(page.at(at).toPoint()).lightness() < 128; };
+    page.press({page.at({480, 60}), page.at({700, 60}), page.at({700, 65})});
+    check(!isMarked({420, 62}) && !isMarked({200, 65}), "a gap that is not even is not marked");
+    page.send(QEvent::TabletMove, page.at({484, 70}));
+    check(isMarked({420, 62}) && isMarked({200, 65}), "gaps are, once they are even");
+    page.lift(page.at({484, 70}));
+    check(!isMarked({420, 62}) && !isMarked({200, 65}), "the marks go with the pen");
+    check(page.store.scene().elements[3].box().topLeft() == QPointF(420, 30), "the shape stays where it showed");
+}
+
+void resizing() {
+    Workspace page;
+    page.tap("Select");
+    // Pulls a corner of what is selected at a point, in scene coordinates.
+    const auto pull = [&](QPointF at, QPointF corner, QPointF by) {
+        page.store.clearSelection();
+        page.stroke({page.at(at)});
+        page.press({page.at(corner), page.at(corner + QPointF(30, 30)), page.at(corner + by)});
+    };
+    const auto box = [&](int i) { return page.store.scene().elements[i].box(); };
+    const auto isInk = [&](QPointF at) { return page.pixel(page.at(at).toPoint()).lightness() < 128; };
+    const auto turn = [&] {
+        pull({90, 270}, {115, 325}, {-7, -7});
+        page.lift(page.at({108, 318}));
+        const QRectF turned = box(8);
+        page.store.undo();
+        return turned;
+    };
+    const QRectF free = turn();
+    pull({480, 60}, {545, 105}, {3, 147});
+    page.lift(page.at({548, 252}));
+    check(box(3) == QRectF(420, 20, 123, 227), "a corner goes where it is pulled");
+    page.store.undo();
+    page.tap("Canvas");
+    page.tap("Objects");
+    page.tap("Close");
+    pull({480, 60}, {545, 105}, {3, 147});
+    check(isInk({540, 40}), "a line runs through the corners in one line");
+    page.lift(page.at({548, 252}));
+    check(box(3) == QRectF(420, 20, 120, 220), "a corner snaps to those of other shapes");
+    check(!isInk({540, 40}), "the line goes with the pen");
+    page.store.undo();
+    check(free != QRectF(40, 250, 100, 40) && turn() == free, "as in Excalidraw, one of a turned shape does not");
 }
 
 } // namespace
@@ -159,5 +200,6 @@ int main(int argc, char **argv) {
     spacing();
     showing();
     showingGaps();
+    resizing();
     return failures ? 1 : 0;
 }
