@@ -168,7 +168,9 @@ void erasing() {
     check(erased({{40, 270}}).isEmpty() && erased({{90, 225}}) == "Turn0001", "a turned shape is hit where it shows");
     check(erased({{25, 60}}) == "Rect0001 Labl0001" && erased({{100, 60}}) == "Rect0001 Labl0001",
           "a shape and its label are erased together");
-    check(erased({{420, 180}}).isEmpty(), "an element that cannot be painted is not erased");
+    check(erased({{480, 180}}) == "Imag0001", "an image is erased anywhere on it");
+    const SceneState unknown = with(before, "Imag0001", "type", "embeddable");
+    check(act(unknown, Erase{{{420, 180}}, 2}) == unknown, "an element that cannot be painted is not erased");
     check(erased({{800, 800}}).isEmpty() && act(before, Erase{{{800, 800}}, 2}) == before, "a miss changes nothing");
     const SceneState locked = with(before, "Elps0001", "locked", true);
     check(act(locked, Erase{{{300, 20}}, 2}) == locked, "a locked element is not erased");
@@ -210,7 +212,9 @@ void selecting() {
     check(at({100, 60}) == ElementIds{"Labl0001", "Rect0001"}, "a label is selected with its shape");
     const SceneState covered = with(start, "Dmnd0001", "x", 40);
     check(selected(covered, Select{{100, 60}, 2}) == ElementIds{"Dmnd0001"}, "a tap selects the topmost element");
-    check(at({420, 180}).empty(), "a tap does not select what is not painted");
+    check(at({480, 180}) == ElementIds{"Imag0001"}, "a tap selects an image");
+    check(selected(with(start, "Imag0001", "type", "embeddable"), Select{{420, 180}, 2}).empty(),
+          "a tap does not select what is not painted");
     check(inside({410, 10, 140, 100}) == ElementIds{"Dmnd0001"}, "a loop selects what it goes around");
     check(inside({200, 40, 10, 40}) == ElementIds{"Arrw0001"}, "a loop selects what it crosses");
     check(inside({30, 70, 20, 20}).empty(), "a loop within a shape does not select the shape");
@@ -339,6 +343,8 @@ void resizing() {
     check(std::abs(turned.width() - 80) < 0.01 && std::abs(turned.height() - 200) < 0.01
               && std::abs(turned.x() - 70) < 0.01 && std::abs(turned.y() - 220) < 0.01,
           "a turned shape resizes evenly where it shows");
+    check(find(resized({480, 180}, {Qt::TopLeftCorner, 2, 1}), "Imag0001").box() == QRectF(420, 140, 240, 160),
+          "an image keeps its proportions");
     const SceneState chosen = act(start, Select{{300, 20}, 2});
     check(act(chosen, ResizeSelection{Qt::TopLeftCorner, -1, 1}) == chosen, "a shape cannot be turned inside out");
 }
@@ -354,6 +360,95 @@ void deleting() {
     check(chosen.selection.size() == 1 && act(chosen, Undo{}).selection.empty(), "what undo removes is not selected");
 }
 
+// A frame that holds a labelled box and an arrow to a disk beside it, and is under a dot.
+SceneState framed() {
+    return {parseScene(R"({"elements": [
+        {"id": "Boxx0001", "type": "rectangle", "x": 120, "y": 120, "width": 60, "height": 40, "frameId": "Fram0001"},
+        {"id": "Labl0001", "type": "text", "x": 130, "y": 130, "width": 40, "height": 20, "containerId": "Boxx0001"},
+        {"id": "Arrw0001", "type": "arrow", "x": 180, "y": 140, "points": [[0, 0], [140, 0]], "frameId": "Fram0001",
+         "startBinding": {"elementId": "Boxx0001"}, "endBinding": {"elementId": "Disk0001"}},
+        {"id": "Disk0001", "type": "ellipse", "x": 320, "y": 120, "width": 40, "height": 40, "frameId": null},
+        {"id": "Fram0001", "type": "frame", "x": 100, "y": 100, "width": 200, "height": 100, "strokeColor": "#bbb"},
+        {"id": "Dott0001", "type": "ellipse", "x": 250, "y": 170, "width": 10, "height": 10, "frameId": null}]})")
+                .value(),
+            {},
+            {},
+            {}};
+}
+
+QString frameOf(const SceneState &state, const QString &id) { return find(state, id).frameId(); }
+
+const Select frameEdge{{100, 150}, 2};
+
+void movingFrames() {
+    const SceneState start = framed();
+    check(selected(start, frameEdge) == ElementIds{"Fram0001"} && selected(start, Select{{220, 180}, 2}).empty(),
+          "a frame is selected by its edge only");
+    const SceneState moved = act(act(start, frameEdge), MoveSelection{0, 50});
+    check(find(moved, "Fram0001").box().top() == 150 && find(moved, "Boxx0001").box().top() == 170
+              && find(moved, "Labl0001").box().top() == 180,
+          "a frame takes its contents and their labels along");
+    check(find(moved, "Arrw0001").box().top() == 190 && find(moved, "Disk0001") == find(start, "Disk0001")
+              && find(moved, "Dott0001") == find(start, "Dott0001"),
+          "what it does not hold stays");
+    check(moved.undo.size() == 1 && drawing(act(moved, Undo{})) == drawing(start), "that is one step to undo");
+    check(moved.selection == ElementIds{"Fram0001"} && frameOf(moved, "Boxx0001") == "Fram0001",
+          "the contents stay in the frame without being selected");
+}
+
+void joiningFrames() {
+    const SceneState start = framed();
+    const SceneState box = act(start, Select{{120, 125}, 2});
+    const SceneState out = act(box, MoveSelection{0, 200});
+    check(frameOf(out, "Boxx0001").isEmpty() && find(out, "Boxx0001").json["frameId"].isNull()
+              && frameOf(out, "Labl0001").isEmpty(),
+          "a shape that leaves the frame is let go, or Excalidraw would hide it");
+    check(frameOf(act(box, MoveSelection{-40, 0}), "Boxx0001") == "Fram0001", "a shape across the edge stays");
+    const SceneState back = act(out, MoveSelection{0, -200});
+    check(frameOf(back, "Boxx0001") == "Fram0001" && frameOf(back, "Labl0001") == "Fram0001",
+          "a shape moved inside joins with its label");
+    check(frameOf(act(out, MoveSelection{-25, -200}), "Labl0001").isEmpty(), "a label does not join without its shape");
+    const SceneState disk = act(start, Select{{320, 140}, 2});
+    check(frameOf(act(disk, MoveSelection{-40, 0}), "Disk0001").isEmpty(), "a shape across the edge does not join");
+    const auto added = [&](const Edit &edit) { return act(start, edit).scene.elements.last().frameId(); };
+    check(added(AddShape{Shape::Line, {210, 180}, {230, 180}}) == "Fram0001"
+              && added(AddFreedraw{{{210, 180}, {230, 190}}, {}}) == "Fram0001"
+              && added(AddShape{Shape::Line, {210, 180}, {330, 180}}).isEmpty(),
+          "what is drawn inside a frame belongs to it");
+    check(act(disk, MoveSelection{0, 0}) == disk && frameOf(act(disk, MoveSelection{5, 0}), "Dott0001").isEmpty()
+              && frameOf(act(disk, ResizeSelection{Qt::TopLeftCorner, 2, 2}), "Dott0001").isEmpty(),
+          "a change of one shape leaves the frames of others alone");
+}
+
+void resizingFrames() {
+    const SceneState start = framed();
+    const SceneState chosen = act(start, frameEdge);
+    const SceneState wide = act(chosen, ResizeSelection{Qt::TopLeftCorner, 1.5, 1});
+    check(find(wide, "Fram0001").box() == QRectF(100, 100, 300, 100)
+              && find(wide, "Boxx0001") == find(start, "Boxx0001"),
+          "a resized frame leaves its contents as they are");
+    check(frameOf(wide, "Disk0001") == "Fram0001" && frameOf(wide, "Dott0001") == "Fram0001",
+          "it takes in what now lies inside");
+    const SceneState narrow = act(chosen, ResizeSelection{Qt::TopRightCorner, 0.3, 1});
+    check(frameOf(narrow, "Boxx0001").isEmpty() && frameOf(narrow, "Labl0001").isEmpty()
+              && frameOf(narrow, "Arrw0001") == "Fram0001",
+          "it lets go of what now lies outside");
+}
+
+void deletingFrames() {
+    const SceneState start = framed();
+    const SceneState chosen = act(start, frameEdge);
+    const SceneState once = act(chosen, DeleteSelection{});
+    check(deleted(start, once) == QStringList{"Fram0001"} && frameOf(once, "Boxx0001").isEmpty()
+              && once.selection == ElementIds{"Arrw0001", "Boxx0001", "Labl0001"},
+          "a frame deleted alone leaves its contents selected");
+    check(deleted(once, act(once, DeleteSelection{})).size() == 3, "deleting again takes them too");
+    const QStringList all{"Boxx0001", "Labl0001", "Arrw0001", "Disk0001", "Fram0001"};
+    const SceneState both = act(chosen, ToggleSelect{{320, 140}, 2});
+    check(deleted(start, act(both, DeleteSelection{})) == all, "a frame deleted with a shape takes its contents");
+    check(deleted(start, act(start, Erase{{frameEdge.point}, 2})).size() == 4, "so does an erased frame");
+}
+
 } // namespace
 
 int main() {
@@ -367,5 +462,9 @@ int main() {
     moving();
     resizing();
     deleting();
+    movingFrames();
+    joiningFrames();
+    resizingFrames();
+    deletingFrames();
     return failures ? 1 : 0;
 }

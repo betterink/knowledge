@@ -70,7 +70,10 @@ void accessors() {
               && text.textAlign() == Qt::AlignLeft && find("Labl0001").textAlign() == Qt::AlignHCenter,
           "text is read as wrapped");
     check(scene.background() == QColor(Qt::white), "the canvas colour is read");
-    check(find("Imag0001").type() == ElementType::Unknown, "an image is an unknown element");
+    check(find("Imag0001").type() == ElementType::Image
+              && drawn({R"("type": "magicframe")"}).elements.first().type() == ElementType::Frame
+              && drawn({R"("type": "embeddable")"}).elements.first().type() == ElementType::Unknown,
+          "images and frames are known, embedded pages are not");
     check(drawn({R"("strokeColor": "#11223380")"}).elements.first().strokeColor() == QColor(0x11, 0x22, 0x33, 0x80),
           "a CSS colour's alpha comes last");
 }

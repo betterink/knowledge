@@ -1,7 +1,10 @@
 #include "ScenePainter.h"
+#include <QtCore/QCache>
+#include <QtCore/QHash>
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
 #include <QtGui/QFontMetricsF>
+#include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <algorithm>
 #include <cmath>
@@ -152,6 +155,33 @@ void paintText(QPainter &painter, const Element &text) {
                          int(text.textAlign() | Qt::AlignVCenter) | Qt::TextDontClip, lines[i]);
 }
 
+// A file's picture, or none; ids name their content.
+QImage pictureOf(const Scene &scene, const QString &fileId) {
+    static thread_local QCache<QString, QImage> pictures(64 << 20);
+    if (const QImage *known = pictures[fileId]) return *known;
+    const QString url = scene.rest["files"][fileId]["dataURL"].toString();
+    if (url.isEmpty()) return {};
+    const QImage picture = QImage::fromData(QByteArray::fromBase64(url.mid(url.indexOf(',') + 1).toLatin1()));
+    pictures.insert(fileId, new QImage(picture), std::max<qsizetype>(picture.sizeInBytes(), 1));
+    return picture;
+}
+
+void paintImage(QPainter &painter, const Element &image, const QImage &picture) {
+    // Excalidraw's placeholder.
+    if (picture.isNull()) return painter.fillPath(image.outline(), QColor("#e7e7e7"));
+    const QJsonValue crop = image.json["crop"], flip = image.json["scale"];
+    const QRectF part = crop.isObject() ? QRectF(crop["x"].toDouble(), crop["y"].toDouble(), crop["width"].toDouble(),
+                                                 crop["height"].toDouble())
+                                        : QRectF(picture.rect());
+    const QRectF box = image.box();
+    painter.setClipPath(image.outline(), Qt::IntersectClip);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setTransform(image.rotation(), true);
+    painter.translate(box.center());
+    painter.scale(flip[0].toDouble(1), flip[1].toDouble(1));
+    painter.drawImage(box.translated(-box.center()), picture, part);
+}
+
 } // namespace
 
 void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPainter) {
@@ -163,14 +193,22 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
     const qreal opacity = painter.opacity();
     const QColor paper = scene.background();
     const QList<Element> visible = scene.visible();
+    QHash<QString, QPainterPath> frames;
+    for (const Element &element : visible)
+        if (element.type() == ElementType::Frame) frames.insert(element.id(), element.outline());
     for (const Element &element : visible) {
         if (clipped && !clip.intersects(paintedBounds(element))) continue;
         painter.save();
         painter.setOpacity(opacity * element.opacity());
+        if (const auto frame = frames.constFind(element.frameId()); frame != frames.constEnd())
+            painter.setClipPath(*frame, Qt::IntersectClip);
         switch (element.type()) {
         case ElementType::Unknown: break;
         case ElementType::Freedraw: paintInk(painter, element); break;
         case ElementType::Text: paintText(painter, element); break;
+        case ElementType::Image:
+            paintImage(painter, element, pictureOf(scene, element.json["fileId"].toString()));
+            break;
         case ElementType::Arrow: cutLabel(painter, element, visible); [[fallthrough]];
         default: paintShape(painter, element, paper);
         }

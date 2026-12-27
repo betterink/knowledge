@@ -2,6 +2,7 @@
 #include "ScenePainter.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
+#include <QtCore/QBuffer>
 #include <QtCore/QFile>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
@@ -59,7 +60,12 @@ void shapes() {
     check(at(100, 199) == QColor("#1971c2") && at(180, 159) == QColor("#1971c2"), "a line passes through its points");
     check(at(90, 312) == QColor(255, 228, 228) && marked(image, {42, 262, 20, 16}) == 0,
           "a turned shape is painted where it turned to, as opaque as it says");
-    check(marked(image, {410, 130, 140, 100}) == 0, "an unknown element is left out");
+    check(at(480, 180) == QColor("#e7e7e7") && at(410, 180) == QColor(Qt::white), "an image without its file is grey");
+    check(marked(painted(drawn(R"({"type": "embeddable", "x": 50, "y": 50, "width": 80, "height": 80,
+        "strokeColor": "#1e1e1e", "backgroundColor": "#b2f2bb"})")),
+                 {0, 0, 200, 200})
+              == 0,
+          "an unknown element is left out");
     check(marked(painted(read(FIXTURE), QTransform::fromTranslate(-1900, -1900)), {0, 0, 560, 340}) == 0,
           "a deleted element is left out");
     check(painted(read(FIXTURE), QTransform::fromScale(0.5, 0.5)).pixelColor(15, 40) == QColor("#a5d8ff"),
@@ -149,6 +155,59 @@ void text() {
     }
 }
 
+// A scene with one image element of a file whose quarters are red, green, blue and black.
+Scene pictured(const QString &fileId, const QString &more) {
+    QImage quarters(20, 20, QImage::Format_RGB32);
+    quarters.fill(Qt::black);
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 20; ++x)
+            if (x < 10 || y < 10) quarters.setPixelColor(x, y, y >= 10 ? Qt::blue : x < 10 ? Qt::red : Qt::green);
+    QByteArray png;
+    QBuffer buffer(&png);
+    quarters.save(&buffer, "PNG");
+    return parseScene(QString(R"({"elements": [{"type": "image", "x": 100, "y": 100, "width": 80, "height": 80,
+        "fileId": "%1"%2}], "files": {"%1": {"dataURL": "data:image/png;base64,%3"}}})")
+                          .arg(fileId, more, QString::fromLatin1(png.toBase64())))
+        .value();
+}
+
+void images() {
+    // The colours of an image's quarters, in reading order.
+    const auto quarters = [](const QString &more) {
+        const QImage image = painted(pictured("quarters", more));
+        QStringList names;
+        for (const QPoint at : {QPoint(115, 115), QPoint(165, 115), QPoint(115, 165), QPoint(165, 165)})
+            names << image.pixelColor(at).name();
+        return names.join(' ');
+    };
+    const QString red = "#ff0000", green = "#00ff00", blue = "#0000ff", black = "#000000";
+    check(quarters("") == QStringList{red, green, blue, black}.join(' '), "an image shows the picture of its file");
+    check(quarters(R"(, "scale": [-1, 1])") == QStringList{green, red, black, blue}.join(' '), "it can be mirrored");
+    check(quarters(R"(, "crop": {"x": 0, "y": 0, "width": 10, "height": 20})")
+              == QStringList{red, red, blue, blue}.join(' '),
+          "it can be cropped");
+    check(quarters(R"(, "angle": 1.5707963267948966)") == QStringList{blue, red, black, green}.join(' '),
+          "it can be turned");
+    check(painted(pictured("quarters", R"(, "roundness": {"type": 3})")).pixelColor(102, 102) == Qt::white,
+          "it can have round corners");
+    Scene broken = pictured("broken", "");
+    broken.rest["files"] = QJsonObject{{"broken", QJsonObject{{"dataURL", "data:image/png;base64,AAAA"}}}};
+    check(painted(broken).pixelColor(115, 115) == QColor("#e7e7e7"), "a file that is no picture is grey");
+}
+
+void frames() {
+    const QImage image = painted(drawn(R"(
+        {"id": "Boxx0001", "type": "rectangle", "x": 60, "y": 120, "width": 80, "height": 40, "frameId": "Fram0001",
+         "backgroundColor": "#b2f2bb"},
+        {"id": "Boxx0002", "type": "rectangle", "x": 60, "y": 170, "width": 80, "height": 40, "backgroundColor": "#b2f2bb"},
+        {"id": "Fram0001", "type": "frame", "x": 100, "y": 100, "width": 200, "height": 120, "strokeColor": "#bbb"})"));
+    check(image.pixelColor(200, 100) == QColor("#bbbbbb") && image.pixelColor(200, 150) == Qt::white,
+          "a frame shows its edge");
+    check(image.pixelColor(120, 140) == QColor("#b2f2bb") && image.pixelColor(80, 140) == Qt::white,
+          "a frame cuts its contents off");
+    check(image.pixelColor(80, 190) == QColor("#b2f2bb"), "but nothing else");
+}
+
 void arrowheads() {
     for (const char *name : {"arrow", "bar", "triangle", "triangle_outline", "circle", "circle_outline", "diamond",
                              "diamond_outline", "cardinality_many"}) {
@@ -216,6 +275,8 @@ int main(int argc, char **argv) {
     hatches();
     ink();
     text();
+    images();
+    frames();
     arrowheads();
     arrowLabels();
     bounds();
