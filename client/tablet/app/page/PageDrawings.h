@@ -50,11 +50,13 @@ private:
     struct Shown {
         QString hash; // The version the next edit starts from.
         QString json; // The scene as last read or sent.
+        // The path of each image by file ID, with those that an undo may show again.
+        QVariantMap images;
         std::unique_ptr<excalidraw::SceneStore> store;
         QRectF extent;
     };
     void read();
-    Shown show(const QString &hash, const QString &json, const excalidraw::Scene &scene);
+    Shown show(const QVariantMap &drawing, const excalidraw::Scene &scene);
     DrawingStore *m_saves;
     QString m_path;
     Query m_query;

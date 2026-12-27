@@ -176,7 +176,10 @@ void invalidations(const QString &path) {
 }
 
 QByteArray drawing(const QString &hash, const QString &scene) {
-    return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"}, {"hash", hash}, {"scene", scene}})
+    return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"},
+                                     {"hash", hash},
+                                     {"scene", scene},
+                                     {"images", QJsonObject{{"f1", "N/a.png"}}}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -186,8 +189,12 @@ void drawings(const QString &path) {
     fixture.server.answers[file] = drawing("h1", "{}");
     const Query query(&fixture.client, {"drawing", file});
     check(fixture.shows(query, "h1") && fixture.server.requests == QByteArrayList{"/v1/drawings/N/A%20b.excalidraw.md"}
-              && query.data() == QVariantMap{{"path", file}, {"hash", "h1"}, {"scene", "{}"}},
-          "a drawing holds its path, file hash and scene");
+              && query.data()
+                     == QVariantMap{{"path", file},
+                                    {"hash", "h1"},
+                                    {"scene", "{}"},
+                                    {"images", QVariantMap{{"f1", "N/a.png"}}}},
+          "a drawing holds its path, file hash, scene and images");
 
     fixture.server.change(file, "h1");
     fixture.server.answers[file] = drawing("h2", "[]");

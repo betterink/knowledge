@@ -19,6 +19,10 @@ QString errorOf(const HttpResponse &response) {
     return message.isEmpty() ? QString("HTTP %1").arg(response.status) : message;
 }
 
+QVariantMap describe(const api::DrawingScene &drawing) {
+    return {{"hash", drawing.hash}, {"scene", drawing.scene}, {"images", VaultQueries::toVariantMap(drawing.images)}};
+}
+
 } // namespace
 
 DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, const WorkspaceStore &workspace,
@@ -83,10 +87,13 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
 }
 
 QVariantMap DrawingStore::describe(const Draft &draft) {
-    QVariantMap map{{"state", int(State::Saving)}, {"hash", draft.request.baseHash}, {"scene", draft.scene()}};
+    QVariantMap map{{"state", int(State::Saving)},
+                    {"hash", draft.request.baseHash},
+                    {"scene", draft.scene()},
+                    {"images", VaultQueries::toVariantMap(draft.request.images)}};
     if (const auto *stale = std::get_if<Stale>(&draft.state)) {
         map["state"] = int(State::Stale);
-        map["theirs"] = QVariantMap{{"hash", stale->theirs.hash}, {"scene", stale->theirs.scene}};
+        map["theirs"] = ::describe(stale->theirs);
     } else if (const auto *refused = std::get_if<Refused>(&draft.state)) {
         map["state"] = int(State::Refused);
         map["error"] = refused->error;
@@ -98,8 +105,9 @@ QVariantMap DrawingStore::describe(const Draft &draft) {
 }
 
 QVariantMap DrawingStore::describe(const Saved &saved) {
-    QVariantMap map{{"state", int(State::Saved)}, {"hash", saved.drawing.hash}};
-    if (saved.fetching) map["scene"] = saved.drawing.scene;
+    QVariantMap map{{"hash", saved.drawing.hash}};
+    if (saved.fetching) map = ::describe(saved.drawing);
+    map["state"] = int(State::Saved);
     return map;
 }
 
@@ -120,7 +128,7 @@ void DrawingStore::forget(const QString &fileId) {
         qCritical().noquote() << "Unsaved drawing of file" << fileId << "not forgotten:" << m_db.lastError();
 }
 
-void DrawingStore::save(const QString &path, const QString &baseHash, const QString &scene) {
+void DrawingStore::save(const QString &path, const QString &baseHash, const QString &scene, const QVariantMap &images) {
     const QString fileId = m_ids.value(path);
     if (fileId.isEmpty()) {
         qCritical().noquote() << "Drawing" << path << "not saved: the workspace does not list it";
@@ -131,8 +139,11 @@ void DrawingStore::save(const QString &path, const QString &baseHash, const QStr
     const bool unanswered = sending || (held && std::holds_alternative<Failed>(held->state));
     // Core may have saved an unanswered request, so later scenes wait.
     const bool follows = unanswered && held->request.baseHash == baseHash;
-    Draft next = follows ? *held : Draft{{newId(), baseHash, scene}, {}, Sending{}};
+    Draft next = follows ? *held : Draft{{newId(), baseHash, scene, {}}, {}, Sending{}};
     next.newer = scene == next.request.scene ? std::nullopt : std::optional(scene);
+    // More names than its scene shows change nothing about a repeated request.
+    for (const auto &[image, file] : images.asKeyValueRange())
+        next.request.images[image] = file.toString();
     const bool underway = follows && sending;
     if (!underway) next.state = Sending{};
     keep(fileId, std::move(next));
@@ -204,11 +215,11 @@ void DrawingStore::proceed(const QString &fileId, const HttpResponse &response,
     Draft next = *draft(fileId);
     auto &sending = std::get<Sending>(next.state);
     if (live && response.ok()) {
-        next = {{newId(), live->hash, next.scene()}, {}, Sending{}};
+        next = {{newId(), live->hash, next.scene(), next.request.images}, {}, Sending{}};
     } else if (live) {
-        next = {{newId(), next.request.baseHash, next.scene()}, {}, Stale{*live}};
+        next = {{newId(), next.request.baseHash, next.scene(), next.request.images}, {}, Stale{*live}};
     } else if (refused && next.newer) {
-        next = {{newId(), next.request.baseHash, next.scene()}, {}, Sending{}};
+        next = {{newId(), next.request.baseHash, next.scene(), next.request.images}, {}, Sending{}};
     } else if (refused) {
         next.state = Refused{error};
     } else if (!answered && sending.failures < maxRetries) {

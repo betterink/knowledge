@@ -1,12 +1,15 @@
 #pragma once
 #include "QueryClient.h"
 #include "VaultEvents.h"
+#include <map>
 
 namespace VaultQueries {
 // {"file", path}: source, body hash and parsed blocks.
 void defineFiles(QueryClient &client);
 QString drawingUrl(const QString &path);
-// {"drawing", path}: path, the file's hash and its Excalidraw scene as JSON text.
+QVariantMap toVariantMap(const std::map<QString, QString> &map);
+// {"drawing", path}: path, the file's hash, its Excalidraw scene as JSON text and the vault path of each image by file
+// ID.
 void defineDrawings(QueryClient &client);
 // {"changes", path, from...}: the note's hash, the transformations [{from, to, splices: [{start, end, length}],
 // applied}] that reach it from those revisions, the unavailable revisions and the open conflict IDs.

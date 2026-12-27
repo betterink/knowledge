@@ -18,8 +18,8 @@ class DrawingStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
-    // By path: {state, hash, scene, error, theirs: {hash, scene}}; a path not listed is Idle.
-    // hash: the version to edit from. scene: set while the {"drawing", path} query lacks it; show it
+    // By path: {state, hash, scene, images, error, theirs: {hash, scene, images}}; a path not listed is Idle.
+    // hash: the version to edit from. scene and images: set while the {"drawing", path} query lacks them; show them
     // instead. theirs: core's version while Stale.
     Q_PROPERTY(QVariantMap saves READ saves NOTIFY savesChanged)
 public:
@@ -30,8 +30,9 @@ public:
                  int retryDelayMs = 1000, QObject *parent = nullptr);
     QVariantMap saves() const;
     // Saves a scene of a file the workspace lists, edited from version baseHash; the last call wins. To replace theirs,
-    // pass its hash.
-    Q_INVOKABLE void save(const QString &path, const QString &baseHash, const QString &scene);
+    // pass its hash. images: the vault path of every image known, by file ID; core lists those the scene shows.
+    Q_INVOKABLE void save(const QString &path, const QString &baseHash, const QString &scene,
+                          const QVariantMap &images = {});
     // Drops the unsaved scene; a request already sent may still be saved.
     Q_INVOKABLE void discard(const QString &path);
     // Sends failed saves again, as once core is reachable.

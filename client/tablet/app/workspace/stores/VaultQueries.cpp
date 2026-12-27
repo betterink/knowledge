@@ -26,6 +26,13 @@ void VaultQueries::defineFiles(QueryClient &client) {
                    }});
 }
 
+QVariantMap VaultQueries::toVariantMap(const std::map<QString, QString> &map) {
+    QVariantMap values;
+    for (const auto &[key, value] : map)
+        values.insert(key, value);
+    return values;
+}
+
 QString VaultQueries::drawingUrl(const QString &path) { return "v1/drawings/" + encoded(path, "/"); }
 
 void VaultQueries::defineDrawings(QueryClient &client) {
@@ -33,8 +40,10 @@ void VaultQueries::defineDrawings(QueryClient &client) {
                               [](const QByteArray &body, QString *error) {
                                   const auto drawing = api::parse<api::DrawingScene>(body, error);
                                   if (!drawing) return QVariant();
-                                  return QVariant(QVariantMap{
-                                      {"path", drawing->path}, {"hash", drawing->hash}, {"scene", drawing->scene}});
+                                  return QVariant(QVariantMap{{"path", drawing->path},
+                                                              {"hash", drawing->hash},
+                                                              {"scene", drawing->scene},
+                                                              {"images", toVariantMap(drawing->images)}});
                               },
                               {},
                               [](const QVariant &drawing) { return drawing.toMap()["hash"].toString(); }});

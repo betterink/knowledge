@@ -56,6 +56,10 @@ add_executable(drawing-store-test drawing_store_test.cpp)
 target_link_libraries(drawing-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME drawing-store COMMAND drawing-store-test)
 
+add_executable(drawing-images-test drawing_images_test.cpp)
+target_link_libraries(drawing-images-test PRIVATE knowledge-app rm::testing)
+add_test(NAME drawing-images COMMAND drawing-images-test)
+
 add_executable(conflict-review-test conflict_review_test.cpp)
 target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
 add_test(NAME conflict-review COMMAND conflict-review-test)
