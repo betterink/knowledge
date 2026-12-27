@@ -94,7 +94,8 @@ Item {
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
             if (canvas.encircles()) ink.drawn?.eraseInside([].concat(...ink.sceneRuns))
-            else ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius())
+            else ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius(),
+                                  ink.drawn.mapFromItem(ink, 0, 0, ink.width, ink.height))
         } else if (ink.drawn) {
             ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {

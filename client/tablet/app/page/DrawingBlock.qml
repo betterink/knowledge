@@ -50,9 +50,14 @@ Item {
         const width = 0.8 * Tokens.scale / block.zoom
         block.edit(() => block.drawing.store.addFreedraw(points, pressures, { strokeWidth: width }))
     }
-    function erase(runs: var, radius: real) {
+    // Erases only what shows inside the page's view.
+    function erase(runs: var, radius: real, view: rect) {
+        const left = Math.max(view.left, frame.x), right = Math.min(view.right, frame.x + frame.width)
+        const top = Math.max(view.top, frame.y), bottom = Math.min(view.bottom, frame.y + frame.height)
+        const from = block.toScene(Qt.point(left, top)), to = block.toScene(Qt.point(right, bottom))
+        const shown = Qt.rect(from.x, from.y, to.x - from.x, to.y - from.y)
         block.edit(() => runs.filter(run => run.length > 0)
-            .forEach(run => block.drawing.store.erase(run, radius / block.zoom)))
+            .forEach(run => block.drawing.store.erase(run, radius / block.zoom, shown)))
     }
     // Removes what a loop encircles or crosses.
     function eraseInside(loop: var) {
