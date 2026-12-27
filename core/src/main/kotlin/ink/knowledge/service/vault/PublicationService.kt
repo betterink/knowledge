@@ -4,6 +4,7 @@ import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.enums.vault.PublicationOutcome
+import ink.knowledge.util.hash.sha256
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -50,6 +51,15 @@ class PublicationService(
     fun slot(attemptId: String): ByteArray? {
         val slot = uuid(attemptId)
         return staged("$slot$WITHDRAWN") ?: staged(slot)
+    }
+
+    /** Deletes a finished attempt's displaced note while it still hashes to [hash]. */
+    fun discard(
+        attemptId: String,
+        hash: String,
+    ) {
+        val slot = uuid(attemptId)
+        if (staged(slot)?.let(::sha256) == hash) Files.delete(files.root.resolve(STAGE).resolve(slot))
     }
 
     /** The displaced note, or null once the attempt can never be exchanged. */

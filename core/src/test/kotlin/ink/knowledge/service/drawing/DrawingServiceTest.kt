@@ -16,6 +16,7 @@ import ink.knowledge.util.hash.sha256
 import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -72,6 +73,26 @@ class DrawingServiceTest : ApplicationFixture() {
         assertEquals(saved, drawings.read(path))
         listOf(save, save.copy(requestId = "other")).forEach { assertEquals(saved, drawings.save(path, it)) }
         assertContentEquals(listOf(DrawingFactory.compressed), displaced())
+    }
+
+    @Test
+    fun keepsOnlyTheLatestCopyOfItsOwnVersions() {
+        Files.write(drawing, original)
+        val versions = saves(4)
+        assertEquals(setOf(DrawingFactory.compressed, versions[2]), displaced().toSet())
+        Files.writeString(drawing, external)
+        val later = saves(3)
+        assertEquals(setOf(DrawingFactory.compressed, external, later[1]), displaced().toSet())
+    }
+
+    @Test
+    fun keepsACopyAnotherProgramWroteTo() {
+        Files.write(drawing, original)
+        saves(2)
+        val copy = slots().single { Files.readString(it) != DrawingFactory.compressed }
+        Files.writeString(copy, external)
+        saves(2)
+        assertEquals(external, Files.readString(copy))
     }
 
     @Test
@@ -184,5 +205,15 @@ class DrawingServiceTest : ApplicationFixture() {
         database: Database = this.database,
     ) = DrawingService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
 
-    private fun displaced() = Files.list(root.resolve(".write-recovery")).use { slots -> slots.map(Files::readString).toList() }
+    /** Saves [count] scenes in a row and returns each file written. */
+    private fun saves(count: Int): List<String> =
+        List(count) {
+            val scene = """{"elements":[],"from":"${UUID.randomUUID()}"}"""
+            drawings.save(path, DrawingSave("request $it", sha256(Files.readAllBytes(drawing)), scene))
+            Files.readString(drawing)
+        }
+
+    private fun displaced() = slots().map(Files::readString)
+
+    private fun slots() = Files.list(root.resolve(".write-recovery")).use { it.toList() }
 }

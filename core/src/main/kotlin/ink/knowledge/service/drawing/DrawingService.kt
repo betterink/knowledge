@@ -1,6 +1,7 @@
 package ink.knowledge.service.drawing
 
 import ink.knowledge.enums.vault.FileFormat
+import ink.knowledge.enums.vault.PublicationOutcome
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
@@ -18,6 +19,7 @@ import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.vault.decodeNoteOrNull
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Serves and replaces the Excalidraw scenes kept inside vault drawings. */
 class DrawingService(
@@ -27,6 +29,8 @@ class DrawingService(
     private val publisher: PublicationService,
     private val state: VaultStateService,
 ) {
+    private val published = ConcurrentHashMap<String, Published>()
+
     fun read(path: String): DrawingScene {
         requireDrawing(path)
         return served(path, files.read(path)) ?: throw NotFoundException("No readable scene in $path")
@@ -75,8 +79,16 @@ class DrawingService(
     ) {
         val exchange = StoredExchange(path, UUID.randomUUID().toString(), sha256(expected), sha256(candidate))
         exchanges.open(exchange)
-        publisher.publish(path, exchange.attemptId, expected, candidate)
+        val outcome = publisher.publish(path, exchange.attemptId, expected, candidate)
         settle(exchange, finished = false)
+        if (outcome == PublicationOutcome.PUBLISHED) prune(exchange)
+    }
+
+    /** Drops the copy before [latest] when it holds a version core wrote. */
+    private fun prune(latest: StoredExchange) {
+        val previous = published[latest.path]
+        published[latest.path] = Published(latest, ownBase = previous?.exchange?.candidateHash == latest.baseHash)
+        previous?.takeIf { it.ownBase }?.exchange?.let { publisher.discard(it.attemptId, it.baseHash) }
     }
 
     /** Puts back an external write the exchange displaced, or throws. */
@@ -111,4 +123,10 @@ class DrawingService(
     ): DrawingScene? = parsed(bytes)?.let { DrawingScene(path, sha256(bytes), it.scene.toString()) }
 
     private fun parsed(bytes: ByteArray): DrawingFile? = bytes.decodeNoteOrNull()?.let(DrawingFile::parse)
+
+    /** [ownBase] when core wrote the version [exchange] displaced. */
+    private class Published(
+        val exchange: StoredExchange,
+        val ownBase: Boolean,
+    )
 }
