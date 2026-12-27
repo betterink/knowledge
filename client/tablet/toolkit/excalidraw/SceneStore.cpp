@@ -1,4 +1,5 @@
 #include "SceneStore.h"
+#include "SceneCrop.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QRandomGenerator>
 
@@ -30,6 +31,16 @@ TextDraft SceneStore::draft(const TextTarget &target, const QString &text, const
         if (framed.isEmpty() ? !scene().elements.contains(element) : element.id() == framed)
             draft.box |= (element.type() == ElementType::Frame ? nameOf(element) : element).bounds();
     return draft;
+}
+
+QSizeF SceneStore::originalSize(const Pictures &pictures) const {
+    const std::optional<Element> image = m_state.image();
+    return image ? excalidraw::originalSize(*image, pictures) : QSizeF();
+}
+
+Library SceneStore::collectSelection(const Library &library) const {
+    const SceneAction now = m_date({});
+    return collected(library, m_state.copied(), now.epochMs, now.seed);
 }
 
 void SceneStore::resave() {

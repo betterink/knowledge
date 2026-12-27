@@ -133,6 +133,8 @@ struct Pictures {
 public:
     // By file ID; any may be a smaller copy.
     QHash<QString, QImage> files;
+    // How large each known file is, in pixels.
+    QHash<QString, QSizeF> sizes;
 };
 
 // A colour as Excalidraw's files name it.

@@ -16,7 +16,11 @@ struct LinePoint {
     qsizetype index;
     bool isNew;
 };
-using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint>;
+// The same as those of CropImage.
+struct CropEdges {
+    Qt::Edges edges;
+};
+using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint, CropEdges>;
 
 struct Handle {
     Grip grip;
@@ -142,6 +146,8 @@ private:
     std::optional<Element> m_line;
     // The chosen one of them.
     std::optional<qsizetype> m_point;
+    // The whole picture of the image being cropped, as shown.
+    std::optional<Element> m_whole;
     // The outlined shape, as the store has it.
     std::optional<Element> m_target;
     // The elbow arrow being drawn, led around the shapes in the store.
