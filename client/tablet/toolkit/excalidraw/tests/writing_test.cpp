@@ -102,6 +102,56 @@ void changing() {
     page.takeBack("emptying a label");
 }
 
+void showing() {
+    WritingPage page;
+    const auto shown = [&](const QRectF &box) {
+        return page.window.grabWindow().copy(page.view()->mapRectToScene(page.view()->toItem().mapRect(box)).toRect());
+    };
+    const QRectF paper(175, 230, 100, 80);
+    const QImage blank = shown(paper);
+    page.tap("Red");
+    page.tap("Large text");
+    page.open({180, 250});
+    page.type({"Shift", "H", "i"});
+    const QImage first = shown(paper);
+    page.type({"Return", "y"});
+    const QImage typed = shown(paper);
+    check(first != blank && typed != first, "each key shows on the drawing");
+    check(page.store.scene() == page.start && !page.store.canUndo(), "which stays as it was");
+    page.type({"Cancel"});
+    check(shown(paper) == blank && page.store.scene() == page.start, "Cancel takes it off again");
+    page.open({180, 250});
+    page.type({"Shift", "H", "i", "Return", "y"});
+    const QImage before = page.window.grabWindow();
+    page.type({"Done"});
+    const QRect place = page.view()->mapRectToScene(page.view()->toItem().mapRect(page.last().box())).toRect();
+    check(page.last().box().topLeft() == QPointF(180, 250 - 17.5)
+              && page.window.grabWindow().copy(place) == before.copy(place),
+          "Done leaves what was shown");
+    page.takeBack("a text shown while it was typed");
+}
+
+void showingOthers() {
+    WritingPage page("Select");
+    const auto colour = [&](QPointF point) { return page.pixel(page.at(point).toPoint()); };
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    const QPointF line = page.at(page.store.selectionBounds().bottomRight()) + QPointF(-20, 5);
+    check(page.pixel(line.toPoint()) == Qt::black, "a selected text is framed with handles");
+    page.open({300, 250});
+    check(page.pixel(line.toPoint()) == Qt::white, "but not while it is changed");
+    page.type({"Return", "a", "Cancel"});
+    page.tap("Text");
+    const Element shape = page.find("Rect0001");
+    const QPointF below(shape.box().center().x(), shape.box().bottom() + 20);
+    const QColor paper = colour(below);
+    page.open({100, 60});
+    page.type({"Return", "a", "Return", "a", "Return", "a", "Return", "a"});
+    check(colour(below) != paper && page.find("Rect0001") == shape, "a shape grows with its label while it is typed");
+    page.type({"Cancel"});
+    check(colour(below) == paper, "and shrinks back on Cancel");
+}
+
 void labelling() {
     WritingPage page;
     page.open({300, 65});
@@ -153,6 +203,17 @@ void lifting() {
     check(page.pixel(page.at({480, 60}).toPoint()) == QColor("#b2f2bb"), "all of it shows after Done");
     page.open({180, 250});
     check(page.at(low) == before, "a text with room moves nothing");
+    page.type({"Cancel"});
+    page.open(low);
+    for (int line = 0; line < 6; ++line)
+        page.type({"Return", "a"});
+    const QPointF end = page.at(low + QPointF(5, 6 * 25));
+    // The field itself scrolls.
+    const qreal panelTop = WritingPage::find(page.panel(), "Cancel")->mapToScene({0, 0}).y();
+    check(end.y() < panelTop && end.y() > panelTop - 60, "and so does each line that is added");
+    for (int line = 0; line < 40; ++line)
+        page.press(Qt::Key_Return, "\n");
+    check(page.at(low + QPointF(5, 46 * 25)).y() == end.y(), "even once the first line has left the screen");
     page.type({"Cancel"});
     page.store.addShape(Shape::Rectangle, {0, -100}, {200, 1300}, {});
     page.open({100, 600});
@@ -221,6 +282,8 @@ int main(int argc, char **argv) {
     adding();
     leaving();
     changing();
+    showing();
+    showingOthers();
     labelling();
     shielding();
     lifting();

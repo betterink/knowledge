@@ -10,14 +10,17 @@ Item {
     readonly property alias view: shown
     // What the text panel changes while it is open.
     property excalidrawTextTarget target
-    // Moves the drawing up, so that the target shows above the panel.
+    // The drawing with what was typed so far, while the text panel is open.
+    readonly property var draft: panel.visible ? store.draft(target, panel.text, style) : null
+    // Moves the drawing up, so that the text shows above the panel.
     readonly property real lift: {
-        if (!panel.visible) return 0
+        if (!draft) return 0
         const room = height - panel.height
-        const middle = (target.box.y + target.box.height / 2 - shown.offset.y) * shown.zoom
-        const bottom = middle + target.box.height / 2 * shown.zoom + Tokens.space8
-        // Of a target taller than the room, the middle shows.
-        return Math.max(0, Math.ceil(Math.min(bottom - room, middle - room / 2)))
+        const middle = (draft.box.y + draft.box.height / 2 - shown.offset.y) * shown.zoom
+        const bottom = middle + draft.box.height / 2 * shown.zoom + Tokens.space8
+        // A label lies in the middle of a tall shape; writing goes on at a text's end.
+        const needed = target.containerId ? Math.min(bottom - room, middle - room / 2) : bottom - room
+        return Math.max(0, Math.ceil(needed))
     }
 
     clip: true
@@ -31,10 +34,10 @@ Item {
         id: shown
         anchors.fill: parent
         anchors.topMargin: -editor.lift
-        scene: canvas.scene
+        scene: editor.draft?.scene ?? canvas.scene
         onViewportChanged: canvas.update()
         Rectangle {
-            readonly property rect box: editor.target.box
+            readonly property rect box: editor.draft?.box ?? Qt.rect(0, 0, 0, 0)
             visible: panel.visible
             x: (box.x - shown.offset.x) * shown.zoom - Tokens.space4
             y: (box.y - shown.offset.y) * shown.zoom - Tokens.space4
@@ -48,6 +51,8 @@ Item {
     SceneCanvas {
         id: canvas
         anchors.fill: shown
+        // The selection's frame does not follow what is typed.
+        visible: !panel.visible
         store: editor.store
         view: shown
         unit: Tokens.scale
@@ -96,10 +101,6 @@ Item {
         // Keeps the pen and fingers off everything behind it.
         modal: true
         placeholder: "Text"
-        onAccepted: text => {
-            const { textId, containerId, box } = editor.target
-            if (textId) editor.store.setText(textId, text)
-            else editor.store.addText(Qt.point(box.x, box.y), text, editor.style, containerId)
-        }
+        onAccepted: text => editor.store.write(editor.target, text, editor.style)
     }
 }
