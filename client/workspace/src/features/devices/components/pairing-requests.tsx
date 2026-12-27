@@ -16,8 +16,8 @@ const NOTICE: Record<Reply<unknown>["kind"], string | null> = {
   ok: null,
   missing: "That request has expired. Request approval again on the tablet.",
   conflict:
-    "Another code was still active, so that request was not approved. Approve it again once the other tablet has paired or its code has expired, at most 5 minutes after it was issued.",
-  unreachable: "Core did not answer. Try again.",
+    "Another code is still active. Approve again once that tablet has paired or its code has expired, 5 minutes at most.",
+  unreachable: "The server did not answer. Try again.",
 };
 
 /** Tablets waiting for approval, and the code of the last one approved. */
