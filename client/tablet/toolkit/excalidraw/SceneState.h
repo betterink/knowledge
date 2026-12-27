@@ -129,6 +129,8 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
     qreal reach = 0;
+    // Of its strokes; any when there is none.
+    std::optional<int> seed = {};
 };
 // Fills its box and takes in the shapes that lie wholly inside.
 struct AddFrame {

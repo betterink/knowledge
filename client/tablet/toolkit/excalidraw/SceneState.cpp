@@ -259,6 +259,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     Element element{
         created(types[added.shape], QRectF(added.from, added.to).normalized(), added.style, state.scene, stamp)};
     QJsonObject &json = element.json;
+    if (added.seed) json["seed"] = *added.seed;
     if (added.shape == Shape::Line || added.shape == Shape::Arrow) {
         setPoints(json, {added.from, added.to});
         for (const char *key : {"startBinding", "endBinding", "startArrowhead", "endArrowhead"})
