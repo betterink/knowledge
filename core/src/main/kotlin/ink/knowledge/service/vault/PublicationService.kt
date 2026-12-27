@@ -11,9 +11,6 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardOpenOption.CREATE_NEW
-import java.nio.file.StandardOpenOption.SYNC
-import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
@@ -81,7 +78,7 @@ class PublicationService(
             Files.move(stage.resolve(slot), stage.resolve("$slot$WITHDRAWN"), ATOMIC_MOVE)
             true
         } catch (_: NoSuchFileException) {
-            stage()
+            Files.createDirectories(stage, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
             runCatching {
                 Files.createDirectory(
                     stage.resolve(slot),
@@ -103,31 +100,11 @@ class PublicationService(
         }
     }
 
-    /** Creates [path] whole; an existing file is never replaced. */
+    /** Creates [path] whole; false when it exists or could not be created. */
     fun create(
         path: String,
         content: ByteArray,
-    ) {
-        val target = files.newFile(path) ?: return
-        val slot = stage().resolve(UUID.randomUUID().toString())
-        try {
-            Files.write(slot, content, CREATE_NEW, WRITE, SYNC)
-            Files.createDirectories(target.parent)
-            Files.createLink(target, slot)
-        } catch (_: FileAlreadyExistsException) {
-            // The caller reads what is there
-        } finally {
-            Files.deleteIfExists(slot)
-        }
-    }
-
-    /** The private slot folder, created if missing. */
-    private fun stage(): Path =
-        Files
-            .createDirectories(
-                files.root.resolve(STAGE),
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")),
-            ).also { check(Files.isDirectory(it, NOFOLLOW_LINKS)) }
+    ): Boolean = files.newFile(path) != null && install(content, path, UUID.randomUUID().toString(), CREATE) !in setOf(NOT_STARTED, REFUSED)
 
     /** True once the companion of [path] exists; an existing file is never replaced. */
     fun createCompanion(
@@ -171,9 +148,9 @@ class PublicationService(
         bytes: ByteArray,
         path: String,
         slot: String,
-        vararg companion: String,
+        vararg mode: String,
     ): Int {
-        val command = ProcessBuilder(helper, path, slot, bytes.size.toString(), *companion).directory(files.root.toFile())
+        val command = ProcessBuilder(helper, path, slot, bytes.size.toString(), *mode).directory(files.root.toFile())
         val process =
             try {
                 command.start()
@@ -192,6 +169,7 @@ class PublicationService(
         val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW)
         const val STAGE = ".write-recovery"
         const val WITHDRAWN = ".withdrawn"
+        const val CREATE = "--create"
         const val INSTALLED = 0
         const val REFUSED = 1
         const val NOT_STARTED = -1
