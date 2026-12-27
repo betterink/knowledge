@@ -169,11 +169,144 @@ void deleting() {
     page.takeBack("deleting");
 }
 
+void arranging() {
+    Workspace page;
+    const auto choose = [&](const QString &text) {
+        page.tap("Arrange");
+        page.tap(text);
+        page.window.grabWindow();
+        check(!Workspace::find(page.window.contentItem(), text), "a choice closes the menu");
+    };
+    // Its place among the elements that show, from the back.
+    const auto place = [&](const QString &id) {
+        const QList<Element> visible = page.store.scene().visible();
+        return std::find_if(visible.begin(), visible.end(), [&](const Element &each) { return each.id() == id; })
+               - visible.begin();
+    };
+    check(!page.button("Arrange")->isEnabled(), "there is nothing to arrange at first");
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    choose("Bring forward");
+    check(place("Dmnd0001") == 4, "the diamond goes above the arrow");
+    choose("Bring to front");
+    check(place("Dmnd0001") == 9, "then above everything");
+    choose("Send backward");
+    check(place("Dmnd0001") == 8, "then under the text");
+    choose("Send to back");
+    check(place("Dmnd0001") == 0 && page.store.state().undo.size() == 4, "and under everything, each in one step");
+    choose("Duplicate");
+    const ElementIds &selection = page.store.state().selection;
+    check(page.store.scene().visible().size() == 11 && selection.size() == 1 && !selection.count("Dmnd0001"),
+          "a copy of it is selected");
+}
+
+void shaping() {
+    Workspace page;
+    const auto close = [&] {
+        page.tap("Close");
+        page.window.grabWindow();
+    };
+    const auto offers = [&](const QString &text) {
+        return Workspace::find(page.window.contentItem(), text) != nullptr;
+    };
+    check(!page.button("Shape")->isEnabled(), "ink has neither corners nor heads");
+    page.tap("Rectangle");
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(page.isChecked("Round corners") && page.isChecked("Architect") && !offers("End arrow"),
+          "the panel shows what the next rectangle has");
+    page.tap("Sharp corners");
+    page.tap("Artist");
+    check(page.isChecked("Sharp corners") && page.isChecked("Artist"), "it stays open for more than one choice");
+    close();
+    check(!offers("Artist"), "the pen can close it");
+    page.stroke({{200, 900}, {300, 1000}});
+    check(page.last().type() == ElementType::Rectangle && page.last().json["roundness"].isNull()
+              && page.last().json["roughness"] == 1,
+          "the next rectangle has both");
+    page.tap("Arrow");
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(page.isChecked("Start none") && page.isChecked("End arrow") && !offers("Sharp corners"),
+          "an arrow has heads and no corners");
+    page.tap("Start dot");
+    page.tap("End bar");
+    close();
+    page.stroke({{400, 900}, {500, 1000}});
+    check(page.last().startArrowhead() == "circle" && page.last().endArrowhead() == "bar", "the next arrow has both");
+    page.tap("Select");
+    page.stroke({page.at({200, 60})});
+    page.tap("Shape");
+    check(page.isChecked("End triangle"), "it shows the heads of the selected arrow");
+    page.tap("End none");
+    check(page.store.scene().elements[4].json["endArrowhead"].isNull() && page.store.state().undo.size() == 3,
+          "a choice changes them in one step");
+    close();
+    page.stroke({page.at({700, 400})});
+    page.stroke({page.at({100, 30})});
+    const QQuickItem *last = page.button("Align right"), *next = page.button("Zoom out");
+    check(page.button("Shape")->isEnabled() && last->mapToScene({last->width(), 0}).x() <= next->mapToScene({0, 0}).x(),
+          "the toolbar has room for a shape with a label");
+}
+
+void lining() {
+    Workspace page;
+    page.tap("Select");
+    page.stroke({page.at({300, 260})});
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(!Workspace::find(page.window.contentItem(), "Left edges"), "words alone have nothing to line up with");
+    page.tap("Close");
+    page.stroke({page.at({480, 60})});
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(!page.button("Even gaps across")->isEnabled(), "two shapes have but one gap");
+    page.tap("Left edges");
+    const auto left = [&](int index) { return page.store.scene().elements[index].box().x(); };
+    check(left(3) == 240 && left(9) == 240, "their left edges meet");
+    page.tap("Flip across");
+    check(page.store.state().undo.size() == 2 && page.store.state().selection.size() == 2,
+          "the panel stays open for the next move");
+}
+
+void groupingAndLocking() {
+    Workspace page;
+    const auto listed = [&] {
+        page.tap("Arrange");
+        page.window.grabWindow();
+        QStringList texts;
+        for (const char *text : {"Duplicate", "Group", "Ungroup", "Bring to front", "Lock", "Unlock all"})
+            if (Workspace::find(page.window.contentItem(), text)) texts << text;
+        return texts.join(", ");
+    };
+    const ElementIds &selection = page.store.state().selection;
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    check(listed() == "Duplicate, Bring to front, Lock", "one shape cannot be grouped");
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
+    page.stroke({page.at({480, 180})});
+    check(listed() == "Duplicate, Group, Bring to front, Lock", "two shapes can");
+    page.tap("Group");
+    check(listed() == "Duplicate, Ungroup, Bring to front, Lock", "a group can be taken apart");
+    page.tap("Ungroup");
+    page.stroke({page.at({480, 300})});
+    page.stroke({page.at({480, 60})});
+    check(selection == ElementIds{"Dmnd0001"}, "then a tap selects one of them");
+    page.tap("Arrange");
+    page.tap("Lock");
+    page.stroke({page.at({480, 60})});
+    check(selection.empty() && !page.button("Delete")->isEnabled(), "a locked shape is not selected");
+    check(listed() == "Unlock all", "it can be unlocked without a selection");
+    page.tap("Unlock all");
+    check(selection == ElementIds{"Dmnd0001"} && !page.store.hasLocked(), "which selects it");
+}
+
 void holding() {
     Workspace page;
     const auto enabled = [&] {
         QStringList enabled;
-        for (const char *text : {"Undo", "Redo", "Delete"})
+        for (const char *text : {"Undo", "Redo", "Delete", "Arrange"})
             if (page.button(text)->isEnabled()) enabled << text;
         return enabled.join(' ');
     };
@@ -182,11 +315,11 @@ void holding() {
     page.stroke({at({480, 60}), at({480, 160})});
     page.stroke({at({480, 160}), at({480, 260})});
     page.tap("Undo");
-    check(enabled() == "Undo Redo Delete", "a moved shape can be moved back, again, and deleted");
+    check(enabled() == "Undo Redo Delete Arrange", "a moved shape can be moved back, again, and deleted");
     page.press({at({480, 160}), at({480, 200})});
     check(enabled().isEmpty(), "nothing else changes the drawing while the pen holds a shape");
     page.lift(at({480, 200}));
-    check(enabled() == "Undo Delete", "it can once the pen lets go");
+    check(enabled() == "Undo Delete Arrange", "it can once the pen lets go");
 }
 
 void zooming() {
@@ -341,6 +474,10 @@ int main(int argc, char **argv) {
     fading();
     undoing();
     deleting();
+    arranging();
+    shaping();
+    lining();
+    groupingAndLocking();
     holding();
     zooming();
     panning();

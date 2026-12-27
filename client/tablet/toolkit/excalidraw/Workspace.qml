@@ -71,6 +71,47 @@ Rectangle {
         { value: "center", side: 0.5, text: "Align centre" },
         { value: "right", side: 1, text: "Align right" }
     ]
+    // The icons of these are SVG paths on a 24-unit grid.
+    readonly property var corners: [
+        { value: "sharp", text: "Sharp corners", path: "M5 20 V5 H20" },
+        { value: "round", text: "Round corners", path: "M5 20 V15 A10 10 0 0 1 15 5 H20" }
+    ]
+    readonly property var sloppiness: [
+        { value: 0, text: "Architect", path: "M3 12 H21" },
+        { value: 1, text: "Artist", path: "M3 12 C6 8.5 9 8.5 12 12 S18 15.5 21 12" },
+        { value: 2, text: "Cartoonist", path: "M3 12 C4.5 4 7.5 4 9 12 S13.5 20 15 12 S19.5 4 21 12" }
+    ]
+    readonly property var heads: [
+        { value: "none", text: "none", path: "M4 12 H20" },
+        { value: "arrow", text: "arrow", path: "M3 12 H21 M15 6 L21 12 L15 18" },
+        { value: "triangle", text: "triangle", path: "M3 12 H12 M12 6 L21 12 L12 18 Z" },
+        { value: "circle", text: "dot", path: "M3 12 H12 A4.5 4.5 0 0 1 21 12 A4.5 4.5 0 0 1 12 12" },
+        { value: "bar", text: "bar", path: "M3 12 H20 M20 6 V18" }
+    ]
+    // Which of these a tool gives its shapes.
+    readonly property var drawnKeys: ({
+        [SceneCanvas.Tool.Rectangle]: ["edges", "roughness"],
+        [SceneCanvas.Tool.Ellipse]: ["roughness"],
+        [SceneCanvas.Tool.Diamond]: ["edges", "roughness"],
+        [SceneCanvas.Tool.Line]: ["edges", "roughness"],
+        [SceneCanvas.Tool.Arrow]: ["roughness", "startArrowhead", "endArrowhead"]
+    })
+    readonly property var acrossMoves: [
+        { text: "Left edges", path: "M4 3 V21 M8 8 H20 M8 16 H14", run: () => store.alignSelection(Qt.Horizontal, 0) },
+        { text: "Centres across", path: "M12 3 V21 M5 8 H19 M8 16 H16", run: () => store.alignSelection(Qt.Horizontal, 0.5) },
+        { text: "Right edges", path: "M20 3 V21 M4 8 H16 M10 16 H16", run: () => store.alignSelection(Qt.Horizontal, 1) },
+        { text: "Even gaps across", path: "M4 4 V20 M20 4 V20 M10 8 H14 V16 H10 Z", least: 3, run: () => store.distributeSelection(Qt.Horizontal) }
+    ]
+    readonly property var downMoves: [
+        { text: "Top edges", path: "M3 4 H21 M8 8 V20 M16 8 V14", run: () => store.alignSelection(Qt.Vertical, 0) },
+        { text: "Centres down", path: "M3 12 H21 M8 5 V19 M16 8 V16", run: () => store.alignSelection(Qt.Vertical, 0.5) },
+        { text: "Bottom edges", path: "M3 20 H21 M8 4 V16 M16 10 V16", run: () => store.alignSelection(Qt.Vertical, 1) },
+        { text: "Even gaps down", path: "M4 4 H20 M4 20 H20 M8 10 H16 V14 H8 Z", least: 3, run: () => store.distributeSelection(Qt.Vertical) }
+    ]
+    readonly property var flips: [
+        { text: "Flip across", path: "M12 3 V21 M8 7 V17 H3 Z M16 7 V17 H21 Z", run: () => store.flipSelection(Qt.Horizontal) },
+        { text: "Flip down", path: "M3 12 H21 M7 8 H17 V3 Z M7 16 H17 V21 Z", run: () => store.flipSelection(Qt.Vertical) }
+    ]
     // Of the next element, under Excalidraw's names.
     property var nextStyle: ({
         strokeColor: "#1e1e1e",
@@ -81,7 +122,11 @@ Rectangle {
         fontSize: 20,
         opacity: 100,
         fontFamily: 5,
-        textAlign: "left"
+        textAlign: "left",
+        edges: "round",
+        roughness: 0,
+        startArrowhead: "none",
+        endArrowhead: "arrow"
     })
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
@@ -112,10 +157,71 @@ Rectangle {
         onClicked: workspace.choose(key, modelData.value)
     }
 
+    // A titled row of choices, for shapes that have the key.
+    component Choices: Column {
+        id: choices
+        required property string key
+        required property string title
+        required property var options
+        // What sets its buttons' names apart from those of another row.
+        property string prefix
+        property bool isMirrored
+        readonly property bool applies: workspace.store.hasSelection
+                                        ? workspace.shownStyle[key] !== undefined
+                                        : workspace.drawnKeys[editor.tool]?.includes(key) ?? false
+        visible: applies
+        spacing: Tokens.space4
+        Title { text: choices.title }
+        Row {
+            Repeater {
+                model: choices.options
+                Choice {
+                    id: option
+                    key: choices.key
+                    text: choices.prefix + modelData.text
+                    contentItem: VectorPath {
+                        path: option.modelData.path
+                        mirror: choices.isMirrored
+                    }
+                }
+            }
+        }
+    }
+
+    component Moves: Row {
+        id: moves
+        required property var options
+        Repeater {
+            model: moves.options
+            Command {
+                id: move
+                required property var modelData
+                text: modelData.text
+                enabled: workspace.canEdit && workspace.store.alignable >= (modelData.least ?? 0)
+                contentItem: VectorPath {
+                    path: move.modelData.path
+                    color: move.icon.color
+                }
+                onClicked: modelData.run()
+            }
+        }
+    }
+
+    component Title: InkText { leftPadding: Tokens.space8; variant: "small" }
+
     component OpacityStep: T.Action {
         required property int value
         text: value + "%"
         onTriggered: workspace.choose("opacity", value)
+    }
+
+    component Arrangement: T.Action {
+        enabled: workspace.store.hasSelection
+    }
+
+    component Reorder: Arrangement {
+        required property int to
+        onTriggered: workspace.store.orderSelection(to)
     }
 
     // Keeps touches from what lies under the workspace.
@@ -147,6 +253,134 @@ Rectangle {
             icon.name: "trash-2"
             enabled: workspace.canEdit && workspace.store.hasSelection
             onClicked: workspace.store.deleteSelection()
+        }
+        Command {
+            id: arrange
+            text: "Arrange"
+            icon.name: "more-horizontal"
+            enabled: workspace.canEdit && (workspace.store.hasSelection || workspace.store.hasLocked)
+            onClicked: arrangements.open()
+            Menu {
+                id: arrangements
+                y: arrange.height
+                // Keeps the pen off the drawing behind it.
+                modal: true
+                // It lists only what can be done.
+                onAboutToShow: actions = choices.filter(each => each.enabled)
+                readonly property list<T.Action> choices: [
+                    Arrangement {
+                        text: "Duplicate"
+                        onTriggered: workspace.store.duplicateSelection()
+                    },
+                    T.Action {
+                        text: "Group"
+                        enabled: workspace.store.canGroup
+                        onTriggered: workspace.store.groupSelection()
+                    },
+                    T.Action {
+                        text: "Ungroup"
+                        enabled: workspace.store.canUngroup
+                        onTriggered: workspace.store.ungroupSelection()
+                    },
+                    Reorder {
+                        text: "Bring to front"
+                        to: Excalidraw.ToFront
+                    },
+                    Reorder {
+                        text: "Bring forward"
+                        to: Excalidraw.Forward
+                    },
+                    Reorder {
+                        text: "Send backward"
+                        to: Excalidraw.Backward
+                    },
+                    Reorder {
+                        text: "Send to back"
+                        to: Excalidraw.ToBack
+                    },
+                    Arrangement {
+                        text: "Lock"
+                        onTriggered: workspace.store.lockSelection()
+                    },
+                    T.Action {
+                        text: "Unlock all"
+                        enabled: workspace.store.hasLocked
+                        onTriggered: workspace.store.unlockAll()
+                    }
+                ]
+            }
+        }
+        Command {
+            id: outline
+            text: "Shape"
+            enabled: workspace.canEdit && (workspace.store.hasSelection || corners.applies || sloppiness.applies)
+            contentItem: VectorPath {
+                path: "M4 8 H20 M4 16 H20 M9 5 V11 M15 13 V19"
+                color: outline.icon.color
+            }
+            onClicked: shaping.open()
+            T.Popup {
+                id: shaping
+                y: outline.height
+                implicitWidth: contentItem.implicitWidth + 2 * padding
+                implicitHeight: contentItem.implicitHeight + 2 * padding
+                padding: Tokens.space8
+                // Keeps the pen off the drawing behind it.
+                modal: true
+                background: Rectangle {
+                    color: Tokens.paper
+                    border.width: Tokens.hairline
+                    border.color: Tokens.ink
+                }
+                contentItem: Row {
+                    Column {
+                        spacing: Tokens.space8
+                        Choices {
+                            id: corners
+                            key: "edges"
+                            title: "Corners"
+                            options: workspace.corners
+                        }
+                        Choices {
+                            key: "startArrowhead"
+                            title: "Start of the arrow"
+                            options: workspace.heads
+                            prefix: "Start "
+                            isMirrored: true
+                        }
+                        Choices {
+                            key: "endArrowhead"
+                            title: "End of the arrow"
+                            options: workspace.heads
+                            prefix: "End "
+                        }
+                        Choices {
+                            id: sloppiness
+                            key: "roughness"
+                            title: "Sloppiness in Obsidian"
+                            options: workspace.sloppiness
+                        }
+                        Column {
+                            visible: workspace.store.alignable > 1
+                            spacing: Tokens.space4
+                            Title { text: "Align" }
+                            Moves { options: workspace.acrossMoves }
+                            Moves { options: workspace.downMoves }
+                        }
+                        Column {
+                            visible: workspace.store.hasSelection
+                            spacing: Tokens.space4
+                            Title { text: "Flip" }
+                            Moves { options: workspace.flips }
+                        }
+                    }
+                    IconButton {
+                        text: "Close"
+                        icon.name: "x"
+                        onClicked: shaping.close()
+                    }
+                }
+            }
         }
         Row {
             leftPadding: Tokens.space8

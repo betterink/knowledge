@@ -11,6 +11,10 @@ QML_NAMED_ELEMENT(Excalidraw)
 enum class Shape { Rectangle, Ellipse, Diamond, Line, Arrow };
 Q_ENUM_NS(Shape)
 
+// Where an element goes among those above and below it.
+enum class Order { ToBack, Backward, Forward, ToFront };
+Q_ENUM_NS(Order)
+
 // Excalidraw's number for the font it starts with.
 constexpr int excalifont = 5;
 
@@ -31,6 +35,13 @@ struct Style {
     // Only of texts; labels start out centred.
     Q_PROPERTY(int fontFamily MEMBER fontFamily)
     Q_PROPERTY(QString textAlign MEMBER textAlign)
+    // Not of arrows; sharp or round.
+    Q_PROPERTY(QString edges MEMBER edges)
+    // Excalidraw's sloppiness from 0 to 2, which the painter does not show.
+    Q_PROPERTY(int roughness MEMBER roughness)
+    // Only of arrows; Excalidraw's name or none.
+    Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)
+    Q_PROPERTY(QString endArrowhead MEMBER endArrowhead)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
@@ -41,11 +52,16 @@ public:
     int opacity = 100;
     int fontFamily = excalifont;
     QString textAlign = "left";
+    QString edges = "round";
+    int roughness = 0;
+    QString startArrowhead = "none";
+    QString endArrowhead = "arrow";
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
                && a.fontSize == b.fontSize && a.opacity == b.opacity && a.fontFamily == b.fontFamily
-               && a.textAlign == b.textAlign;
+               && a.textAlign == b.textAlign && a.edges == b.edges && a.roughness == b.roughness
+               && a.startArrowhead == b.startArrowhead && a.endArrowhead == b.endArrowhead;
     }
 };
 
@@ -67,6 +83,12 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
+    // Whether the selection holds several units; no frame is grouped with its contents.
+    bool canGroup() const;
+    bool canUngroup() const;
+    bool hasLocked() const;
+    // How many whole groups and shapes can be aligned; none beside a frame.
+    int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -142,6 +164,35 @@ struct SetStyle {
 };
 // Frames deleted alone leave their contents, which are then selected.
 struct DeleteSelection {};
+// Selects copies, which lie right above what they copy.
+struct DuplicateSelection {};
+// One step passes a whole group, frame or labelled shape.
+// What moves without its frame stays among the frame's contents.
+struct OrderSelection {
+    Order to;
+};
+// Brings the selection together where its topmost element lies.
+struct GroupSelection {};
+// Takes only the outermost groups apart.
+struct UngroupSelection {};
+// Locks the selection, which is then empty; frames go with their contents.
+struct LockSelection {};
+// Selects what it unlocks.
+struct UnlockAll {};
+// Lines up whole groups and shapes; arrows between them follow.
+struct AlignSelection {
+    Qt::Orientation along;
+    // From 0 for the first edges to 1 for the last.
+    qreal at;
+};
+// Evens out the gaps, or the centres when there is no room.
+struct DistributeSelection {
+    Qt::Orientation along;
+};
+// Mirrors all but words; arrows on their own only swap their heads.
+struct FlipSelection {
+    Qt::Orientation along;
+};
 struct Undo {};
 struct Redo {};
 // Obsidian's plugin adds images no longer than this.
@@ -160,8 +211,9 @@ struct RotateSelection {
     qreal angle;
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
-                          RotateSelection, AddImage>;
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage>;
 
 struct SceneAction {
     Edit edit;

@@ -28,7 +28,8 @@ struct Element {
     ElementType type() const;
     bool isDeleted() const { return json["isDeleted"].toBool(); }
     // Whether the writer sees it and may change it.
-    bool isEditable() const { return type() != ElementType::Unknown && !json["locked"].toBool(); }
+    bool isEditable() const { return type() != ElementType::Unknown && !isLocked(); }
+    bool isLocked() const { return json["locked"].toBool(); }
     // The outermost group it is in, or empty.
     QString groupId() const;
     // The frame that holds it, or empty.
@@ -44,6 +45,8 @@ struct Element {
     FillStyle fillStyle() const;
     // The keys of Style that show on its type.
     QStringList styleKeys() const;
+    // What it has for a key of Style, in the words of Style.
+    QJsonValue style(const QString &key) const;
     // From 0 to 1.
     qreal opacity() const { return json["opacity"].toDouble(100) / 100; }
 
