@@ -1,5 +1,6 @@
 #include "SceneState.h"
 #include "SceneGeometry.h"
+#include "ScenePainter.h"
 #include "SceneText.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
@@ -192,8 +193,10 @@ void apply(SceneState &state, const AddFrame &added, Stamp &stamp) {
 void apply(SceneState &state, const Erase &erase, Stamp &stamp) {
     const QList<Element> visible = state.scene.visible();
     ElementIds touched;
-    for (const Element &element : visible)
+    for (const Element &element : visible) {
+        if (!erase.shown.isNull() && !erase.shown.intersects(paintedBounds(element))) continue;
         if (element.isEditable() && touches(element, erase.path, erase.radius)) touched.insert(element.id());
+    }
     remove(state.scene, withFrameContents(visible, withCompanions(visible, touched)), stamp);
 }
 
