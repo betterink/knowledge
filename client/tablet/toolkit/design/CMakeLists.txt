@@ -10,7 +10,7 @@ qt_add_qml_module(rm-design
     QML_FILES
         Tokens.qml InkText.qml VectorPath.qml Icon.qml lucide.js Rule.qml LocationMark.qml RegistrationTick.qml
         Button.qml IconButton.qml SegmentedControl.qml SectionHeading.qml Breadcrumb.qml
-        Menu.qml Dialog.qml Toast.qml OverflowCue.qml Keyboard.qml
+        Menu.qml Dialog.qml Toast.qml OverflowCue.qml Keyboard.qml TextEntry.qml
     RESOURCES
         fonts/OpenMono-Regular.ttf fonts/OpenMono-Medium.ttf fonts/OpenMono-SemiBold.ttf
         fonts/OpenMono-OFL.txt

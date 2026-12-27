@@ -16,6 +16,7 @@ Window {
     onPageChanged: {
         displayControl.setCanvasActive(page === 2)
         displayControl.requestCleanup()
+        entry.visible = page === 3
     }
     property real u: Math.max(0.65, surface.width / 900)
     Binding {
@@ -122,21 +123,22 @@ Window {
                 }
             }
         }
-        InkText {
-            id: note
-            visible: window.page === 3
-            width: parent.width
-            wrapMode: Text.Wrap
+        Column {
+            width: parent.width; visible: window.page === 3; spacing: 8 * window.u
+            Button {
+                width: parent.width; label: "Edit"
+                onClicked: {
+                    entry.text = note.text
+                    entry.open()
+                }
+            }
+            InkText { id: note; width: parent.width; wrapMode: Text.Wrap }
         }
     }
-    Keyboard {
-        visible: window.page === 3
-        anchors.bottom: parent.bottom
-        width: parent.width
-        onTyped: text => note.text += text
-        onBackspace: note.text = note.text.slice(0, -1)
-        onNewline: note.text += "\n"
-        onDone: note.text = ""
+    TextEntry {
+        id: entry
+        placeholder: "Type with these keys or a keyboard"
+        onAccepted: text => note.text = text
     }
     }
 }
