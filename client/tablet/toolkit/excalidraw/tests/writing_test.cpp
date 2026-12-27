@@ -152,6 +152,32 @@ void showingOthers() {
     check(colour(below) == paper, "and shrinks back on Cancel");
 }
 
+void losing() {
+    WritingPage page;
+    const auto lose = [&](QPointF point) {
+        page.open(point);
+        page.store.select(point, 2);
+        page.store.deleteSelection();
+    };
+    const QRect place = QRectF(page.at({240, 240}), QSizeF(200, 50)).toRect();
+    const QImage words = page.window.grabWindow().copy(place);
+    lose({300, 250});
+    const QImage gone = page.window.grabWindow().copy(place);
+    check(gone != words && gone == page.window.grabWindow().copy(place.translated(210, 0)),
+          "a text that is deleted meanwhile no longer shows");
+    page.type({"s", "Done"});
+    const Element text = page.last();
+    check(!page.panel() && text.typedText() == "Two lines of texts" && text.box().topLeft() == QPointF(240, 240)
+              && page.find("Text0001").id().isEmpty(),
+          "words typed for a text that is gone become a text in its place");
+    page.store.undo();
+    page.store.undo();
+    lose({300, 250});
+    const Scene lost = page.store.scene();
+    page.type({"Done"});
+    check(page.store.scene() == lost, "words that did not change stay gone");
+}
+
 void labelling() {
     WritingPage page;
     page.open({300, 65});
@@ -284,6 +310,7 @@ int main(int argc, char **argv) {
     changing();
     showing();
     showingOthers();
+    losing();
     labelling();
     shielding();
     lifting();

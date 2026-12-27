@@ -2,6 +2,7 @@
 #include "SceneState.h"
 #include "SceneText.h"
 #include <QtCore/QObject>
+#include <algorithm>
 #include <functional>
 #include <optional>
 
@@ -67,6 +68,11 @@ public:
     // Stores nothing.
     Q_INVOKABLE excalidraw::TextDraft draft(const excalidraw::TextTarget &target, const QString &text,
                                             const excalidraw::Style &style) const;
+    // Whether it is in the scene and not deleted.
+    Q_INVOKABLE bool contains(const QString &id) const {
+        return std::any_of(m_state.scene.elements.begin(), m_state.scene.elements.end(),
+                           [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
+    }
     Q_INVOKABLE excalidraw::TextTarget textAt(QPointF point, qreal radius) const {
         return excalidraw::textAt(m_state.scene, point, radius);
     }
@@ -88,6 +94,8 @@ signals:
     // A save failed, or succeeded after one that did.
     void saveSettled();
 private:
+    // Nothing for words that were deleted meanwhile and not changed.
+    std::optional<Edit> writing(const TextTarget &target, const QString &text, const Style &style) const;
     void settle(SceneState next);
     SceneState m_state;
     SaveScene m_save;

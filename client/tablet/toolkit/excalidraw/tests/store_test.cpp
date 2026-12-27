@@ -153,6 +153,11 @@ void drafting() {
               && find(gone.scene, "Text0001").id().isEmpty() && gone.box == old.box,
           "a text that shrinks keeps its frame");
     check(store.state() == start && saves == 0, "a draft stores and saves nothing");
+    store.dispatch(SetText{"Text0001", ""});
+    check(store.draft(old, old.text, {}).scene == store.scene(), "a text deleted meanwhile is not drafted as it was");
+    const TextDraft again = store.draft(old, "Again, and longer than it was before", {});
+    check(again.box == (old.box | again.scene.elements.last().box()) && again.box.width() > old.box.width(),
+          "but as a new one once it is changed");
     store.dispatch(AddFrame{{600, 0}, {900, 100}});
     const TextTarget name = textAt(store.scene(), {605, -5}, 5);
     const TextDraft named = store.draft(name, "A longer name", {});
