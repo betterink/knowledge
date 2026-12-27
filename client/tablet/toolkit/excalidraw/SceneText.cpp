@@ -52,6 +52,8 @@ qreal lineHeightOf(int fontFamily) {
     return lower.value(fontFamily, 1.25);
 }
 
+qreal anchorOf(const QString &textAlign) { return textAlign == "center" ? 0.5 : textAlign == "right" ? 1 : 0; }
+
 qreal textWidth(const QString &text, const QFont &font) {
     const QFontMetricsF metrics(font);
     qreal widest = 0;

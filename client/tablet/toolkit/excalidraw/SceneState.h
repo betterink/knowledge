@@ -11,6 +11,9 @@ QML_NAMED_ELEMENT(Excalidraw)
 enum class Shape { Rectangle, Ellipse, Diamond, Line, Arrow };
 Q_ENUM_NS(Shape)
 
+// Excalidraw's number for the font it starts with.
+constexpr int excalifont = 5;
+
 // How a new element looks, in Excalidraw's own values.
 struct Style {
     Q_GADGET
@@ -25,6 +28,9 @@ struct Style {
     Q_PROPERTY(qreal fontSize MEMBER fontSize)
     // From 0 to 100.
     Q_PROPERTY(int opacity MEMBER opacity)
+    // Only of texts; labels start out centred.
+    Q_PROPERTY(int fontFamily MEMBER fontFamily)
+    Q_PROPERTY(QString textAlign MEMBER textAlign)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
@@ -33,10 +39,13 @@ public:
     QString fillStyle = "solid";
     qreal fontSize = 20;
     int opacity = 100;
+    int fontFamily = excalifont;
+    QString textAlign = "left";
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
-               && a.fontSize == b.fontSize && a.opacity == b.opacity;
+               && a.fontSize == b.fontSize && a.opacity == b.opacity && a.fontFamily == b.fontFamily
+               && a.textAlign == b.textAlign;
     }
 };
 
@@ -80,16 +89,13 @@ struct AddFrame {
     QPointF from, to;
     int opacity = 100;
 };
-// Excalidraw's number for the font it starts with.
-constexpr int excalifont = 5;
-// Runs from its top left corner; as a label it is broken, centred and grows its shape.
+// Runs from its position to where it is aligned; a label is broken, centred and grows its shape.
 struct AddText {
     QPointF position;
     QString text;
     Style style = {};
     // The shape or arrow without a label that it labels, or empty.
     QString containerId = {};
-    int fontFamily = excalifont;
 };
 // Changes the words of a text or the name of a frame.
 // Without any the text is deleted and the frame has its default name.
@@ -128,7 +134,7 @@ struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
 };
-// Changes these keys of Style wherever the selection shows them; resized texts are laid out again.
+// Changes these keys of Style wherever the selection shows them; texts are laid out again.
 struct SetStyle {
     QJsonObject style;
 };

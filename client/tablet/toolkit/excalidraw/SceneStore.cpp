@@ -14,7 +14,8 @@ std::optional<Edit> SceneStore::writing(const TextTarget &target, const QString 
     if (contains(target.textId)) return SetText{target.textId, text};
     // Deleted elsewhere meanwhile, what the writer typed still counts.
     if (text == target.text) return std::nullopt;
-    return AddText{target.box.topLeft(), text, style, target.containerId};
+    const QPointF at = target.box.topLeft() + QPointF(anchorOf(style.textAlign) * target.box.width(), 0);
+    return AddText{at, text, style, target.containerId};
 }
 
 void SceneStore::write(const TextTarget &target, const QString &text, const Style &style) {
