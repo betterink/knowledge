@@ -2159,7 +2159,7 @@ int main(int argc, char **argv) {
             tabletSample(shell, overlay(), points[last], QEvent::TabletRelease, 1000 + last, 0);
         };
         const auto write = [&](qreal down) { return penStroke(shell, overlay(), line(down))["id"].toString(); };
-        // A palm presses the rail before or during a stroke and lifts during or after it.
+        // A palm on the rail that overlaps a pen stroke.
         const auto palmDuring = [&](const QString &text, bool before, bool after) {
             const QPointF at = showing(root, text)->mapToScene({4, 4});
             const QList<QPointF> points = line(0);
