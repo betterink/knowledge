@@ -2,7 +2,7 @@ package ink.knowledge.util.drawing
 
 import kotlinx.serialization.json.JsonObject
 
-private const val ID_LENGTH = 8
+internal const val ID_LENGTH = 8
 private const val DATA = "\n# Excalidraw Data\n"
 private const val TITLE = "\n## Text Elements\n"
 private const val LEGACY_TITLE = "\n# Text Elements\n"
@@ -33,11 +33,19 @@ internal fun updateTextElements(
     return titled.substring(0, start) + (kept + added).joinToString("") + titled.substring(start + entries.sumOf { it.source.length })
 }
 
+/** IDs of the texts this note lists, in order. */
+internal fun String.textIds(): List<String> = textEntries().map { it.id }
+
+/** Offset where the sections after the texts begin. */
+internal fun String.textsEnd(): Int = (titleEnd() ?: textsPlace()) + textEntries().sumOf { it.source.length }
+
 /** One text and its `^id`, with the line breaks after it. */
 private class TextEntry(
     val id: String,
     val source: String,
 )
+
+private fun String.textEntries(): List<TextEntry> = titleEnd()?.let { entries(substring(it)) }.orEmpty()
 
 /** Splits [section] where the plugin does: at ` ^id` line ends. */
 private fun entries(section: String): List<TextEntry> {
@@ -76,7 +84,9 @@ private fun String.titleEnd(): Int? {
 
 /** Adds the heading that some plugin versions cannot load without. */
 private fun String.withTitle(): String {
-    val data = indexOf(DATA).takeIf { it >= 0 }?.plus(DATA.length)
-    val at = data ?: dataEnd()
-    return substring(0, at) + (if (data == null) DATA.drop(1) else "") + TITLE + substring(at)
+    val at = textsPlace()
+    return substring(0, at) + (if (DATA in this) "" else DATA.drop(1)) + TITLE + substring(at)
 }
+
+/** Offset after the data heading, or where one belongs. */
+private fun String.textsPlace(): Int = indexOf(DATA).takeIf { it >= 0 }?.plus(DATA.length) ?: dataEnd()
