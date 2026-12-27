@@ -27,6 +27,8 @@ struct Drawings {
     HttpClient http{core.url()};
     // The drawing's path; empty once it is deleted.
     QString at = path, id = "drawing-id";
+    // Another drawing's path.
+    QString other = "Other.excalidraw.md";
     QString hash = "h0", scene = "old";
     QList<CoreAnswer> script;
     QList<api::DrawingSave> saves;
@@ -68,7 +70,7 @@ struct Drawings {
     }
     // The drawing beside a file that stays.
     QByteArray listing() const {
-        QJsonArray files{file("other-id", "Other.excalidraw.md")};
+        QJsonArray files{file("other-id", other)};
         if (!at.isEmpty()) files.append(file(id, at));
         const QJsonObject root{{"path", ""},       {"name", "vault"},    {"parent", {}},
                                {"folderNote", {}}, {"format", "FOLDER"}, {"children", files}};
@@ -391,6 +393,20 @@ void recreations(const QString &directory) {
     check(waitUntil([&] { return drawings.scene == "mine"; }, 1000), "a drawing made again takes the unsaved scene");
 }
 
+void replacements(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(run.reaches(State::Failed), "an unsaved scene waits");
+    drawings.at.clear();
+    run.refresh();
+    drawings.other = path;
+    run.refresh();
+    check(run.entry().isEmpty(), "another drawing moved to that path does not take it");
+    check(run.ink->query("SELECT 1 FROM drawing")->size() == 1, "and it is kept");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -409,6 +425,7 @@ int main(int argc, char **argv) {
     renamesDuringRun(directory.filePath("renames-during-run"));
     deletions(directory.filePath("deletions"));
     recreations(directory.filePath("recreations"));
+    replacements(directory.filePath("replacements"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";

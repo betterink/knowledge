@@ -76,7 +76,9 @@ public:
     Q_INVOKABLE excalidraw::TextTarget textAt(QPointF point, qreal radius) const {
         return excalidraw::textAt(m_state.scene, point, radius);
     }
-    Q_INVOKABLE void erase(const QList<QPointF> &path, qreal radius) { dispatch(Erase{path, radius}); }
+    Q_INVOKABLE void erase(const QList<QPointF> &path, qreal radius, const QRectF &shown = {}) {
+        dispatch(Erase{path, radius, shown});
+    }
     Q_INVOKABLE void select(QPointF point, qreal radius) { dispatch(Select{point, radius}); }
     Q_INVOKABLE void toggleSelect(QPointF point, qreal radius) { dispatch(ToggleSelect{point, radius}); }
     Q_INVOKABLE void selectInside(const QList<QPointF> &loop) { dispatch(SelectInside{loop}); }

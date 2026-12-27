@@ -4,7 +4,7 @@
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
-#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickPaintedItem>
 #include <QtQuick/private/qquickrectangle_p.h>
 #include <algorithm>
 #include <cmath>
@@ -57,6 +57,14 @@ void drawIcon(QPainter &painter, const QQuickItem &item, const QRectF &rect) {
     painter.drawImage(place, reader.read());
 }
 
+void drawPainted(QPainter &painter, QQuickPaintedItem &item, const QRectF &rect) {
+    painter.save();
+    painter.setClipRect(rect, Qt::IntersectClip);
+    painter.fillRect(rect, item.fillColor());
+    item.paint(&painter);
+    painter.restore();
+}
+
 void draw(QPainter &painter, QQuickItem &item) {
     const QRectF rect({}, item.size());
     QList<QQuickItem *> children = item.childItems();
@@ -75,6 +83,7 @@ void draw(QPainter &painter, QQuickItem &item) {
     if (item.clip()) painter.setClipRect(rect, Qt::IntersectClip);
     std::for_each(children.begin(), above, drawChild);
     if (const auto *label = qobject_cast<const InlineLayout *>(&item)) label->draw(&painter);
+    else if (auto *painted = qobject_cast<QQuickPaintedItem *>(&item)) drawPainted(painter, *painted, rect);
     else if (auto *box = qobject_cast<QQuickRectangle *>(&item)) drawRectangle(painter, *box, rect);
     else if (item.inherits("QQuickText")) drawText(painter, item, rect);
     else if (item.inherits("QQuickImage")) drawIcon(painter, item, rect);
