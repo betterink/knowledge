@@ -2117,8 +2117,9 @@ void followsRenames(const Inking &inking) {
     const int before = failures;
     const DrawnPage &page = inking.page;
     const QString moved = "Notes/Moved.excalidraw.md";
-    page.change(34, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
-    check(page.draws(1, {400, 200}), "a drawing to rename");
+    // A size of its own, as the next test awaits its drawing by size.
+    page.change(34, sceneOf({{100, 100, 180, 180}, {300, 100, 80, 180}}));
+    check(page.draws(1, {300, 200}), "a drawing to rename");
     page.vault.saveError = "500 Internal Server Error";
     const auto draw = [&](qreal y) {
         inking.plan->store()->addFreedraw({{110, y}, {200, y}}, {0.5, 0.5}, {});
