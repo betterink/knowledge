@@ -51,13 +51,14 @@ QString DrawingStore::pathOf(const QString &fileId) const {
 }
 
 void DrawingStore::follow(const WorkspaceStore &workspace) {
-    QHash<QString, QString> before;
-    for (const auto &[fileId, save] : m_saves)
+    QHash<QString, QString> before, moves;
+    for (const QString &fileId : m_paths.keys())
         before[fileId] = pathOf(fileId);
     const QHash<QString, QString> paths = workspace.filePaths();
     for (const auto &[fileId, path] : paths.asKeyValueRange()) {
         m_ids[path] = fileId;
         m_paths[fileId] = path;
+        if (const QString last = before.value(fileId); !last.isEmpty() && last != path) moves[last] = path;
     }
     // A file made again at its path takes the unsaved scene.
     for (const auto &[fileId, last] : m_paths.asKeyValueRange()) {
@@ -79,6 +80,7 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
         held->state = Sending{};
         send(fileId);
     }
+    if (!moves.isEmpty()) emit moved(moves);
     emit savesChanged();
 }
 

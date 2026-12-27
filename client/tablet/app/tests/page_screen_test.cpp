@@ -106,13 +106,19 @@ static QJsonObject link(const QString &raw, const QJsonValue &target, const QStr
             {"alias", QJsonValue()}, {"kind", kind},     {"start", 0}, {"end", 0}};
 }
 
+// The IDs of renamed files; any other file's is its path.
+static QHash<QString, QString> renamedIds;
+
 static QJsonObject file(const QString &kind, const QString &path, const QString &format, const QByteArray &body) {
     return {{"kind", kind},
             {"path", path},
             {"name", path.section('/', -1).section('.', 0, 0)},
             {"parent", "Notes"},
             {"format", format},
-            {"version", QJsonObject{{"id", path}, {"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
+            {"version", QJsonObject{{"id", renamedIds.value(path, path)},
+                                    {"hash", sha256(body)},
+                                    {"size", body.size()},
+                                    {"modified", 0}}}};
 }
 
 static QJsonObject markdownPage(const QString &path, const QByteArray &body, const QJsonArray &links) {
@@ -129,7 +135,7 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
 
 // What Notes/Drawn.md embeds.
 static const QString drawnPath = "Notes/Drawn.md", planPath = "Notes/Plan.excalidraw.md";
-static const QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"),
+static QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"),
                                    link("Plan.excalidraw|300", planPath, "EMBED"),
                                    link("image.png", "Notes/image.png", "EMBED")};
 
@@ -2106,6 +2112,48 @@ void showsCoreTheSameInk(PenPage &page) {
     pass(before, "what core reads does not depend on the pen");
 }
 
+// Plan, held as by its open workspace, is renamed and renamed back while core takes no saves.
+void followsRenames(const Inking &inking) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    const QString moved = "Notes/Moved.excalidraw.md";
+    page.change(34, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+    check(page.draws(1, {400, 200}), "a drawing to rename");
+    page.vault.saveError = "500 Internal Server Error";
+    const auto draw = [&](qreal y) {
+        inking.plan->store()->addFreedraw({{110, y}, {200, y}}, {0.5, 0.5}, {});
+        waitUntil([&] { return inking.plan->saved() == DrawingStore::State::Failed; });
+    };
+    const auto held = [&](const QString &path) {
+        const auto scene = excalidraw::parseScene(page.saves.saves()[path].toMap()["scene"].toString());
+        return scene ? scene->visible().size() : 0;
+    };
+    draw(120);
+    const QJsonArray links = drawnLinks;
+    const QByteArray scene = page.vault.drawings.take(planPath);
+    page.vault.drawings[moved] = scene;
+    renamedIds[moved] = planPath;
+    drawnLinks = {link("Plan.excalidraw", moved, "EMBED")};
+    // The listing comes before the old path answers 404.
+    page.vault.change(35, {{moved, version(moved, scene)}});
+    check(waitUntil([&] { return held(moved) == 3; }) && inking.visible().size() == 3,
+          "a renamed drawing keeps showing its unsaved stroke");
+    draw(140);
+    check(held(moved) == 4, "the next stroke joins it");
+    check(page.drawings.at(moved) == inking.plan, "the embed shows the same drawing");
+    page.vault.drawings.remove(moved);
+    page.vault.drawings[planPath] = scene;
+    renamedIds.clear();
+    drawnLinks = links;
+    page.vault.change(36, {{planPath, version(planPath, scene)}}, {moved});
+    check(waitUntil([&] { return held(planPath) == 4; }) && inking.visible().size() == 4, "so does a second rename");
+    page.vault.saveError.clear();
+    page.saves.resume();
+    // The first stroke and then both are sent.
+    check(inking.saved(page.vault.saves + 2) && inking.visible().size() == 4, "every stroke reaches the file");
+    pass(before, "a drawing follows its file with its unsaved strokes");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -3936,6 +3984,7 @@ int main(int argc, char **argv) {
         startsEmptyDrawings(inking);
         sparesHiddenParts(inking, workarea);
         followsRail(inking, workarea);
+        followsRenames(inking);
     }
     {
         int before = failures;

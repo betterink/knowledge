@@ -28,6 +28,11 @@ PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const QString
       m_query(client, path.isEmpty() ? QStringList() : QStringList{"drawing", path}) {
     connect(&m_query, &Query::stateChanged, this, &PageDrawing::read);
     connect(m_saves, &DrawingStore::savesChanged, this, &PageDrawing::read);
+    connect(m_saves, &DrawingStore::moved, this, [this](const QHash<QString, QString> &paths) {
+        if (!paths.contains(m_path)) return;
+        m_path = paths[m_path];
+        m_query.setKey({"drawing", m_path});
+    });
     read();
 }
 
@@ -102,7 +107,7 @@ PageDrawing::Shown PageDrawing::show(const QString &hash, const QString &json, c
 }
 
 PageDrawing *PageDrawings::at(const QString &path) {
-    PageDrawing *&drawing = m_drawings[path];
-    if (!drawing) drawing = new PageDrawing(m_client, m_saves, path, this);
-    return drawing;
+    for (auto *drawing : findChildren<PageDrawing *>())
+        if (drawing->path() == path) return drawing;
+    return new PageDrawing(m_client, m_saves, path, this);
 }

@@ -2,7 +2,6 @@
 #include "DrawingStore.h"
 #include "QueryClient.h"
 #include "SceneStore.h"
-#include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QRectF>
 #include <QtCore/QVariantMap>
@@ -30,6 +29,8 @@ public:
     enum class Status { Loading, Failed, Refused, Missing, Empty, Shown };
     Q_ENUM(Status)
     PageDrawing(QueryClient *client, DrawingStore *saves, const QString &path, QObject *parent);
+    // The file's path now; follows renames.
+    QString path() const { return m_path; }
     Status status() const;
     excalidraw::Scene scene() const;
     excalidraw::SceneStore *store() const;
@@ -60,7 +61,7 @@ private:
     std::variant<Status, Shown> m_state = Status::Loading;
 };
 
-// Each embedded drawing by path, kept while its blocks scroll away and pages close.
+// Each embedded drawing, kept while its blocks scroll away and pages close.
 class PageDrawings : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -82,6 +83,5 @@ signals:
 private:
     QueryClient *m_client = nullptr;
     DrawingStore *m_saves = nullptr;
-    QHash<QString, PageDrawing *> m_drawings;
     QVariantMap m_views;
 };
