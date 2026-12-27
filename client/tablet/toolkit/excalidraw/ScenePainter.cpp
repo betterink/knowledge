@@ -55,8 +55,57 @@ QPainterPath inkArea(const Element &ink) {
     return area;
 }
 
+// The parts of parallel lines inside an outline; level takes them level.
+QPainterPath hatching(const QPainterPath &outline, const QTransform &level, qreal first, qreal gap) {
+    QList<QList<qreal>> crossings(qsizetype(std::ceil(-2 * first / gap)) + 1);
+    for (const QPolygonF &part : outline.toSubpathPolygons(level)) {
+        QPointF from = part.last();
+        for (const QPointF to : part) {
+            const QPointF along = to - from;
+            const qreal top = std::min(from.y(), to.y()), bottom = std::max(from.y(), to.y());
+            for (auto i = qsizetype(std::max(0., std::ceil((top - first) / gap))); i < crossings.size(); ++i) {
+                const qreal y = first + qreal(i) * gap;
+                if (y >= bottom) break;
+                crossings[i].append(from.x() + along.x() * (y - from.y()) / along.y());
+            }
+            from = to;
+        }
+    }
+    QPainterPath lines;
+    for (qsizetype i = 0; i < crossings.size(); ++i) {
+        QList<qreal> &ends = crossings[i];
+        std::sort(ends.begin(), ends.end());
+        for (qsizetype end = 1; end < ends.size(); end += 2) {
+            lines.moveTo(ends[end - 1], first + qreal(i) * gap);
+            lines.lineTo(ends[end], first + qreal(i) * gap);
+        }
+    }
+    return level.inverted().map(lines);
+}
+
+void paintFill(QPainter &painter, const Element &element) {
+    if (!element.isFilled()) return;
+    const QPainterPath outline = element.outline();
+    const FillStyle style = element.fillStyle();
+    if (style == FillStyle::Solid) return painter.fillPath(outline, element.backgroundColor());
+    // Excalidraw's gap and angles; no width still leaves a gap.
+    const qreal gap = 4 * std::max(element.strokeWidth(), 0.5);
+    const QRectF box = element.box();
+    const QPointF centre = box.center();
+    // Curves are as smooth as the pixels allow.
+    const qreal zoom = std::sqrt(std::abs(painter.deviceTransform().determinant()));
+    const auto hatched = [&](qreal degrees) {
+        const QTransform turned = QTransform::fromTranslate(centre.x(), centre.y()).rotate(degrees);
+        const QTransform level = (turned * element.rotation()).inverted() * QTransform::fromScale(zoom, zoom);
+        return hatching(outline, level, -std::hypot(box.width(), box.height()) / 2 * zoom, gap * zoom);
+    };
+    QPainterPath lines = hatched(-41);
+    if (style == FillStyle::CrossHatch) lines.addPath(hatched(49));
+    painter.strokePath(lines, QPen(element.backgroundColor(), gap / 8, Qt::SolidLine, Qt::FlatCap));
+}
+
 void paintInk(QPainter &painter, const Element &ink) {
-    if (ink.isFilled()) painter.fillPath(ink.outline(), ink.backgroundColor());
+    paintFill(painter, ink);
     painter.fillPath(ink.rotation().map(inkArea(ink)), ink.strokeColor());
 }
 
@@ -94,9 +143,8 @@ void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &vis
 }
 
 void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
-    const QPainterPath outline = shape.outline();
-    if (shape.isFilled()) painter.fillPath(outline, shape.backgroundColor());
-    painter.strokePath(outline, strokePen(shape, shape.strokeStyle()));
+    paintFill(painter, shape);
+    painter.strokePath(shape.outline(), strokePen(shape, shape.strokeStyle()));
     if (shape.type() != ElementType::Arrow) return;
     QPolygonF points = shape.rotation().map(QPolygonF(shape.points()));
     if (points.size() < 2) return;

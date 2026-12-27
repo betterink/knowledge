@@ -90,6 +90,10 @@ SceneView {
         store.selectInside([Qt.point(695, -5), Qt.point(745, -5), Qt.point(745, 35), Qt.point(695, 35)])
         store.moveSelection(5, 0)
         store.resizeSelection(Qt.TopLeftCorner, 2, 1)
+        store.setStyle({ backgroundColor: "#ffc9c9", fillStyle: "hachure" })
+        store.toggleSelect(Qt.point(480, 60), 2)
+        if (store.selectionStyle.fillStyle !== null || store.selectionStyle.strokeWidth !== 2) return Qt.rect(0, 0, 0, 0)
+        store.toggleSelect(Qt.point(480, 60), 2)
         return store.selectionBounds
     }
 })",
@@ -100,12 +104,14 @@ SceneView {
     if (!view) return;
     QVariant bounds;
     QMetaObject::invokeMethod(view.get(), "edit", Q_RETURN_ARG(QVariant, bounds));
-    check(bounds.toRectF() == QRectF(705, 0, 80, 30), "the last shape was added, selected, moved and resized");
+    check(bounds.toRectF() == QRectF(705, 0, 80, 30), "the last shape was added, selected, moved, resized and styled");
     const QList<Element> visible = store.scene().visible();
     const Element ink = visible[visible.size() - 2], shape = visible.last();
     check(ink.points() == QList<QPointF>{{600, 0}, {610, 5}} && ink.pressures() == QList<qreal>{0.5, 1}
               && ink.strokeColor() == QColor("#e03131") && ink.strokeWidth() == 1 && ink.backgroundColor().alpha() == 0,
           "points, pressures and style reach the scene");
+    check(shape.backgroundColor() == QColor("#ffc9c9") && shape.fillStyle() == FillStyle::Hachure,
+          "a style of a few keys reaches the selection");
     check(shape.type() == ElementType::Ellipse && shape.strokeWidth() == 2, "a style left out is Excalidraw's own");
     check(visible.size() == 11 && qobject_cast<SceneView *>(view.get())->scene() == store.scene(),
           "the view shows what the store holds");

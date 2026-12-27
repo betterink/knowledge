@@ -123,6 +123,24 @@ StrokeStyle Element::strokeStyle() const {
     return style == "dashed" ? StrokeStyle::Dashed : style == "dotted" ? StrokeStyle::Dotted : StrokeStyle::Solid;
 }
 
+FillStyle Element::fillStyle() const {
+    const QString style = json["fillStyle"].toString();
+    // Zigzags are drawn as the lines they follow.
+    return style == "cross-hatch"                    ? FillStyle::CrossHatch
+           : style == "hachure" || style == "zigzag" ? FillStyle::Hachure
+                                                     : FillStyle::Solid;
+}
+
+QStringList Element::styleKeys() const {
+    switch (type()) {
+    case ElementType::Unknown: return {};
+    case ElementType::Text: return {"strokeColor"};
+    case ElementType::Arrow: return {"strokeColor", "strokeWidth", "strokeStyle"};
+    case ElementType::Freedraw: return {"strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
+    default: return {"strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle"};
+    }
+}
+
 QList<QPointF> Element::points() const {
     const QPointF origin(json["x"].toDouble(), json["y"].toDouble());
     QList<QPointF> points;

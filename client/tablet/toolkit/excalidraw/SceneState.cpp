@@ -57,7 +57,7 @@ QJsonObject created(const char *type, const QRectF &box, const Style &style, con
             {"angle", 0},
             {"strokeColor", style.strokeColor},
             {"backgroundColor", style.backgroundColor},
-            {"fillStyle", "solid"},
+            {"fillStyle", style.fillStyle},
             {"strokeWidth", style.strokeWidth},
             {"strokeStyle", style.strokeStyle},
             {"roughness", 0},
@@ -143,12 +143,22 @@ void apply(SceneState &state, const Erase &erase, Stamp &stamp) {
     remove(state.scene, withCompanions(visible, touched), stamp);
 }
 
-void apply(SceneState &state, const Select &select, Stamp &) {
-    const QList<Element> visible = state.scene.visible();
+// The topmost element there with its companions, or nothing.
+ElementIds idsAt(const Scene &scene, QPointF point, qreal radius) {
+    const QList<Element> visible = scene.visible();
     const auto top = std::find_if(visible.rbegin(), visible.rend(), [&](const Element &element) {
-        return element.isEditable() && touches(element, {select.point}, select.radius);
+        return element.isEditable() && touches(element, {point}, radius);
     });
-    state.selection = top == visible.rend() ? ElementIds() : withCompanions(visible, {top->id()});
+    return top == visible.rend() ? ElementIds() : withCompanions(visible, {top->id()});
+}
+
+void apply(SceneState &state, const Select &select, Stamp &) {
+    state.selection = idsAt(state.scene, select.point, select.radius);
+}
+
+void apply(SceneState &state, const ToggleSelect &toggle, Stamp &) {
+    for (const QString &id : idsAt(state.scene, toggle.point, toggle.radius))
+        if (!state.selection.erase(id)) state.selection.insert(id);
 }
 
 void apply(SceneState &state, const SelectInside &select, Stamp &) {
@@ -237,6 +247,16 @@ void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
               stamp);
 }
 
+void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
+    for (Element &element : state.scene.elements) {
+        if (!state.selection.count(element.id())) continue;
+        const Element before = element;
+        for (const QString &key : element.styleKeys())
+            if (set.style.contains(key)) element.json[key] = set.style[key];
+        if (element != before) stamp.touch(element);
+    }
+}
+
 void apply(SceneState &state, const DeleteSelection &, Stamp &stamp) { remove(state.scene, state.selection, stamp); }
 
 // The element without what every edit changes.
@@ -284,6 +304,18 @@ QRectF SceneState::selectionBounds() const {
     for (const Element &element : scene.visible())
         if (selection.count(element.id())) selected.elements.append(element);
     return selected.bounds();
+}
+
+QJsonObject SceneState::selectionStyle() const {
+    QJsonObject style;
+    for (const Element &element : scene.elements) {
+        if (!selection.count(element.id())) continue;
+        for (const QString &key : element.styleKeys()) {
+            const bool differs = style.contains(key) && style[key] != element.json[key];
+            style[key] = differs ? QJsonValue::Null : element.json[key];
+        }
+    }
+    return style;
 }
 
 SceneState reduce(SceneState state, const SceneAction &action) {

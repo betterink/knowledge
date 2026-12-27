@@ -129,6 +129,16 @@ void adding() {
     adds(AddShape{Shape::Line, {60, 20}, {10, 50}, red}, expected("line", {60, 20, 50, 30}, line), "a line");
     adds(AddShape{Shape::Arrow, {60, 20}, {10, 50}, red}, expected("arrow", {60, 20, 50, 30}, arrow), "an arrow");
 
+    const Style hatched{"#e03131", "#b2f2bb", 4, "dotted", "cross-hatch"};
+    QJsonObject styled = box;
+    for (const auto &[key, value] : QList<std::pair<QString, QJsonValue>>{{"backgroundColor", "#b2f2bb"},
+                                                                          {"strokeWidth", 4},
+                                                                          {"strokeStyle", "dotted"},
+                                                                          {"fillStyle", "cross-hatch"}})
+        styled[key] = value;
+    adds(AddShape{Shape::Rectangle, {10, 20}, {60, 50}, hatched}, expected("rectangle", {10, 20, 50, 30}, styled),
+         "a hatched rectangle");
+
     const Element dot = act(fixture(), AddFreedraw{{{10, 20}}, {0.5}}).scene.elements.last();
     check(dot.points().size() == 2 && dot.pressures() == QList<qreal>{0.5, 0.5},
           "a dot has the two points without which Excalidraw drops it");
@@ -209,6 +219,83 @@ void selecting() {
     check(chosen.selectionBounds() == QRectF(240, 20, 120, 80), "the selection has bounds");
     check(selected(chosen, Select{{800, 800}, 2}).empty() && selected(chosen, ClearSelection{}).empty(),
           "a tap on nothing clears the selection");
+}
+
+void toggling() {
+    const SceneState start = fixture();
+    const SceneState one = act(start, ToggleSelect{{300, 20}, 2});
+    check(one.selection == ElementIds{"Elps0001"}, "a toggle selects when nothing is selected");
+    const SceneState more = act(one, ToggleSelect{{100, 60}, 2});
+    check(more.selection == ElementIds{"Elps0001", "Labl0001", "Rect0001"}, "a toggle adds a shape and its label");
+    check(act(more, ToggleSelect{{25, 60}, 2}) == one, "a second toggle takes both out again");
+    check(act(more, ToggleSelect{{800, 800}, 2}) == more, "a toggle of nothing changes nothing");
+    check(more.scene == start.scene && more.undo.isEmpty(), "toggling is not an edit");
+}
+
+QStringList changedKeys(const Element &from, const Element &to) {
+    QStringList keys;
+    for (const QString &key : to.json.keys())
+        if (from.json[key] != to.json[key]) keys << key;
+    return keys;
+}
+
+void styling() {
+    const SceneState start = fixture();
+    // The rectangle with its label, the ring and the arrow between them.
+    const SceneState chosen = act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}});
+    const SceneState hatched = act(chosen, SetStyle{{{"backgroundColor", "#ffec99"}, {"fillStyle", "hachure"}}});
+    const auto changed = [&](const SceneState &after, const QString &id) {
+        return changedKeys(find(start, id), find(after, id)).join(' ');
+    };
+    check(changed(hatched, "Rect0001") == "backgroundColor fillStyle updated version versionNonce"
+              && changed(hatched, "Rect0001") == changed(hatched, "Elps0001"),
+          "a style changes the keys it names and dates the shape");
+    check(find(hatched, "Rect0001").json["fillStyle"] == "hachure" && version(hatched, "Rect0001") == 13
+              && find(hatched, "Rect0001").json["updated"].toInteger() == now,
+          "the shape has the new style and version");
+    check(changed(hatched, "Labl0001").isEmpty() && changed(hatched, "Arrw0001").isEmpty(),
+          "text and arrows have no fill to change");
+    check(changed(hatched, "Dmnd0001").isEmpty(), "what is not selected keeps its style");
+    check(hatched.selection == chosen.selection && hatched.undo.size() == 1
+              && drawing(act(hatched, Undo{})) == drawing(start),
+          "a style is one step to undo");
+    const SceneState wide = act(chosen, SetStyle{{{"strokeWidth", 4}, {"strokeStyle", "dotted"}, {"version", 99}}});
+    check(changed(wide, "Arrw0001") == "strokeStyle strokeWidth updated version versionNonce"
+              && version(wide, "Arrw0001") == 13 && changed(wide, "Labl0001").isEmpty(),
+          "an arrow takes a stroke, and nothing but a style is taken");
+    check(act(hatched, SetStyle{{{"fillStyle", "hachure"}}}) == hatched
+              && act(start, SetStyle{{{"strokeWidth", 4}}}) == start,
+          "a style that changes nothing is no edit");
+    const SceneState inked =
+        act(act(start, Select{{280, 170}, 2}), SetStyle{{{"strokeStyle", "dotted"}, {"strokeWidth", 2}}});
+    check(find(inked, "Free0001").json["strokeStyle"] == "solid" && find(inked, "Free0001").strokeWidth() == 2,
+          "ink has a width but no dashes");
+}
+
+void reading() {
+    const auto style = [](const QList<QPointF> &taps) {
+        SceneState state = fixture();
+        for (const QPointF tap : taps)
+            state = act(state, ToggleSelect{tap, 2});
+        return state.selectionStyle();
+    };
+    check(style({}).isEmpty(), "nothing selected has no style");
+    check(style({{300, 20}})
+              == QJsonObject{{"strokeColor", "#e03131"},
+                             {"backgroundColor", "transparent"},
+                             {"fillStyle", "solid"},
+                             {"strokeWidth", 2},
+                             {"strokeStyle", "solid"}},
+          "a shape shows its own style");
+    const QJsonValue mixed = QJsonValue::Null;
+    check(style({{300, 20}, {480, 60}, {100, 60}})
+              == QJsonObject{{"strokeColor", mixed},
+                             {"backgroundColor", mixed},
+                             {"fillStyle", "solid"},
+                             {"strokeWidth", 2},
+                             {"strokeStyle", mixed}},
+          "a selection shows what its shapes share");
+    check(style({{260, 250}}) == QJsonObject{{"strokeColor", "#1e1e1e"}}, "text shows only its colour");
 }
 
 void moving() {
@@ -312,6 +399,9 @@ int main() {
     erasing();
     travelling();
     selecting();
+    toggling();
+    styling();
+    reading();
     moving();
     movingTurnedArrows();
     movingArrowLabels();

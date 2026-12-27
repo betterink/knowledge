@@ -16,6 +16,7 @@ namespace excalidraw {
 // Unknown elements are kept as read and never drawn.
 enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Text, Unknown };
 enum class StrokeStyle { Solid, Dashed, Dotted };
+enum class FillStyle { Solid, Hachure, CrossHatch };
 
 // An element as read, so keys unknown here survive a save.
 struct Element {
@@ -36,6 +37,9 @@ struct Element {
     bool isFilled() const;
     qreal strokeWidth() const { return json["strokeWidth"].toDouble(2); }
     StrokeStyle strokeStyle() const;
+    FillStyle fillStyle() const;
+    // The keys of Style that show on its type.
+    QStringList styleKeys() const;
     // From 0 to 1.
     qreal opacity() const { return json["opacity"].toDouble(100) / 100; }
 

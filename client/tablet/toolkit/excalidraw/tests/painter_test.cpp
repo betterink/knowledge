@@ -77,6 +77,61 @@ void fills() {
     }
 }
 
+void hatches() {
+    const QString shape = R"({"type": "%1", "x": 100, "y": 100, "width": 100, "height": 100, "strokeWidth": 2,
+        "strokeColor": "transparent", "backgroundColor": "#2f9e44", "fillStyle": "%2", "angle": %3})";
+    const QRect inside(120, 120, 60, 60);
+    // How often a line of pixels goes from paper to paint.
+    const auto lines = [](const QImage &image, QPoint from, QPoint step) {
+        int count = 0;
+        for (int i = 0; i < 60; ++i) {
+            const auto isPaint = [&](int at) { return image.pixelColor(from + step * at).lightness() < 215; };
+            count += isPaint(i + 1) && !isPaint(i);
+        }
+        return count;
+    };
+    const auto filled = [&](const char *style, const char *type = "rectangle", qreal angle = 0) {
+        return painted(drawn(shape.arg(type, style).arg(angle)));
+    };
+    const int solid = marked(filled("solid"), inside), hachure = marked(filled("hachure"), inside),
+              cross = marked(filled("cross-hatch"), inside);
+    check(solid == 3600 && hachure > 400 && hachure < 1800 && cross > 1.5 * hachure && cross < 3000,
+          "hachure leaves gaps, which cross-hatch halves");
+    // Lines 8 apart at 41 degrees are 8 / cos(41) = 10.6 apart down and 8 / sin(41) = 12.2 across.
+    const QImage rising = filled("hachure");
+    const int down = lines(rising, {150, 120}, {0, 1}), across = lines(rising, {120, 150}, {1, 0});
+    check(down >= 5 && down <= 6 && across >= 4 && across <= 5, "hachure lines are four stroke widths apart");
+    int same = 0;
+    for (int x = 120; x < 160; ++x)
+        for (int y = 140; y < 180; ++y)
+            same += (rising.pixelColor(x, y) == Qt::white) == (rising.pixelColor(x + 8, y - 7) == Qt::white);
+    check(same > 1500, "they rise to the right");
+    check(marked(filled("hachure", "ellipse"), {100, 100, 12, 12}) == 0
+              && marked(filled("hachure", "ellipse"), inside) > 400,
+          "they stay inside the shape");
+    check(filled("zigzag") == rising, "a zigzag is hatched too");
+    const QImage level = filled("hachure", "rectangle", 41 * M_PI / 180);
+    check(lines(level, {120, 150}, {1, 0}) == 0 && lines(level, {150, 120}, {0, 1}) >= 7, "they turn with the shape");
+}
+
+void hatchedOutlines() {
+    const auto filled = [](const char *points, qreal angle = 0) {
+        return painted(drawn(QString(R"({"type": "line", "x": 100, "y": 100, "strokeWidth": 2, "angle": %1,
+            "strokeColor": "transparent", "backgroundColor": "#2f9e44", "fillStyle": "cross-hatch", "points": %2})")
+                                 .arg(angle)
+                                 .arg(points)));
+    };
+    const char *notched = "[[0, 0], [160, 0], [160, 160], [80, 40], [0, 160], [0, 0]]";
+    const QImage notch = filled(notched), turned = filled(notched, M_PI);
+    check(marked(notch, {160, 190, 40, 60}) == 0 && marked(notch, {104, 104, 40, 40}) > 400
+              && marked(notch, {216, 104, 40, 40}) > 400,
+          "hatches skip a notch and go on beyond it");
+    check(marked(turned, {160, 112, 40, 56}) == 0 && marked(turned, {104, 216, 40, 40}) > 400, "so do turned ones");
+    const QImage star = filled("[[80, 0], [140, 180], [-15, 70], [175, 70], [20, 180], [80, 0]]");
+    check(marked(star, {160, 180, 40, 40}) == 0 && marked(star, {165, 130, 30, 38}) > 200,
+          "a crossed outline has a hole, as in a solid fill");
+}
+
 void ink() {
     const QImage image = painted(read(FIXTURE));
     const int light = column(image, 244, 160, 40), heavy = column(image, 354, 160, 50);
@@ -176,6 +231,8 @@ int main(int argc, char **argv) {
     }
     shapes();
     fills();
+    hatches();
+    hatchedOutlines();
     ink();
     text();
     arrowheads();
