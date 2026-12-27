@@ -102,6 +102,11 @@ ElementType Element::type() const {
     return types.value(json["type"].toString(), ElementType::Unknown);
 }
 
+QString Element::groupId() const {
+    const QJsonArray groups = json["groupIds"].toArray();
+    return groups.isEmpty() ? QString() : groups.last().toString();
+}
+
 QColor Element::strokeColor() const { return toColor(json["strokeColor"].toString(), Qt::black); }
 
 QColor Element::backgroundColor() const { return toColor(json["backgroundColor"].toString(), Qt::transparent); }

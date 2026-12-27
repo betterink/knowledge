@@ -28,7 +28,11 @@ public:
 
 struct SceneState {
     Scene scene;
-    friend bool operator==(const SceneState &a, const SceneState &b) { return a.scene == b.scene; }
+    // Scenes before and after this one, the nearest last.
+    QList<Scene> undo, redo;
+    friend bool operator==(const SceneState &a, const SceneState &b) {
+        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo;
+    }
 };
 
 // Points in scene coordinates; one pressure from 0 to 1 per point, or none.
@@ -43,7 +47,14 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
 };
-using Edit = std::variant<AddFreedraw, AddShape>;
+// Deletes every element whose paint the path passes within radius of.
+struct Erase {
+    QList<QPointF> path;
+    qreal radius;
+};
+struct Undo {};
+struct Redo {};
+using Edit = std::variant<AddFreedraw, AddShape, Erase, Undo, Redo>;
 
 struct SceneAction {
     Edit edit;

@@ -9,6 +9,7 @@
 #include <QtGui/QTransform>
 #include <QtQml/qqmlregistration.h>
 #include <optional>
+#include <set>
 
 namespace excalidraw {
 
@@ -23,6 +24,10 @@ struct Element {
     QString id() const { return json["id"].toString(); }
     ElementType type() const;
     bool isDeleted() const { return json["isDeleted"].toBool(); }
+    // Whether the writer sees it and may change it.
+    bool isEditable() const { return type() != ElementType::Unknown && !json["locked"].toBool(); }
+    // The outermost group it is in, or empty.
+    QString groupId() const;
     // Clockwise radians about the centre of box().
     qreal angle() const { return json["angle"].toDouble(); }
     QColor strokeColor() const;
@@ -63,6 +68,8 @@ struct Element {
     friend bool operator==(const Element &a, const Element &b) { return a.json == b.json; }
     friend bool operator!=(const Element &a, const Element &b) { return !(a == b); }
 };
+
+using ElementIds = std::set<QString>;
 
 struct Scene {
     Q_GADGET
