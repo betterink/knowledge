@@ -693,7 +693,7 @@ void PageInkCanvas::paint(QPainter *painter) {
     if (!m_faded.isEmpty()) {
         drawInk(m_faded, true);
         drawInk(m_faded, false);
-        // Fades it as one, since the lines of a stroke overlap.
+        // Fades it as one, as a stroke's lines overlap.
         painter->setCompositionMode(QPainter::CompositionMode_DestinationIn);
         painter->fillRect(shown.adjusted(-1, -1, 1, 1), QColor(0, 0, 0, fadedInk));
         painter->setCompositionMode(QPainter::CompositionMode_SourceOver);

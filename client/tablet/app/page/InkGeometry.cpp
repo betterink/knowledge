@@ -21,7 +21,7 @@ qreal distanceSquared(QPointF point, QPointF start, QPointF end) {
     return QPointF::dotProduct(gap, gap);
 }
 
-// How far along ab it crosses cd, from 0 to 1.
+// How far along ab it crosses cd, 0 to 1.
 std::optional<qreal> crossing(QPointF a, QPointF b, QPointF c, QPointF d) {
     const QPointF ab = b - a;
     const QPointF cd = d - c;

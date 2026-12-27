@@ -33,7 +33,7 @@ struct Run {
     qsizetype begin, end;
 };
 // What an eraser leaves of a path; hidden points stay and a lone point of a cut path goes.
-// Rubber takes what comes within radius, Selection what it winds around.
+// Rubber takes ink within radius, Selection what it winds around.
 QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius,
                   const QList<qreal> &inkWidths = {}, InkPen::Eraser type = InkPen::Eraser::Rubber);
 
