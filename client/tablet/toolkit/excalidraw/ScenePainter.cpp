@@ -6,6 +6,7 @@
 #include <QtGui/QPainter>
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 namespace excalidraw {
 namespace {
@@ -18,6 +19,87 @@ QPen strokePen(const Element &element, StrokeStyle style) {
     if (style == StrokeStyle::Dashed) pen.setDashPattern({8 / width, (8 + width) / width});
     if (style == StrokeStyle::Dotted) pen.setDashPattern({1.5 / width, (6 + width) / width});
     return pen;
+}
+
+// Files give every element a roughness, even where none shows.
+qreal roughnessOf(const Element &element) {
+    return element.styleKeys().contains("roughness") ? std::max(0., element.json["roughness"].toDouble()) : 0;
+}
+
+// How far each step of roughness lets a point stray, in scene units.
+constexpr qreal stray = 2;
+
+// A side of a path as a curve, in the part of the path that begins at start.
+struct Side {
+    QPointF start, from, leaving, arriving, to;
+    bool isFirst = false, isCurve = false;
+};
+
+QList<Side> sidesOf(const QPainterPath &path) {
+    QList<Side> sides;
+    Side side;
+    for (int i = 0; i < path.elementCount(); ++i) {
+        const QPainterPath::Element &step = path.elementAt(i);
+        if (step.isMoveTo()) {
+            side.start = side.to = step;
+            side.isFirst = true;
+            continue;
+        }
+        side.isCurve = step.isCurveTo();
+        side.from = side.to;
+        side.to = path.elementAt(side.isCurve ? i + 2 : i);
+        const QPointF third = (side.to - side.from) / 3;
+        side.leaving = side.isCurve ? QPointF(step) : side.from + third;
+        side.arriving = side.isCurve ? QPointF(path.elementAt(i + 1)) : side.to - third;
+        if (side.isCurve) i += 2;
+        if (side.from == side.to) continue;
+        sides.append(side);
+        side.isFirst = false;
+    }
+    return sides;
+}
+
+// Strokes along a path as a hand draws them, always alike for an element's seed.
+QPainterPath sketched(const QPainterPath &path, const Element &element, int strokes) {
+    const qreal roughness = roughnessOf(element);
+    if (roughness == 0 || path.elementCount() == 0) return path;
+    std::minstd_rand random(quint32(element.json["seed"].toInteger()));
+    // Standard distributions would differ between the Mac and the tablet.
+    const auto within = [&](qreal reach) { return reach * (2. * random() / random.max() - 1); };
+    const auto shift = [&](qreal reach) {
+        const qreal distance = within(reach), direction = within(180);
+        // Turns with the element, so that it keeps its look.
+        return QLineF::fromPolar(distance, direction - qRadiansToDegrees(element.angle())).p2();
+    };
+    const QList<Side> sides = sidesOf(path);
+    QPainterPath sketch(path.elementAt(0));
+    QPointF startShift, fromShift;
+    const auto draw = [&](const Side &side) {
+        const QPointF along = side.to - side.from;
+        const qreal length = std::hypot(along.x(), along.y());
+        // Small shapes stay recognisable.
+        const qreal reach = roughness * std::min(stray, length / 20);
+        // As in Excalidraw, only the sloppiest lines miss their corners.
+        const auto corner = [&] { return side.isCurve || roughness > 1 ? shift(reach) : QPointF(); };
+        if (side.isFirst) {
+            startShift = fromShift = corner();
+            sketch.moveTo(side.from + fromShift);
+        }
+        const QPointF toShift = side.to == side.start ? startShift : corner();
+        QPointF leaving = side.leaving + fromShift, arriving = side.arriving + toShift;
+        // Curves only move with their ends, so they stay smooth.
+        if (!side.isCurve) {
+            const qreal bend = within(roughness * std::min(stray, length / 100)) / length;
+            const QPointF bow = QPointF(-along.y(), along.x()) * bend;
+            leaving += bow + shift(reach);
+            arriving += bow + shift(reach);
+        }
+        sketch.cubicTo(leaving, arriving, side.to + toShift);
+        fromShift = toShift;
+    };
+    for (int stroke = 0; stroke < strokes; ++stroke)
+        std::for_each(sides.begin(), sides.end(), draw);
+    return sketch;
 }
 
 // The pen's width at a pressure, as Excalidraw's perfect-freehand draws it.
@@ -94,7 +176,9 @@ void paintFill(QPainter &painter, const Element &element) {
     const QRectF box = element.box();
     const QPointF centre = box.center();
     // Curves are as smooth as the pixels allow.
-    const qreal zoom = std::sqrt(std::abs(painter.deviceTransform().determinant()));
+    const qreal pixels = std::sqrt(std::abs(painter.deviceTransform().determinant()));
+    // A line more or less would change every stroke after it.
+    const qreal zoom = roughnessOf(element) > 0 ? 1 : pixels;
     const auto hatched = [&](qreal degrees) {
         const QTransform turned = QTransform::fromTranslate(centre.x(), centre.y()).rotate(degrees);
         const QTransform level = (turned * element.rotation()).inverted() * QTransform::fromScale(zoom, zoom);
@@ -102,7 +186,19 @@ void paintFill(QPainter &painter, const Element &element) {
     };
     QPainterPath lines = hatched(-41);
     if (style == FillStyle::CrossHatch) lines.addPath(hatched(49));
-    painter.strokePath(lines, QPen(element.backgroundColor(), gap / 8, Qt::SolidLine, Qt::FlatCap));
+    QColor color = element.backgroundColor();
+    if (roughnessOf(element) == 0) return painter.strokePath(lines, QPen(color, gap / 8, Qt::SolidLine, Qt::FlatCap));
+    const QPainterPath sketch = sketched(lines, element, 2);
+    const qreal opacity = color.alphaF();
+    color.setAlphaF(1);
+    paintSheet(painter, paintedBounds(element), opacity, [&](QPainter &on) {
+        // One line at a time, as Qt is slow with many in one area.
+        for (int i = 0; i + 3 < sketch.elementCount(); i += 4) {
+            QPainterPath line(sketch.elementAt(i));
+            line.cubicTo(sketch.elementAt(i + 1), sketch.elementAt(i + 2), sketch.elementAt(i + 3));
+            on.strokePath(line, QPen(color, gap / 8, Qt::SolidLine, Qt::FlatCap));
+        }
+    });
 }
 
 void paintInk(QPainter &painter, const Element &ink) {
@@ -120,13 +216,14 @@ void paintArrowhead(QPainter &painter, const Element &arrow, const QString &name
     const qreal size = std::min(plain ? 25. : diamond ? 12. : 15., shaft.length() * (diamond ? 0.25 : 0.5));
     // The point at size from the tip, this many degrees off the shaft.
     const auto beside = [&](qreal degrees) { return tip + QLineF::fromPolar(size, shaft.angle() + degrees).p2(); };
-    painter.setPen(strokePen(arrow, StrokeStyle::Solid));
-    painter.setBrush(name.endsWith("_outline") ? paper : arrow.strokeColor());
-    if (plain) painter.drawPolyline(QPolygonF{beside(20), tip, beside(-20)});
-    else if (name == "bar") painter.drawLine(beside(90), beside(-90));
-    else if (triangle) painter.drawPolygon(QPolygonF{tip, beside(25), beside(-25)});
-    else if (diamond) painter.drawPolygon(QPolygonF{tip, beside(25), tip + (beside(0) - tip) * 2, beside(-25)});
-    else painter.drawEllipse(tip, size / 2, size / 2);
+    QPainterPath head;
+    if (plain) head.addPolygon(QPolygonF{beside(20), tip, beside(-20)});
+    else if (name == "bar") head.addPolygon(QPolygonF{beside(90), beside(-90)});
+    else if (triangle) head.addPolygon(QPolygonF{tip, beside(25), beside(-25), tip});
+    else if (diamond) head.addPolygon(QPolygonF{tip, beside(25), tip + (beside(0) - tip) * 2, beside(-25), tip});
+    else head.addEllipse(tip, size / 2, size / 2);
+    if (!plain && name != "bar") painter.fillPath(head, name.endsWith("_outline") ? paper : arrow.strokeColor());
+    painter.strokePath(sketched(head, arrow, 2), strokePen(arrow, StrokeStyle::Solid));
 }
 
 // Between an arrow's label and its line.
@@ -145,12 +242,15 @@ void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &vis
 
 void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
     paintFill(painter, shape);
-    painter.strokePath(shape.outline(), strokePen(shape, shape.strokeStyle()));
+    // As in Excalidraw, a second stroke would fill the gaps of the first.
+    const int strokes = shape.strokeStyle() == StrokeStyle::Solid ? 2 : 1;
+    const QPainterPath lines = sketched(shape.outline(), shape, strokes);
+    painter.strokePath(lines, strokePen(shape, shape.strokeStyle()));
     if (shape.type() != ElementType::Arrow) return;
     QPolygonF points = shape.rotation().map(QPolygonF(shape.points()));
     if (points.size() < 2) return;
-    paintArrowhead(painter, shape, shape.startArrowhead(), points[0], points[1], paper);
-    paintArrowhead(painter, shape, shape.endArrowhead(), points.last(), points[points.size() - 2], paper);
+    paintArrowhead(painter, shape, shape.startArrowhead(), lines.elementAt(0), points[1], paper);
+    paintArrowhead(painter, shape, shape.endArrowhead(), lines.currentPosition(), points[points.size() - 2], paper);
 }
 
 // Excalidraw's fonts are not on the tablet, so the app's stand in.
@@ -288,7 +388,9 @@ QRectF paintedBounds(const Element &element) {
                         : !element.containerId().isEmpty()      ? std::max(width, labelGap)
                                                                 : width;
     const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
-    return element.bounds().adjusted(-reach, -reach - name, reach, reach);
+    // A corner that strays, and between corners a bow that strays twice.
+    const qreal sloppy = 2.5 * stray * roughnessOf(element);
+    return element.bounds().adjusted(-reach - sloppy, -reach - name - sloppy, reach + sloppy, reach + sloppy);
 }
 
 } // namespace excalidraw

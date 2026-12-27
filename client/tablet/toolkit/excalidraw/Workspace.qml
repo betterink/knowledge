@@ -416,7 +416,7 @@ Rectangle {
                         Choices {
                             id: sloppiness
                             key: "roughness"
-                            title: "Sloppiness in Obsidian"
+                            title: "Sloppiness"
                             options: workspace.sloppiness
                         }
                         Column {
