@@ -7,6 +7,7 @@ import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.device.DeviceRepository
+import ink.knowledge.repository.drawing.DrawingRepository
 import ink.knowledge.repository.publication.PublicationRepository
 import ink.knowledge.repository.vault.FileIdentityRepository
 import ink.knowledge.service.ai.AiService
@@ -60,6 +61,7 @@ fun Application.configureDependencies(
         provide(::FileService)
         provide(::PublicationService)
         provide(::NoteService)
+        provide(::DrawingRepository)
         provide(::DrawingService)
         provide(::FileIdentityRepository)
         provide(::ConversionRepository)

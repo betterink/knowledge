@@ -102,6 +102,23 @@ components:
     size: "40px"
   icon-button-checked:
     backgroundColor: "{colors.wash}"
+  keyboard-key:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body-strong}"
+    rounded: "{rounded.none}"
+    height: "56px"
+  keyboard-key-pressed:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.paper}"
+  keyboard-key-checked:
+    backgroundColor: "{colors.wash}"
+  text-entry:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.none}"
+    padding: "8px"
   tree-row:
     textColor: "{colors.ink}"
     typography: "{typography.nav}"
@@ -275,7 +292,7 @@ Rotation is software quarter turns. The tree and content are long scroll views w
 The system is flat. There are no shadows, gradients or blur. Depth is stated by borders: popups (menu, dialog, toast) and overlay panels are Paper with a one-hairline Ink border; in-page containers (tiles, covers, segmented control) use a Hairline Grey border. A modal dialog lays the Scrim over the screen behind it.
 
 ### Named Rules
-**The Flat Ink Rule.** Nothing casts a shadow and nothing animates. State changes are a single redraw: pressed is Wash, selected is Wash plus weight.
+**The Flat Ink Rule.** Nothing casts a shadow and nothing animates. State changes are a single redraw: pressed is Wash, selected is Wash plus weight. A pressed on-screen key is Ink.
 
 ## Shapes
 
@@ -295,6 +312,12 @@ Square, 40dp tall, 16dp side padding, Body Strong.
 
 ### Segmented Control
 Icon segments inside a one-hairline Hairline Grey frame. The chosen segment is Wash with an Ink icon; others have Pencil icons.
+
+### Keyboard
+56dp keys on a 12-column grid, 8dp apart, Paper with a Hairline Grey border and a Body Strong label. Command keys are labelled with words. Pressed: Ink fill, Paper text. Shift is Wash while it holds and reads Caps when locked. The second layer changes the labels and moves no key.
+
+### Text Entry
+Paper panel across the bottom of the screen under a one-hairline Ink rule: a field that shows four lines and scrolls, a secondary Cancel button beside it and the Keyboard below. The field has a one-hairline Ink border, 12dp padding, Body text and a Pencil placeholder. Its caret is Ink and does not blink.
 
 ### Folder Tile
 48dp, Paper, Hairline Grey border, square. Graphite folder icon, Body name, Meta `[nn]` child count in Pencil at the right. Pressed Wash.
@@ -327,7 +350,7 @@ Meta Graphite text: NOT SYNCED, CACHED hh:mm, SYNCING, SYNCED hh:mm, OFFLINE · 
 - **Do** draw every divider and border as a hairline (Tokens.hairline) in Hairline Grey, and every popup border in Ink.
 - **Do** format counts as `[nn]` using the meta typography role.
 - **Do** use one location mark per location indicator, square, 8dp, Register Blue.
-- **Do** show pressed and selected state with Wash only.
+- **Do** show pressed and selected state with Wash only. The pressed on-screen key is the exception.
 - **Do** route every colour, size and font through Tokens; no literal values in screens.
 
 ### Don't:
