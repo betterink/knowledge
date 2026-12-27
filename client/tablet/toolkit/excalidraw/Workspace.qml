@@ -283,6 +283,13 @@ Rectangle {
                 onAboutToShow: actions = choices.filter(each => each.enabled)
                 readonly property list<T.Action> choices: [
                     Arrangement {
+                        text: "Cut"
+                        onTriggered: {
+                            workspace.clipboard = workspace.store.copySelection()
+                            workspace.store.deleteSelection()
+                        }
+                    },
+                    Arrangement {
                         text: "Copy"
                         onTriggered: workspace.clipboard = workspace.store.copySelection()
                     },
