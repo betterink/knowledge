@@ -1,3 +1,4 @@
+#include "InkCodec.h"
 #include "InkStore.h"
 #include "TestSupport.h"
 #include <QtCore/QCoreApplication>
@@ -5,6 +6,7 @@
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -242,6 +244,94 @@ void saving() {
     check(!closed.writable() && closed.state() == InkState{}, "a store without a save takes no ink");
 }
 
+// A sketch over text its group's applied edit rewrites, saved and reopened.
+void reopening() {
+    std::vector<InkRecord> disk;
+    const SaveInk save = [&](const InkState &from, const InkState &to) {
+        for (const InkRecord &record : changedRecords(from, to)) {
+            const auto saved =
+                std::find_if(disk.begin(), disk.end(), [&](const InkRecord &each) { return each.key == record.key; });
+            if (saved == disk.end()) disk.push_back(record);
+            else if (record.value.isNull()) disk.erase(saved);
+            else *saved = record;
+        }
+        return true;
+    };
+    const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const StrokeId word{QUuid("0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69")},
+        sketch{QUuid("5c2a9e41-7b3d-4f60-8e1a-2d4c6b8f0a13")};
+    const SubmissionId request{QUuid::createUuidV5(QUuid(), QString("request"))};
+    const auto text = [](qsizetype offset) { return TextAnchor{offset, TextAnchor::Affinity::After, 1, 2}; };
+    const QJsonArray anchors{toJson(text(10)), QJsonValue(), toJson(MarginAnchor{30, -3, 4})};
+    const auto capture = [&](const StrokeId &stroke) {
+        return QJsonObject{
+            {"id", stroke.uuid.toString(QUuid::WithoutBraces)}, {"sourceHash", "s1"}, {"anchors", anchors}};
+    };
+    InkStore store({}, save);
+    for (const StrokeId &stroke : {word, sketch})
+        store.draw(capture(stroke), group.uuid.toString(QUuid::WithoutBraces));
+    store.dispatch(Queue{request, "note.md", "s1", {{group, 2}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    store.dispatch(Deliver{request, {{group, 2, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {word}, {}, {}}}}}, {}}}}});
+    store.apply("e", "p");
+    store.rebase("s1", "s2", {QJsonObject{{"start", 8}, {"end", 14}, {"length", 3}}}, {"p"});
+    store.dispatch(Receipt{{"p"}, ProposalState::Applied, {word, sketch}});
+    const InkStroke moved{sketch, group, "s1", capture(sketch), {text(8), std::nullopt, MarginAnchor{27, -3, 4}}, "s2"};
+    const Change stale{group, 2, Stale{Stale::Reason::TextRewritten}};
+    check(store.state().strokes == std::map<StrokeId, InkStroke>{{sketch, moved}}
+              && store.state().groups == std::map<GroupId, Change>{{group, stale}} && store.state().edits.empty(),
+          "a sketch over rewritten text outlives its group's applied edit, Stale");
+
+    QString error;
+    const std::optional<InkState> read = readRecords(disk, &error);
+    check(read == store.state(), "the surviving sketch reads back as it was saved " + error);
+    InkStore reopened(read.value_or(InkState{}), save);
+    const QVariantMap shown = reopened.strokes().value(0).toMap();
+    check(accepts(reopened.state(), group) == Accepts::Nothing && shown.value("accepts") == "nothing"
+              && shown.value("stale") == "textRewritten",
+          "a reopened stale sketch still takes no stroke and shows why");
+    reopened.dispatch(Draw{{word, group, "s2", {}, {}}});
+    check(reopened.strokeCount() == 2 && reopened.state().groups.at(group) == Change{group, 3, stale.phase},
+          "a stroke dispatched into a stale group is stored and keeps it Stale");
+    reopened.erase({sketch.uuid.toString(QUuid::WithoutBraces), word.uuid.toString(QUuid::WithoutBraces)});
+    check(reopened.state() == InkState{} && readRecords(disk, &error) == InkState{},
+          "erasing the reopened sketch removes it from disk");
+}
+
+// Pen-downs after a relaunch, wherever its clock lands.
+void relaunching() {
+    const qint64 endMs = 60'200, gapMs = 60'000;
+    const StrokeId stroke{QUuid("0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69")};
+    const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const QJsonArray points{QJsonObject{{"elapsedMs", endMs - 100}}, QJsonObject{{"elapsedMs", endMs}}};
+    const InkState saved =
+        reduce(reduce({}, StartClock{100'000}), Draw{{stroke, group, "s1", {{"points", points}}, {}}});
+    bool full = false;
+    const SaveInk save = [&](const InkState &, const InkState &) { return !full; };
+    for (const qint64 landing : {-60'000, 0, 400, 3'600'000}) {
+        const QString landed = QString(", %1 ms from saved ink by the saved clock").arg(landing);
+        const qint64 penDown = 100'000 + endMs + landing, origin = penDown - endMs - gapMs;
+        InkStore store(saved, save);
+        store.startClock(penDown);
+        check(store.originMs() == origin, "a relaunch puts new ink a minute after saved ink" + landed);
+        check(store.state() == saved, "a pen-down alone saves nothing" + landed);
+        store.erase({stroke.uuid.toString(QUuid::WithoutBraces)});
+        store.startClock(penDown + 400);
+        check(store.strokeCount() == 0 && store.originMs() == origin, "later pen-downs keep the origin" + landed);
+    }
+    InkStore refused(saved, save);
+    full = true;
+    refused.startClock(2000);
+    check(refused.writable(), "a pen-down on a full disk keeps the pen on");
+    refused.draw({{"id", "5c2a9e41-7b3d-4f60-8e1a-2d4c6b8f0a13"}}, group.uuid.toString(QUuid::WithoutBraces));
+    check(!refused.writable() && refused.state() == saved, "its stroke is refused");
+    full = false;
+    refused.resave();
+    check(refused.strokeCount() == 2 && refused.state().originMs == 2000 - endMs - gapMs,
+          "a retry saves the stroke and its clock together");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -263,5 +353,7 @@ int main(int argc, char **argv) {
     review();
     decide();
     saving();
+    reopening();
+    relaunching();
     return failures ? 1 : 0;
 }

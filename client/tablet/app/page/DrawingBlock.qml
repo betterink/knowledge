@@ -56,17 +56,16 @@ Item {
         const width = 0.8 * Tokens.scale / block.zoom
         block.edit(() => block.drawing.store.addFreedraw(points, pressures, { strokeWidth: width }))
     }
-    // Erases only inside the frame; the path breaks where it leaves.
-    function erase(points: var, radius: real) {
-        const runs = [[]]
-        for (const at of points) {
-            const x = (at.x - block.extent.x) * block.zoom - frame.contentX
-            const y = (at.y - block.extent.y) * block.zoom
-            if (frame.contains(Qt.point(x, y))) runs[runs.length - 1].push(at)
-            else runs.push([])
-        }
+    function erase(runs: var, radius: real) {
         block.edit(() => runs.filter(run => run.length > 0)
             .forEach(run => block.drawing.store.erase(run, radius / block.zoom)))
+    }
+    // Removes what a loop encircles or crosses.
+    function eraseInside(loop: var) {
+        block.edit(() => {
+            block.drawing.store.selectInside(loop)
+            block.drawing.store.deleteSelection()
+        })
     }
     // Keeps the zoom when an edit widens the drawing.
     function edit(change: var) {

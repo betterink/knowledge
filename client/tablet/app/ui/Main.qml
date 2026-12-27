@@ -66,6 +66,11 @@ Window {
     visible: true
     color: Tokens.paper
     title: "knowledge"
+    // Each is a quarter turn clockwise from the next.
+    readonly property list<int> orientations: [Qt.PortraitOrientation, Qt.LandscapeOrientation,
+        Qt.InvertedPortraitOrientation, Qt.InvertedLandscapeOrientation]
+    contentOrientation: orientations[
+        (orientations.indexOf(Screen.primaryOrientation) + 4 - surface.quarterTurns) % 4]
     Binding {
         target: Tokens
         property: "scale"
@@ -105,6 +110,7 @@ Window {
             blocks: window.page?.blocks ?? []
             convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
+            drawing: window.page?.drawing ?? false
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)

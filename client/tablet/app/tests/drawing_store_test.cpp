@@ -4,8 +4,10 @@
 #include "InstanceCache.h"
 #include "TestSupport.h"
 #include "VaultQueries.h"
+#include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDebug>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTemporaryDir>
@@ -16,13 +18,15 @@ namespace {
 
 using State = DrawingStore::State;
 
-const QString path = "N/A b.excalidraw.md";
+const QString path = "N/A b.excalidraw.md", renamed = "Moved/B.excalidraw.md";
 const CoreAnswer busy{409, R"({"status":409,"message":"Drawing could not be saved, send it again: N/A b"})"};
 
 // Holds one drawing as core does. Scripted answers go first and save nothing.
 struct Drawings {
     FakeCore core;
     HttpClient http{core.url()};
+    // The drawing's path; empty once it is deleted.
+    QString at = path, id = "drawing-id";
     QString hash = "h0", scene = "old";
     QList<CoreAnswer> script;
     QList<api::DrawingSave> saves;
@@ -32,7 +36,14 @@ struct Drawings {
     std::function<void()> during;
     Drawings() {
         core.answer = [this](const CoreRequest &request) {
-            check(request.path == "/v1/drawings/N/A%20b.excalidraw.md", "a request names its drawing");
+            if (request.path == "/v1/workspace") return CoreAnswer{200, listing()};
+            const QByteArray named = QByteArray::fromPercentEncoding(request.path);
+            check(named == "/v1/drawings/" + path.toUtf8() || named == "/v1/drawings/" + renamed.toUtf8(),
+                  "a request names its drawing");
+            if (at.isEmpty() || named != "/v1/drawings/" + at.toUtf8()) {
+                if (during) std::exchange(during, {})();
+                return CoreAnswer{404, R"({"status":404,"message":"No such file"})"};
+            }
             return request.method == "GET" ? CoreAnswer{200, live()} : answer(request.body);
         };
     }
@@ -52,8 +63,23 @@ struct Drawings {
         hash = "h" + QString::number(hash.mid(1).toInt() + 1);
     }
     QByteArray live() const {
-        return QJsonDocument(QJsonObject{{"path", path}, {"hash", hash}, {"scene", scene}})
+        return QJsonDocument(QJsonObject{{"path", at}, {"hash", hash}, {"scene", scene}})
             .toJson(QJsonDocument::Compact);
+    }
+    // The drawing beside a file that stays.
+    QByteArray listing() const {
+        QJsonArray files{file("other-id", "Other.excalidraw.md")};
+        if (!at.isEmpty()) files.append(file(id, at));
+        const QJsonObject root{{"path", ""},       {"name", "vault"},    {"parent", {}},
+                               {"folderNote", {}}, {"format", "FOLDER"}, {"children", files}};
+        return QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson(QJsonDocument::Compact);
+    }
+    static QJsonObject file(const QString &id, const QString &path) {
+        return {
+            {"kind", "diagram"},      {"path", path},
+            {"name", path},           {"parent", ""},
+            {"format", "EXCALIDRAW"}, {"version", QJsonObject{{"id", id}, {"hash", "h"}, {"size", 1}, {"modified", 0}}},
+            {"links", QJsonArray{}}};
     }
 };
 
@@ -62,13 +88,15 @@ struct Run {
     QString error;
     std::unique_ptr<Database> cache, ink;
     QueryClient client;
+    WorkspaceStore workspace;
     DrawingStore store;
     Query query;
     // Each scene the preview showed.
     QStringList shown;
     Run(Drawings &drawings, const QString &directory)
         : cache(openInstanceCache(directory, "aa11", &error)), ink(openInkDatabase(directory, "aa11", &error)),
-          client(&drawings.http, *cache, 1 << 20, 5), store(&drawings.http, client, *ink, 5) {
+          client(&drawings.http, *cache, 1 << 20, 5), workspace(client),
+          store(&drawings.http, client, *ink, workspace, 5) {
         VaultQueries::defineDrawings(client);
         const auto show = [this] {
             const QString scene = preview()["scene"].toString();
@@ -79,8 +107,18 @@ struct Run {
         query.setKey({"drawing", path});
         query.setClient(&client);
         check(waitUntil([this] { return query.fetchStatus() == Query::FetchStatus::Idle; }), "the drawing is fetched");
+        check(listed(), "the vault is listed");
         shown = {preview()["scene"].toString()};
     }
+    bool listed() const {
+        return waitUntil([this] { return workspace.syncState() == WorkspaceStore::SyncState::Synced; });
+    }
+    // Lists the vault again, as when core reports a change.
+    void refresh() {
+        workspace.refresh();
+        check(listed(), "the vault is listed again");
+    }
+    QVariantMap at(const QString &path) const { return store.saves()[path].toMap(); }
     QVariantMap entry() const { return store.saves()[path].toMap(); }
     QVariantMap preview() const { return entry().contains("scene") ? entry() : query.data().toMap(); }
     State state() const { return State(entry()["state"].toInt()); }
@@ -241,6 +279,118 @@ void restarts(const QString &directory) {
     check(run.state() == State::Idle && run.preview()["scene"] == "second", "a saved scene is not kept");
 }
 
+void reconnects(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(waitUntil([&] { return drawings.saves.size() == 3; }), "three attempts fail");
+    drawings.during = [&] { run.store.resume(); };
+    check(run.settles() && drawings.scene == "mine" && drawings.repeats(0, 4),
+          "a reconnect during the last attempt sends the scene again");
+}
+
+void refusedLaterEdits(const QString &directory) {
+    const CoreAnswer unreadable{404, R"({"status":404,"message":"No readable scene"})"};
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.during = [&] {
+        run.save("second");
+        drawings.during = [&] { drawings.script = {unreadable}; };
+    };
+    run.save("first");
+    check(run.reaches(State::Refused) && drawings.scene == "first" && run.preview()["scene"] == "second",
+          "a later edit is refused after core saved the first");
+    drawings.script = {unreadable};
+    run.save("second");
+    check(waitUntil([&] { return drawings.saves.size() == 3; }) && run.reaches(State::Refused), "a retry is refused");
+    run.save("third");
+    check(run.settles() && drawings.scene == "third" && drawings.hash == "h2",
+          "a retry does not conflict with the writer's own save");
+}
+
+// The saved listing still has the old path when the next run starts.
+void renames(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        drawings.script = {{}, {}, {}, {}};
+        run.save("offline");
+        check(run.reaches(State::Failed), "an edit made offline waits");
+    }
+    drawings.at = renamed;
+    Run run(drawings, directory);
+    check(run.at(renamed)["scene"] == "offline" && run.at(path).isEmpty(), "an unsaved scene shows at the new path");
+    check(waitUntil([&] { return drawings.scene == "offline"; }, 1000), "it is sent to the new path");
+}
+
+void renamesDuringRun(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.at = renamed;
+    run.save("mine");
+    check(run.reaches(State::Refused), "core refuses the old path before the listing is known");
+    run.refresh();
+    const auto saved = [&](const QString &scene) {
+        return waitUntil(
+            [&] {
+                return drawings.scene == scene && run.at(renamed)["state"] == int(State::Saved)
+                       && !run.at(renamed).contains("scene");
+            },
+            1000);
+    };
+    check(saved("mine") && run.at(path).isEmpty(), "a rename sends the scene to the new path");
+    run.store.save(path, "h1", "open meanwhile");
+    check(saved("open meanwhile") && run.at(path).isEmpty(), "an edit begun at the old path follows the file");
+
+    // The listing overtakes the answer from the old path.
+    drawings.at = path;
+    drawings.during = [&] { run.refresh(); };
+    run.store.save(renamed, "h2", "overtaken");
+    check(waitUntil([&] { return drawings.scene == "overtaken" && run.settles(); }, 1000) && run.at(renamed).isEmpty(),
+          "a request sent to the old path is sent again");
+
+    // Renamed once core has the scene, before the query does.
+    QObject::connect(&run.store, &DrawingStore::savesChanged, &run.store, [&] {
+        if (drawings.at == renamed || run.state() != State::Saved) return;
+        drawings.at = renamed;
+        run.workspace.refresh();
+    });
+    run.store.save(path, "h3", "just saved");
+    check(saved("just saved"), "a rename straight after a save ends at the new path");
+}
+
+void deletions(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        drawings.at.clear();
+        run.save("mine");
+        check(run.reaches(State::Refused), "a deleted drawing is refused");
+        run.refresh();
+        check(run.state() == State::Refused && run.preview()["scene"] == "mine", "its unsaved scene is kept");
+    }
+    {
+        Run run(drawings, directory);
+        run.store.resume();
+        check(run.ink->query("SELECT 1 FROM drawing")->size() == 1, "a restart keeps it too");
+    }
+    drawings.at = renamed;
+    Run run(drawings, directory);
+    check(waitUntil([&] { return drawings.scene == "mine"; }, 1000), "it is sent once the vault lists its file");
+}
+
+void recreations(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(run.reaches(State::Failed), "an unsaved scene waits");
+    drawings.id = "new-id";
+    run.refresh();
+    check(waitUntil([&] { return drawings.scene == "mine"; }, 1000), "a drawing made again takes the unsaved scene");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -253,6 +403,12 @@ int main(int argc, char **argv) {
     retries(directory.filePath("retries"));
     laterEdits(directory.filePath("later-edits"));
     restarts(directory.filePath("restarts"));
+    reconnects(directory.filePath("reconnects"));
+    refusedLaterEdits(directory.filePath("refused-later-edits"));
+    renames(directory.filePath("renames"));
+    renamesDuringRun(directory.filePath("renames-during-run"));
+    deletions(directory.filePath("deletions"));
+    recreations(directory.filePath("recreations"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";
