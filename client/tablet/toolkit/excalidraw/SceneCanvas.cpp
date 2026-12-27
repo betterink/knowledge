@@ -128,7 +128,7 @@ Scene near(const AddFreedraw &ink, const QRectF &area) {
 struct Guides {
     QTransform toItem;
     qreal unit;
-    QColor trail, line;
+    QColor trail, line, handle;
     Pictures pictures;
 };
 
@@ -166,7 +166,7 @@ void paintFrame(QPainter &painter, const QRectF &frame, const Guides &guides) {
     painter.setPen(QPen(guides.line, std::max(1., std::round(guides.unit))));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(frame);
-    painter.setBrush(Qt::white);
+    painter.setBrush(guides.handle);
     const QPointF half = QPointF(handleSize, handleSize) * guides.unit / 2;
     for (const Qt::Corner corner : corners)
         painter.drawRect(QRectF(cornerOf(frame, corner) - half, cornerOf(frame, corner) + half));
@@ -322,7 +322,7 @@ void SceneCanvas::repaint(const QRectF &area) {
 }
 
 void SceneCanvas::paint(QPainter *painter) {
-    const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_view->pictures()};
+    const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor, m_view->pictures()};
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
     if (!m_box.isNull()) paintFrame(*painter, frame(m_box), guides);
 }

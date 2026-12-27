@@ -4,16 +4,18 @@ import ink.knowledge.models.conversion.Framed
 import ink.knowledge.models.conversion.Placement
 import ink.knowledge.models.conversion.SourceBlock
 import ink.knowledge.models.conversion.TextRange
+import ink.knowledge.util.LinkUtils
 import ink.knowledge.util.page.FrontmatterParser
 import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
-import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
 import org.commonmark.node.Document
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
+import org.commonmark.node.Image
+import org.commonmark.node.Link
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
@@ -25,6 +27,7 @@ internal val parser =
         .builder()
         .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
         .extensions(listOf(TaskListItemsExtension.create()))
+        .customDelimiterProcessor(HighlightDelimiter)
         .build()
 
 /** Commonmark structure of a note body, addressed in full-source UTF-16 offsets. */
@@ -37,8 +40,7 @@ internal class SourceBlocks(
     private val sourceLines = SourceLines(markdown)
     private val contentLines = nodes.filter { it is Paragraph || it is Heading }.associateWith { it.contentLines() }
 
-    /** Inline containers whose delimiters wrap their content, such as emphasis, links and code. */
-    val markup: List<Framed> =
+    private val frames: List<Pair<Node, Framed>> =
         nodes.filter { it !is Block }.mapNotNull { node ->
             val outer = node.span() ?: return@mapNotNull null
             val content =
@@ -55,8 +57,18 @@ internal class SourceBlocks(
                         )
                     }
                 }
-            content?.let { Framed(outer, it, node is Code) }
+            content?.let { node to Framed(outer, it, node is Code) }
         }
+
+    /** Inline containers whose delimiters wrap their content, such as emphasis, links and code. */
+    val markup: List<Framed> = frames.map { it.second }
+
+    val highlights: List<Framed> = frames.filter { it.first is Highlight }.map { it.second }
+
+    /** Links, images and code, which markup added inside would break. */
+    val atoms: List<TextRange> =
+        frames.filter { (node) -> node is Link || node is Image || node is Code }.map { it.second.outer } +
+            LinkUtils.parse("", markdown).map { TextRange(it.link.start, it.link.end) }
 
     /** Headings, paragraphs, single-paragraph list items and paragraph lines without a bullet: removed as whole lines. */
     val units: List<Framed> =
@@ -99,25 +111,11 @@ internal class SourceBlocks(
     /** Whether the note ends inside a code fence that never closes. */
     val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
 
-    /** Where a callout on [start, end) goes: after the innermost heading, paragraph or list item holding it. */
-    fun commentPlacement(
+    /** Heading and paragraph text per line within [start, end). */
+    fun textLines(
         start: Int,
         end: Int,
-    ): Placement? {
-        val (anchor, span) =
-            nodes
-                .filter { it is Paragraph || it is Heading || it is ListItem }
-                .mapNotNull { node -> node.span()?.takeIf { it.start <= start && end <= it.end }?.let { node to it } }
-                .lastOrNull() ?: return null
-        val item = anchor as? ListItem ?: anchor.parent as? ListItem
-        val at = sourceLines.around(span.end).second
-        val quoteBeside = (if (anchor is ListItem) anchor.lastChild else anchor.next) is BlockQuote
-        return when {
-            item != null -> item.indent()?.takeIf { !quoteBeside }?.let { Placement(at, it) }
-            anchor.parent is Document -> Placement(at, null)
-            else -> null
-        }
-    }
+    ): List<TextRange> = contentLines.values.flatten().filter { start <= it.start && it.end <= end }
 
     /** Deepest blocks overlapping [start, end); an empty range matches blocks containing it. */
     fun innermost(
@@ -151,12 +149,6 @@ internal class SourceBlocks(
         val last = (blocks.last() as? Paragraph)?.let { p -> p.placeAfter(sibling(1))?.let { contentLines.getValue(p).last().end to it } }
         return listOfNotNull(first.start to Placement(line, sibling(0)), last)
     }
-
-    /** Line prefix nesting a block in this item: quote markers kept, list markers blanked. */
-    private fun ListItem.indent(): String? =
-        children().filterIsInstance<Block>().firstOrNull()?.span()?.start?.let { at ->
-            markdown.substring(sourceLines.around(at).first, at).map(::indentOf).joinToString("")
-        }
 
     private fun Node.placeAfter(prefix: String?) = span()?.let { Placement(sourceLines.around(it.end).second, prefix) }
 

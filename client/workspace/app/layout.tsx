@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Knowledge workspace",
+  title: "Workspace",
   description: "Manage paired devices and inspect recognition runs",
 };
 

@@ -102,6 +102,27 @@ void changing() {
     page.takeBack("emptying a label");
 }
 
+void losing() {
+    WritingPage page;
+    const auto lose = [&](QPointF point) {
+        page.open(point);
+        page.store.select(point, 2);
+        page.store.deleteSelection();
+    };
+    lose({300, 250});
+    page.type({"s", "Done"});
+    const Element text = page.last();
+    check(!page.panel() && text.typedText() == "Two lines of texts" && text.box().topLeft() == QPointF(240, 240)
+              && page.find("Text0001").id().isEmpty(),
+          "words typed for a text that is gone become a text in its place");
+    page.store.undo();
+    page.store.undo();
+    lose({300, 250});
+    const Scene lost = page.store.scene();
+    page.type({"Done"});
+    check(page.store.scene() == lost, "words that did not change stay gone");
+}
+
 void labelling() {
     WritingPage page;
     page.open({300, 65});
@@ -221,6 +242,7 @@ int main(int argc, char **argv) {
     adding();
     leaving();
     changing();
+    losing();
     labelling();
     shielding();
     lifting();
