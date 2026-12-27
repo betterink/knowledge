@@ -14,16 +14,21 @@ Item {
     required property string sourceHash
 
     required property InkStore inkStore
+    // The next stroke's.
+    property penStyle pen
+    property eraserStyle eraser
     readonly property alias evidence: captures
     property string captureId
     property var selection: []
     readonly property int tool: workarea.tool
     // Items over the page that take the pen themselves.
     property list<Item> covers
+    // A drawing's ink has one look, whatever the rail's pen.
+    property penStyle drawingPen
     // The drawing the stroke started on.
     property DrawingBlock drawn: null
-    // The stroke in that drawing's scene.
-    property var scenePoints: []
+    // The stroke in that drawing's scene; an eraser's breaks off outside.
+    property var sceneRuns: [[]]
     property var pressures: []
     // True from pen-down to pen-up.
     readonly property bool drawing: input.drawingActive
@@ -52,11 +57,20 @@ Item {
         const drawing = item as DrawingBlock
         return drawing?.holds(drawing.mapFromItem(ink.view.contentItem, at)) ? drawing : null
     }
+    function begin(at: point) {
+        ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
+        if (ink.drawn && ink.tool === WorkareaState.Tool.Pen) canvas.begin(ink.captureId, ink.drawingPen)
+    }
     function sample(at: point, pressure: real, elapsedMs: real) {
         if (canvas.sampleCount === 0)
-            ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
+            ink.begin(at)
         if (ink.drawn) {
-            ink.scenePoints.push(ink.drawn.toScene(ink.drawn.mapFromItem(ink.view.contentItem, at)))
+            const inside = ink.drawn.mapFromItem(ink.view.contentItem, at)
+            const shown = ink.contains(ink.mapFromItem(ink.view.contentItem, at)) && ink.drawn.holds(inside)
+            if (shown || ink.tool !== WorkareaState.Tool.Eraser)
+                ink.sceneRuns[ink.sceneRuns.length - 1].push(ink.drawn.toScene(inside))
+            else
+                ink.sceneRuns.push([])
             ink.pressures.push(pressure)
         }
         canvas.addSample(at, pressure, elapsedMs)
@@ -79,9 +93,10 @@ Item {
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
-            ink.drawn?.erase(ink.scenePoints, canvas.eraserRadius)
+            if (canvas.encircles()) ink.drawn?.eraseInside([].concat(...ink.sceneRuns))
+            else ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius())
         } else if (ink.drawn) {
-            ink.drawn.write(ink.scenePoints, ink.pressures)
+            ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
                 ink.selection = canvas.targets(true)
@@ -94,7 +109,8 @@ Item {
                 sourceHash: ink.sourceHash,
                 points: canvas.samples(),
                 blocks: canvas.targets(false),
-                anchors: canvas.sampleAnchors()
+                anchors: canvas.sampleAnchors(),
+                pen: canvas.strokePen()
             }, groupId, localOnly)
             console.info("Ink group:", groupId, canvas.candidateIds(groupId).join(" "))
         }
@@ -118,8 +134,6 @@ Item {
         offset: Qt.point(ink.view.contentX, ink.view.contentY)
         source: ink.source
         selecting: ink.tool === WorkareaState.Tool.Select
-        erasing: ink.tool === WorkareaState.Tool.Eraser
-        eraserRadius: Tokens.dp(10)
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
@@ -147,6 +161,14 @@ Item {
         }
     }
     Connections {
+        target: ink.workarea
+        // Pages kept for Back are hidden.
+        enabled: ink.visible && ink.inkStore.writable
+        function onEraseAllRequested() {
+            canvas.eraseAll()
+        }
+    }
+    Connections {
         target: ink.view
         function onMovementStarted() {
             captures.settle()
@@ -161,6 +183,8 @@ Item {
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
             ink.captureId = strokeId
+            if (ink.tool === WorkareaState.Tool.Eraser) canvas.beginErasing(ink.eraser)
+            else canvas.begin(strokeId, ink.pen)
             ink.inkStore.startClock(timestampMs)
         }
         covers: ink.covers
@@ -169,7 +193,7 @@ Item {
         onStrokeCaptured: ink.finish()
         onDrawingActiveChanged: {
             ink.captureId = ""
-            ink.scenePoints = []
+            ink.sceneRuns = [[]]
             ink.pressures = []
             canvas.clearSamples()
         }

@@ -1,6 +1,7 @@
 #pragma once
 #include "QueryClient.h"
 #include <QtCore/QDateTime>
+#include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QSet>
 #include <QtCore/QVariantMap>
@@ -39,7 +40,11 @@ public:
     // Other files path's wikilinks reach, once each, in order.
     Q_INVOKABLE QVariantList outgoing(const QString &path) const;
     QSet<QString> fileIds() const;
+    // Each file's path by ID.
+    QHash<QString, QString> filePaths() const;
 signals:
+    // Comes before changed, which QML hears ahead of C++.
+    void listed();
     void changed();
     void syncChanged();
     void refreshFailed(const QString &reason);

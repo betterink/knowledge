@@ -171,7 +171,7 @@ int main(int argc, char **argv) {
     fileInkStates.follow(workspaceStore);
     ConversionOutbox::serve(fileInkStates, http, vaultEvents);
     ConflictStore conflictStore(&http, queryClient);
-    DrawingStore drawingStore(&http, queryClient, *inkDatabase);
+    DrawingStore drawingStore(&http, queryClient, *inkDatabase, workspaceStore);
     QObject::connect(&vaultEvents, &VaultEvents::ready, &drawingStore, &DrawingStore::resume);
     Ink::registerTypes();
     QQmlApplicationEngine engine;

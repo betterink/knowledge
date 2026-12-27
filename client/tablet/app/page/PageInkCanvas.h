@@ -2,6 +2,7 @@
 #include "InkCrops.h"
 #include "InkGeometry.h"
 #include "InkStore.h"
+#include "PenStroke.h"
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -19,6 +20,15 @@ struct PageLayout {
 // Whether every block laid out in both draws alike.
 bool agree(const PageLayout &a, const PageLayout &b);
 
+// An unbroken run of a stroke where it draws now.
+struct InkPath {
+    QString id; // Its stroke's; none for the samples.
+    InkPen::Style pen;
+    int stroke; // Its number in InkPen::draw.
+    QList<geometry::InkPoint> points;
+    QRectF area; // What it covers.
+};
+
 // Page ink in content coordinates, anchored to the labels under it.
 class PageInkCanvas : public QQuickPaintedItem {
     Q_OBJECT
@@ -35,9 +45,6 @@ class PageInkCanvas : public QQuickPaintedItem {
     Q_PROPERTY(QPointF offset MEMBER m_offset NOTIFY changed)
     Q_PROPERTY(QString source MEMBER m_source NOTIFY changed)
     Q_PROPERTY(bool selecting MEMBER m_selecting NOTIFY changed)
-    // The samples erase instead of drawing.
-    Q_PROPERTY(bool erasing MEMBER m_erasing NOTIFY changed)
-    Q_PROPERTY(qreal eraserRadius MEMBER m_eraserRadius NOTIFY changed)
     Q_PROPERTY(QColor inkColor MEMBER m_inkColor NOTIFY changed)
     Q_PROPERTY(QColor lassoColor MEMBER m_lassoColor NOTIFY changed)
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
@@ -54,6 +61,14 @@ public:
     QQuickItem *content() const { return m_content; }
     void setContent(QQuickItem *content);
     int sampleCount() const { return static_cast<int>(m_samples.size()); }
+    // The next samples are this stroke's and keep its pen.
+    Q_INVOKABLE void begin(const QString &strokeId, const InkPen::Style &pen);
+    Q_INVOKABLE QJsonObject strokePen() const { return InkPen::toJson(m_pen); }
+    // The next samples erase and keep this eraser.
+    Q_INVOKABLE void beginErasing(const InkPen::EraserStyle &eraser);
+    // Whether these samples erase what they encircle.
+    Q_INVOKABLE bool encircles() const { return m_eraser.type == InkPen::Eraser::Selection; }
+    Q_INVOKABLE qreal eraserRadius() const { return InkPen::eraserWidth(m_eraser.thickness) * m_unit / 2; }
     // Anchors the sample against the labels laid out now.
     Q_INVOKABLE void addSample(QPointF point, qreal pressure, qreal elapsedMs);
     Q_INVOKABLE void clearSamples();
@@ -61,8 +76,10 @@ public:
     Q_INVOKABLE QVariantList samples() const;
     // Visible blocks the samples cover, or lasso when selecting, ordered by source start.
     Q_INVOKABLE QVariantList targets(bool selecting) const;
-    // Saves what the samples leave of the ink they touch.
+    // Saves what the eraser leaves of the ink.
     Q_INVOKABLE void erase();
+    // Erases every stroke drawn here as one change.
+    Q_INVOKABLE void eraseAll();
     // A typed anchor or null per sample.
     Q_INVOKABLE QVariantList sampleAnchors() const;
     // The accepting group the samples join; empty starts one.
@@ -97,14 +114,15 @@ private:
         QString id, groupId;
         Accepts accepts;
         qreal endMs;
+        InkPen::Style pen;
         QList<geometry::Sample> samples;
         // What samples were read from.
         QJsonObject capture;
         std::vector<std::optional<Anchor>> anchors;
     };
     void readStrokes();
-    // Takes ink under the new samples out of m_paths; returns where.
-    QRectF wipe(const QList<QPointF> &eraser);
+    // Moves what this eraser path takes from m_paths to m_faded.
+    void fade(const QList<QPointF> &eraser);
     // The samples where they draw now.
     QList<QPointF> samplePoints() const;
     QVariantList m_blockValues;
@@ -114,18 +132,20 @@ private:
     QString m_sourceHash;
     QList<PageStroke> m_strokes;
     QPointer<QQuickItem> m_content;
+    InkPen::Style m_pen;
+    InkPen::EraserStyle m_eraser{InkPen::Eraser::None}; // None while the samples draw.
+    int m_stroke = 0;
     QList<geometry::Sample> m_samples;
     // Placed paths of the strokes, then of the samples.
-    QList<QList<geometry::InkPoint>> m_paths, m_samplePaths;
-    bool m_repaint = true; // More than ink changed.
-    bool m_place = true;   // Strokes may draw elsewhere now.
+    QList<InkPath> m_paths, m_samplePaths;
+    QList<InkPath> m_faded; // Ink that goes when the eraser lifts.
+    bool m_repaint = true;  // More than ink changed.
+    bool m_place = true;    // Strokes may draw elsewhere now.
     QVariantList m_selection;
     QPointF m_offset;
     QString m_source;
     bool m_selecting = false;
-    bool m_erasing = false;
-    qreal m_eraserRadius = 0;
-    qsizetype m_wiped = 0; // Samples already taken out of m_paths.
+    qsizetype m_rubbed = 0; // Samples the rubber has already acted on.
     QColor m_inkColor = Qt::black;
     QColor m_lassoColor = Qt::gray;
     qreal m_unit = 1;

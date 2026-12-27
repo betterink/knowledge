@@ -121,6 +121,7 @@ WorkspaceStore::WorkspaceStore(QueryClient &client, QObject *parent) : QObject(p
                                     return workspace ? QVariant(toWorkspace(*workspace)) : QVariant();
                                 }});
     m_query.setClient(&client);
+    connect(&m_query, &Query::dataChanged, this, &WorkspaceStore::listed);
     connect(&m_query, &Query::dataChanged, this, &WorkspaceStore::changed);
     connect(&m_query, &Query::stateChanged, this, [this] {
         qInfo().noquote() << "Workspace:" << QMetaEnum::fromType<SyncState>().valueToKey(int(syncState()))
@@ -167,6 +168,14 @@ QSet<QString> WorkspaceStore::fileIds() const {
     for (const QVariant &file : workspace().value("files").toMap())
         ids.insert(file.toMap().value("id").toString());
     return ids;
+}
+
+QHash<QString, QString> WorkspaceStore::filePaths() const {
+    QHash<QString, QString> paths;
+    const QVariantMap files = workspace().value("files").toMap();
+    for (const auto &[path, file] : files.asKeyValueRange())
+        paths.insert(file.toMap().value("id").toString(), path);
+    return paths;
 }
 
 QVariantList WorkspaceStore::outgoing(const QString &path) const {
