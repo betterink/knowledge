@@ -26,13 +26,28 @@ constexpr qreal knobGap = 30;
 constexpr qreal outlineGap = 4, outlineWidth = 10;
 constexpr Qt::Corner corners[] = {Qt::TopLeftCorner, Qt::TopRightCorner, Qt::BottomLeftCorner, Qt::BottomRightCorner};
 
-// The selection and the arrows that follow it.
-SceneState held(const SceneState &state) {
+bool isElbow(const std::optional<Element> &line) { return line && line->style("arrowType") == "elbow"; }
+
+// Holds the selection and the arrows that follow it.
+Grab grabbed(const SceneState &state, QPointF at, const Grip &grip, qreal reach) {
+    const QList<Element> &elements = state.scene.elements;
     const QList<Element> moved = reduce(state, {MoveSelection{1, 1}, 0, 0}).scene.elements;
-    SceneState held{{}, {}, {}, state.selection, state.point};
-    for (qsizetype i = 0; i < moved.size(); ++i)
-        if (moved[i] != state.scene.elements[i]) held.scene.elements.append(state.scene.elements[i]);
-    return held;
+    const auto isHeld = [&](qsizetype i) {
+        return moved[i] != elements[i] || state.selection.count(elements[i].id()) > 0;
+    };
+    ElementIds ends;
+    for (qsizetype i = 0; i < elements.size(); ++i)
+        for (const char *end : {"startBinding", "endBinding"})
+            if (isHeld(i) && isElbow(elements[i])) ends.insert(elements[i].json.value(end)["elementId"].toString());
+    // The end of an elbow arrow may bind to any shape.
+    const bool isEnd = isElbow(state.line()) && std::holds_alternative<LinePoint>(grip);
+    Grab grab{at, at, grip, {{}, {}, {}, state.selection, state.point}, {}, {}, reach};
+    for (qsizetype i = 0; i < elements.size(); ++i) {
+        if (!isHeld(i) && !isEnd && !ends.count(elements[i].id())) continue;
+        grab.held.scene.elements.append(elements[i]);
+        if (!isHeld(i)) grab.still.insert(elements[i].id());
+    }
+    return grab;
 }
 
 Edit edit(const Grab &grab, Middle) {
@@ -84,7 +99,8 @@ QString targetOf(const SceneState &state, const Gesture &gesture) {
     if (!point || point->isNew) return {};
     const Element arrow = reduce(state, {edit(*grab), 0, 0}).line().value_or(Element{});
     if (point->index == 0) return boundTo(arrow, "startBinding");
-    return point->index == arrow.points().size() - 1 ? boundTo(arrow, "endBinding") : QString();
+    const bool isLast = point->index == grab->held.line().value_or(Element{}).points().size() - 1;
+    return isLast ? boundTo(arrow, "endBinding") : QString();
 }
 
 // A shape's outline once its sides lie this much further out.
@@ -303,7 +319,7 @@ Scene SceneCanvas::scene() const {
     if (!grab || !grab->isMoved()) return scene;
     ElementIds held;
     for (const Element &element : grab->held.scene.elements)
-        held.insert(element.id());
+        if (!grab->still.count(element.id())) held.insert(element.id());
     scene.elements.removeIf([&](const Element &element) { return held.count(element.id()) > 0; });
     return scene;
 }
@@ -328,7 +344,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
 
 Gesture SceneCanvas::beginSelect(QPointF at) {
     const qreal reach = tapRadius * m_unit / m_view->zoom();
-    const auto grab = [&](const Grip &grip) { return Grab{at, at, grip, held(m_store->state()), {}, reach}; };
+    const auto grab = [&](const Grip &grip) { return grabbed(m_store->state(), at, grip, reach); };
     if (m_store->hasSelection()) {
         const QPointF position = m_view->toItem().map(at);
         const QRectF frame = this->frame(m_frame.box);
@@ -350,7 +366,7 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
     const Select select{at, reach};
     const SceneState picked = reduce(m_store->state(), {select, 0, 0});
     // A tap adds to the selection and a drag replaces it.
-    if (!picked.selection.empty()) return Grab{at, at, {}, held(picked), {}, reach};
+    if (!picked.selection.empty()) return grabbed(picked, at, Middle{}, reach);
     m_store->dispatch(select);
     return SelectInside{{at}};
 }
@@ -370,6 +386,7 @@ void SceneCanvas::updatePolish() {
     if (!grab || !grab->isMoved()) return;
     const QRectF before = bounds(*grab);
     grab->now = reduce(grab->held, {edit(*grab), 0, 0});
+    grab->now.scene.elements.removeIf([&](const Element &element) { return grab->still.count(element.id()) > 0; });
     repaint(before | bounds(*grab));
     settle();
 }
@@ -485,7 +502,9 @@ QTransform SceneCanvas::turned(const SelectionFrame &around) const {
     return turnAbout(frame(around.box).center(), around.angle);
 }
 
-bool SceneCanvas::hasFrame() const { return !m_frame.box.isNull() && (!m_line || m_line->points().size() > 2); }
+bool SceneCanvas::hasFrame() const {
+    return !m_frame.box.isNull() && (!m_line || (m_line->points().size() > 2 && !isElbow(m_line)));
+}
 
 QPointF SceneCanvas::knob() const {
     const QRectF frame = this->frame(m_frame.box);
@@ -503,12 +522,13 @@ QList<Handle> SceneCanvas::handles() const {
     if (!m_line) return handles;
     const QTransform toItem = m_view->toItem();
     const QPolygonF points = (m_line->rotation() * toItem).map(QPolygonF(m_line->points()));
-    for (qsizetype i = 1; i < points.size(); ++i)
+    const bool isElbow = excalidraw::isElbow(m_line);
+    for (qsizetype i = 1; i < points.size() && !isElbow; ++i)
         // Leaves room to hold the line itself.
         if (QLineF(points[i - 1], points[i]).length() >= 6 * handleReach * m_unit)
             handles.append({LinePoint{i, true}, toItem.map(m_line->middleBefore(i))});
     // Of two in one place, the last is held.
-    for (qsizetype i = 0; i < points.size(); ++i)
+    for (qsizetype i = 0; i < points.size(); i += isElbow ? points.size() - 1 : 1)
         handles.append({LinePoint{i, false}, points[i], m_point && points[i] == points[*m_point]});
     return handles;
 }

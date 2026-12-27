@@ -98,7 +98,7 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
-    // The line or arrow that is selected alone, unless it is an elbow arrow.
+    // The line or arrow that is selected alone.
     std::optional<Element> line() const;
     // What a copy takes: the selection and what its frames hold.
     QList<Element> copied() const;
@@ -240,6 +240,7 @@ struct RotateSelection {
 };
 // Moves a point of line(), or puts a new one before the point there.
 // An end binds or lets go where it lands, and closes the line on its other end.
+// Of an elbow arrow only the ends move, and the rest is led there anew.
 struct MovePoint {
     qsizetype index;
     QPointF to;

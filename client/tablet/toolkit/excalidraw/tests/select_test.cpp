@@ -367,6 +367,50 @@ void thinning() {
           "a point that goes takes its handle along");
 }
 
+void elbowing() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    const Scene scene = parseScene(R"({"elements": [
+        {"id": "Boxx", "type": "rectangle", "x": 600, "y": 500, "width": 100, "height": 100},
+        {"id": "Next", "type": "rectangle", "x": 800, "y": 700, "width": 60, "height": 60},
+        {"id": "Elbo", "type": "arrow", "x": 705, "y": 550, "width": 90, "height": 180, "elbowed": true,
+         "points": [[0, 0], [45, 0], [45, 180], [90, 180]],
+         "startBinding": {"elementId": "Boxx", "fixedPoint": [1.05, 0.5]},
+         "endBinding": {"elementId": "Next", "fixedPoint": [-0.0833333, 0.5]}}]})")
+                            .value();
+    page.store.dispatch(Paste{scene.elements, scene.bounds().center()});
+    page.store.dispatch(ClearSelection{});
+    const auto points = [&] { return page.store.scene().elements.last().points(); };
+    page.stroke({{750, 640}});
+    check(page.pixel({705, 550}) == Qt::red && page.pixel({795, 730}) == Qt::red && page.pixel({750, 550}) == Qt::black
+              && page.pixel({750, 640}) == Qt::black,
+          "an elbow arrow has handles at its ends only");
+    check(page.pixel({700, 545}) != Qt::red && page.pixel({690, 535}) == Qt::white, "and no frame");
+    page.stroke({{750, 640}, {750, 660}, {780, 680}});
+    check(points().first().toPoint() == QPoint(705, 550) && points().last().toPoint() == QPoint(795, 730),
+          "it stays between its shapes when it is dragged");
+
+    page.press({{795, 730}, {830, 900}, {850, 1000}});
+    check(page.pixel({850, 800}) == Qt::black && page.pixel({750, 640}) == Qt::white
+              && points().last().toPoint() == QPoint(795, 730),
+          "its way changes with the pen that drags an end, and nothing is stored yet");
+    page.send(QEvent::TabletMove, {650, 604});
+    check(page.pixel({600, 550}) == Qt::black && page.pixel({800, 730}) == Qt::black, "both shapes still show");
+    page.send(QEvent::TabletMove, {830, 764});
+    check(page.pixel({830, 780}) == Qt::black, "it already goes around a shape that it would bind to");
+    page.lift({830, 764});
+    check(points().last().toPoint() == QPoint(830, 765), "and binds there");
+    page.store.undo();
+
+    page.store.dispatch(ClearSelection{});
+    page.stroke({{800, 720}});
+    page.press({{830, 730}, {830, 800}, {830, 930}});
+    check(page.pixel({750, 850}) == Qt::black && page.pixel({600, 550}) == Qt::black,
+          "it is led anew while a shape at its end moves");
+    page.lift({830, 930});
+    check(points().last().toPoint() == QPoint(795, 930) && points().size() == 4, "and stays so");
+}
+
 void naming() {
     Editor page;
     page.store.addShape(Shape::Arrow, {600, 500}, {800, 500}, {});
@@ -407,6 +451,7 @@ int main(int argc, char **argv) {
     outliningNothing();
     bending();
     thinning();
+    elbowing();
     naming();
     small();
     return failures ? 1 : 0;
