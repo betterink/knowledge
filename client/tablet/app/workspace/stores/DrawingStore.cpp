@@ -64,7 +64,7 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
     for (const auto &[fileId, last] : m_paths.asKeyValueRange()) {
         const QString next = m_ids.value(last);
         const Draft *held = draft(fileId);
-        if (!held || next == fileId || m_saves.count(next)) continue;
+        if (!held || before.contains(next) || m_saves.count(next)) continue;
         keep(next, {held->request, held->newer, Failed{"Not saved yet"}});
         forget(fileId);
         m_saves.erase(fileId);
