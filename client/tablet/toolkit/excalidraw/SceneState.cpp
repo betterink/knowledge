@@ -210,7 +210,7 @@ void transform(SceneState &state, const QTransform &by, Stamp &stamp) {
         if (!isSelected) followed.insert(element.id(), {before, element});
     }
     for (Element &label : state.scene.elements) {
-        const QJsonValue share = label.json["labelPosition"];
+        const QJsonValue share = label.json.value("labelPosition");
         const auto arrow = followed.constFind(label.containerId());
         if (label.isDeleted() || !share.isDouble() || arrow == followed.constEnd()) continue;
         const QPointF shift = pointAlong(arrow->second, share.toDouble()) - pointAlong(arrow->first, share.toDouble());
