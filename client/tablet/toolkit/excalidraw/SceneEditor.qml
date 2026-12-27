@@ -101,8 +101,9 @@ Item {
         placeholder: "Text"
         onAccepted: text => {
             const { textId, containerId, box } = editor.target
-            if (textId) editor.store.setText(textId, text)
-            else editor.store.addText(Qt.point(box.x, box.y), text, editor.style, containerId)
+            if (editor.store.contains(textId)) editor.store.setText(textId, text)
+            // Deleted elsewhere meanwhile, what the writer typed still counts.
+            else if (text !== editor.target.text) editor.store.addText(Qt.point(box.x, box.y), text, editor.style, containerId)
         }
     }
 }
