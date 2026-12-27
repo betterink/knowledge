@@ -522,13 +522,7 @@ void SceneCanvas::settle() {
     const SelectionFrame frame = isTurning ? SelectionFrame() : state.selectionFrame();
     const bool canTurn = !state.cropping && state.pivot().has_value();
     const std::optional<Element> line = isTurning ? std::nullopt : state.line();
-    std::optional<Element> whole;
-    if (state.cropping) whole = uncropped(state.image().value_or(Element{}), state.cropping->original);
-    if (whole != m_whole && m_view) {
-        for (const std::optional<Element> &each : {m_whole, whole})
-            if (each) repaint(paintedBounds(*each));
-        m_whole = whole;
-    }
+    uncover(state);
     const bool isSame = frame.box == m_frame.box && frame.angle == m_frame.angle;
     if ((isSame && canTurn == m_canTurn && line == m_line && state.point == m_point) || !m_view) return;
     const qreal reach = handleReach * m_unit, far = reach + knobGap * m_unit;
@@ -541,6 +535,15 @@ void SceneCanvas::settle() {
     m_canTurn = canTurn;
     m_line = line;
     m_point = state.point;
+}
+
+void SceneCanvas::uncover(const SceneState &state) {
+    std::optional<Element> whole;
+    if (state.cropping) whole = uncropped(state.image().value_or(Element{}), state.cropping->original);
+    if (whole == m_whole || !m_view) return;
+    for (const std::optional<Element> &each : {m_whole, whole})
+        if (each) repaint(paintedBounds(*each));
+    m_whole = whole;
 }
 
 QRectF SceneCanvas::frame(const QRectF &box) const {

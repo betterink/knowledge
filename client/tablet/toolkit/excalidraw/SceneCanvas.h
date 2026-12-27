@@ -107,6 +107,8 @@ private:
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
+    // Shows the whole picture behind a crop.
+    void uncover(const SceneState &state);
     // The frame around a box in item coordinates, before it turns.
     QRectF frame(const QRectF &box) const;
     // Turns what belongs to a frame into place.
