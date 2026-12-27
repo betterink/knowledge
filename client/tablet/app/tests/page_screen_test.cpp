@@ -1075,7 +1075,7 @@ int inked(const QImage &image, const QRect &area) {
     return count;
 }
 
-// Pixels that do not fade by two thirds of their loss.
+// Pixels whose fade is not two thirds of their loss.
 int misfaded(const QImage &uncut, const QImage &during, const QImage &after) {
     int count = 0;
     for (int y = 0; y < uncut.height(); ++y)
