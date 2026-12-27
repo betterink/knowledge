@@ -8,7 +8,7 @@ qt_add_qml_module(rm-excalidraw
     DEPENDENCIES QtQuick Ink.Strokes
     # Where qmllint and qmlcachegen find toolkit modules.
     IMPORT_PATH ${CMAKE_CURRENT_BINARY_DIR}/../design ${CMAKE_CURRENT_BINARY_DIR}/../ink
-    SOURCES Scene.cpp Scene.h ScenePainter.cpp ScenePainter.h SceneView.cpp SceneView.h
+    SOURCES Scene.cpp Scene.h ScenePainter.cpp ScenePainter.h SceneText.cpp SceneText.h SceneView.cpp SceneView.h
         SceneGeometry.cpp SceneGeometry.h SceneState.cpp SceneState.h
         SceneStore.cpp SceneStore.h SceneCanvas.cpp SceneCanvas.h SceneStrokeSurface.h ScenePinchGesture.h
     QML_FILES SceneEditor.qml Workspace.qml)

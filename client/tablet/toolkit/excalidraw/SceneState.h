@@ -58,6 +58,17 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
 };
+// Runs from its top left corner; as a label it is broken, centred and grows its shape.
+struct AddText {
+    QPointF position;
+    QString text;
+    Style style = {};
+    qreal fontSize = 20;
+    // Excalidraw's font number.
+    int fontFamily = 5;
+    // The shape or arrow without a label that it labels, or empty.
+    QString containerId = {};
+};
 // Deletes what the path passes within radius of; frames go with their contents.
 struct Erase {
     QList<QPointF> path;
@@ -97,7 +108,7 @@ struct SetStyle {
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
-using Edit = std::variant<AddFreedraw, AddShape, Erase, Select, ToggleSelect, SelectInside, ClearSelection,
+using Edit = std::variant<AddFreedraw, AddShape, AddText, Erase, Select, ToggleSelect, SelectInside, ClearSelection,
                           MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
 
 struct SceneAction {

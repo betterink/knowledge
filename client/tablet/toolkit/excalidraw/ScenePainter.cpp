@@ -1,9 +1,9 @@
 #include "ScenePainter.h"
+#include "SceneText.h"
 #include <QtCore/QCache>
 #include <QtCore/QHash>
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
-#include <QtGui/QFontMetricsF>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <algorithm>
@@ -131,25 +131,18 @@ void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
 
 // Excalidraw's fonts are not on the tablet, so the app's stand in.
 void paintText(QPainter &painter, const Element &text) {
-    constexpr int em = 100;
-    // Excalidraw numbers its code fonts 3 and 8.
-    QFont font(text.fontFamily() == 3 || text.fontFamily() == 8 ? "OpenMono" : "Geist");
-    font.setPixelSize(em);
+    const QFont font = textFont(text.fontFamily());
     const QStringList lines = text.text().split('\n');
-    const QFontMetricsF metrics(font);
-    qreal widest = 1;
-    for (const QString &line : lines)
-        widest = std::max(widest, metrics.horizontalAdvance(line));
     const QRectF box = text.box();
-    const qreal scale = text.fontSize() / em;
+    const qreal scale = text.fontSize() / textEm;
     // Wider letters are squeezed into the width the text was wrapped to.
-    const qreal across = std::min(scale, box.width() / widest);
+    const qreal across = std::min(scale, box.width() / std::max(1., textWidth(text.text(), font)));
     painter.setTransform(text.rotation(), true);
     painter.translate(box.topLeft());
     painter.scale(across, scale);
     painter.setFont(font);
     painter.setPen(text.strokeColor());
-    const QSizeF line(box.width() / across, em * text.lineHeight());
+    const QSizeF line(box.width() / across, textEm * text.lineHeight());
     for (qsizetype i = 0; i < lines.size(); ++i)
         painter.drawText(QRectF({0, qreal(i) * line.height()}, line),
                          int(text.textAlign() | Qt::AlignVCenter) | Qt::TextDontClip, lines[i]);
