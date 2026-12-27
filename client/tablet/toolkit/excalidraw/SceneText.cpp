@@ -74,7 +74,9 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     laid.box.setSize({isFixed ? shape.width() : textWidth(laid.text, font) * scale,
                       qreal(laid.text.count('\n') + 1) * size * text.lineHeight()});
     if (isOnArrow) {
-        laid.box.moveCenter(container->labelPoint());
+        // A label the writer dragged along its arrow keeps its place.
+        const bool isDragged = text.json["labelPosition"].isDouble();
+        laid.box.moveCenter(isDragged ? text.box().center() : container->labelPoint());
         return laid;
     }
     if (container) laid.container = laid.container.expandedTo((laid.box.size() + QSizeF(edge, edge)) / share);
