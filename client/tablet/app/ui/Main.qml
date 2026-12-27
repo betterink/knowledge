@@ -45,6 +45,11 @@ Window {
     visible: true
     color: Tokens.paper
     title: "knowledge"
+    // Each is a quarter turn clockwise from the next.
+    readonly property list<int> orientations: [Qt.PortraitOrientation, Qt.LandscapeOrientation,
+        Qt.InvertedPortraitOrientation, Qt.InvertedLandscapeOrientation]
+    contentOrientation: orientations[
+        (orientations.indexOf(Screen.primaryOrientation) + 4 - surface.quarterTurns) % 4]
     Binding {
         target: Tokens
         property: "scale"

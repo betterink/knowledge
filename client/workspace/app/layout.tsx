@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Knowledge evaluation",
-  description: "Inspect how ink conversion requests were read",
+  title: "Knowledge workspace",
+  description: "Manage paired devices and inspect recognition runs",
 };
 
 export default function RootLayout({

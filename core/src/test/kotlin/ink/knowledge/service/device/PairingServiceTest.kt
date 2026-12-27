@@ -39,9 +39,10 @@ class PairingServiceTest {
         clock.set(60_000)
         assertNull(service.submit("other", device))
         val expired = service.pending().first()
-        val code = service.issue().code
-        clock.set(360_000)
-        assertEquals(Redemption.INVALID, service.redeem(RedeemPairingCode(code, device)))
+        val issued = service.issue()
+        assertEquals(360_000, issued.expiresAt)
+        clock.set(issued.expiresAt)
+        assertEquals(Redemption.INVALID, service.redeem(RedeemPairingCode(issued.code, device)))
         assertFailsWith<NotFoundException> { service.issue(expired.requestId) }
         assertEquals(emptyList(), service.pending())
         assertNotNull(service.submit("other", device))

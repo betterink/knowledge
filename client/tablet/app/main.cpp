@@ -17,7 +17,9 @@
 #include "InkDatabase.h"
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "InstanceBrowser.h"
 #include "InstanceCache.h"
+#include "PairingStore.h"
 #include "TabletNavigation.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
@@ -28,7 +30,6 @@
 #ifdef KNOWLEDGE_THEATRE
 #include "Session.h"
 #endif
-#include <memory>
 #include <optional>
 
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
@@ -66,6 +67,25 @@ void prepareWindow(QQuickWindow &window, EpaperDisplayControl &displayControl, b
     // Minimal embedded QPA backends need explicit geometry.
     window.setGeometry(window.screen()->geometry());
     window.showFullScreen();
+}
+
+// Shows the Pairing Screen until a connection is saved or the user exits.
+int pairInstance(ConnectionStore &connectionStore, EpaperDisplayControl &displayControl, bool fullscreen,
+                 bool smokeTest) {
+    PairingStore pairingStore(connectionStore);
+    InstanceBrowser browser;
+    QQmlApplicationEngine engine;
+    engine.setInitialProperties({
+        {"pairingStore", QVariant::fromValue(&pairingStore)},
+        {"instances", QVariant::fromValue(browser.instances())},
+        {"fullscreen", fullscreen},
+    });
+    engine.loadFromModule("KnowledgeApp", "PairingWindow");
+    if (engine.rootObjects().isEmpty()) return 1;
+    prepareWindow(*qobject_cast<QQuickWindow *>(engine.rootObjects().first()), displayControl, fullscreen);
+    QObject::connect(&pairingStore, &PairingStore::paired, qApp, [] { QCoreApplication::exit(0); });
+    if (smokeTest) QTimer::singleShot(500, qApp, &QCoreApplication::quit);
+    return QCoreApplication::exec();
 }
 
 } // namespace
@@ -108,32 +128,37 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    const auto connections = connectionStore.list();
+    EpaperDisplayControl displayControl;
+    const auto finish = [&displayControl](int result) {
+        displayControl.shutdown();
+        return result;
+    };
+    auto connections = connectionStore.list();
+    int pairingResult = 0;
+    if (connections && connections->isEmpty()) {
+        pairingResult = pairInstance(connectionStore, displayControl, fullscreen, smokeTest);
+        connections = connectionStore.list();
+    }
     if (!connections) {
         qCritical().noquote() << "Connections failed:" << database->lastError();
-        return 1;
+        return finish(1);
     }
-    QString server;
-    QString instanceId;
-    std::unique_ptr<HttpClient> http;
-    if (!connections->isEmpty()) {
-        const Connection &connection = connections->first();
-        server = connection.endpoints.first();
-        instanceId = connection.instanceId;
-        http = std::make_unique<HttpClient>(QUrl(server), 15000, instanceId, connection.token);
-    }
+    if (connections->isEmpty()) return finish(pairingResult);
+    const QString server = connections->first().endpoints.first();
+    const QString instanceId = connections->first().instanceId;
+    HttpClient http(QUrl(server), 15000, instanceId, connections->first().token);
     const auto cache = openInstanceCache(dataPath, instanceId, &error);
     if (!cache) {
         qCritical().noquote() << "Cache for" << instanceId << "failed:" << error;
-        return 1;
+        return finish(1);
     }
     const auto inkDatabase = openInkDatabase(dataPath, instanceId, &error);
     if (!inkDatabase) {
         qCritical().noquote() << "Ink of" << instanceId << "failed:" << error;
-        return 1;
+        return finish(1);
     }
-    VaultEvents vaultEvents(http.get());
-    QueryClient queryClient(http.get(), *cache, 32 * 1024 * 1024);
+    VaultEvents vaultEvents(&http);
+    QueryClient queryClient(&http, *cache, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);
     VaultQueries::defineChanges(queryClient);
     VaultQueries::defineViews(queryClient);
@@ -141,10 +166,9 @@ int main(int argc, char **argv) {
     WorkspaceStore workspaceStore(queryClient);
     FileInkStates fileInkStates(*inkDatabase);
     fileInkStates.follow(workspaceStore);
-    if (http) ConversionOutbox::serve(fileInkStates, *http, vaultEvents);
-    ConflictStore conflictStore(http.get(), queryClient);
+    ConversionOutbox::serve(fileInkStates, http, vaultEvents);
+    ConflictStore conflictStore(&http, queryClient);
     Ink::registerTypes();
-    EpaperDisplayControl displayControl;
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
@@ -171,10 +195,8 @@ int main(int argc, char **argv) {
             &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
             Qt::QueuedConnection);
         engine.loadFromModule("KnowledgeApp", "Main");
-        if (engine.rootObjects().isEmpty()) return 1;
+        if (engine.rootObjects().isEmpty()) return finish(1);
     }
     if (smokeTest) QTimer::singleShot(500, &app, &QCoreApplication::quit);
-    const int result = app.exec();
-    displayControl.shutdown();
-    return result;
+    return finish(app.exec());
 }

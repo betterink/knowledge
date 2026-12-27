@@ -34,6 +34,7 @@
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPolygonF>
+#include <QtGui/QScreen>
 #include <QtGui/QTabletEvent>
 #include <QtCore/QUrlQuery>
 #include <QtNetwork/QTcpServer>
@@ -1407,6 +1408,8 @@ int main(int argc, char **argv) {
 
         before = failures;
         check(press("More") && press("Rotate") && treeOpen() && column() == 520, "rotation keeps the explorer docked");
+        check(shell.screen()->angleBetween(shell.screen()->primaryOrientation(), shell.contentOrientation()) == 90,
+              "the window declares its content a quarter turn clockwise");
         check(press("Context panel") && shows(root, "Close panel") && treeOpen(),
               "the landscape context panel opens over the page beside the explorer");
         QQuickItem *pane = page()->parentItem()->parentItem();

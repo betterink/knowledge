@@ -237,6 +237,28 @@ void receipts() {
               "a refused application keeps the ink and the reason");
         check(apply(refused, Retry{G, 2}).edits.empty(), "an outdated edit gives way to a retry");
     }
+    for (const ProposalState state :
+         {ProposalState::Pending, ProposalState::Confirmed, ProposalState::Spent, ProposalState::Stale,
+          ProposalState::Conflict, ProposalState::Dismissed, ProposalState::Superseded}) {
+        const InkState kept = apply(ink, Receipt{P, state, {A, B}});
+        check(kept.strokes == ink.strokes && kept.groups == ink.groups,
+              "a receipt with nothing applied retires no stroke it names");
+        check(reduce(open, Receipt{P, state, {A, B}}) == open, "an edit not being applied ignores every receipt");
+    }
+}
+
+// Group G's strokes a, b and c; proposal P covers a and b.
+void mixed() {
+    InkState ink = apply(apply(apply(apply({}, draw("a")), draw("b")), draw("c")), queue({{G, 3}}));
+    ink = apply(apply(send(ink), Deliver{S, {{G, 3, recognised({A, B})}}}), Apply{E, P});
+    const InkState done = apply(ink, applied({A, C}));
+    check(done.strokes.size() == 2 && done.strokes.count(B) && done.strokes.count(C),
+          "a receipt retires only strokes both it and its proposal name");
+    check(in<Delivered>(done) && revision(done) == 3 && done.edits.empty() && done.outbox.empty(),
+          "a partly applied group stays Delivered at the revision core read");
+    check(reduce(done, applied({B, C})) == done, "a later receipt for the settled proposal retires nothing");
+    check(accepts(done, G) == Accepts::Convertible && revision(apply(done, Retry{G, 3})) == 4,
+          "the rest of a partly applied group takes strokes and a retry");
 }
 
 // The writer changes group G while its edit E is applying.
@@ -477,6 +499,35 @@ void applications() {
     check(phase(deletion) == deleted && deletion.edits.empty(), "an external deletion drops an open edit");
 }
 
+// Group G's sketch stroke b crosses text its applied edit E rewrites.
+void residue() {
+    const InkState ink = apply(apply(sentAB({text(10), text(30)}), deliver(recognised({A}))), Apply{E, P});
+    const Rebase landed{"s1", "s2", {{8, 14, 3}}, {P}};
+    const InkState done = apply(apply(ink, landed), applied({A, B}));
+    check(done.strokes.size() == 1 && done.strokes.at(B).anchors == Slots{text(8), text(27)}
+              && done.strokes.at(B).placedOn == "s2",
+          "a sketch over rewritten text survives its group's applied edit");
+    check(phase(done) == rewritten && revision(done) == 2 && done.edits.empty(),
+          "the surviving sketch is Stale at the revision core read");
+    check(done == apply(apply(ink, applied({A, B})), landed), "the sketch is left the same in either order");
+    check(accepts(done, G) == Accepts::Nothing && !retryable(done, done.groups.at(G)),
+          "a stale sketch takes no stroke and no retry");
+}
+
+// Group G's strokes a and b over text that is then deleted.
+void recovering() {
+    InkState ink =
+        apply(apply({}, draw("a", G, "s1", false, {text(5), text(9)})), draw("b", G, "s1", false, {text(6)}));
+    ink = apply(ink, Rebase{"s1", "s2", {{4, 8, 0}}});
+    check(ink.strokes.at(A).anchors == Slots{text(4), text(5)} && ink.strokes.at(B).anchors == Slots{text(4)}
+              && phase(ink) == deleted && revision(ink) == 2,
+          "ink over deleted text stays, anchored where the text was");
+    const InkState one = apply(ink, Erase{{A}});
+    check(one.strokes.size() == 1 && one.strokes.count(B) && phase(one) == deleted && revision(one) == 3,
+          "erasing one stroke over deleted text keeps the rest Stale");
+    check(apply(one, Erase{{B}}) == InkState{}, "erasing the last stroke over deleted text withdraws its group");
+}
+
 } // namespace
 
 int main() {
@@ -487,6 +538,7 @@ int main() {
     merges();
     reviews();
     receipts();
+    mixed();
     changesWhileApplying();
     siblings();
     outbox();
@@ -495,9 +547,11 @@ int main() {
     rebasing();
     revisions();
     applications();
+    residue();
+    recovering();
     if (failures) return 1;
-    qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, siblings, outbox, local-only ink, "
-               "accepted strokes, rebases,"
-            << "revisions, applications";
+    qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
+               "local-only ink, accepted strokes, rebases,"
+            << "revisions, applications, residue, recovery";
     return 0;
 }
