@@ -16,8 +16,8 @@ Harm if broken: `GET /v1/files/...` leaks host files, or `.git`/`.claude` conten
 
 There is no formal verifier in this project's JVM toolchain, and adding one would be a new dependency. The check is a bounded exhaustive test that runs the real `FileService` against a real filesystem, using only `kotlin.test`.
 
-1. Inputs: every `/`-joined sequence of 1 to 4 tokens from `"" . .. A Same.md .claude .CLAUDE CLAUDE.md .write-recovery Escape.md LinkDir secret.md Hidden Up vault`. That is 54,240 paths.
-2. Vault: `VaultFactory.create()` plus `.claude/CLAUDE.md`, `.write-recovery/secret.md`, `Escape.md` (a file symlink to `../outside/secret.md`), `LinkDir` (a directory symlink to `../outside`), `Hidden` (a symlink to `.claude`) and `Up` (a symlink to the vault's parent).
+1. Inputs: every `/`-joined sequence of 1 to 4 tokens from `"" . .. A Same.md Set.excalidrawlib .claude .CLAUDE CLAUDE.md .write-recovery Escape.md LinkDir secret.md Hidden Up vault`. That is 69,904 paths.
+2. Vault: `VaultFactory.create()` plus `Set.excalidrawlib` in `A`, in `.claude` and outside the vault, `.claude/CLAUDE.md`, `.write-recovery/secret.md`, `Escape.md` (a file symlink to `../outside/secret.md`), `LinkDir` (a directory symlink to `../outside`), `Hidden` (a symlink to `.claude`) and `Up` (a symlink to the vault's parent).
 3. Oracle: the allowed set is every non-symlink regular file under the vault with no excluded path segment and a known format. A served path passes if `Files.isSameFile` matches one of them, so case-insensitive filesystem aliases such as `.CLAUDE` are caught.
 
 Not covered:
