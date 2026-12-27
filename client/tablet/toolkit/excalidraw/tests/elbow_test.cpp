@@ -153,6 +153,23 @@ void following() {
                  {{315, 170}, {410, 170}, {410, 370}, {505, 370}}),
           "moved with both shapes it keeps its way");
     check(isNear(points(act(drawing({"Elbo"}), MoveSelection{10, 20})), points(start)), "moved alone it stays bound");
+    SceneState named = drawing({"Elbo", "Name"});
+    named.scene.elements.append({{{"id", "Name"},
+                                  {"type", "text"},
+                                  {"containerId", "Elbo"},
+                                  {"x", 324},
+                                  {"y", 140},
+                                  {"width", 40},
+                                  {"height", 20},
+                                  {"fontSize", 16},
+                                  {"text", "ref"},
+                                  {"originalText", "ref"},
+                                  {"labelPosition", 0.1}}});
+    check(find(act(named, MoveSelection{60, 80}), "Name").box() == find(named, "Name").box(),
+          "and so does the label along it");
+    named.scene.elements[1].json["endBinding"] = QJsonValue::Null;
+    check(isNear({find(act(named, MoveSelection{60, 80}), "Name").box().center()}, {{358, 150}}),
+          "which goes along when a free end moves");
     const SceneState turned = act(drawing({"Boxx", "Elbo", "Ring"}), RotateSelection{0.5});
     check(isLevelOrUpright(points(turned)) && find(turned, "Elbo").angle() == 0
               && binding(turned, "endBinding") == binding(start, "endBinding"),

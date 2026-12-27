@@ -508,16 +508,16 @@ void rerouteAll(Scene &scene, const QHash<QString, Element> &arrows, const Eleme
         by.determinant() > 0 && (by.type() == QTransform::TxScale || by.type() == QTransform::TxShear);
     for (Element &arrow : scene.elements) {
         if (!arrows.contains(arrow.id())) continue;
-        const Element before = arrows[arrow.id()];
+        // The label of a selected arrow has moved along already.
+        const Element before = arrows[arrow.id()], led = ids.count(arrow.id()) ? arrow : before;
         const auto isCarried = [&](bool isStart) {
             const QString shape = boundTo(arrow, isStart);
             return ids.count(shape.isEmpty() ? arrow.id() : shape) > 0;
         };
         if (by.type() > QTransform::TxTranslate || !isCarried(true) || !isCarried(false))
             reroute(scene, arrow, isResize ? ids : ElementIds());
-        if (arrow == before) continue;
-        stamp.touch(arrow);
-        if (!ids.count(arrow.id())) followed.insert(arrow.id(), {before, arrow});
+        if (arrow != led) followed.insert(arrow.id(), {led, arrow});
+        if (arrow != before) stamp.touch(arrow);
     }
 }
 
