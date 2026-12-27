@@ -52,6 +52,10 @@ target_include_directories(conflict-store-test PRIVATE ../workspace/stores ../st
 target_link_libraries(conflict-store-test PRIVATE rm::query rm::api rm::testing Qt6::Qml)
 add_test(NAME conflict-store COMMAND conflict-store-test)
 
+add_executable(drawing-store-test drawing_store_test.cpp)
+target_link_libraries(drawing-store-test PRIVATE knowledge-app rm::testing)
+add_test(NAME drawing-store COMMAND drawing-store-test)
+
 add_executable(conflict-review-test conflict_review_test.cpp)
 target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
 add_test(NAME conflict-review COMMAND conflict-review-test)
