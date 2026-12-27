@@ -52,6 +52,7 @@ struct NoteChanges;
 struct SourceTransformation;
 struct OffsetSplice;
 struct MergeConflict;
+struct DrawingScene;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -78,6 +79,7 @@ struct PenSample;
 struct CaptureFrame;
 struct PngImage;
 struct ConflictResolution;
+struct DrawingSave;
 struct CreatePairingRequest;
 struct PairingDevice;
 struct RedeemPairingCode;
@@ -325,6 +327,12 @@ struct MergeConflict {
     QString proposedExcerpt{};
 };
 
+struct DrawingScene {
+    QString path{};
+    QString hash{};
+    QString scene{};
+};
+
 struct VaultIndex {
     std::vector<QString> folders{};
     std::map<QString, Version> files{};
@@ -482,6 +490,12 @@ struct ConflictResolution {
     std::optional<QString> editedReplacement{};
 };
 
+struct DrawingSave {
+    QString requestId{};
+    QString baseHash{};
+    QString scene{};
+};
+
 struct PairingDevice {
     QString name{};
     QString info{};
@@ -499,6 +513,7 @@ struct RedeemPairingCode {
 
 QByteArray encode(const ConversionRequest &request);
 QByteArray encode(const ConflictResolution &request);
+QByteArray encode(const DrawingSave &request);
 QByteArray encode(const CreatePairingRequest &request);
 QByteArray encode(const RedeemPairingCode &request);
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
@@ -510,12 +525,14 @@ extern template std::optional<ConversionJob> parse<ConversionJob>(const QByteArr
 extern template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByteArray &, QString *);
 extern template std::optional<NoteChanges> parse<NoteChanges>(const QByteArray &, QString *);
 extern template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
+extern template std::optional<DrawingScene> parse<DrawingScene>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
 extern template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
+extern template std::optional<DrawingSave> parse<DrawingSave>(const QByteArray &, QString *);
 extern template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 extern template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }
