@@ -461,6 +461,21 @@ void addingFrames() {
     check(frameOf(beside, "Dott0001").isEmpty(), "a frame elsewhere changes nothing");
 }
 
+void addingFramesAroundGroups() {
+    SceneState grouped = act(act(framed(), frameEdge), DeleteSelection{});
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"group"});
+    const SceneState half = act(grouped, AddFrame{{110, 110}, {330, 190}});
+    check(frameOf(half, "Boxx0001").isEmpty() && frameOf(half, "Labl0001").isEmpty()
+              && frameOf(half, "Disk0001").isEmpty() && frameOf(half, "Dott0001") == half.scene.elements.last().id(),
+          "a frame drawn around half a group leaves it out");
+    const SceneState whole = act(grouped, AddFrame{{110, 110}, {370, 190}});
+    const QString frame = whole.scene.elements.last().id();
+    check(frameOf(whole, "Boxx0001") == frame && frameOf(whole, "Labl0001") == frame
+              && frameOf(whole, "Disk0001") == frame,
+          "one drawn around all of it takes it in");
+}
+
 void namingFrames() {
     const SceneState start = framed();
     const auto name = [](const SceneState &state) -> QJsonValue { return find(state, "Fram0001").json["name"]; };
@@ -568,6 +583,7 @@ int main(int argc, char **argv) {
     deleting();
     movingFrames();
     addingFrames();
+    addingFramesAroundGroups();
     namingFrames();
     joiningFrames();
     joiningFramesInGroups();
