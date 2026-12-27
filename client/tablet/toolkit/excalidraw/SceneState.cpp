@@ -188,7 +188,10 @@ void apply(SceneState &state, const Erase &erase, Stamp &stamp) {
 ElementIds idsAt(const Scene &scene, QPointF point, qreal radius) {
     const QList<Element> visible = scene.visible();
     const auto top = std::find_if(visible.rbegin(), visible.rend(), [&](const Element &element) {
-        return element.isEditable() && touches(element, {point}, radius);
+        if (!element.isEditable()) return false;
+        // As in Excalidraw, a name is part of its frame.
+        return touches(element, {point}, radius)
+               || (element.type() == ElementType::Frame && touches(nameOf(element), {point}, radius));
     });
     return top == visible.rend() ? ElementIds() : withCompanions(visible, {top->id()});
 }

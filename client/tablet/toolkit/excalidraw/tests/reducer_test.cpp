@@ -1,4 +1,5 @@
 #include "SceneState.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -431,6 +432,11 @@ void namingFrames() {
     check(act(named, SetText{"Fram0001", "Read path"}) == named && act(start, SetText{"Fram0001", " "}) == start,
           "the same name is no edit");
     check(act(named, frameEdge).selectionBounds() == QRectF(100, 100, 200, 100), "a frame is held without its name");
+    // Its name spans 79.5 to 97 above the corner at (100, 100).
+    const Select onName{{115, 85}, 2};
+    check(act(start, onName).selection == ElementIds{"Fram0001"}, "a frame is picked by its name");
+    check(act(act(start, onName), ToggleSelect{onName.point, 2}).selection.empty(), "and let go by it");
+    check(act(start, Select{{280, 85}, 2}).selection.empty(), "but not beside the name");
     const SceneState plain = act(named, SetText{"Fram0001", ""});
     check(name(plain).isNull() && !find(plain, "Fram0001").isDeleted(), "a frame without a name stays");
 }
@@ -490,7 +496,8 @@ void deletingFrames() {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
     adding();
     erasing();
     travelling();
