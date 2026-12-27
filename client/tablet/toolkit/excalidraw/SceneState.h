@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include <optional>
 #include <variant>
 
 namespace excalidraw {
@@ -9,6 +10,9 @@ QML_NAMED_ELEMENT(Excalidraw)
 // The shapes a writer can add.
 enum class Shape { Rectangle, Ellipse, Diamond, Line, Arrow };
 Q_ENUM_NS(Shape)
+
+// Excalidraw's number for the font it starts with.
+constexpr int excalifont = 5;
 
 // How a new element looks, in Excalidraw's own values.
 struct Style {
@@ -22,6 +26,11 @@ struct Style {
     Q_PROPERTY(QString fillStyle MEMBER fillStyle)
     // Only of texts.
     Q_PROPERTY(qreal fontSize MEMBER fontSize)
+    // From 0 to 100.
+    Q_PROPERTY(int opacity MEMBER opacity)
+    // Only of texts; labels start out centred.
+    Q_PROPERTY(int fontFamily MEMBER fontFamily)
+    Q_PROPERTY(QString textAlign MEMBER textAlign)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
@@ -29,11 +38,22 @@ public:
     QString strokeStyle = "solid";
     QString fillStyle = "solid";
     qreal fontSize = 20;
+    int opacity = 100;
+    int fontFamily = excalifont;
+    QString textAlign = "left";
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
-               && a.fontSize == b.fontSize;
+               && a.fontSize == b.fontSize && a.opacity == b.opacity && a.fontFamily == b.fontFamily
+               && a.textAlign == b.textAlign;
     }
+};
+
+// What a selection turns about.
+struct Pivot {
+    QPointF centre;
+    // How far a shape on its own is turned already.
+    qreal angle = 0;
 };
 
 struct SceneState {
@@ -45,6 +65,8 @@ struct SceneState {
     QRectF selectionBounds() const;
     // Each style key of the selection, null where elements differ.
     QJsonObject selectionStyle() const;
+    // Nothing for frames and lone elbow arrows, which never turn.
+    std::optional<Pivot> pivot() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -65,17 +87,15 @@ struct AddShape {
 // Fills its box and takes in the shapes that lie wholly inside.
 struct AddFrame {
     QPointF from, to;
+    int opacity = 100;
 };
-// Excalidraw's number for the font it starts with.
-constexpr int excalifont = 5;
-// Runs from its top left corner; as a label it is broken, centred and grows its shape.
+// Runs from its position to where it is aligned; a label is broken, centred and grows its shape.
 struct AddText {
     QPointF position;
     QString text;
     Style style = {};
     // The shape or arrow without a label that it labels, or empty.
     QString containerId = {};
-    int fontFamily = excalifont;
 };
 // Changes the words of a text or the name of a frame.
 // Without any the text is deleted and the frame has its default name.
@@ -116,7 +136,7 @@ struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
 };
-// Changes these keys of Style wherever the selection shows them; resized texts are laid out again.
+// Changes these keys of Style wherever the selection shows them; texts are laid out again.
 struct SetStyle {
     QJsonObject style;
 };
@@ -134,9 +154,13 @@ struct AddImage {
     // Of the picture, in pixels.
     QSizeF size;
 };
-using Edit =
-    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo, AddImage>;
+// Clockwise radians about pivot(). Arrows let go of the shapes that stay.
+struct RotateSelection {
+    qreal angle;
+};
+using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
+                          RotateSelection, AddImage>;
 
 struct SceneAction {
     Edit edit;

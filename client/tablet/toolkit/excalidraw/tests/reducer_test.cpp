@@ -3,6 +3,8 @@
 #include "TestSupport.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
+#include <QtCore/QLineF>
+#include <QtCore/QtMath>
 #include <algorithm>
 #include <cmath>
 
@@ -139,6 +141,13 @@ void adding() {
         styled[key] = value;
     adds(AddShape{Shape::Rectangle, {10, 20}, {60, 50}, hatched}, expected("rectangle", {10, 20, 50, 30}, styled),
          "a hatched rectangle");
+
+    Style faint = red;
+    faint.opacity = 40;
+    QJsonObject faded = box;
+    faded["opacity"] = 40;
+    adds(AddShape{Shape::Rectangle, {10, 20}, {60, 50}, faint}, expected("rectangle", {10, 20, 50, 30}, faded),
+         "a faint rectangle");
 
     const Element dot = act(fixture(), AddFreedraw{{{10, 20}}, {0.5}}).scene.elements.last();
     check(dot.points().size() == 2 && dot.pressures() == QList<qreal>{0.5, 0.5},
@@ -278,10 +287,19 @@ void styling() {
     check(act(hatched, SetStyle{{{"fillStyle", "hachure"}}}) == hatched
               && act(start, SetStyle{{{"strokeWidth", 4}}}) == start,
           "a style that changes nothing is no edit");
-    const SceneState inked =
-        act(act(start, Select{{280, 170}, 2}), SetStyle{{{"strokeStyle", "dotted"}, {"strokeWidth", 2}}});
-    check(find(inked, "Free0001").json["strokeStyle"] == "solid" && find(inked, "Free0001").strokeWidth() == 2,
-          "ink has a width but no dashes");
+    const SceneState faint = act(chosen, SetStyle{{{"opacity", 40}}});
+    for (const char *id : {"Rect0001", "Labl0001", "Elps0001", "Arrw0001"})
+        check(changed(faint, id) == "opacity updated version versionNonce" && find(faint, id).json["opacity"] == 40,
+              QString("%1 takes an opacity and nothing else").arg(id));
+    check(parseScene(toJson(faint.scene)) == faint.scene && drawing(act(faint, Undo{})) == drawing(start)
+              && drawing(act(act(faint, Undo{}), Redo{})) == drawing(faint),
+          "an opacity survives a save, and undo and redo");
+    const SceneState image = act(act(start, Select{{480, 180}, 2}), SetStyle{{{"opacity", 20}, {"strokeWidth", 4}}});
+    check(changed(image, "Imag0001") == "opacity updated version versionNonce", "an image takes only an opacity");
+    const SceneState inked = act(act(start, Select{{280, 170}, 2}),
+                                 SetStyle{{{"strokeStyle", "dotted"}, {"strokeWidth", 2}, {"opacity", 60}}});
+    check(changed(inked, "Free0001") == "opacity strokeWidth updated version versionNonce",
+          "ink has a width and an opacity but no dashes");
 }
 
 void reading() {
@@ -293,7 +311,8 @@ void reading() {
     };
     check(style({}).isEmpty(), "nothing selected has no style");
     check(style({{300, 20}})
-              == QJsonObject{{"strokeColor", "#e03131"},
+              == QJsonObject{{"opacity", 100},
+                             {"strokeColor", "#e03131"},
                              {"backgroundColor", "transparent"},
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
@@ -301,15 +320,27 @@ void reading() {
           "a shape shows its own style");
     const QJsonValue mixed = QJsonValue::Null;
     check(style({{300, 20}, {480, 60}, {100, 60}})
-              == QJsonObject{{"strokeColor", mixed},
+              == QJsonObject{{"opacity", 100},
+                             {"strokeColor", mixed},
                              {"backgroundColor", mixed},
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
                              {"strokeStyle", mixed},
-                             {"fontSize", 20}},
+                             {"fontSize", 20},
+                             {"fontFamily", 5},
+                             {"textAlign", "center"}},
           "a selection shows what its shapes share");
-    check(style({{260, 250}}) == QJsonObject{{"strokeColor", "#1e1e1e"}, {"fontSize", 20}},
-          "text shows only its colour and size");
+    check(style({{260, 250}})
+              == QJsonObject{{"opacity", 100},
+                             {"strokeColor", "#1e1e1e"},
+                             {"fontSize", 20},
+                             {"fontFamily", 3},
+                             {"textAlign", "left"}},
+          "text shows only its opacity, colour, size, font and alignment");
+    // The turned rectangle is half as opaque as the rest.
+    check(style({{90, 270}})["opacity"] == 50 && style({{90, 270}, {480, 180}})["opacity"].isNull()
+              && style({{480, 180}}) == QJsonObject{{"opacity", 100}},
+          "a mixed opacity is none, and an image shows nothing else");
 }
 
 void moving() {
@@ -397,6 +428,97 @@ void resizing() {
     check(act(chosen, ResizeSelection{Qt::TopLeftCorner, -1, 1}) == chosen, "a shape cannot be turned inside out");
 }
 
+QPointF centreOf(const SceneState &state, const QString &id) { return find(state, id).box().center(); }
+
+// An arrow's points where they show.
+QPolygonF shown(const SceneState &state, const QString &id) {
+    const Element element = find(state, id);
+    return element.rotation().map(QPolygonF(element.points()));
+}
+
+void turning() {
+    const SceneState start = fixture();
+    const SceneState ring = act(act(start, Select{{300, 20}, 2}), RotateSelection{M_PI / 6});
+    check(find(ring, "Elps0001").angle() == M_PI / 6 && isNear(centreOf(ring, "Elps0001"), {300, 60})
+              && find(ring, "Elps0001").json["width"] == 120 && version(ring, "Elps0001") == 13,
+          "a shape turns about its centre and keeps its size");
+    const QPointF end(300 - 60 * std::cos(M_PI / 6), 60 - 60 * std::sin(M_PI / 6));
+    check(shown(ring, "Arrw0001")[0] == QPointF(180, 60) && isNear(shown(ring, "Arrw0001")[1], end)
+              && find(ring, "Arrw0001").json["endBinding"] == find(start, "Arrw0001").json["endBinding"],
+          "an arrow stays on the shape that turned");
+    check(ring.undo.size() == 1 && drawing(act(ring, Undo{})) == drawing(start)
+              && drawing(act(act(ring, Undo{}), Redo{})) == drawing(ring)
+              && parseScene(toJson(ring.scene)) == ring.scene,
+          "a turn is one step to undo, and survives a save");
+    check(find(act(act(start, Select{{300, 20}, 2}), RotateSelection{-0.5}), "Elps0001").angle() == 2 * M_PI - 0.5,
+          "angles run from 0 to a full turn");
+    SceneState back = act(ring, RotateSelection{-M_PI / 6});
+    for (const qreal angle : {0.1, 0.1, 0.1, -0.3})
+        back = act(back, RotateSelection{angle});
+    check(find(back, "Elps0001").json["angle"] == 0
+              && find(act(ring, RotateSelection{2 * M_PI - M_PI / 6}), "Elps0001").json["angle"] == 0,
+          "a shape turned back is exactly upright");
+
+    const SceneState labelled = act(act(start, Select{{100, 60}, 2}), RotateSelection{M_PI_2});
+    check(find(labelled, "Labl0001").angle() == M_PI_2 && isNear(centreOf(labelled, "Labl0001"), {100, 60}),
+          "a label turns with its shape");
+    check(labelled.pivot() && labelled.pivot()->angle == M_PI_2, "which still turns as one shape");
+    SceneState line = act(act(start, Select{{100, 200}, 5}), RotateSelection{1});
+    line = act(line, RotateSelection{1});
+    check(line.selection == ElementIds{"Line0001"} && isNear(centreOf(line, "Line0001"), centreOf(start, "Line0001")),
+          "a lopsided shape turns about the same point each time");
+    check(act(labelled, RotateSelection{0}) == labelled && act(start, RotateSelection{1}) == start,
+          "a turn by nothing or of nothing is no edit");
+}
+
+void turningSeveral() {
+    const SceneState start = fixture();
+    // The rectangle with its label, the ring and the arrow between them, about (190, 60).
+    const SceneState chosen = act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}});
+    const SceneState all = act(chosen, RotateSelection{M_PI_2});
+    check(isNear(centreOf(all, "Rect0001"), {190, -30}) && isNear(centreOf(all, "Labl0001"), {190, -30})
+              && isNear(centreOf(all, "Elps0001"), {190, 170}),
+          "several shapes turn about the middle of them all");
+    check(find(all, "Rect0001").angle() == M_PI_2 && find(all, "Rect0001").box().size() == QSizeF(160, 80),
+          "each of them turns as far");
+    check(isNear(shown(all, "Arrw0001")[0], {190, 50}) && isNear(shown(all, "Arrw0001")[1], {190, 110})
+              && find(all, "Arrw0001").json["startBinding"] == find(start, "Arrw0001").json["startBinding"],
+          "the arrow between them turns with them and stays bound");
+    const SceneState moved = act(act(all, Select{{190, 230}, 2}), MoveSelection{10, 5});
+    check(moved.selection == ElementIds{"Elps0001"} && isNear(shown(moved, "Arrw0001")[0], {190, 50})
+              && isNear(shown(moved, "Arrw0001")[1], {200, 115}),
+          "a turned arrow follows one of its shapes");
+
+    const SceneState both = act(act(chosen, ToggleSelect{{210, 60}, 2}), RotateSelection{M_PI_2});
+    check(!both.selection.count("Arrw0001") && isNear(shown(both, "Arrw0001")[1], {190, 110}),
+          "an arrow bound at both ends turns whole without being selected");
+
+    const SceneState arrow = act(act(start, Select{{210, 60}, 2}), RotateSelection{M_PI_2});
+    check(isNear(shown(arrow, "Arrw0001")[1], {210, 90}) && find(arrow, "Arrw0001").json["startBinding"].isNull()
+              && find(arrow, "Arrw0001").json["endBinding"].isNull(),
+          "an arrow that turns alone lets go of its shapes");
+    check(find(arrow, "Rect0001").json["boundElements"].toArray()
+                  == QJsonArray{QJsonObject{{"id", "Labl0001"}, {"type", "text"}}}
+              && find(arrow, "Elps0001").json["boundElements"].toArray().isEmpty() && version(arrow, "Elps0001") == 13,
+          "and they of it");
+    const SceneState named =
+        act(act(act(start, AddText{{210, 60}, "to", {}, "Arrw0001"}), Select{{210, 60}, 2}), RotateSelection{M_PI_2});
+    const auto label = std::find_if(named.scene.elements.begin(), named.scene.elements.end(),
+                                    [](const Element &each) { return each.containerId() == "Arrw0001"; });
+    check(label->json["angle"] == 0 && isNear(label->box().center(), {210, 60}), "its label stays level");
+
+    const SceneState elbow = with(start, "Arrw0001", "elbowed", true);
+    check(!act(elbow, Select{{210, 60}, 2}).pivot()
+              && drawing(act(act(elbow, Select{{210, 60}, 2}), RotateSelection{1})) == drawing(elbow),
+          "an elbow arrow does not turn alone");
+    const SceneState bent = act(SceneState{elbow.scene, {}, {}, chosen.selection}, RotateSelection{M_PI_2});
+    check(find(bent, "Arrw0001").json["angle"] == 0 && isNear(find(bent, "Arrw0001").points()[1], {190, 110}),
+          "among others its points do, as Excalidraw gives it no angle");
+    const SceneState framed = act(act(start, AddFrame{{10, 10}, {370, 110}}), Select{{12, 10}, 2});
+    check(framed.selection.size() == 1 && !framed.pivot() && act(framed, RotateSelection{1}) == framed,
+          "frames never turn");
+}
+
 void deleting() {
     const SceneState start = fixture();
     const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
@@ -448,6 +570,8 @@ void addingFrames() {
     const QJsonValue null = QJsonValue::Null;
     adds(AddFrame{{60, 50}, {10, 20}}, expected("frame", {10, 20, 50, 30}, {{"strokeColor", "#bbb"}, {"name", null}}),
          "a frame");
+    check(act(fixture(), AddFrame{{60, 50}, {10, 20}, 60}).scene.elements.last().json["opacity"] == 60,
+          "a frame takes the opacity chosen");
     check(act(fixture(), AddFrame{{10, 20}, {10, 20}}) == fixture(), "a tap adds no frame");
     // Its label is wider than the box.
     const SceneState start = act(act(with(framed(), "Labl0001", "width", 300), frameEdge), DeleteSelection{});
@@ -587,6 +711,8 @@ int main(int argc, char **argv) {
     movingTurnedArrows();
     movingArrowLabels();
     resizing();
+    turning();
+    turningSeveral();
     deleting();
     movingFrames();
     addingFrames();

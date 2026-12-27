@@ -1646,7 +1646,7 @@ struct Desk {
     PageDrawing *plan = page.drawings.at(planPath);
     QQuickItem *ink = page.screen->findChild<QQuickItem *>("pageInk");
     WorkareaState *workarea = page.screen->property("workarea").value<WorkareaState *>();
-    // The open workspace's canvas; null while it is closed.
+    // The open workspace's canvas; null while it is closed or its text panel is open.
     excalidraw::SceneCanvas *canvas() const {
         for (QQuickItem *item : descendants(window.contentItem()))
             if (auto *found = qobject_cast<excalidraw::SceneCanvas *>(item); found && found->isVisible()) return found;
@@ -2050,7 +2050,7 @@ void returnsWithTrouble(const Desk &desk) {
     check(desk.panel(), "the panel is open");
     page.vault.drawings.remove(planPath);
     page.vault.change(41, {}, {planPath});
-    check(waitUntil([&] { return !desk.canvas(); }) && page.screen->isVisible(), "a deleted drawing closes it");
+    check(waitUntil([&] { return page.screen->isVisible(); }) && !desk.canvas(), "a deleted drawing closes it");
     check(!desk.panel(), "and its text panel");
     desk.window.grabWindow();
     const QQuickItem *button = showing(page.screen, "Open drawing");

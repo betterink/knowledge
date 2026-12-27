@@ -60,6 +60,17 @@ Rectangle {
         { value: 28, label: "L", text: "Large text" },
         { value: 36, label: "XL", text: "Extra large text" }
     ]
+    // Excalidraw's own three picks, by its numbers; the samples are in the app's fonts.
+    readonly property var fonts: [
+        { value: 5, icon: "pen-line", sample: "", variant: "documentBody", text: "Hand-drawn text" },
+        { value: 6, icon: "", sample: "Aa", variant: "documentBody", text: "Normal text" },
+        { value: 8, icon: "", sample: "Aa", variant: "body", text: "Code text" }
+    ]
+    readonly property var aligns: [
+        { value: "left", side: 0, text: "Align left" },
+        { value: "center", side: 0.5, text: "Align centre" },
+        { value: "right", side: 1, text: "Align right" }
+    ]
     // Of the next element, under Excalidraw's names.
     property var nextStyle: ({
         strokeColor: "#1e1e1e",
@@ -67,7 +78,10 @@ Rectangle {
         strokeStyle: "solid",
         backgroundColor: "transparent",
         fillStyle: "solid",
-        fontSize: 20
+        fontSize: 20,
+        opacity: 100,
+        fontFamily: 5,
+        textAlign: "left"
     })
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
@@ -96,6 +110,12 @@ Rectangle {
         text: modelData.text
         checked: workspace.shownStyle[key] === modelData.value
         onClicked: workspace.choose(key, modelData.value)
+    }
+
+    component OpacityStep: T.Action {
+        required property int value
+        text: value + "%"
+        onTriggered: workspace.choose("opacity", value)
     }
 
     // Keeps touches from what lies under the workspace.
@@ -130,21 +150,70 @@ Rectangle {
         }
         Row {
             leftPadding: Tokens.space8
+            spacing: Tokens.space16
             enabled: workspace.store.writable
-            // Only texts have a size.
+            // Only texts have these.
             visible: workspace.store.hasSelection ? workspace.shownStyle.fontSize !== undefined
                                                   : editor.tool === SceneCanvas.Tool.Text
-            Repeater {
-                model: workspace.sizes
-                Choice {
-                    id: size
-                    key: "fontSize"
-                    contentItem: InkText {
-                        variant: "bodyStrong"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideNone
-                        text: size.modelData.label
+            Row {
+                Repeater {
+                    model: workspace.sizes
+                    Choice {
+                        id: size
+                        key: "fontSize"
+                        contentItem: InkText {
+                            variant: "bodyStrong"
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideNone
+                            text: size.modelData.label
+                        }
+                    }
+                }
+            }
+            Row {
+                Repeater {
+                    model: workspace.fonts
+                    Choice {
+                        id: family
+                        key: "fontFamily"
+                        contentItem: Item {
+                            Icon {
+                                name: family.modelData.icon
+                                color: Tokens.ink
+                            }
+                            InkText {
+                                anchors.centerIn: parent
+                                variant: family.modelData.variant
+                                text: family.modelData.sample
+                            }
+                        }
+                    }
+                }
+            }
+            Row {
+                Repeater {
+                    model: workspace.aligns
+                    Choice {
+                        id: align
+                        key: "textAlign"
+                        contentItem: Item {
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width
+                                spacing: Tokens.dp(3)
+                                Repeater {
+                                    model: [1, 0.6, 1, 0.6]
+                                    Rectangle {
+                                        required property real modelData
+                                        x: (parent.width - width) * align.modelData.side
+                                        width: parent.width * modelData
+                                        height: Tokens.dp(2)
+                                        color: Tokens.ink
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -274,6 +343,32 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+        IconButton {
+            id: fade
+            text: "Opacity"
+            padding: 0
+            contentItem: InkText {
+                variant: "small"
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideNone
+                // A mixed selection shows no number.
+                text: (workspace.shownStyle.opacity ?? "") + "%"
+            }
+            onClicked: opacities.open()
+            Menu {
+                id: opacities
+                x: fade.width - width
+                y: fade.height
+                // Keeps the pen off the drawing behind it.
+                modal: true
+                OpacityStep { value: 20 }
+                OpacityStep { value: 40 }
+                OpacityStep { value: 60 }
+                OpacityStep { value: 80 }
+                OpacityStep { value: 100 }
             }
         }
     }

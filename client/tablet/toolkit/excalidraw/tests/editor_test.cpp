@@ -52,6 +52,22 @@ void inking() {
     page.takeBack("a dot");
 }
 
+void fading() {
+    Editor page;
+    Style faint{"#000000", "transparent", 4};
+    faint.opacity = 40;
+    page.root->setProperty("style", QVariant::fromValue(faint));
+    // Crosses itself at (300, 900).
+    page.press({{200, 900}, {400, 900}, {400, 800}, {300, 800}, {300, 1000}});
+    const QColor once = page.pixel({250, 900});
+    check(std::abs(once.red() - 153) <= 2 && page.pixel({300, 900}) == once && page.pixel({400, 850}) == once,
+          "faint ink is even while the pen is down");
+    const QImage during = page.window.grabWindow();
+    page.lift({300, 1000});
+    check(page.store.scene().elements.last().json["opacity"] == 40 && alike(page.window.grabWindow(), during),
+          "and is stored as it was shown");
+}
+
 void erasing() {
     Editor page;
     page.choose(Tool::Eraser);
@@ -154,6 +170,7 @@ int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     InkDesign::install(app);
     inking();
+    fading();
     erasing();
     shaping();
     switching();

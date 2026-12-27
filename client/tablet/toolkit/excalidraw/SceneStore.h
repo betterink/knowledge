@@ -14,6 +14,19 @@ using SaveScene = std::function<bool(const Scene &scene)>;
 using DateEdit = std::function<SceneAction(const Edit &edit)>;
 SceneAction dateNow(const Edit &edit);
 
+// A text that is still being typed.
+struct TextDraft {
+    Q_GADGET
+    QML_VALUE_TYPE(excalidrawTextDraft)
+    Q_PROPERTY(excalidraw::Scene scene MEMBER scene)
+    Q_PROPERTY(QRectF box MEMBER box)
+public:
+    // As writing it now would leave the scene.
+    Scene scene;
+    // Around the text or the shape it labels, before and after.
+    QRectF box;
+};
+
 class SceneStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -50,12 +63,11 @@ public:
     Q_INVOKABLE void addShape(excalidraw::Shape shape, QPointF from, QPointF to, const excalidraw::Style &style) {
         dispatch(AddShape{shape, from, to, style});
     }
-    // Leave containerId empty for a text of its own.
-    Q_INVOKABLE void addText(QPointF position, const QString &text, const excalidraw::Style &style,
-                             const QString &containerId = {}) {
-        dispatch(AddText{position, text, style, containerId});
-    }
-    Q_INVOKABLE void setText(const QString &id, const QString &text) { dispatch(SetText{id, text}); }
+    // The style is that of a new text.
+    Q_INVOKABLE void write(const excalidraw::TextTarget &target, const QString &text, const excalidraw::Style &style);
+    // Stores nothing.
+    Q_INVOKABLE excalidraw::TextDraft draft(const excalidraw::TextTarget &target, const QString &text,
+                                            const excalidraw::Style &style) const;
     // Whether it is in the scene and not deleted.
     Q_INVOKABLE bool contains(const QString &id) const {
         return std::any_of(m_state.scene.elements.begin(), m_state.scene.elements.end(),
@@ -88,6 +100,8 @@ signals:
     // A save failed, or succeeded after one that did.
     void saveSettled();
 private:
+    // Nothing for words that were deleted meanwhile and not changed.
+    std::optional<Edit> writing(const TextTarget &target, const QString &text, const Style &style) const;
     void settle(SceneState next);
     SceneState m_state;
     SaveScene m_save;

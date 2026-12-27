@@ -7,10 +7,14 @@
 
 namespace excalidraw {
 
-// The selection, held by its box or by a corner of it.
+// What the pen can hold a selection by besides a corner; the knob turns it.
+struct Middle {};
+struct Knob {};
+using Grip = std::variant<Middle, Qt::Corner, Knob>;
+
 struct Grab {
     QPointF from, to;
-    std::optional<Qt::Corner> corner;
+    Grip grip;
     // What the hold changes, as it was and as it shows now.
     SceneState held, now;
     bool isMoved() const { return to != from; }
@@ -82,6 +86,8 @@ private:
     void settle();
     // Where the frame around a box shows, in item coordinates.
     QRectF frame(const QRectF &box) const;
+    // Above the frame, or below it where there is no room.
+    std::optional<QPointF> knob() const;
     void repaint(const QRectF &area);
     QPointer<SceneStore> m_store;
     QPointer<SceneView> m_view;
@@ -91,6 +97,7 @@ private:
     QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
     QRectF m_box;
+    bool m_canTurn = false;
     Gesture m_gesture;
 };
 

@@ -2,6 +2,7 @@
 #include "PenPage.h"
 #include "SceneCanvas.h"
 #include "TestApplication.h"
+#include <QtCore/QtMath>
 #include <QtQml/QQmlExtensionPlugin>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
@@ -119,6 +120,66 @@ void resizing() {
           "a corner stops at the opposite one");
 }
 
+void turning() {
+    Editor page;
+    const auto angle = [&](const QString &id) {
+        for (const Element &element : page.store.scene().elements)
+            if (element.id() == id) return qRadiansToDegrees(element.angle());
+        return 0.;
+    };
+    // Its knob would lie above the screen, so it is 35 below the shape.
+    page.stroke({diamond});
+    check(page.pixel({484, 135}).lightness() < 128 && page.pixel({480, 135}) == Qt::white,
+          "a selected shape has a knob");
+    page.stroke({{480, 135}});
+    check(page.isSelected({"Dmnd0001"}) && !page.store.canUndo(), "a tap on the knob does nothing");
+    page.press({{480, 135}, {400, 100}, {405, 62}});
+    // The diamond stands on its side now, 120 high.
+    check(page.pixel({480, 112}) == green && page.pixel({530, 60}) == Qt::white, "the shape turns with the pen");
+    check(page.pixel({435, 60}) == Qt::white && page.store.scene() == PenPage::fixture(),
+          "without a frame, and nothing is stored yet");
+    page.lift({405, 62});
+    check(std::abs(angle("Dmnd0001") - 90) < 1e-6 && page.pixel({480, 112}) == green,
+          "a turn close to a quarter is a quarter");
+    page.takeBack("a turn");
+    check(angle("Dmnd0001") == 0 && page.pixel({480, 112}) == Qt::white && page.pixel({480, 135}) == Qt::white,
+          "undo turns it back");
+    page.store.redo();
+    // Now 120 high, from 0 to 120.
+    page.stroke({{480, 155}, {412, 128}});
+    check(std::abs(angle("Dmnd0001") - 135) < 1e-6, "another turn starts from there");
+    page.store.moveSelection(0, 300);
+    page.window.grabWindow();
+    const QRectF bounds = page.store.selectionBounds();
+    const QPointF knob(480, bounds.top() - 35);
+    check(page.pixel((knob + QPointF(4, 0)).toPoint()).lightness() < 128, "with room above, the knob is there");
+    page.stroke(
+        {knob, {bounds.center().x() + std::tan(qDegreesToRadians(20.)) * (bounds.center().y() - knob.y()), knob.y()}});
+    check(std::abs(angle("Dmnd0001") - 155) < 0.5, "between the steps a turn is free");
+    const QRectF tilted = page.store.selectionBounds();
+    const QPointF top(480, tilted.top() - 35), middle = tilted.center();
+    // A little past upside down.
+    page.stroke({top, middle + QTransform().rotate(25.5).map(top - middle)});
+    check(std::abs(angle("Dmnd0001") - 180) < 1e-6, "the steps count from upright, not from the last turn");
+}
+
+void turningMore() {
+    Editor page;
+    page.stroke({{300, 20}});
+    page.press({{300, 135}, {350, 120}, {375, 60}});
+    check(page.pixel({300, 120}) != Qt::white && page.pixel({300, 100}) == Qt::white, "a ring turns");
+    page.choose(Tool::Pen);
+    check(page.store.scene() == PenPage::fixture() && page.pixel({240, 60}) != Qt::white,
+          "another tool drops the turn");
+    page.choose(Tool::Select);
+    page.store.dispatch(AddFrame{{600, 500}, {700, 600}});
+    page.stroke({{600, 550}});
+    page.window.grabWindow();
+    check(page.store.hasSelection() && page.pixel({654, 465}) == Qt::white, "a frame has no knob");
+    page.stroke({{650, 460}, {720, 550}});
+    check(page.store.state().undo.size() == 1, "and does not turn");
+}
+
 void small() {
     Editor page;
     page.store.addShape(Shape::Rectangle, {600, 600}, {620, 620}, {});
@@ -139,6 +200,8 @@ int main(int argc, char **argv) {
     adding();
     moving();
     resizing();
+    turning();
+    turningMore();
     small();
     return failures ? 1 : 0;
 }
