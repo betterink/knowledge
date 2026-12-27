@@ -13,22 +13,22 @@ interface Props {
 const TABS = {
   request: {
     label: "Request",
-    note: "The conversion request as the tablet posts it. Image data is shortened here; Copy gives the full JSON.",
+    note: "Image data is shortened here; Copy gives the full JSON.",
     value: (scenario: Scenario): unknown => scenario.request,
   },
   measurements: {
     label: "Measurements",
-    note: "Geometry and timing facts computed from the strokes and sent to the model as text beside the images.",
+    note: "Sent to the model as text beside the images.",
     value: (scenario: Scenario): unknown => scenario.measurements,
   },
   answer: {
     label: "Model answer",
-    note: "The model's explanation as the run recorded it, and anything verification dropped.",
+    note: null,
     value: ({ explanation, dropped }: Scenario): unknown => ({ explanation, dropped }),
   },
   outcomes: {
     label: "Outcomes",
-    note: "The verified outcome stored for each ink group, as the tablet reads it.",
+    note: null,
     value: (scenario: Scenario): unknown => scenario.outcomes,
   },
 };
@@ -75,7 +75,9 @@ export const PayloadPanel: FC<Props> = ({ scenario }) => {
           </div>
         )}
       </div>
-      <p className="body text-[11px] text-ink-3">{TABS[tab].note}</p>
+      {TABS[tab].note && (
+        <p className="body text-[11px] text-ink-3">{TABS[tab].note}</p>
+      )}
     </Panel>
   );
 };

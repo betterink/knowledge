@@ -35,7 +35,6 @@ export default async function DevicesPage() {
     >
       <AutoRefresh />
       <section className="band flex flex-col gap-3 px-8 py-7">
-        <Label tone="accent">Administration</Label>
         <h1 className="display display--heading">Devices</h1>
       </section>
       <PairingRequests
@@ -49,9 +48,9 @@ export default async function DevicesPage() {
         <DeviceList devices={devices.value} />
       ) : (
         <section className="band flex flex-col gap-3 border-b-0 px-8 py-7">
-          <Label tone="ink">Core cannot be reached</Label>
+          <Label tone="ink">The server cannot be reached</Label>
           <p className="body">
-            Check that Core is running and that <code>CORE_ADMIN_URL</code> names
+            Check that the server is running and that <code>CORE_ADMIN_URL</code> names
             its admin port. This page keeps trying.
           </p>
         </section>
