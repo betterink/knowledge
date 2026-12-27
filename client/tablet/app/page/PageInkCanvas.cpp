@@ -614,7 +614,7 @@ void PageInkCanvas::updatePolish() {
     const QList<InkPath> faded = m_faded;
     QList<InkPath> paths = m_paths, samplePaths;
     if (std::exchange(m_place, false)) {
-        m_wiped = 0;
+        m_rubbed = 0;
         m_faded.clear();
         paths.clear();
         for (const PageStroke &stroke : m_strokes)
@@ -622,26 +622,28 @@ void PageInkCanvas::updatePolish() {
                 paths.append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
                               bounds(points, m_unit)});
     }
-    QList<QPointF> eraser;
-    for (const auto &points : placed(m_samples, page, m_unit)) {
+    for (const auto &points : placed(m_samples, page, m_unit))
         samplePaths.append({{}, m_pen, m_stroke, points, bounds(points, m_unit)});
-        eraser += positions(points);
-    }
     // Repaint only new ink, as e-paper is slow to refresh a whole page.
     QRectF dirty = changedInk(m_paths, paths, m_unit) | changedInk(m_samplePaths, samplePaths, m_unit);
     m_paths = paths;
     m_samplePaths = samplePaths;
-    if (m_eraser.type == InkPen::Eraser::Rubber) fade(eraser);
+    if (m_eraser.type == InkPen::Eraser::Rubber) {
+        // Rubs with each piece alone, from its last rubbed sample.
+        for (const InkPath &piece : samplePaths) {
+            const qsizetype last = m_rubbed - 1 - piece.points.first().sample;
+            fade(positions(piece.points).mid(std::max<qsizetype>(0, last)));
+        }
+        m_rubbed = m_samples.size();
+    }
     dirty |= changedInk(faded, m_faded, m_unit);
     if (std::exchange(m_repaint, false)) update();
     else if (!dirty.isNull()) update(dirty.translated(-m_offset).toAlignedRect());
 }
 
 void PageInkCanvas::fade(const QList<QPointF> &eraser) {
-    const QList<QPointF> fresh = eraser.mid(std::max<qsizetype>(0, m_wiped - 1));
-    m_wiped = eraser.size();
     const qreal radius = eraserRadius();
-    const QRectF reach = QPolygonF(fresh).boundingRect().adjusted(-radius, -radius, radius, radius);
+    const QRectF reach = QPolygonF(eraser).boundingRect().adjusted(-radius, -radius, radius, radius);
     QList<InkPath> kept;
     for (const InkPath &path : m_paths) {
         if (!path.area.intersects(reach)) {
@@ -660,7 +662,7 @@ void PageInkCanvas::fade(const QList<QPointF> &eraser) {
         };
         // Faded pieces hold every line that no run draws.
         qsizetype drawn = 0;
-        for (const geometry::Run &run : geometry::spared(points, fresh, radius, widths, m_eraser.type)) {
+        for (const geometry::Run &run : geometry::spared(points, eraser, radius, widths, m_eraser.type)) {
             if (run.begin > 0) m_faded.append(piece(std::max<qsizetype>(0, drawn - 1), run.begin + 1));
             kept.append(piece(run.begin, run.end));
             drawn = run.end;

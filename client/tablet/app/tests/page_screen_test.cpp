@@ -1124,6 +1124,19 @@ struct PenPage {
         canvas->update();
         return picture() == partial;
     }
+    QRectF word(const char *wanted) const {
+        const auto at = text.indexOf(wanted);
+        return wordIn(labelAt(screen, 0), ink, at, at + qstrlen(wanted));
+    }
+    // Narrows the page until "stay" wraps; returns its old width.
+    qreal wrap() const {
+        const qreal width = screen->width();
+        for (qreal narrow = width; narrow > 200 && word("stay").top() == word("highlight").top();) {
+            screen->setWidth(narrow -= 20);
+            waitUntil([&] { return labelAt(screen, 0)->width() == screen->property("textWidth").toReal(); });
+        }
+        return width;
+    }
 };
 
 void savesPens(PenPage &page, Database &inkDatabase) {
@@ -1280,6 +1293,9 @@ void fadesUnderRubber(PenPage &page, QObject *tokens) {
     page.draw({{190, 280}, {190, 320}});
     check(page.store->state().strokes.size() == 2 && inked(page.picture(), {180, 250, 20, 100}) == 0,
           "an eraser between two samples takes the line that joins them");
+    page.press({{130, 200}, {130, 400}}, [&] { page.picture(); });
+    page.lift({130, 400});
+    check(page.store->state().strokes.size() == 1, "a fast rubber takes the ink it crosses between two frames");
     page.store->erase(strokeIds(page.ink));
     page.workarea.setTool(WorkareaState::Tool::Pen);
     pass(before, "ink fades under a rubber once, and the text under it stays readable");
@@ -1326,24 +1342,37 @@ void erasesInsideOutline(PenPage &page) {
     pass(before, "the selection eraser takes the ink inside its outline");
 }
 
+void erasesWithTornPath(PenPage &page) {
+    const int before = failures;
+    page.pick(marker);
+    page.draw(along(page.word("Words").center(), page.word("a").center()));
+    const auto beside = page.store->state().strokes;
+    const auto over = along(page.word("highlight").center(), page.word("stay").center());
+    page.draw(over);
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.press(over);
+    const qreal width = page.wrap();
+    page.lift(page.word("stay").center());
+    check(page.word("stay").top() > page.word("highlight").top() && page.store->state().strokes == beside,
+          "a rubber torn between two lines takes the ink under each piece and none between them");
+    page.screen->setWidth(width);
+    waitUntil([&] { return page.word("stay").top() == page.word("highlight").top(); });
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "text that wraps during a pass costs no ink that the rubber never crossed");
+}
+
 void erasesTornInk(PenPage &page) {
     const int before = failures;
-    const auto word = [&](const char *text) {
-        const auto at = PenPage::text.indexOf(text);
-        return wordIn(labelAt(page.screen, 0), page.ink, at, at + qstrlen(text));
-    };
+    const auto word = [&](const char *wanted) { return page.word(wanted); };
     page.pick(marker);
     InkStroke stroke = page.draw(along(word("highlight").center(), word("stay").center()));
     page.store->erase(strokeIds(page.ink));
-    // The last samples are on text that is not laid out.
+    // The last samples' text is not laid out.
     std::fill(stroke.anchors.end() - 3, stroke.anchors.end(), TextAnchor{9999, TextAnchor::Affinity::After, 0, 0});
     page.store->dispatch(Draw{stroke});
     const auto drawn = page.store->state().strokes;
-    const qreal width = page.screen->width();
-    for (qreal narrow = width; narrow > 200 && word("stay").top() == word("highlight").top();) {
-        page.screen->setWidth(narrow -= 20);
-        waitUntil([&] { return labelAt(page.screen, 0)->width() == page.screen->property("textWidth").toReal(); });
-    }
+    const qreal width = page.wrap();
     const QRectF upper = word("highlight"), lower = word("stay");
     const QPointF gap(QPointF(upper.right() + lower.left(), upper.center().y() + lower.center().y()) / 2);
     const QImage torn = page.picture();
@@ -3080,6 +3109,7 @@ int main(int argc, char **argv) {
         erasesWideInk(page);
         fadesUnderRubber(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
         erasesInsideOutline(page);
+        erasesWithTornPath(page);
         erasesTornInk(page);
         erasesEveryGroup();
         highlightsText(page);

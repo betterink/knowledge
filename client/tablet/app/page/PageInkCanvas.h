@@ -119,7 +119,7 @@ private:
     };
     void readStrokes();
     qreal eraserRadius() const { return InkPen::eraserWidth(m_eraser.thickness) * m_unit / 2; }
-    // Moves what the eraser's new samples take from m_paths to m_faded.
+    // Moves what this eraser path takes from m_paths to m_faded.
     void fade(const QList<QPointF> &eraser);
     // The samples where they draw now.
     QList<QPointF> samplePoints() const;
@@ -143,7 +143,7 @@ private:
     QPointF m_offset;
     QString m_source;
     bool m_selecting = false;
-    qsizetype m_wiped = 0; // Samples whose ink is in m_faded.
+    qsizetype m_rubbed = 0; // Samples the rubber has already acted on.
     QColor m_inkColor = Qt::black;
     QColor m_lassoColor = Qt::gray;
     qreal m_unit = 1;
