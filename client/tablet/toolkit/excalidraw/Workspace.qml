@@ -71,6 +71,10 @@ Rectangle {
         { value: "sharp", text: "Sharp corners", path: "M5 20 V5 H20" },
         { value: "round", text: "Round corners", path: "M5 20 V15 A10 10 0 0 1 15 5 H20" }
     ]
+    readonly property var arrowTypes: [
+        { value: "sharp", text: "Sharp arrow", path: "M4 20 V10 L20 6 M14 3 L20 6 L16 12" },
+        { value: "round", text: "Curved arrow", path: "M4 20 C4 11 10 7 20 7 M15 2 L20 7 L15 12" }
+    ]
     readonly property var sloppiness: [
         { value: 0, text: "Architect", path: "M3 12 H21" },
         { value: 1, text: "Artist", path: "M3 12 C6 8.5 9 8.5 12 12 S18 15.5 21 12" },
@@ -89,7 +93,7 @@ Rectangle {
         [SceneCanvas.Tool.Ellipse]: ["roughness"],
         [SceneCanvas.Tool.Diamond]: ["edges", "roughness"],
         [SceneCanvas.Tool.Line]: ["edges", "roughness"],
-        [SceneCanvas.Tool.Arrow]: ["roughness", "startArrowhead", "endArrowhead"]
+        [SceneCanvas.Tool.Arrow]: ["roughness", "arrowType", "startArrowhead", "endArrowhead"]
     })
     readonly property var acrossMoves: [
         { text: "Left edges", path: "M4 3 V21 M8 8 H20 M8 16 H14", run: () => store.alignSelection(Qt.Horizontal, 0) },
@@ -120,6 +124,7 @@ Rectangle {
         textAlign: "left",
         edges: "round",
         roughness: 0,
+        arrowType: "round",
         startArrowhead: "none",
         endArrowhead: "arrow"
     })
@@ -335,6 +340,11 @@ Rectangle {
                             key: "edges"
                             title: "Corners"
                             options: workspace.corners
+                        }
+                        Choices {
+                            key: "arrowType"
+                            title: "Bends of the arrow"
+                            options: workspace.arrowTypes
                         }
                         Choices {
                             key: "startArrowhead"
