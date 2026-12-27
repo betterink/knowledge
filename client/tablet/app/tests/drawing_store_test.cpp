@@ -44,10 +44,19 @@ struct Drawings {
                   "a request names its drawing");
             if (at.isEmpty() || named != "/v1/drawings/" + at.toUtf8()) {
                 if (during) std::exchange(during, {})();
+                const auto save = api::parse<api::DrawingSave>(request.body);
+                if (at.isEmpty() && save && !save->baseHash) return create(path, save->scene);
                 return CoreAnswer{404, R"({"status":404,"message":"No such file"})"};
             }
             return request.method == "GET" ? CoreAnswer{200, live()} : answer(request.body);
         };
+    }
+    CoreAnswer create(const QString &path, const QString &next) {
+        if (!script.isEmpty()) return script.takeFirst();
+        at = path;
+        id = "new-id";
+        write(next);
+        return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, live()};
     }
     CoreAnswer answer(const QByteArray &body) {
         saves << api::parse<api::DrawingSave>(body).value_or(api::DrawingSave{});
@@ -407,6 +416,77 @@ void replacements(const QString &directory) {
     check(run.ink->query("SELECT 1 FROM drawing")->size() == 1, "and it is kept");
 }
 
+// Leaves an unsaved scene of a drawing that is then deleted.
+void loseFile(Drawings &drawings, Run &run) {
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(run.reaches(State::Failed) && run.store.deleted().isEmpty(), "an unsaved scene of a listed file waits");
+    drawings.at.clear();
+    run.refresh();
+}
+
+const QVariantList gone{QVariantMap{{"path", path}, {"error", ""}}};
+
+void keepsDeleted(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        loseFile(drawings, run);
+        check(run.store.deleted() == gone, "a deleted drawing with an unsaved scene is named");
+    }
+    {
+        Run run(drawings, directory);
+        check(run.store.deleted() == gone, "a restart still names it");
+        drawings.script = {{409, R"({"status":409,"message":"Publication is disabled"})"}};
+        run.store.restore(path);
+        check(run.store.deleted().isEmpty(), "it is not named while it is being restored");
+        check(waitUntil([&] { return !run.store.deleted().isEmpty(); })
+                  && run.store.deleted()[0].toMap()["error"] == "Publication is disabled",
+              "a refusal says why");
+        drawings.lost = 1;
+        drawings.during = [&] { drawings.during = [&] { run.refresh(); }; };
+        run.store.restore(path);
+        check(waitUntil([&] { return run.settles() || run.entry().isEmpty(); }) && drawings.scene == "mine"
+                  && drawings.at == path && run.store.deleted().isEmpty(),
+              "restoring creates the file, once");
+        run.refresh();
+        check(waitUntil([&] { return run.ink->query("SELECT 1 FROM drawing")->isEmpty(); }) && drawings.hash == "h1",
+              "nothing is left unsaved");
+        check(waitUntil([&] { return run.query.data().toMap()["scene"] == "mine"; }), "the preview shows the new file");
+        run.save("later");
+        check(waitUntil([&] { return drawings.scene == "later"; }), "the new file takes edits");
+    }
+}
+
+void discardsDeleted(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        loseFile(drawings, run);
+    }
+    Run run(drawings, directory);
+    run.store.discard(path);
+    check(run.store.deleted().isEmpty() && run.ink->query("SELECT 1 FROM drawing")->isEmpty() && drawings.at.isEmpty(),
+          "a deleted drawing's scene can be dropped after a restart");
+}
+
+void restoresOverAnother(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run);
+    // Made again by another program, not yet listed.
+    drawings.at = path;
+    drawings.id = "new-id";
+    drawings.write("theirs");
+    run.store.restore(path);
+    check(run.reaches(State::Stale) && drawings.scene == "theirs", "a restored drawing never replaces a new file");
+    const auto sent = drawings.saves.size();
+    run.refresh();
+    check(waitUntil([&] { return drawings.saves.size() > sent && run.state() == State::Stale; })
+              && run.preview()["scene"] == "mine" && drawings.scene == "theirs",
+          "its unsaved scene stays with the new file");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -426,6 +506,9 @@ int main(int argc, char **argv) {
     deletions(directory.filePath("deletions"));
     recreations(directory.filePath("recreations"));
     replacements(directory.filePath("replacements"));
+    keepsDeleted(directory.filePath("keeps-deleted"));
+    discardsDeleted(directory.filePath("discards-deleted"));
+    restoresOverAnother(directory.filePath("restores-over-another"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";

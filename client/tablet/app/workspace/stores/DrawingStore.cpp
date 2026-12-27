@@ -26,14 +26,19 @@ DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, 
     : QObject(parent), m_http(http), m_client(client), m_db(db), m_retryDelayMs(retryDelayMs) {
     follow(workspace);
     connect(&workspace, &WorkspaceStore::listed, this, [this, &workspace] { follow(workspace); });
-    const auto rows = m_db.query("SELECT file_id, request, newer FROM drawing");
+    const auto rows = m_db.query("SELECT file_id, request, newer, path FROM drawing");
     if (!rows) qCritical().noquote() << "Unsaved drawings unreadable:" << m_db.lastError();
     for (const QVariantList &row : rows.value_or(QList<QVariantList>())) {
+        const QString fileId = row[0].toString(), path = row[3].toString();
+        if (!path.isEmpty() && !m_paths.contains(fileId)) {
+            m_paths[fileId] = path;
+            if (!m_ids.contains(path)) m_ids[path] = fileId;
+        }
         QString error;
         const auto request = api::parse<api::DrawingSave>(row[1].toByteArray(), &error);
         const auto newer = row[2].isNull() ? std::nullopt : std::optional(row[2].toString());
-        if (request) m_saves[row[0].toString()] = Draft{*request, newer, Failed{"Not saved yet"}};
-        else qCritical().noquote() << "Unsaved drawing of file" << row[0].toString() << "left as it is:" << error;
+        if (request) m_saves[fileId] = Draft{*request, newer, Failed{"Not saved yet"}};
+        else qCritical().noquote() << "Unsaved drawing of file" << fileId << "left as it is:" << error;
     }
 }
 
@@ -43,6 +48,20 @@ QVariantMap DrawingStore::saves() const {
         if (const QString path = pathOf(fileId); !path.isEmpty())
             saves.insert(path, std::visit([](const auto &each) { return describe(each); }, save));
     return saves;
+}
+
+QVariantList DrawingStore::deleted() const {
+    QVariantList deleted, failed;
+    for (const auto &[fileId, save] : m_saves) {
+        const auto *held = std::get_if<Draft>(&save);
+        const QString path = pathOf(fileId);
+        if (!held || path.isEmpty() || !m_listed || m_listed->contains(fileId)) continue;
+        const bool restores = !held->request.baseHash;
+        if (restores && std::holds_alternative<Sending>(held->state)) continue;
+        if (restores) failed << QVariantMap{{"path", path}, {"error", describe(*held)["error"]}};
+        else deleted << QVariantMap{{"path", path}, {"error", QString()}};
+    }
+    return deleted + failed;
 }
 
 QString DrawingStore::pathOf(const QString &fileId) const {
@@ -55,6 +74,7 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
     for (const QString &fileId : m_paths.keys())
         before[fileId] = pathOf(fileId);
     const QHash<QString, QString> paths = workspace.filePaths();
+    if (workspace.syncedAt().isValid()) m_listed = QSet<QString>(paths.keyBegin(), paths.keyEnd());
     for (const auto &[fileId, path] : paths.asKeyValueRange()) {
         m_ids[path] = fileId;
         m_paths[fileId] = path;
@@ -75,6 +95,8 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
         if (auto *saved = std::get_if<Saved>(&save); saved && saved->fetching)
             saved->fetching->setKey({"drawing", path});
         auto *held = std::get_if<Draft>(&save);
+        if (held && !m_db.exec("UPDATE drawing SET path = ? WHERE file_id = ?", {path, fileId}))
+            qCritical().noquote() << "Path of unsaved drawing" << path << "not kept:" << m_db.lastError();
         if (!held || std::holds_alternative<Sending>(held->state) || std::holds_alternative<Stale>(held->state))
             continue;
         held->state = Sending{};
@@ -112,8 +134,9 @@ DrawingStore::Draft *DrawingStore::draft(const QString &fileId) {
 }
 
 void DrawingStore::keep(const QString &fileId, Draft draft) {
-    if (!m_db.exec("REPLACE INTO drawing(file_id, request, newer) VALUES(?, ?, ?)",
-                   {fileId, api::encode(draft.request), draft.newer ? QVariant(*draft.newer) : QVariant()}))
+    if (!m_db.exec("REPLACE INTO drawing(file_id, request, newer, path) VALUES(?, ?, ?, ?)",
+                   {fileId, api::encode(draft.request), draft.newer ? QVariant(*draft.newer) : QVariant(),
+                    m_paths.value(fileId)}))
         qCritical().noquote() << "Unsaved drawing of file" << fileId << "not kept:" << m_db.lastError();
     m_saves[fileId] = std::move(draft);
 }
@@ -129,12 +152,13 @@ void DrawingStore::save(const QString &path, const QString &baseHash, const QStr
         qCritical().noquote() << "Drawing" << path << "not saved: the workspace does not list it";
         return;
     }
+    const auto base = baseHash.isEmpty() ? std::nullopt : std::optional(baseHash);
     const Draft *held = draft(fileId);
     const bool sending = held && std::holds_alternative<Sending>(held->state);
     const bool unanswered = sending || (held && std::holds_alternative<Failed>(held->state));
     // Core may have saved an unanswered request, so later scenes wait.
-    const bool follows = unanswered && held->request.baseHash == baseHash;
-    Draft next = follows ? *held : Draft{{newId(), baseHash, scene}, {}, Sending{}};
+    const bool follows = unanswered && held->request.baseHash == base;
+    Draft next = follows ? *held : Draft{{newId(), base, scene}, {}, Sending{}};
     next.newer = scene == next.request.scene ? std::nullopt : std::optional(scene);
     const bool underway = follows && sending;
     if (!underway) next.state = Sending{};
@@ -148,6 +172,15 @@ void DrawingStore::discard(const QString &path) {
     if (!draft(fileId)) return;
     forget(fileId);
     m_saves.erase(fileId);
+    emit savesChanged();
+}
+
+void DrawingStore::restore(const QString &path) {
+    const QString fileId = m_ids.value(path);
+    const Draft *held = draft(fileId);
+    if (!held) return;
+    keep(fileId, {{newId(), std::nullopt, held->scene()}, {}, Sending{}});
+    send(fileId);
     emit savesChanged();
 }
 
