@@ -1831,6 +1831,43 @@ int main(int argc, char **argv) {
         pass(before, "an outgoing link opens its page into history, and the chosen tab stays across pages");
 
         before = failures;
+        // The panel's text below its tabs, top to bottom.
+        const auto listed = [&] {
+            shell.grabWindow();
+            QList<std::pair<QPointF, QString>> found;
+            for (QQuickItem *item : descendants(panel()))
+                if (const QPointF at = item->mapToItem(panel(), QPointF());
+                    item->isVisible() && item->inherits("QQuickText") && at.y() > 56)
+                    found.append({{at.y() + item->height() / 2, at.x()}, item->property("text").toString()});
+            std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+                return std::abs(a.first.x() - b.first.x()) > 2 ? a.first.x() < b.first.x() : a.first.y() < b.first.y();
+            });
+            QStringList texts;
+            for (const auto &[at, text] : found)
+                texts << text;
+            return texts;
+        };
+        const auto lists = [&](const QStringList &expected, const QString &what) {
+            const bool shown = waitUntil([&] { return listed() == expected; });
+            check(shown, what + "; it lists: " + listed().join(" | "));
+        };
+        check(press("Other", panel()) && at("Notes/Other.md") && press("Backlinks, 2"), "two pages link to Other");
+        lists({"Linked mentions", "[03]", "Long", "2", "My Page", "1"},
+              "Backlinks lists the linking pages by name with their mentions");
+        const QJsonArray linksBefore = longLinks;
+        longLinks = {};
+        store.refresh();
+        lists({"Linked mentions", "[01]", "My Page", "1"}, "a page that no longer links here leaves the list");
+        check(shows(root, "Backlinks, 1"), "the count follows the workspace");
+        longLinks = linksBefore;
+        store.refresh();
+        check(waitUntil([&] { return shows(root, "Backlinks, 2"); }), "a page that links here again is counted");
+        check(press("Long", panel()) && at(longPath) && shows(root, "Backlinks, 0"), "tapping a page opens it");
+        check(press("Back") && at("Notes/Other.md") && shows(root, "Backlinks, 2"), "Back returns to the linked page");
+        check(press("Back") && at(longPath) && press("Outgoing links, 1"), "Back again returns to Long");
+        pass(before, "Backlinks lists the pages linking here, follows the workspace and opens them into history");
+
+        before = failures;
         // A heading's offset below the page top; -1 if undrawn.
         const auto headingTop = [&](const QString &text) {
             QQuickItem *view = markdownView(page());

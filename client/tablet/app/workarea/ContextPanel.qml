@@ -24,13 +24,14 @@ Item {
     readonly property var conflicts: changes.data?.conflicts ?? []
     // The conflict under review; empty lists them.
     property string reviewing
+    readonly property var backlinks: panel.linking(panel.store.name)
     readonly property var outgoing: panel.linked(panel.store.name)
     // Edits waiting for a decision.
     readonly property int undecided: panel.inkStore?.edits.filter(edit => edit.state === "open").length ?? 0
     // Header order; a zero count shows the empty text, except in Changes.
     readonly property var tabs: [
-        { tab: ContextPanel.Tab.Backlinks, name: "Backlinks", icon: "link-2", count: 0, body: null,
-          empty: "No pages link here." },
+        { tab: ContextPanel.Tab.Backlinks, name: "Backlinks", icon: "link-2", count: panel.backlinks.length,
+          body: backlinksBody, empty: "No pages link here." },
         { tab: ContextPanel.Tab.Outgoing, name: "Outgoing links", icon: "arrow-up-right", count: panel.outgoing.length,
           body: outgoingBody, empty: "This page links to no other pages." },
         { tab: ContextPanel.Tab.Outline, name: "Outline", icon: "list", count: panel.headings.length,
@@ -50,6 +51,11 @@ Item {
         id: changes
         client: panel.client
         key: panel.visible && panel.path ? ["changes", panel.path] : []
+    }
+
+    // The pages linking here; re-reads when the workspace changes.
+    function linking(workspace: string): var {
+        return panel.store.backlinks(panel.path)
     }
 
     // The page's linked files; re-reads when the workspace changes.
@@ -185,6 +191,40 @@ Item {
             conflictId: panel.reviewing
             inset: panel.inset
             onCloseRequested: panel.reviewing = ""
+        }
+    }
+    Component {
+        id: backlinksBody
+        Entries {
+            id: mentions
+            model: panel.backlinks
+            header: Item {
+                width: mentions.width
+                height: heading.height + Tokens.space16
+                SectionHeading {
+                    id: heading
+                    x: panel.inset
+                    y: Tokens.space8
+                    text: "Linked mentions"
+                    count: panel.backlinks.reduce((sum, page) => sum + page.mentions.length, 0)
+                }
+            }
+            delegate: Entry {
+                id: source
+                required property var modelData
+                width: mentions.width
+                rightPadding: panel.inset + times.width + Tokens.space8
+                text: source.modelData.label
+                onClicked: panel.pageOpened(source.modelData)
+                InkText {
+                    id: times
+                    x: source.width - panel.inset - width
+                    anchors.verticalCenter: parent.verticalCenter
+                    variant: "meta"
+                    color: Tokens.ink3
+                    text: source.modelData.mentions.length
+                }
+            }
         }
     }
     Component {
