@@ -71,7 +71,8 @@ Item {
         x: bar.width - Tokens.hairline
         y: toolbar.current * toolbar.cell
         unit: toolbar.unit
-        pen: toolbar.pen
+        // A colour the app left out matches no swatch.
+        pen: Object.assign({}, toolbar.pen, { color: toolbar.pen.color ?? "transparent" })
         onPicked: pen => toolbar.change({
             type: pen.type,
             thickness: pen.thickness,
