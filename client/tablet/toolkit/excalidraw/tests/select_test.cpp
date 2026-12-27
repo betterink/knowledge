@@ -29,8 +29,10 @@ struct Editor : PenPage {
 
 void selecting() {
     Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
     page.stroke({diamond});
     check(page.isSelected({"Dmnd0001"}) && page.pixel({415, 60}) == Qt::black, "a tap selects and frames a shape");
+    check(page.pixel({415, 15}) == Qt::red, "the handles take their colour from the editor");
     page.stroke({{700, 700}});
     check(page.isSelected({}) && page.pixel({415, 60}) == Qt::white, "a tap beside every shape lets go");
     const QList<QPointF> loop{{200, 5}, {560, 5}, {560, 115}, {200, 115}};
@@ -39,11 +41,40 @@ void selecting() {
     page.lift(loop.last());
     check(page.isSelected({"Arrw0001", "Dmnd0001", "Elps0001"}) && page.pixel({560, 60}) == Qt::white,
           "a lasso selects what it touches and goes");
-    page.stroke({diamond});
-    check(page.isSelected({"Dmnd0001"}), "a tap in the selection picks one shape out");
     page.choose(Tool::Pen);
     check(page.isSelected({}), "another tool lets go");
     check(!page.store.canUndo(), "selecting is no step to undo");
+}
+
+void adding() {
+    Editor page;
+    page.stroke({diamond});
+    page.stroke({diamond});
+    check(page.isSelected({"Dmnd0001"}), "a second tap keeps the only selected shape");
+    page.press({{300, 20}});
+    check(page.isSelected({"Dmnd0001"}), "a press alone changes no selection");
+    page.lift({300, 20});
+    check(page.isSelected({"Dmnd0001", "Elps0001"}) && page.pixel({235, 40}) == Qt::black
+              && page.pixel({545, 60}) == Qt::black,
+          "a tap on another shape adds it");
+    page.stroke({{100, 60}});
+    check(page.isSelected({"Dmnd0001", "Elps0001", "Labl0001", "Rect0001"}), "a shape comes with its label");
+    page.stroke({diamond});
+    check(page.isSelected({"Elps0001", "Labl0001", "Rect0001"}), "a tap on a selected shape takes it out");
+    page.stroke({{210, 25}});
+    check(page.isSelected({}), "a tap between the selected shapes lets go");
+    page.stroke({{300, 20}});
+    page.press({{700, 700}});
+    check(page.isSelected({}), "a press on blank paper lets go at once");
+    page.lift({700, 700});
+    page.stroke({{300, 20}});
+    page.press({diamond, {500, 460}, {480, 560}});
+    check(page.pixel({480, 560}) == green && page.pixel({415, 560}) == Qt::black && page.pixel({235, 40}) == Qt::white,
+          "a drag from outside the selection takes that shape alone");
+    page.lift({480, 560});
+    check(page.isSelected({"Dmnd0001"}) && page.box("Elps0001").top() == 20 && page.box("Dmnd0001").top() == 520,
+          "which stays selected");
+    page.takeBack("moving another shape");
 }
 
 void moving() {
@@ -57,6 +88,10 @@ void moving() {
     page.takeBack("moving");
     check(page.box("Dmnd0001").topLeft() == QPointF(420, 20) && page.pixel(diamond.toPoint()) == green,
           "undo moves it back");
+    page.press({{480, 180}, {500, 320}, {480, 380}});
+    check(page.pixel({480, 380}) == QColor("#e7e7e7") && page.pixel({480, 180}) == Qt::white, "so does an image");
+    page.lift({480, 380});
+    page.takeBack("moving an image");
     page.stroke({diamond, diamond + QPointF(5, 5)});
     check(!page.store.canUndo(), "a slip in a tap moves nothing");
     page.press({{300, 20}, {300, 420}});
@@ -101,6 +136,7 @@ int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     InkDesign::install(app);
     selecting();
+    adding();
     moving();
     resizing();
     small();

@@ -1606,6 +1606,13 @@ void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
     inking.stroke(1, {{512, 40}, {555, 40}, {555, 250}, {460, 250}});
     check(inking.visible() == boxes.mid(1) && inking.saved(page.vault.saves + 1),
           "one that comes back erases only where it is inside");
+    page.change(29, sceneOf({{100, 100, 100, 180}, {306, 100, 174, 180}}));
+    check(waitUntil([&] { return inking.visible()[0].box().width() == 100; }), "a drawing whose second box is hidden");
+    const QVariant eraser = workarea.property("eraser");
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Rubber, 3}));
+    inking.stroke(1, {512, 100}, {517, 300});
+    check(inking.visible().size() == 2, "a thick eraser at the frame's edge spares the box beyond it");
+    workarea.setProperty("eraser", eraser);
     page.change(32, sceneOf({{100, 100, 80, 60}, {100, 700, 80, 60}}));
     page.drawings.setView(drawnPath + "#" + block["id"].toString(), {{"zoom", 2}, {"centre", 140}});
     check(page.draws(1, {200, 1360}), "a drawing taller than the page's view");
@@ -2937,13 +2944,13 @@ int main(int argc, char **argv) {
             const QPointF strokePoint(ink->width() / 2, ink->height() / 2);
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "Pen resumes after More closes");
-            check(press("More") && press("About"), "About opens from More with the Pen selected");
+            check(press("More") && press("Exit"), "Exit opens from More with the Pen selected");
             drawn = false;
             shell.update();
-            check(waitUntil([&] { return drawn && shows(root, "OK"); }), "the dialog shows");
+            check(waitUntil([&] { return drawn && shows(root, "Cancel"); }), "the dialog shows");
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "a dialog keeps the pen off the page under it");
-            check(press("OK"), "the dialog closes");
+            check(press("Cancel"), "the dialog closes");
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 2, "Pen resumes after the dialog closes");
         }

@@ -19,14 +19,20 @@ struct Style {
     Q_PROPERTY(QString backgroundColor MEMBER backgroundColor)
     Q_PROPERTY(qreal strokeWidth MEMBER strokeWidth)
     Q_PROPERTY(QString strokeStyle MEMBER strokeStyle)
+    Q_PROPERTY(QString fillStyle MEMBER fillStyle)
+    // Only of texts.
+    Q_PROPERTY(qreal fontSize MEMBER fontSize)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
     qreal strokeWidth = 2;
     QString strokeStyle = "solid";
+    QString fillStyle = "solid";
+    qreal fontSize = 20;
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
-               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle;
+               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
+               && a.fontSize == b.fontSize;
     }
 };
 
@@ -37,6 +43,8 @@ struct SceneState {
     // Visible elements, whole groups and labelled shapes at a time.
     ElementIds selection;
     QRectF selectionBounds() const;
+    // Each style key of the selection, null where elements differ.
+    QJsonObject selectionStyle() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -54,13 +62,41 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
 };
-// Deletes every element whose paint the path passes within radius of.
+// Fills its box and takes in the shapes that lie wholly inside.
+struct AddFrame {
+    QPointF from, to;
+};
+// Excalidraw's number for the font it starts with.
+constexpr int excalifont = 5;
+// Runs from its top left corner; as a label it is broken, centred and grows its shape.
+struct AddText {
+    QPointF position;
+    QString text;
+    Style style = {};
+    // The shape or arrow without a label that it labels, or empty.
+    QString containerId = {};
+    int fontFamily = excalifont;
+};
+// Changes the words of a text or the name of a frame.
+// Without any the text is deleted and the frame has its default name.
+struct SetText {
+    QString id;
+    QString text;
+};
+// Deletes what the path passes within radius of; frames go with their contents.
 struct Erase {
     QList<QPointF> path;
     qreal radius;
+    // The part of the scene the writer sees; null for all of it.
+    QRectF shown = {};
 };
 // Selects the topmost element within radius, or nothing.
 struct Select {
+    QPointF point;
+    qreal radius;
+};
+// Adds the topmost element within radius, or takes it out.
+struct ToggleSelect {
     QPointF point;
     qreal radius;
 };
@@ -70,19 +106,26 @@ struct SelectInside {
 };
 struct ClearSelection {};
 // Arrows bound to what moves or resizes keep their ends on it.
+// Frames take their contents along.
 struct MoveSelection {
     qreal dx, dy;
 };
-// Scales away from a corner of selectionBounds(); evenly for text and turned elements.
+// Scales away from a corner of selectionBounds(); evenly for text, images and turned elements.
+// Frames leave their contents in place.
 struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
 };
+// Changes these keys of Style wherever the selection shows them; resized texts are laid out again.
+struct SetStyle {
+    QJsonObject style;
+};
+// Frames deleted alone leave their contents, which are then selected.
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
-using Edit = std::variant<AddFreedraw, AddShape, Erase, Select, SelectInside, ClearSelection, MoveSelection,
-                          ResizeSelection, DeleteSelection, Undo, Redo>;
+using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
 
 struct SceneAction {
     Edit edit;

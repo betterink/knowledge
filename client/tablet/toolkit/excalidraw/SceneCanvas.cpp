@@ -51,17 +51,21 @@ void extend(AddFreedraw &ink, QPointF at, qreal pressure, qreal) {
     ink.pressures.append(pressure);
 }
 
-void extend(AddShape &shape, QPointF at, qreal, qreal slip) {
-    if (shape.to != shape.from || QLineF(shape.from, at).length() > slip) shape.to = at;
+void drag(QPointF from, QPointF &to, QPointF at, qreal slip) {
+    if (to != from || QLineF(from, at).length() > slip) to = at;
 }
+
+void extend(AddShape &shape, QPointF at, qreal, qreal slip) { drag(shape.from, shape.to, at, slip); }
+
+void extend(AddFrame &frame, QPointF at, qreal, qreal slip) { drag(frame.from, frame.to, at, slip); }
 
 void extend(Erase &erase, QPointF at, qreal, qreal) { erase.path.append(at); }
 
 void extend(SelectInside &select, QPointF at, qreal, qreal) { select.loop.append(at); }
 
-void extend(Grab &grab, QPointF at, qreal, qreal slip) {
-    if (grab.isMoved() || QLineF(grab.from, at).length() > slip) grab.to = at;
-}
+void extend(Grab &grab, QPointF at, qreal, qreal slip) { drag(grab.from, grab.to, at, slip); }
+
+void extend(Write &, QPointF, qreal, qreal) {}
 
 AddFreedraw part(const AddFreedraw &ink, qsizetype from, qsizetype count) {
     return {ink.points.mid(from, count), ink.pressures.mid(from, count), ink.style};
@@ -71,8 +75,10 @@ AddFreedraw part(const AddFreedraw &ink, qsizetype from, qsizetype count) {
 std::monostate latest(std::monostate none) { return none; }
 AddFreedraw latest(const AddFreedraw &ink) { return part(ink, std::max<qsizetype>(0, ink.points.size() - 2), 2); }
 AddShape latest(const AddShape &shape) { return shape; }
+AddFrame latest(const AddFrame &frame) { return frame; }
 // What is held moves as a whole, once a frame.
 std::monostate latest(const Grab &) { return {}; }
+std::monostate latest(const Write &) { return {}; }
 Erase latest(const Erase &erase) {
     return {erase.path.mid(std::max<qsizetype>(0, erase.path.size() - 2)), erase.radius};
 }
@@ -81,6 +87,7 @@ SelectInside latest(const SelectInside &select) {
 }
 
 QRectF bounds(std::monostate) { return {}; }
+QRectF bounds(const Write &) { return {}; }
 QRectF bounds(const Erase &erase) {
     return QPolygonF(erase.path).boundingRect().adjusted(-erase.radius, -erase.radius, erase.radius, erase.radius);
 }
@@ -118,7 +125,7 @@ Scene near(const AddFreedraw &ink, const QRectF &area) {
 struct Guides {
     QTransform toItem;
     qreal unit;
-    QColor trail, line;
+    QColor trail, line, handle;
 };
 
 void paintPath(QPainter &painter, const QList<QPointF> &path, const QPen &pen) {
@@ -129,12 +136,13 @@ void paintPath(QPainter &painter, const QList<QPointF> &path, const QPen &pen) {
 }
 
 void paint(QPainter &, std::monostate, const Guides &) {}
+void paint(QPainter &, const Write &, const Guides &) {}
 void paint(QPainter &painter, const AddFreedraw &ink, const Guides &guides) {
     const QRectF clip = guides.toItem.inverted().mapRect(painter.clipBoundingRect());
     paintScene(painter, painter.hasClipping() ? near(ink, clip) : added(ink), guides.toItem);
 }
-void paint(QPainter &painter, const AddShape &shape, const Guides &guides) {
-    paintScene(painter, added(shape), guides.toItem);
+void paint(QPainter &painter, const Edit &edit, const Guides &guides) {
+    paintScene(painter, added(edit), guides.toItem);
 }
 void paint(QPainter &painter, const Erase &erase, const Guides &guides) {
     const qreal width = 2 * erase.radius * guides.toItem.m11();
@@ -153,7 +161,7 @@ void paintFrame(QPainter &painter, const QRectF &frame, const Guides &guides) {
     painter.setPen(QPen(guides.line, std::max(1., std::round(guides.unit))));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(frame);
-    painter.setBrush(Qt::white);
+    painter.setBrush(guides.handle);
     const QPointF half = QPointF(handleSize, handleSize) * guides.unit / 2;
     for (const Qt::Corner corner : corners)
         painter.drawRect(QRectF(cornerOf(frame, corner) - half, cornerOf(frame, corner) + half));
@@ -192,6 +200,8 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
     case Tool::Diamond: return AddShape{Shape::Diamond, at, at, m_style};
     case Tool::Line: return AddShape{Shape::Line, at, at, m_style};
     case Tool::Arrow: return AddShape{Shape::Arrow, at, at, m_style};
+    case Tool::Text: return Write{at};
+    case Tool::Frame: return AddFrame{at, at};
     case Tool::Hand: break;
     }
     return {};
@@ -212,8 +222,11 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
                 return grab(corner);
         if (frame.contains(position)) return grab({});
     }
-    m_store->dispatch(Select{at, tapRadius * m_unit / m_view->zoom()});
-    if (m_store->hasSelection()) return grab({});
+    const Select select{at, tapRadius * m_unit / m_view->zoom()};
+    const SceneState picked = reduce(m_store->state(), {select, 0, 0});
+    // A tap adds to the selection and a drag replaces it.
+    if (!picked.selection.empty()) return Grab{at, at, {}, held(picked), {}};
+    m_store->dispatch(select);
     return SelectInside{{at}};
 }
 
@@ -238,9 +251,18 @@ void SceneCanvas::updatePolish() {
 void SceneCanvas::finish() {
     const Gesture done = drop();
     if (const auto *grab = std::get_if<Grab>(&done)) {
-        if (grab->isMoved()) m_store->dispatch(edit(*grab));
-        // A tap picks out what lies under it.
-        else if (!grab->corner) m_store->dispatch(Select{grab->from, tapRadius * m_unit / m_view->zoom()});
+        const Select select{grab->from, tapRadius * m_unit / m_view->zoom()};
+        if (grab->isMoved()) {
+            // A shape dragged from outside the selection moves alone.
+            if (grab->held.selection != m_store->state().selection) m_store->dispatch(select);
+            m_store->dispatch(edit(*grab));
+        } else if (!grab->corner) tap(select);
+    } else if (const auto *write = std::get_if<Write>(&done)) {
+        TextTarget target = textAt(m_store->scene(), write->at, tapRadius * m_unit / m_view->zoom());
+        // Excalidraw centres the first line on the pointer.
+        const qreal line = m_style.fontSize * lineHeightOf(excalifont);
+        if (target.box.isNull()) target.box = QRectF(write->at - QPointF(0, line / 2), QSizeF(0, line));
+        emit textChosen(target);
     } else
         std::visit(
             [&](const auto &gesture) {
@@ -248,6 +270,16 @@ void SceneCanvas::finish() {
             },
             done);
     settle();
+}
+
+void SceneCanvas::tap(const Select &select) {
+    const SceneState &state = m_store->state();
+    const ElementIds picked = reduce(state, {select, 0, 0}).selection;
+    if (picked.empty()) m_store->dispatch(select);
+    else if (picked != state.selection) m_store->dispatch(ToggleSelect{select.point, select.radius});
+    // A second tap on the only one selected keeps it.
+    else if (const TextTarget target = textAt(state.scene, select.point, select.radius); picked.count(target.textId))
+        emit textChosen(target);
 }
 
 void SceneCanvas::cancel() {
@@ -283,7 +315,7 @@ void SceneCanvas::repaint(const QRectF &area) {
 }
 
 void SceneCanvas::paint(QPainter *painter) {
-    const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor};
+    const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor};
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
     if (!m_box.isNull()) paintFrame(*painter, frame(m_box), guides);
 }
