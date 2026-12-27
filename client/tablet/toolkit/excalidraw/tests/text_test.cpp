@@ -241,6 +241,20 @@ void changing() {
           "a link that stays as typed is no edit");
 }
 
+void changingDraggedLabels() {
+    SceneState start = labelled("Arrw0001", "Reads");
+    const QString id = labelOf(start, "Arrw0001").id();
+    for (Element &element : start.scene.elements) {
+        if (element.id() != id) continue;
+        element.json["labelPosition"] = 0.9;
+        element.json["x"] = element.json["x"].toDouble() + 24;
+    }
+    const SceneState changed = act(start, SetText{id, "Reads and writes"});
+    check(isNear(find(start, id).box().center(), {234, 60}) && isNear(find(changed, id).box().center(), {234, 60})
+              && find(changed, id).box().width() > find(start, id).box().width(),
+          "a label dragged along its arrow stays there when it changes");
+}
+
 void emptying() {
     const SceneState start = fixture();
     const SceneState emptied = act(start, SetText{"Labl0001", "  "});
@@ -298,6 +312,7 @@ int main(int argc, char **argv) {
     wrapping();
     placing();
     changing();
+    changingDraggedLabels();
     emptying();
     saving();
     targeting();
