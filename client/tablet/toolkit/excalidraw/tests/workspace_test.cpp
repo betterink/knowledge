@@ -87,6 +87,26 @@ void deleting() {
     page.takeBack("deleting");
 }
 
+void holding() {
+    Workspace page;
+    const auto enabled = [&] {
+        QStringList enabled;
+        for (const char *text : {"Undo", "Redo", "Delete"})
+            if (page.button(text)->isEnabled()) enabled << text;
+        return enabled.join(' ');
+    };
+    const auto at = [&](QPointF point) { return page.view()->mapToScene(page.view()->toItem().map(point)); };
+    page.tap("Select");
+    page.stroke({at({480, 60}), at({480, 160})});
+    page.stroke({at({480, 160}), at({480, 260})});
+    page.tap("Undo");
+    check(enabled() == "Undo Redo Delete", "a moved shape can be moved back, again, and deleted");
+    page.press({at({480, 160}), at({480, 200})});
+    check(enabled().isEmpty(), "nothing else changes the drawing while the pen holds a shape");
+    page.lift(at({480, 200}));
+    check(enabled() == "Undo Delete", "it can once the pen lets go");
+}
+
 void zooming() {
     Workspace page;
     const SceneView *view = page.view();
@@ -164,6 +184,7 @@ int main(int argc, char **argv) {
     drawing();
     undoing();
     deleting();
+    holding();
     zooming();
     panning();
     turning();

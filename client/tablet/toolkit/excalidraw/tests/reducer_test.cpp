@@ -232,6 +232,43 @@ void moving() {
           "an arrow bound at both ends moves whole without being selected");
 }
 
+bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.01; }
+
+void movingTurnedArrows() {
+    const SceneState turned = with(fixture(), "Arrw0001", "angle", M_PI_2);
+    const auto shown = [&](QPointF shape) {
+        const Element arrow = find(act(act(turned, Select{shape, 2}), MoveSelection{0, 40}), "Arrw0001");
+        return arrow.rotation().map(QPolygonF(arrow.points()));
+    };
+    const QPolygonF start = shown({100, 60}), end = shown({300, 20});
+    check(isNear(start[0], {210, 70}) && isNear(start[1], {210, 90}), "a turned arrow's start follows its shape alone");
+    check(isNear(end[0], {210, 30}) && isNear(end[1], {210, 130}), "so does its end");
+}
+
+void movingArrowLabels() {
+    SceneState start = fixture();
+    QJsonObject label = find(start, "Labl0001").json;
+    for (const auto &[key, value] : {std::pair<const char *, QJsonValue>{"id", "Refs0001"},
+                                     {"containerId", "Arrw0001"},
+                                     {"labelPosition", 0.25},
+                                     {"x", 165},
+                                     {"y", 47.5}})
+        label[key] = value;
+    start.scene.elements.append({label});
+    const auto placed = [&](const ElementIds &ids) {
+        SceneState chosen = start;
+        chosen.selection = ids;
+        const SceneState moved = act(chosen, MoveSelection{0, 40});
+        check(version(moved, "Refs0001") == 13, "a label that follows its arrow is dated");
+        return find({{moved.scene.visible(), {}}, {}, {}, {}}, "Refs0001").box().topLeft();
+    };
+    check(isNear(placed({"Rect0001", "Labl0001", "Elps0001"}), {165, 87.5}),
+          "a label dragged along an arrow follows it when both its shapes move");
+    const QPointF followed = placed({"Rect0001", "Labl0001"});
+    check(followed.x() == 165 && followed.y() > 76 && followed.y() < 79, "it keeps its share of an arrow that bends");
+    check(isNear(placed({"Arrw0001", "Refs0001"}), {165, 87.5}), "a selected one moves once");
+}
+
 void resizing() {
     const SceneState start = fixture();
     const auto resized = [&](QPointF tap, const ResizeSelection &resize) {
@@ -275,6 +312,8 @@ int main() {
     travelling();
     selecting();
     moving();
+    movingTurnedArrows();
+    movingArrowLabels();
     resizing();
     deleting();
     return failures ? 1 : 0;
