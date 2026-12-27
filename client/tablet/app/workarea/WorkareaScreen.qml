@@ -58,23 +58,28 @@ Item {
     component ToolSettings: T.Popup {
         id: settings
         readonly property bool current: (parent as IconButton).checked
-        // Opening turns the page off, which would drop a stroke.
-        function toggle() { visible = current && !visible && !screen.drawing }
+        function toggle() { visible = current && !visible }
         onCurrentChanged: close()
         x: parent.width + Tokens.space8
-        width: contentChildren[0].width
-        height: contentChildren[0].height
+        implicitWidth: contentItem.implicitWidth
+        implicitHeight: contentItem.implicitHeight
+        contentItem: Column {}
         closePolicy: T.Popup.CloseOnPressOutsideParent
         Connections {
             target: screen
             function onPathChanged() { settings.close() }
+        }
+        Connections {
+            target: menu
+            function onAboutToShow() { settings.close() }
         }
     }
 
     Rectangle {
         id: rail
         x: tree.mode === WorkareaState.PanelMode.Docked ? tree.width : 0
-        enabled: !screen.workarea.scrim
+        // A palm here during a stroke does nothing.
+        enabled: !screen.workarea.scrim && !screen.drawing
         color: Tokens.paper
         width: Tokens.railWidth
         height: screen.height
@@ -150,7 +155,7 @@ Item {
                 IconButton {
                     text: "Convert"
                     icon.name: "scan-text"
-                    icon.color: enabled ? Tokens.ink : Tokens.ink3
+                    icon.color: screen.convertible > 0 ? Tokens.ink : Tokens.ink3
                     enabled: screen.convertible > 0
                     onClicked: screen.convertRequested()
                 }
