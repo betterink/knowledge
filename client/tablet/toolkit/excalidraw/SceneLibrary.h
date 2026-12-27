@@ -16,6 +16,10 @@ public:
     QString id;
     QString name;
     const Scene &scene() const { return *this; }
+    friend bool operator==(const LibraryItem &a, const LibraryItem &b) {
+        return a.id == b.id && a.name == b.name && a.scene() == b.scene();
+    }
+    friend bool operator!=(const LibraryItem &a, const LibraryItem &b) { return !(a == b); }
 };
 
 // Elements to put into drawings, as in an .excalidrawlib file.
