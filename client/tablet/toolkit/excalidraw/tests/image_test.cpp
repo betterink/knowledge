@@ -296,6 +296,66 @@ void mirroring() {
           "a turned picture is mirrored as it is seen");
 }
 
+QString boundTo(const Element &arrow, const char *end) { return arrow.json.value(end)["elementId"].toString(); }
+
+void binding() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    page.tap("Arrow");
+    page.stroke({page.at({300, 130}), page.at({350, 170}), page.at({412, 180})});
+    const QString arrow = page.last().id();
+    const auto end = [&] { return find(page, arrow).points().last(); };
+    check(boundTo(page.last(), "endBinding") == "Imag0001"
+              && find(page, "Imag0001").json["boundElements"].toArray()
+                     == QJsonArray{QJsonObject{{"id", arrow}, {"type", "arrow"}}},
+          "an arrow drawn to an image is bound to it");
+    page.tap("Select");
+    page.press({page.at({480, 180}), page.at({480, 240}), page.at({480, 260})});
+    check(page.pixel(page.at({450, 260}).toPoint()) == Qt::red && page.pixel(page.at({510, 260}).toPoint()) == Qt::blue,
+          "the image keeps its picture while it is dragged with its arrow");
+    page.lift(page.at({480, 260}));
+    check(find(page, "Imag0001").box().y() == 220 && end() == QPointF(412, 260), "and takes the arrow's end along");
+
+    page.stroke({page.at({700, 400})});
+    page.stroke({page.at({340, 176})});
+    check(page.store.state().line().has_value(), "the arrow is selected alone");
+    page.tap("Image");
+    Host host;
+    QObject::connect(page.root.get(), SIGNAL(imageWanted(QPointF)), &host, SLOT(want(QPointF)));
+    page.stroke({page.at({412, 260}), page.at({500, 400})});
+    check(!page.store.hasSelection() && host.wanted == QList<QPointF>{{412, 260}} && end() == QPointF(412, 260),
+          "the Image tool lets go of the arrow and asks for an image where its handle was");
+}
+
+void pasting() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    const auto choose = [&](const QString &text) {
+        page.tap("Arrange");
+        page.tap(text);
+        page.window.grabWindow();
+    };
+    page.tap("Arrow");
+    page.stroke({page.at({412, 180}), page.at({360, 180}), page.at({300, 130})});
+    const QString arrow = page.last().id();
+    page.tap("Select");
+    page.stroke({page.at({480, 180})});
+    page.stroke({page.at({340, 150})});
+    check(page.store.state().selection == ElementIds{"Imag0001", arrow}, "an image is selected with its arrow");
+    choose("Copy");
+    page.tap("Delete");
+    choose("Paste");
+    const QList<Element> &all = page.store.scene().elements;
+    const Element image = all[all.size() - 2], pasted = all.last();
+    check(image.type() == ElementType::Image && image.id() != "Imag0001" && image.fileId() == fileId
+              && boundTo(pasted, "startBinding") == image.id()
+              && image.json["boundElements"].toArray()
+                     == QJsonArray{QJsonObject{{"id", pasted.id()}, {"type", "arrow"}}},
+          "the pasted image names the same file, and the pasted arrow is bound to it");
+    const auto at = [&](qreal x) { return page.pixel(page.at(image.box().center() + QPointF(x, 0)).toPoint()); };
+    check(at(-40) == Qt::red && at(40) == Qt::blue, "it shows the picture, also once the first is gone");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -310,6 +370,8 @@ int main(int argc, char **argv) {
     styling();
     arranging();
     mirroring();
+    binding();
+    pasting();
     return failures ? 1 : 0;
 }
 
