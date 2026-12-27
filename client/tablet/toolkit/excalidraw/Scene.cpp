@@ -123,13 +123,24 @@ FillStyle Element::fillStyle() const {
 QStringList Element::styleKeys() const {
     switch (type()) {
     case ElementType::Unknown: return {};
-    case ElementType::Image:
+    case ElementType::Image: return {"opacity", "edges"};
     case ElementType::Frame: return {"opacity"};
     case ElementType::Text: return {"opacity", "strokeColor", "fontSize", "fontFamily", "textAlign"};
-    case ElementType::Arrow: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle"};
+    case ElementType::Arrow:
+        return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "roughness", "startArrowhead", "endArrowhead"};
     case ElementType::Freedraw: return {"opacity", "strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
-    default: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle"};
+    case ElementType::Ellipse:
+        return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle", "roughness"};
+    default:
+        return {"opacity",         "strokeColor", "strokeWidth", "strokeStyle",
+                "backgroundColor", "fillStyle",   "roughness",   "edges"};
     }
+}
+
+QJsonValue Element::style(const QString &key) const {
+    if (key == "edges") return json["roundness"].isObject() ? "round" : "sharp";
+    if (key == "startArrowhead" || key == "endArrowhead") return json[key].toString("none");
+    return json[key];
 }
 
 QList<QPointF> Element::points() const {

@@ -316,7 +316,8 @@ void reading() {
                              {"backgroundColor", "transparent"},
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
-                             {"strokeStyle", "solid"}},
+                             {"strokeStyle", "solid"},
+                             {"roughness", 1}},
           "a shape shows its own style");
     const QJsonValue mixed = QJsonValue::Null;
     check(style({{300, 20}, {480, 60}, {100, 60}})
@@ -326,6 +327,8 @@ void reading() {
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
                              {"strokeStyle", mixed},
+                             {"roughness", 1},
+                             {"edges", mixed},
                              {"fontSize", 20},
                              {"fontFamily", 5},
                              {"textAlign", "center"}},
@@ -339,8 +342,8 @@ void reading() {
           "text shows only its opacity, colour, size, font and alignment");
     // The turned rectangle is half as opaque as the rest.
     check(style({{90, 270}})["opacity"] == 50 && style({{90, 270}, {480, 180}})["opacity"].isNull()
-              && style({{480, 180}}) == QJsonObject{{"opacity", 100}},
-          "a mixed opacity is none, and an image shows nothing else");
+              && style({{480, 180}}) == QJsonObject{{"opacity", 100}, {"edges", "sharp"}},
+          "a mixed opacity is none, and an image shows only its corners besides");
 }
 
 void moving() {
@@ -847,6 +850,66 @@ SceneState selecting(SceneState state, const ElementIds &ids) {
     return state;
 }
 
+void shaping() {
+    const SceneState start = fixture();
+    Style style;
+    style.edges = "sharp";
+    style.roughness = 2;
+    style.startArrowhead = "bar";
+    style.endArrowhead = "none";
+    const auto added = [&](Shape shape) {
+        return act(start, AddShape{shape, {0, 0}, {50, 30}, style}).scene.elements.last().json;
+    };
+    check(added(Shape::Rectangle)["roundness"].isNull() && added(Shape::Diamond)["roundness"].isNull()
+              && added(Shape::Line)["roundness"].isNull() && added(Shape::Ellipse)["roughness"] == 2,
+          "a new shape has the corners and the sloppiness chosen");
+    const QJsonObject relative{{"type", 2}}, fixed{{"type", 3}}, arrow = added(Shape::Arrow);
+    check(arrow["startArrowhead"] == "bar" && arrow["endArrowhead"].isNull() && arrow["roundness"] == relative,
+          "a new arrow has the heads chosen and bends as before");
+    check(added(Shape::Line)["startArrowhead"].isNull(), "a line has none");
+
+    SceneState all = start;
+    for (const Element &element : start.scene.visible())
+        all.selection.insert(element.id());
+    const SceneState sharp = act(all, SetStyle{{{"edges", "sharp"}}});
+    const SceneState round = act(sharp, SetStyle{{{"edges", "round"}}});
+    const auto roundness = [](const SceneState &state, const char *id) { return find(state, id).json["roundness"]; };
+    check(!roundness(sharp, "Rect0001").isObject() && !roundness(sharp, "Line0001").isObject()
+              && roundness(round, "Rect0001") == fixed && roundness(round, "Imag0001") == fixed
+              && roundness(round, "Dmnd0001") == relative && roundness(round, "Line0001") == relative,
+          "corners are rounded in the way Excalidraw rounds each type");
+    const SceneState own = with(all, "Rect0001", "roundness", QJsonObject{{"type", 3}, {"value", 8}});
+    check(find(act(own, SetStyle{{{"edges", "round"}}}), "Rect0001") == find(own, "Rect0001"),
+          "round corners of a size of their own stay as they are");
+    check(find(round, "Arrw0001") == find(start, "Arrw0001") && find(round, "Elps0001") == find(start, "Elps0001"),
+          "arrows and ellipses have no corners");
+
+    const SceneState headed = act(all, SetStyle{{{"startArrowhead", "circle"}, {"endArrowhead", "none"}}});
+    check(changedKeys(find(start, "Arrw0001"), find(headed, "Arrw0001"))
+                  == QStringList{"endArrowhead", "startArrowhead", "updated", "version", "versionNonce"}
+              && find(headed, "Arrw0001").json["startArrowhead"] == "circle"
+              && find(headed, "Arrw0001").json["endArrowhead"].isNull(),
+          "an arrow takes a head at either end");
+    check(find(headed, "Line0001") == find(start, "Line0001"), "a line takes none");
+    const SceneState rough = act(all, SetStyle{{{"roughness", 2}}});
+    check(changedKeys(find(headed, "Rect0001"), find(rough, "Rect0001"))
+              == QStringList{"roughness", "seed", "updated", "version", "versionNonce"},
+          "another sloppiness is drawn anew");
+    check(find(rough, "Text0001") == find(start, "Text0001") && act(rough, SetStyle{{{"roughness", 2}}}) == rough,
+          "a text has none, and the same choice changes nothing");
+
+    const auto shown = [&](const ElementIds &ids, const QString &key) {
+        SceneState state = round;
+        state.selection = ids;
+        return state.selectionStyle().value(key);
+    };
+    check(shown({"Rect0001"}, "edges") == "round" && shown({"Rect0001", "Turn0001"}, "edges") == "round"
+              && shown({"Arrw0001"}, "startArrowhead") == "none" && shown({"Arrw0001"}, "endArrowhead") == "triangle",
+          "the selection tells its corners and heads");
+    check(shown({"Arrw0001"}, "edges").isUndefined() && shown({"Rect0001"}, "endArrowhead").isUndefined(),
+          "but not those it cannot have");
+}
+
 void grouping() {
     const SceneState start = fixture();
     const SceneState chosen = selecting(with(start, "Rect0001", "index", "a1"), {"Dmnd0001", "Labl0001", "Rect0001"});
@@ -967,6 +1030,7 @@ int main(int argc, char **argv) {
     duplicatingTogether();
     ordering();
     orderingAgain();
+    shaping();
     grouping();
     groupingInFrames();
     locking();

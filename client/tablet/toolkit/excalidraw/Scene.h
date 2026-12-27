@@ -43,6 +43,8 @@ struct Element {
     FillStyle fillStyle() const;
     // The keys of Style that show on its type.
     QStringList styleKeys() const;
+    // What it has for a key of Style, in the words of Style.
+    QJsonValue style(const QString &key) const;
     // From 0 to 1.
     qreal opacity() const { return json["opacity"].toDouble(100) / 100; }
 

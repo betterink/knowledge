@@ -200,6 +200,55 @@ void arranging() {
           "a copy of it is selected");
 }
 
+void shaping() {
+    Workspace page;
+    const auto close = [&] {
+        page.tap("Close");
+        page.window.grabWindow();
+    };
+    const auto offers = [&](const QString &text) {
+        return Workspace::find(page.window.contentItem(), text) != nullptr;
+    };
+    check(!page.button("Shape")->isEnabled(), "ink has neither corners nor heads");
+    page.tap("Rectangle");
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(page.isChecked("Round corners") && page.isChecked("Architect") && !offers("End arrow"),
+          "the panel shows what the next rectangle has");
+    page.tap("Sharp corners");
+    page.tap("Artist");
+    check(page.isChecked("Sharp corners") && page.isChecked("Artist"), "it stays open for more than one choice");
+    close();
+    check(!offers("Artist"), "the pen can close it");
+    page.stroke({{200, 900}, {300, 1000}});
+    check(page.last().type() == ElementType::Rectangle && page.last().json["roundness"].isNull()
+              && page.last().json["roughness"] == 1,
+          "the next rectangle has both");
+    page.tap("Arrow");
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(page.isChecked("Start none") && page.isChecked("End arrow") && !offers("Sharp corners"),
+          "an arrow has heads and no corners");
+    page.tap("Start dot");
+    page.tap("End bar");
+    close();
+    page.stroke({{400, 900}, {500, 1000}});
+    check(page.last().startArrowhead() == "circle" && page.last().endArrowhead() == "bar", "the next arrow has both");
+    page.tap("Select");
+    page.stroke({page.at({200, 60})});
+    page.tap("Shape");
+    check(page.isChecked("End triangle"), "it shows the heads of the selected arrow");
+    page.tap("End none");
+    check(page.store.scene().elements[4].json["endArrowhead"].isNull() && page.store.state().undo.size() == 3,
+          "a choice changes them in one step");
+    close();
+    page.stroke({page.at({700, 400})});
+    page.stroke({page.at({100, 30})});
+    const QQuickItem *last = page.button("Align right"), *next = page.button("Zoom out");
+    check(page.button("Shape")->isEnabled() && last->mapToScene({last->width(), 0}).x() <= next->mapToScene({0, 0}).x(),
+          "the toolbar has room for a shape with a label");
+}
+
 void groupingAndLocking() {
     Workspace page;
     const auto listed = [&] {
@@ -406,6 +455,7 @@ int main(int argc, char **argv) {
     undoing();
     deleting();
     arranging();
+    shaping();
     groupingAndLocking();
     holding();
     zooming();
