@@ -121,6 +121,15 @@ internal fun overlappingEdits(
 private fun Splice.ambiguousBoundary(
     other: Splice,
     base: String,
-): Boolean =
-    (text.isNotEmpty() && !text.endsWith('\n')) ||
-        base.substring(start, end) == base.substring(other.start, other.end)
+): Boolean {
+    val labels = definedLabels()
+    val otherLabels = other.definedLabels()
+    return when {
+        text.isNotEmpty() && !text.endsWith('\n') -> true
+        labels.isEmpty() || otherLabels.isEmpty() -> base.substring(start, end) == base.substring(other.start, other.end)
+        else -> labels.any(otherLabels::contains)
+    }
+}
+
+/** Labels of the footnotes this splice defines. */
+private fun Splice.definedLabels() = text.lines().filter { it.startsWith("[^") && "]:" in it }.map { it.substringBefore("]:") }

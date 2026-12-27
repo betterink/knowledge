@@ -1,0 +1,5 @@
+foreach(name keyboard entry)
+    add_executable(design-${name}-test ${name}_test.cpp)
+    target_link_libraries(design-${name}-test PRIVATE rm::design rm::interaction rm::testing)
+    add_test(NAME design-${name} COMMAND design-${name}-test)
+endforeach()
