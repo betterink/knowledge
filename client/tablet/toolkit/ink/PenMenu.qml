@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Ink.Design
 
-// A pen's type, thickness and colour. Its owner shows it and keeps what is picked.
+// The owner shows this menu and keeps the picked pen.
 ToolMenu {
     id: menu
     required property penStyle pen

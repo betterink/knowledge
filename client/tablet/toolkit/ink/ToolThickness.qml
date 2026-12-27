@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// The three thicknesses of a pen or an eraser, named above and ruled off below.
+// A pen's or eraser's three thicknesses, named above, ruled below.
 Column {
     id: sizes
     required property ToolMenu panel

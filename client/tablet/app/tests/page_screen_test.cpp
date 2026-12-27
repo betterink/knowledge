@@ -1105,7 +1105,7 @@ struct PenPage {
         return lift(points.last());
     }
     QImage picture() const { return pageImage(ink).image; }
-    // Whether the repaints so far left what one of the whole page draws.
+    // Whether partial repaints left what a whole repaint draws.
     bool whole() const {
         const QImage partial = picture();
         canvas->update();

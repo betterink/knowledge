@@ -2,7 +2,9 @@
 #include "PenStroke.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
+#include <QtCore/QTimer>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QStyleHints>
 #include <QtGui/QTabletEvent>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
@@ -62,7 +64,7 @@ Window {
     }
     PenToolbar {
         id: toolbar; objectName: "toolbar"; y: 600; width: 300; height: 200; unit: 0.3; open: true
-        pens: ["red", "black"].map(color => ({ type: Pen.Ballpoint, thickness: 2, color: color }))
+        pens: [{ color: "red" }, { color: "black" }, {}].map(pen => Object.assign({ type: Pen.Ballpoint, thickness: 2 }, pen))
     }
 })",
                           {});
@@ -96,7 +98,7 @@ Window {
         for (const bool down : {true, false})
             press(at, down, QPointingDevice::primaryPointingDevice());
     }
-    // Pen events, then the mouse events Qt makes of those that nobody accepts.
+    // Pen events, then Qt's mouse events for those nobody accepts.
     void tap(QPointF at) {
         for (const bool down : {true, false}) {
             QTabletEvent tablet(down ? QEvent::TabletPress : QEvent::TabletRelease, &pen, at, at, down ? 0.5 : 0, 0, 0,
@@ -128,8 +130,15 @@ void choosing() {
     menus.tap("eraserMenu", "eraser2");
     check(tools.eraser == EraserStyle{Eraser::Selection, 1}, "a tap changes the kind of eraser");
     check(menus.chosen("eraserMenu") == QStringList{"eraser2", "thickness1"}, "the menu marks the app's eraser");
+    check(!Menus::named(Menus::named(menus.window->contentItem(), "eraserMenu"), "thickness1")->isVisible(),
+          "the selection eraser offers no thickness");
     menus.tap("eraserMenu", "eraseAll");
     check(menus.root->property("erasedAll") == 1, "erasing all strokes is reported once");
+    const QQuickItem *eraseAll = Menus::named(menus.window->contentItem(), "eraseAll");
+    // The label's last letter, and two corners of the grey.
+    for (const QPointF at : {QPointF(186, 30), QPointF(-16, 2), QPointF(196, 66)})
+        menus.tap(eraseAll->mapToScene(at));
+    check(menus.root->property("erasedAll") == 4, "all that turns grey erases all strokes");
     check(menus.root->property("below") == 0, "choices do not reach what lies below");
     menus.tap("toolbar", "type2");
     menus.tap("toolbar", "thickness1");
@@ -143,6 +152,12 @@ void choosing() {
     menus.tap("toolbar", "slot1");
     check(menus.chosen("toolbar").contains("colorBlack") && menus.root->property("toolbarColor") == QString("black"),
           "the toolbar marks the swatch of a pen the app wrote as black");
+    menus.tap("toolbar", "slot2");
+    menus.tap("toolbar", "slot2");
+    menus.tap("toolbar", "type2");
+    check(!menus.root->property("toolbarColor").isValid(), "a new type adds no colour to a pen without one");
+    menus.tap("toolbar", "colorBlack");
+    check(menus.root->property("toolbarColor") == QString("#000000"), "a pen without a colour can be made black");
 }
 
 void covering() {
@@ -183,6 +198,28 @@ void showing() {
     check(look("penMenu", "thickness3") == "#ebebeb#000000", "the chosen one is black on grey");
     check(look("eraserMenu", "eraseAll", true).startsWith("#ebebeb"), "erasing all strokes is grey while pressed");
     check(look("eraserMenu", "eraseAll").startsWith("#ffffff"), "and white again after");
+    const QImage image = menus.window->grabWindow();
+    const auto pixel = [&](const QString &name, QPointF at) {
+        return image.pixelColor(Menus::named(menus.window->contentItem(), name)->mapToScene(at).toPoint()).name();
+    };
+    check(pixel("colorWhite", {30, 11}) == "#000000" && pixel("colorYellow", {30, 11}) == "#f7e851",
+          "only the white dot has an outline");
+    check(pixel("penMenu", {0, 300}) == "#000000" && pixel("eraserMenu", {0, 300}) == "#000000",
+          "each menu has a border over its choices");
+}
+
+void holding() {
+    QGuiApplication::styleHints()->setMousePressAndHoldInterval(1);
+    Menus menus;
+    if (!menus.window) return;
+    menus.window->grabWindow(); // Lays the menus out.
+    const QPointF at = Menus::named(menus.window->contentItem(), "type2")->mapToScene({30, 30});
+    menus.press(at, true, &menus.pen);
+    bool passed = false;
+    QTimer::singleShot(5, [&] { passed = true; });
+    waitUntil([&] { return passed; });
+    menus.press(at, false, &menus.pen);
+    check(menus.tools.pen.type == Type::Marker, "a choice held past a long press is picked");
 }
 
 } // namespace
@@ -193,6 +230,7 @@ int main(int argc, char **argv) {
     choosing();
     covering();
     showing();
+    holding();
     return failures ? 1 : 0;
 }
 
