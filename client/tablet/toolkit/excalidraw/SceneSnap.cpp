@@ -75,6 +75,15 @@ ResizeSelection snap(const SceneState &state, ResizeSelection resize, qreal size
     return resize;
 }
 
+// As in Excalidraw, the picture behind the edges moves freely.
+CropImage snap(const SceneState &state, CropImage crop, qreal size) {
+    const std::optional<Element> image = state.image();
+    if (!image || !crop.edges) return crop;
+    const QPointF pulled = image->rotation().map(placeOf(image->box(), crop.edges));
+    crop.by = onGrid(pulled + crop.by, size) - pulled;
+    return crop;
+}
+
 // As in Excalidraw, a diamond or an ellipse on its own has no corners.
 QList<QPointF> pointsOf(const QList<Element> &together) {
     const bool isAlone = together.size() == 1;

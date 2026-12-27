@@ -306,17 +306,6 @@ bool isOnFrame(const Grip &grip) {
     return std::holds_alternative<Qt::Corner>(grip) || std::holds_alternative<CropEdges>(grip);
 }
 
-// The corner between two edges, or the middle of one.
-QPointF placeOf(const QRectF &frame, Qt::Edges edges) {
-    const QPointF centre = frame.center();
-    return {edges & Qt::LeftEdge    ? frame.left()
-            : edges & Qt::RightEdge ? frame.right()
-                                    : centre.x(),
-            edges & Qt::TopEdge      ? frame.top()
-            : edges & Qt::BottomEdge ? frame.bottom()
-                                     : centre.y()};
-}
-
 QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
 
 void paint(QPainter &painter, const Grab &grab, const Guides &guides) {

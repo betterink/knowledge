@@ -77,6 +77,16 @@ QPointF cornerOf(const QRectF &box, Qt::Corner corner) {
     return {isRight ? box.right() : box.left(), isBottom ? box.bottom() : box.top()};
 }
 
+QPointF placeOf(const QRectF &box, Qt::Edges edges) {
+    const QPointF centre = box.center();
+    return {edges & Qt::LeftEdge    ? box.left()
+            : edges & Qt::RightEdge ? box.right()
+                                    : centre.x(),
+            edges & Qt::TopEdge      ? box.top()
+            : edges & Qt::BottomEdge ? box.bottom()
+                                     : centre.y()};
+}
+
 QTransform turnAbout(QPointF centre, qreal angle) {
     if (angle == 0) return {};
     return QTransform::fromTranslate(centre.x(), centre.y()).rotateRadians(angle).translate(-centre.x(), -centre.y());

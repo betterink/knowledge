@@ -290,6 +290,29 @@ void collecting() {
     check(corner == corner.toPoint(), "which land on the grid");
 }
 
+void croppingOnGrid() {
+    Scene scene = onGrid(PenPage::fixture());
+    for (Element &element : scene.elements)
+        if (element.type() == ElementType::Image) element.json["angle"] = 0;
+    const SceneState start = act({scene, {}, {}, {"Imag0001"}}, StartCrop{{1200, 800}});
+    const auto cropped = [&](Qt::Edges edges, QPointF by) {
+        return find(act(start, CropImage{edges, by}).scene, "Imag0001");
+    };
+    check(cropped(Qt::RightEdge, {-33, 7}).box() == QRectF(420, 140, 80, 80), "an edge is cropped to the grid");
+    check(cropped(Qt::LeftEdge | Qt::TopEdge, {13, 27}).box() == QRectF(440, 160, 100, 60), "so is a corner");
+    const SceneState narrow = act(start, CropImage{Qt::RightEdge, {-40, 0}});
+    check(find(act(narrow, CropImage{{}, {-13, 0}}).scene, "Imag0001").json.value("crop")["x"].toDouble() == 130,
+          "the picture moves freely behind its edges");
+    SceneState turned = start;
+    for (Element &element : turned.scene.elements) {
+        if (element.id() != "Imag0001") continue;
+        element.json["angle"] = M_PI_2;
+        element.json["width"] = 110;
+    }
+    const Element pulled = find(act(turned, CropImage{Qt::RightEdge, {0, -27}}).scene, "Imag0001");
+    check(std::abs(pulled.bounds().bottom() - 200) < 1e-6, "an edge of a turned image is, where it shows");
+}
+
 void croppingTied() {
     Picture page;
     Style style;
@@ -322,6 +345,7 @@ int main(int argc, char **argv) {
     cutting();
     linkingCropped();
     collecting();
+    croppingOnGrid();
     croppingTied();
     return failures ? 1 : 0;
 }
