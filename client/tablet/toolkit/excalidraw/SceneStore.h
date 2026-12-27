@@ -1,5 +1,6 @@
 #pragma once
 #include "SceneState.h"
+#include "SceneText.h"
 #include <QtCore/QObject>
 #include <functional>
 #include <optional>
@@ -47,6 +48,15 @@ public:
     }
     Q_INVOKABLE void addShape(excalidraw::Shape shape, QPointF from, QPointF to, const excalidraw::Style &style) {
         dispatch(AddShape{shape, from, to, style});
+    }
+    // Leave containerId empty for a text of its own.
+    Q_INVOKABLE void addText(QPointF position, const QString &text, const excalidraw::Style &style, qreal fontSize,
+                             int fontFamily, const QString &containerId = {}) {
+        dispatch(AddText{position, text, style, fontSize, fontFamily, containerId});
+    }
+    Q_INVOKABLE void setText(const QString &id, const QString &text) { dispatch(SetText{id, text}); }
+    Q_INVOKABLE excalidraw::TextTarget textAt(QPointF point, qreal radius) const {
+        return excalidraw::textAt(m_state.scene, point, radius);
     }
     Q_INVOKABLE void erase(const QList<QPointF> &path, qreal radius) { dispatch(Erase{path, radius}); }
     Q_INVOKABLE void select(QPointF point, qreal radius) { dispatch(Select{point, radius}); }

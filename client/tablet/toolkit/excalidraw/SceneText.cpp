@@ -1,6 +1,7 @@
 #include "SceneText.h"
 #include "SceneGeometry.h"
 #include <QtCore/QHash>
+#include <QtCore/QLineF>
 #include <QtCore/QtMath>
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QTextLayout>
@@ -63,19 +64,58 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     const QFont font = textFont(text.fontFamily());
     const qreal size = text.fontSize(), scale = size / textEm;
     const bool isOnArrow = container && container->type() == ElementType::Arrow;
+    const bool isFixed = !container && !text.json["autoResize"].toBool(true);
     const QRectF shape = container ? container->box() : text.box();
-    const qreal share = container ? inscribed(*container) : 1, edge = 2 * padding;
+    const qreal share = container ? inscribed(*container) : 1, edge = container ? 2 * padding : 0;
+    // Excalidraw's shares of an arrow's width and of the letters' size.
     const qreal room = isOnArrow ? std::max(0.7 * shape.width(), 11 * size) : shape.width() * share - edge;
     TextLayout laid{text.typedText(), {}, shape.size()};
-    if (container) laid.text = wrapped(laid.text, font, room / scale);
-    laid.box = {shape.topLeft(), QSizeF(textWidth(laid.text, font) * scale,
-                                        qreal(laid.text.count('\n') + 1) * size * text.lineHeight())};
-    if (isOnArrow) laid.box.moveCenter(container->labelPoint());
-    else if (container) {
-        laid.container = laid.container.expandedTo((laid.box.size() + QSizeF(edge, edge)) / share);
-        laid.box.moveCenter(QRectF(shape.topLeft(), laid.container).center());
+    if (container || isFixed) laid.text = wrapped(laid.text, font, room / scale);
+    laid.box.setSize({isFixed ? shape.width() : textWidth(laid.text, font) * scale,
+                      qreal(laid.text.count('\n') + 1) * size * text.lineHeight()});
+    if (isOnArrow) {
+        // A label the writer dragged along its arrow keeps its place.
+        const bool isDragged = text.json["labelPosition"].isDouble();
+        laid.box.moveCenter(isDragged ? text.box().center() : container->labelPoint());
+        return laid;
     }
+    if (container) laid.container = laid.container.expandedTo((laid.box.size() + QSizeF(edge, edge)) / share);
+    const QPointF centre = QRectF(shape.topLeft(), laid.container).center();
+    QRectF inside({}, laid.container * share - QSizeF(edge, edge));
+    inside.moveCenter(centre);
+    laid.box.moveCenter(inside.center());
+    if (text.textAlign() == Qt::AlignLeft) laid.box.moveLeft(inside.left());
+    if (text.textAlign() == Qt::AlignRight) laid.box.moveRight(inside.right());
+    const QString vertical = text.json["verticalAlign"].toString();
+    if (vertical == "top") laid.box.moveTop(inside.top());
+    if (vertical == "bottom") laid.box.moveBottom(inside.bottom());
+    // A label turns with its shape, and so about the shape's centre.
+    if (container)
+        laid.box.moveCenter(centre + QTransform().rotateRadians(container->angle()).map(laid.box.center() - centre));
     return laid;
+}
+
+TextTarget textAt(const Scene &scene, QPointF point, qreal radius) {
+    const QList<Element> visible = scene.visible();
+    const auto isHit = [&](const Element &element) {
+        switch (element.type()) {
+        case ElementType::Text:
+        case ElementType::Arrow: return touches(element, {point}, radius);
+        case ElementType::Rectangle:
+        case ElementType::Ellipse:
+        case ElementType::Diamond:
+            // Elsewhere in a large shape the writer may want a text of its own.
+            return element.outline().contains(point) && QLineF(point, element.box().center()).length() <= 3 * radius;
+        default: return false;
+        }
+    };
+    const auto hit = std::find_if(visible.rbegin(), visible.rend(),
+                                  [&](const Element &element) { return element.isEditable() && isHit(element); });
+    if (hit == visible.rend()) return {};
+    if (hit->type() == ElementType::Text) return {hit->id(), hit->containerId(), hit->typedText(), hit->box()};
+    for (const Element &label : visible)
+        if (label.containerId() == hit->id()) return {label.id(), hit->id(), label.typedText(), label.box()};
+    return {{}, hit->id(), {}, hit->box()};
 }
 
 } // namespace excalidraw

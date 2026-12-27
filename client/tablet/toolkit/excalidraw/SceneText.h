@@ -26,4 +26,25 @@ struct TextLayout {
 // Breaks, measures and places a text's words as Excalidraw does.
 TextLayout layOut(const Element &text, const std::optional<Element> &container);
 
+// What a text tool changes at a point; all empty where a new text stands alone.
+struct TextTarget {
+    Q_GADGET
+    QML_VALUE_TYPE(excalidrawTextTarget)
+    Q_PROPERTY(QString textId MEMBER textId)
+    Q_PROPERTY(QString containerId MEMBER containerId)
+    Q_PROPERTY(QString text MEMBER text)
+    Q_PROPERTY(QRectF box MEMBER box)
+public:
+    // For SetText, or empty when there is no text yet.
+    QString textId;
+    // For AddText, or empty when the text is no label.
+    QString containerId;
+    // As typed.
+    QString text;
+    // Of the text, or of the shape it would label.
+    QRectF box;
+};
+// Finds a text, or a shape near its middle, or an arrow on its line.
+TextTarget textAt(const Scene &scene, QPointF point, qreal radius);
+
 } // namespace excalidraw

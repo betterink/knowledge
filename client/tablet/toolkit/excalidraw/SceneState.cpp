@@ -362,6 +362,27 @@ void apply(SceneState &state, const AddText &added, Stamp &stamp) {
     reframe(scene, {text.id()}, stamp);
 }
 
+void apply(SceneState &state, const SetText &set, Stamp &stamp) {
+    Scene &scene = state.scene;
+    const qsizetype index = indexOf(scene, set.id);
+    if (index < 0 || scene.elements[index].typedText() == set.text) return;
+    Element text = scene.elements[index];
+    if (!set.text.trimmed().isEmpty()) write(scene, text, set.text, stamp);
+    else {
+        text.json["isDeleted"] = true;
+        if (const qsizetype shape = indexOf(scene, text.containerId()); shape >= 0) {
+            Element &container = scene.elements[shape];
+            QJsonArray bound;
+            for (const QJsonValue &each : container.json["boundElements"].toArray())
+                if (each["id"] != set.id) bound.append(each);
+            container.json["boundElements"] = bound;
+            stamp.touch(container);
+        }
+    }
+    stamp.touch(text);
+    scene.elements[index] = text;
+}
+
 void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
     for (Element &element : state.scene.elements) {
         if (!state.selection.count(element.id())) continue;
