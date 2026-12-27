@@ -70,6 +70,11 @@ void picksPens() {
     state.setProperty("pen", red);
     state.setProperty("pen", red);
     check(state.property("pen") == red && notified == 1, "picking the same pen twice notifies once");
+    const InkPen::EraserStyle thin{InkPen::Eraser::Rubber, 1}, selection{InkPen::Eraser::Selection, 3};
+    check(state.property("eraser").value<InkPen::EraserStyle>() == thin, "the eraser starts as a thin rubber");
+    state.setProperty("eraser", QVariant::fromValue(selection));
+    check(state.property("eraser").value<InkPen::EraserStyle>() == selection && notified == 2,
+          "a picked eraser is kept and notifies");
     if (failures == before) std::fprintf(stderr, "PASS: the pen starts as the default one and is kept\n");
 }
 } // namespace

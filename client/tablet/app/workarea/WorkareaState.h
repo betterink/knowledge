@@ -3,7 +3,7 @@
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 
-// Open panels, tool and pen of the page workarea.
+// Open panels, tool, pen and eraser of the page workarea.
 class WorkareaState : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -12,6 +12,7 @@ class WorkareaState : public QObject {
     Q_PROPERTY(bool contextOpen READ contextOpen NOTIFY changed)
     Q_PROPERTY(Tool tool READ tool WRITE setTool NOTIFY changed)
     Q_PROPERTY(InkPen::Style pen MEMBER m_pen NOTIFY changed)
+    Q_PROPERTY(InkPen::EraserStyle eraser MEMBER m_eraser NOTIFY changed)
     Q_PROPERTY(PanelMode treeMode READ treeMode NOTIFY changed)
     Q_PROPERTY(PanelMode contextMode READ contextMode NOTIFY changed)
     // A panel lies over the page.
@@ -41,6 +42,8 @@ public:
     Q_INVOKABLE void closeOverlays();
 signals:
     void changed();
+    // The shown page erases its ink.
+    void eraseAllRequested();
 private:
     enum class Panel { None, Tree, Context };
     PanelMode mode(Panel panel) const;
@@ -50,4 +53,5 @@ private:
     bool m_landscape = false;
     Tool m_tool = Tool::Pointer;
     InkPen::Style m_pen;
+    InkPen::EraserStyle m_eraser{InkPen::Eraser::Rubber, 1};
 };
