@@ -62,6 +62,10 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
 };
+// Fills its box and takes in the shapes that lie wholly inside.
+struct AddFrame {
+    QPointF from, to;
+};
 // Excalidraw's number for the font it starts with.
 constexpr int excalifont = 5;
 // Runs from its top left corner; as a label it is broken, centred and grows its shape.
@@ -73,7 +77,8 @@ struct AddText {
     QString containerId = {};
     int fontFamily = excalifont;
 };
-// Changes the words of a text; without any it is deleted.
+// Changes the words of a text or the name of a frame.
+// Without any the text is deleted and the frame has its default name.
 struct SetText {
     QString id;
     QString text;
@@ -117,7 +122,7 @@ struct SetStyle {
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
-using Edit = std::variant<AddFreedraw, AddShape, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
 
 struct SceneAction {

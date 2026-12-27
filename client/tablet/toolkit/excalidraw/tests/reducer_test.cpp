@@ -1,4 +1,5 @@
 #include "SceneState.h"
+#include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -436,6 +437,63 @@ void movingFrames() {
           "the contents stay in the frame without being selected");
 }
 
+void addingFrames() {
+    const QJsonValue null = QJsonValue::Null;
+    adds(AddFrame{{60, 50}, {10, 20}}, expected("frame", {10, 20, 50, 30}, {{"strokeColor", "#bbb"}, {"name", null}}),
+         "a frame");
+    check(act(fixture(), AddFrame{{10, 20}, {10, 20}}) == fixture(), "a tap adds no frame");
+    // Its label is wider than the box.
+    const SceneState start = act(act(with(framed(), "Labl0001", "width", 300), frameEdge), DeleteSelection{});
+    const SceneState state = act(start, AddFrame{{110, 110}, {330, 190}});
+    const QString frame = state.scene.elements.last().id();
+    check(frameOf(state, "Boxx0001") == frame && frameOf(state, "Labl0001") == frame
+              && frameOf(state, "Dott0001") == frame && version(state, "Boxx0001") == version(start, "Boxx0001") + 1,
+          "a frame takes in the shapes wholly inside, with their labels");
+    check(frameOf(state, "Arrw0001") == frame && frameOf(state, "Disk0001").isEmpty()
+              && version(state, "Disk0001") == version(start, "Disk0001"),
+          "and leaves one across its edge alone");
+    check(state.undo.size() == start.undo.size() + 1 && drawing(act(state, Undo{})) == drawing(start),
+          "that is one step to undo");
+    const SceneState second = act(framed(), AddFrame{{90, 90}, {400, 210}});
+    check(frameOf(second, "Boxx0001") == "Fram0001" && frameOf(second, "Disk0001") == second.scene.elements.last().id(),
+          "shapes in another frame stay there");
+    const SceneState beside = act(framed(), AddFrame{{500, 500}, {600, 600}});
+    check(frameOf(beside, "Dott0001").isEmpty(), "a frame elsewhere changes nothing");
+}
+
+void addingFramesAroundGroups() {
+    SceneState grouped = act(act(framed(), frameEdge), DeleteSelection{});
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"group"});
+    const SceneState half = act(grouped, AddFrame{{110, 110}, {330, 190}});
+    check(frameOf(half, "Boxx0001").isEmpty() && frameOf(half, "Labl0001").isEmpty()
+              && frameOf(half, "Disk0001").isEmpty() && frameOf(half, "Dott0001") == half.scene.elements.last().id(),
+          "a frame drawn around half a group leaves it out");
+    const SceneState whole = act(grouped, AddFrame{{110, 110}, {370, 190}});
+    const QString frame = whole.scene.elements.last().id();
+    check(frameOf(whole, "Boxx0001") == frame && frameOf(whole, "Labl0001") == frame
+              && frameOf(whole, "Disk0001") == frame,
+          "one drawn around all of it takes it in");
+}
+
+void namingFrames() {
+    const SceneState start = framed();
+    const auto name = [](const SceneState &state) -> QJsonValue { return find(state, "Fram0001").json["name"]; };
+    const SceneState named = act(start, SetText{"Fram0001", " Read\npath "});
+    check(name(named) == "Read path" && version(named, "Fram0001") == 1 && named.undo.size() == 1,
+          "a frame's name is kept on one line");
+    check(act(named, SetText{"Fram0001", "Read path"}) == named && act(start, SetText{"Fram0001", " "}) == start,
+          "the same name is no edit");
+    check(act(named, frameEdge).selectionBounds() == QRectF(100, 100, 200, 100), "a frame is held without its name");
+    // Its name spans 79.5 to 97 above the corner at (100, 100).
+    const Select onName{{115, 85}, 2};
+    check(act(start, onName).selection == ElementIds{"Fram0001"}, "a frame is picked by its name");
+    check(act(act(start, onName), ToggleSelect{onName.point, 2}).selection.empty(), "and let go by it");
+    check(act(start, Select{{280, 85}, 2}).selection.empty(), "but not beside the name");
+    const SceneState plain = act(named, SetText{"Fram0001", ""});
+    check(name(plain).isNull() && !find(plain, "Fram0001").isDeleted(), "a frame without a name stays");
+}
+
 void joiningFrames() {
     const SceneState start = framed();
     const SceneState box = act(start, Select{{120, 125}, 2});
@@ -509,7 +567,8 @@ void deletingFrames() {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
     adding();
     erasing();
     travelling();
@@ -523,6 +582,9 @@ int main() {
     resizing();
     deleting();
     movingFrames();
+    addingFrames();
+    addingFramesAroundGroups();
+    namingFrames();
     joiningFrames();
     joiningFramesInGroups();
     resizingFrames();

@@ -51,17 +51,19 @@ void extend(AddFreedraw &ink, QPointF at, qreal pressure, qreal) {
     ink.pressures.append(pressure);
 }
 
-void extend(AddShape &shape, QPointF at, qreal, qreal slip) {
-    if (shape.to != shape.from || QLineF(shape.from, at).length() > slip) shape.to = at;
+void drag(QPointF from, QPointF &to, QPointF at, qreal slip) {
+    if (to != from || QLineF(from, at).length() > slip) to = at;
 }
+
+void extend(AddShape &shape, QPointF at, qreal, qreal slip) { drag(shape.from, shape.to, at, slip); }
+
+void extend(AddFrame &frame, QPointF at, qreal, qreal slip) { drag(frame.from, frame.to, at, slip); }
 
 void extend(Erase &erase, QPointF at, qreal, qreal) { erase.path.append(at); }
 
 void extend(SelectInside &select, QPointF at, qreal, qreal) { select.loop.append(at); }
 
-void extend(Grab &grab, QPointF at, qreal, qreal slip) {
-    if (grab.isMoved() || QLineF(grab.from, at).length() > slip) grab.to = at;
-}
+void extend(Grab &grab, QPointF at, qreal, qreal slip) { drag(grab.from, grab.to, at, slip); }
 
 void extend(Write &, QPointF, qreal, qreal) {}
 
@@ -73,6 +75,7 @@ AddFreedraw part(const AddFreedraw &ink, qsizetype from, qsizetype count) {
 std::monostate latest(std::monostate none) { return none; }
 AddFreedraw latest(const AddFreedraw &ink) { return part(ink, std::max<qsizetype>(0, ink.points.size() - 2), 2); }
 AddShape latest(const AddShape &shape) { return shape; }
+AddFrame latest(const AddFrame &frame) { return frame; }
 // What is held moves as a whole, once a frame.
 std::monostate latest(const Grab &) { return {}; }
 std::monostate latest(const Write &) { return {}; }
@@ -138,8 +141,8 @@ void paint(QPainter &painter, const AddFreedraw &ink, const Guides &guides) {
     const QRectF clip = guides.toItem.inverted().mapRect(painter.clipBoundingRect());
     paintScene(painter, painter.hasClipping() ? near(ink, clip) : added(ink), guides.toItem);
 }
-void paint(QPainter &painter, const AddShape &shape, const Guides &guides) {
-    paintScene(painter, added(shape), guides.toItem);
+void paint(QPainter &painter, const Edit &edit, const Guides &guides) {
+    paintScene(painter, added(edit), guides.toItem);
 }
 void paint(QPainter &painter, const Erase &erase, const Guides &guides) {
     const qreal width = 2 * erase.radius * guides.toItem.m11();
@@ -198,6 +201,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
     case Tool::Line: return AddShape{Shape::Line, at, at, m_style};
     case Tool::Arrow: return AddShape{Shape::Arrow, at, at, m_style};
     case Tool::Text: return Write{at};
+    case Tool::Frame: return AddFrame{at, at};
     case Tool::Hand: break;
     }
     return {};

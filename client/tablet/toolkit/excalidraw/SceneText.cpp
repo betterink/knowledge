@@ -95,12 +95,32 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     return laid;
 }
 
+Element nameOf(const Element &frame) {
+    constexpr qreal size = 14;
+    constexpr int helvetica = 2;
+    const QFont font = textFont(helvetica);
+    const QString name = frame.json["name"].toString();
+    const QRectF box = frame.box();
+    const QString shown =
+        QFontMetricsF(font).elidedText(name.isEmpty() ? "Frame" : name, Qt::ElideRight, box.width() * textEm / size);
+    return {{{"type", "text"},
+             {"x", box.x()},
+             {"y", box.y() - frameNameHeight},
+             {"width", textWidth(shown, font) * size / textEm},
+             {"height", size * 1.25},
+             {"text", shown},
+             {"fontSize", size},
+             {"fontFamily", helvetica},
+             {"strokeColor", "#999999"}}};
+}
+
 TextTarget textAt(const Scene &scene, QPointF point, qreal radius) {
     const QList<Element> visible = scene.visible();
     const auto isHit = [&](const Element &element) {
         switch (element.type()) {
         case ElementType::Text:
         case ElementType::Arrow: return touches(element, {point}, radius);
+        case ElementType::Frame: return touches(nameOf(element), {point}, radius);
         case ElementType::Rectangle:
         case ElementType::Ellipse:
         case ElementType::Diamond:
@@ -113,6 +133,7 @@ TextTarget textAt(const Scene &scene, QPointF point, qreal radius) {
                                   [&](const Element &element) { return element.isEditable() && isHit(element); });
     if (hit == visible.rend()) return {};
     if (hit->type() == ElementType::Text) return {hit->id(), hit->containerId(), hit->typedText(), hit->bounds()};
+    if (hit->type() == ElementType::Frame) return {hit->id(), {}, hit->json["name"].toString(), nameOf(*hit).bounds()};
     for (const Element &label : visible)
         if (label.containerId() == hit->id()) return {label.id(), hit->id(), label.typedText(), label.bounds()};
     return {{}, hit->id(), {}, hit->bounds()};

@@ -48,6 +48,7 @@ struct WritingPage : Workspace {
         return {};
     }
     using Workspace::find;
+    using Workspace::press;
 };
 
 void adding() {
@@ -202,6 +203,37 @@ void sizing() {
           "a shape without a label has neither");
 }
 
+void framing() {
+    WritingPage page("Frame");
+    page.stroke({page.at({600, 5}), page.at({602, 6})});
+    check(!page.store.canUndo(), "a tap adds no frame");
+    page.press({page.at({410, 5}), page.at({560, 130})});
+    check(page.pixel(page.at({500, 130}).toPoint()) == QColor("#bbbbbb") && page.store.scene() == page.start,
+          "a frame shows while it is drawn");
+    page.lift(page.at({560, 130}));
+    const QString frame = page.last().id();
+    check(page.last().type() == ElementType::Frame && page.last().box() == QRectF(410, 5, 150, 125)
+              && page.find("Dmnd0001").frameId() == frame && page.find("Elps0001").frameId().isEmpty(),
+          "it holds the shape inside it");
+    page.takeBack("a frame");
+    page.tap("Redo");
+    page.tap("Text");
+    page.open({430, -6});
+    check(page.field().isEmpty(), "a tap above its corner asks for its name");
+    page.type({"r", "e", "a", "d", "Done"});
+    check(page.find(frame).json["name"] == "read", "Done names it");
+    page.tap("Select");
+    // Near the middle of its name, then near the top.
+    page.stroke({page.at({430, -7})});
+    page.window.grabWindow();
+    check(!page.panel() && page.store.state().selection == ElementIds{frame}, "a tap on its name selects the frame");
+    page.stroke({page.at({430, -14})});
+    page.window.grabWindow();
+    check(page.panel() && page.field() == "read", "a second tap there opens the name");
+    page.type({"Delete", "Delete", "Delete", "Delete", "Done"});
+    check(page.find(frame).json["name"].isNull(), "without words it is a plain frame again");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -215,5 +247,6 @@ int main(int argc, char **argv) {
     shielding();
     lifting();
     sizing();
+    framing();
     return failures ? 1 : 0;
 }

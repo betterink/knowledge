@@ -199,7 +199,8 @@ QRectF Scene::bounds() const {
     QPolygonF corners;
     for (const Element &element : visible()) {
         const QRectF bounds = element.bounds();
-        corners << bounds.topLeft() << bounds.bottomRight();
+        const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
+        corners << bounds.topLeft() - QPointF(0, name) << bounds.bottomRight();
     }
     return corners.boundingRect();
 }

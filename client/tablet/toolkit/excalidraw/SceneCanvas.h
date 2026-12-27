@@ -22,7 +22,7 @@ struct Write {
 };
 
 // What the pen is making; nothing while it is up.
-using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, Erase, SelectInside, Grab, Write>;
+using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, AddFrame, Erase, SelectInside, Grab, Write>;
 
 // Paints each pen contact, then stores it as one edit.
 class SceneCanvas : public QQuickPaintedItem {
@@ -44,7 +44,7 @@ class SceneCanvas : public QQuickPaintedItem {
     // Fills the corners that resize the selection.
     Q_PROPERTY(QColor handleColor MEMBER m_handleColor NOTIFY changed)
 public:
-    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Hand };
+    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Frame, Hand };
     Q_ENUM(Tool)
     using QQuickPaintedItem::QQuickPaintedItem;
     SceneStore *store() const { return m_store; }

@@ -81,6 +81,9 @@ struct Element {
 
 using ElementIds = std::set<QString>;
 
+// How far a frame's name reaches above it.
+constexpr qreal frameNameHeight = 20.5;
+
 struct Scene {
     Q_GADGET
     QML_VALUE_TYPE(excalidrawScene)
@@ -93,7 +96,7 @@ public:
     QColor background() const;
     // Arrow labels are placed on their arrow, as Excalidraw does.
     QList<Element> visible() const;
-    // Of the visible elements; null when there are none.
+    // Of the visible elements and the names of frames; null when there are none.
     QRectF bounds() const;
     friend bool operator==(const Scene &a, const Scene &b) { return a.elements == b.elements && a.rest == b.rest; }
     friend bool operator!=(const Scene &a, const Scene &b) { return !(a == b); }
