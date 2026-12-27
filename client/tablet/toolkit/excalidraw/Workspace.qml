@@ -712,8 +712,9 @@ Rectangle {
                 id: items
                 x: shelf.width + Tokens.space8
                 y: shelf.height - height
-                items: workspace.library?.items ?? []
+                library: workspace.library
                 onPicked: item => workspace.paste(item)
+                onEdited: library => workspace.libraryEdited(library)
             }
         }
     }

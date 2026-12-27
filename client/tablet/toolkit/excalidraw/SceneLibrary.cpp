@@ -1,6 +1,8 @@
 #include "SceneLibrary.h"
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QSet>
 #include <algorithm>
 
 namespace excalidraw {
@@ -12,17 +14,69 @@ QJsonArray itemsOf(const QJsonObject &library) {
     return (items.isArray() ? items : library["library"]).toArray();
 }
 
+QJsonArray elementsOf(const QJsonValue &item) { return (item.isArray() ? item : item["elements"]).toArray(); }
+
+QString idOf(const QJsonValue &item) {
+    const QString id = item["id"].toString();
+    if (!id.isEmpty()) return id;
+    const QByteArray elements = QJsonDocument(elementsOf(item)).toJson(QJsonDocument::Compact);
+    return QCryptographicHash::hash(elements, QCryptographicHash::Sha1).toHex();
+}
+
+QHash<QString, QJsonValue> byId(const Library &library) {
+    QHash<QString, QJsonValue> items;
+    for (const QJsonValue &item : itemsOf(library.json))
+        items.insert(idOf(item), item);
+    return items;
+}
+
+// The library as version 2 with these items.
+Library holding(Library library, const QJsonArray &items) {
+    library.json.remove("library");
+    library.json["type"] = "excalidrawlib";
+    library.json["version"] = 2;
+    library.json["libraryItems"] = items;
+    return library;
+}
+
 } // namespace
 
-QList<Scene> Library::items() const {
-    QList<Scene> scenes;
-    for (const QJsonValue &item : itemsOf(json)) {
-        Scene scene;
-        for (const QJsonValue &element : (item.isArray() ? item : item["elements"]).toArray())
-            if (!element["isDeleted"].toBool()) scene.elements.append({element.toObject()});
-        if (!scene.elements.isEmpty()) scenes.append(scene);
+QList<LibraryItem> Library::items() const {
+    QList<LibraryItem> items;
+    for (const QJsonValue &each : itemsOf(json)) {
+        LibraryItem item{{}, idOf(each), each["name"].toString()};
+        for (const QJsonValue &element : elementsOf(each))
+            if (!element["isDeleted"].toBool()) item.elements.append({element.toObject()});
+        if (!item.elements.isEmpty()) items.append(item);
     }
-    return scenes;
+    return items;
+}
+
+QList<LibraryItem> Library::matching(const QString &words) const {
+    QList<LibraryItem> found = items();
+    found.removeIf([sought = words.trimmed()](const LibraryItem &item) {
+        return !item.name.contains(sought, Qt::CaseInsensitive);
+    });
+    return found;
+}
+
+Library Library::without(const QString &id) const {
+    QJsonArray items;
+    for (const QJsonValue &item : itemsOf(json))
+        if (idOf(item) != id) items.append(item);
+    return items == itemsOf(json) ? *this : holding(*this, items);
+}
+
+Library Library::renamed(const QString &id, const QString &name) const {
+    QJsonArray items;
+    for (const QJsonValue &each : itemsOf(json)) {
+        QJsonObject item = each.isArray() ? QJsonObject{{"elements", each}} : each.toObject();
+        item["id"] = id;
+        if (const QString words = name.simplified(); words.isEmpty()) item.remove("name");
+        else item["name"] = words;
+        items.append(idOf(each) == id ? item : each);
+    }
+    return holding(*this, items);
 }
 
 std::optional<Library> parseLibrary(const QString &json) {
@@ -49,12 +103,40 @@ Library collected(const Library &library, const QList<Element> &elements, qint64
                               {"status", "unpublished"},
                               {"elements", copies},
                               {"created", epochMs}});
-    Library next = library;
-    next.json.remove("library");
-    next.json["type"] = "excalidrawlib";
-    next.json["version"] = 2;
-    next.json["libraryItems"] = items;
-    return next;
+    return holding(library, items);
+}
+
+Library merged(const Library &base, const Library &mine, const Library &theirs, bool takesNew) {
+    const auto before = byId(base), after = byId(mine), there = byId(theirs);
+    QJsonArray items;
+    for (const QJsonValue &item : itemsOf(mine.json))
+        if (takesNew && !before.contains(idOf(item)) && !there.contains(idOf(item))) items.append(item);
+    for (const QJsonValue &item : itemsOf(theirs.json)) {
+        const auto was = before.find(idOf(item)), is = after.find(idOf(item));
+        if (was == before.end() || (is != after.end() && *is == *was)) items.append(item);
+        else if (is != after.end()) items.append(*is);
+    }
+    return items == itemsOf(theirs.json) ? theirs : holding(theirs, items);
+}
+
+Library joined(const QList<Library> &libraries) {
+    QJsonArray items;
+    QSet<QString> ids;
+    for (const Library &library : libraries)
+        for (const QJsonValue &item : itemsOf(library.json)) {
+            if (ids.contains(idOf(item))) continue;
+            ids.insert(idOf(item));
+            items.append(item);
+        }
+    return holding({}, items);
+}
+
+QList<Library> split(const QList<Library> &libraries, const Library &edited) {
+    const Library before = joined(libraries);
+    QList<Library> after;
+    for (const Library &library : libraries)
+        after.append(merged(before, edited, library, after.isEmpty()));
+    return after;
 }
 
 } // namespace excalidraw
