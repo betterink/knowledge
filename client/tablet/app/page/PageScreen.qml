@@ -41,8 +41,12 @@ Rectangle {
         [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
         [WorkareaState.Columns.Narrow]: Tokens.columns.narrow
     })[screen.workarea.columns]
+    // The drawing embed that shows its controls, by block ID.
+    property string selectedEmbed
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
+    // The writer asked to edit an embedded drawing.
+    signal drawingOpened(PageDrawing drawing)
     signal folderOpened(string path)
 
     // Asks how the revisions ink is still placed on reach the newest one.
@@ -192,6 +196,9 @@ Rectangle {
             wrapMode: Text.Wrap
             text: screen.label
         }
+        TapHandler {
+            onTapped: screen.selectedEmbed = ""
+        }
         // The writing margin's rule scrolls with the page.
         Rule {
             parent: markdown.contentItem
@@ -236,8 +243,14 @@ Rectangle {
     Component {
         id: embed
         PageEmbed {
+            id: slot
             drawings: screen.drawings
-            path: screen.drawingPath(block.raw, screen.store.name)
+            host: screen.path
+            path: screen.drawingPath(slot.block.raw, screen.store.name)
+            tappable: screen.workarea.tool === WorkareaState.Tool.Pointer
+            selected: slot.tappable && screen.selectedEmbed === slot.block.id
+            onPicked: screen.selectedEmbed = slot.block.id
+            onOpened: drawing => screen.drawingOpened(drawing)
         }
     }
     InkText {
