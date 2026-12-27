@@ -170,6 +170,11 @@ void labelling() {
     check(isNear(labelOf(turned, "Elps0001").box().center(), grown.box().center()) && grown.box().width() == 120
               && grown.box().height() > 80,
           "a turned shape grows along its own sides");
+    const SceneState twice = act(state, AddText{{250, 30}, "Late", {}, "Elps0001"});
+    const Element late = twice.scene.elements.last();
+    check(late.text() == "Late" && late.containerId().isEmpty() && late.box().topLeft() == QPointF(250, 30)
+              && find(twice, "Elps0001") == shape,
+          "a second label for a shape stays a text of its own");
 }
 
 void wrapping() {

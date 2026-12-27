@@ -344,7 +344,10 @@ void apply(SceneState &state, const AddText &added, Stamp &stamp) {
                           {"hasTextLink", false}};
     for (auto each = own.begin(); each != own.end(); ++each)
         text.json[each.key()] = each.value();
-    const qsizetype index = indexOf(scene, added.containerId);
+    const bool isLabelled = std::any_of(scene.elements.begin(), scene.elements.end(), [&](const Element &each) {
+        return !each.isDeleted() && each.containerId() == added.containerId;
+    });
+    const qsizetype index = isLabelled ? -1 : indexOf(scene, added.containerId);
     if (index >= 0) {
         Element &container = scene.elements[index];
         text.json["containerId"] = container.id();
