@@ -2,6 +2,7 @@
 #include "PenStroke.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
+#include <QtCore/QTimer>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QStyleHints>
 #include <QtGui/QTabletEvent>
@@ -98,20 +99,19 @@ Window {
             press(at, down, QPointingDevice::primaryPointingDevice());
     }
     // Pen events, then the mouse events Qt makes of those that nobody accepts.
-    void tap(QPointF at, int held = 0) {
+    void tap(QPointF at) {
         for (const bool down : {true, false}) {
-            if (!down) waitUntil([] { return false; }, held);
             QTabletEvent tablet(down ? QEvent::TabletPress : QEvent::TabletRelease, &pen, at, at, down ? 0.5 : 0, 0, 0,
                                 0, 0, 0, Qt::NoModifier, Qt::LeftButton, down ? Qt::LeftButton : Qt::NoButton);
             QCoreApplication::sendEvent(window, &tablet);
             if (!tablet.isAccepted()) press(at, down, &pen);
         }
     }
-    void tap(const QString &menu, const QString &name, int held = 0) {
+    void tap(const QString &menu, const QString &name) {
         window->grabWindow(); // Lays the menus out.
         const QQuickItem *item = named(named(window->contentItem(), menu), name);
         check(item && item->isVisible(), name + " is shown");
-        if (item) tap(item->mapToScene({item->width() / 2, item->height() / 2}), held);
+        if (item) tap(item->mapToScene({item->width() / 2, item->height() / 2}));
     }
 };
 
@@ -153,7 +153,7 @@ void choosing() {
     menus.tap("toolbar", "slot2");
     menus.tap("toolbar", "slot2");
     menus.tap("toolbar", "type2");
-    check(!menus.root->property("toolbarColor").isValid(), "a new type leaves out the colour the app left out");
+    check(!menus.root->property("toolbarColor").isValid(), "a new type adds no colour to a pen without one");
     menus.tap("toolbar", "colorBlack");
     check(menus.root->property("toolbarColor") == QString("#000000"), "a pen without a colour can be made black");
 }
@@ -202,7 +202,13 @@ void holding() {
     QGuiApplication::styleHints()->setMousePressAndHoldInterval(1);
     Menus menus;
     if (!menus.window) return;
-    menus.tap("penMenu", "type2", 10);
+    menus.window->grabWindow(); // Lays the menus out.
+    const QPointF at = Menus::named(menus.window->contentItem(), "type2")->mapToScene({30, 30});
+    menus.press(at, true, &menus.pen);
+    bool passed = false;
+    QTimer::singleShot(5, [&] { passed = true; });
+    waitUntil([&] { return passed; });
+    menus.press(at, false, &menus.pen);
     check(menus.tools.pen.type == Type::Marker, "a choice held past a long press is picked");
 }
 
