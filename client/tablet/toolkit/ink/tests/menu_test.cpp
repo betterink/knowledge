@@ -1,3 +1,4 @@
+#include "InkDesign.h"
 #include "PenStroke.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
@@ -164,12 +165,34 @@ void covering() {
     check(clicked > 0 && below() > clicked, "a pen or mouse beside the menus reaches what lies below");
 }
 
+void showing() {
+    Menus menus;
+    if (!menus.window) return;
+    // The colours of a choice's corner and its middle.
+    const auto look = [&](const QString &menu, const QString &name, bool held = false) {
+        menus.window->grabWindow(); // Lays the menus out.
+        const QQuickItem *item = Menus::named(Menus::named(menus.window->contentItem(), menu), name);
+        const QPointF corner = item->mapToScene({3, 3}), middle = item->mapToScene({30, 30});
+        if (held) menus.press(corner, true, QPointingDevice::primaryPointingDevice());
+        const QImage image = menus.window->grabWindow();
+        if (held) menus.press(corner, false, QPointingDevice::primaryPointingDevice());
+        return image.pixelColor(corner.toPoint()).name() + image.pixelColor(middle.toPoint()).name();
+    };
+    check(look("penMenu", "thickness3") == "#ffffff#000000", "a choice is black on white");
+    check(look("penMenu", "thickness3", true) == "#ebebeb#000000", "a pressed choice is black on grey");
+    check(look("penMenu", "thickness3") == "#ebebeb#000000", "the chosen one is black on grey");
+    check(look("eraserMenu", "eraseAll", true).startsWith("#ebebeb"), "erasing all strokes is grey while pressed");
+    check(look("eraserMenu", "eraseAll").startsWith("#ffffff"), "and white again after");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
+    InkDesign::install(app);
     choosing();
     covering();
+    showing();
     return failures ? 1 : 0;
 }
 

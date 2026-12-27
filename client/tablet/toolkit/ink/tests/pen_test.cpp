@@ -1,3 +1,4 @@
+#include "InkDesign.h"
 #include "PenStroke.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
@@ -127,6 +128,7 @@ void toolbar() {
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
+    InkDesign::install(app);
     styles();
     saving();
     overlaying();

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Ink.Design
 
 // Two pens and an eraser to switch between. Tapping the chosen one opens its choices.
 // Fill the page with it, above the ink. The ink needs bar among its covers, and to be disabled while open.
@@ -32,7 +33,7 @@ Item {
         id: bar
         width: toolbar.cell
         height: slots.height
-        border.color: "black"
+        color: Tokens.paper
         Column {
             id: slots
             Repeater {
@@ -58,16 +59,16 @@ Item {
                         anchors { right: parent.right; top: parent.top; margins: 5 * toolbar.unit }
                         width: 14 * toolbar.unit
                         color: slot.modelData.color ?? "white"
-                        outline: slot.ink
                     }
                 }
             }
         }
+        ToolMenu.Frame {}
     }
     PenMenu {
         id: penMenu
         visible: toolbar.open && !toolbar.erasing
-        x: bar.width - 1
+        x: bar.width - Tokens.hairline
         y: toolbar.current * toolbar.cell
         unit: toolbar.unit
         pen: toolbar.pen
@@ -81,7 +82,7 @@ Item {
     EraserMenu {
         id: eraserMenu
         visible: toolbar.open && toolbar.erasing
-        x: bar.width - 1
+        x: bar.width - Tokens.hairline
         y: toolbar.current * toolbar.cell
         unit: toolbar.unit
         eraser: toolbar.eraser
