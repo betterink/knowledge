@@ -9,7 +9,7 @@ Item {
     required property PageDrawing drawing
     // The embed's alias: 300 and 300x200 ask for a width, other text for none.
     required property string size
-    // The writer's own size: {zoom, centre}, {fill: true} or null.
+    // The size of this embed: {zoom, centre}, {fill: true} or null.
     required property var view
     // Whether taps go to the drawing.
     required property bool tappable
@@ -38,6 +38,12 @@ Item {
     function show(zoom: real, centre: real) {
         block.viewChosen({ zoom: zoom / Tokens.scale, centre: centre })
     }
+    // Keeps a zoom the writer did not choose until refit().
+    function hold(zoom: real, centre: real) {
+        const chosen = block.view?.zoom && !block.view.held
+        if (chosen) block.show(zoom, centre)
+        else block.viewChosen({ zoom: zoom / Tokens.scale, centre: centre, fill: !!block.view?.fill, held: block.drawing })
+    }
     // Whether a stroke from this point belongs to the drawing.
     function holds(at: point): bool {
         return block.shown && frame.contains(frame.mapFromItem(block, at))
@@ -50,15 +56,28 @@ Item {
         const width = 0.8 * Tokens.scale / block.zoom
         block.edit(() => block.drawing.store.addFreedraw(points, pressures, { strokeWidth: width }))
     }
-    function erase(points: var, radius: real) {
-        block.edit(() => block.drawing.store.erase(points, radius / block.zoom))
+    // Erases only what shows inside the page's view.
+    function erase(runs: var, radius: real, view: rect) {
+        const left = Math.max(view.left, frame.x), right = Math.min(view.right, frame.x + frame.width)
+        const top = Math.max(view.top, frame.y), bottom = Math.min(view.bottom, frame.y + frame.height)
+        const from = block.toScene(Qt.point(left, top)), to = block.toScene(Qt.point(right, bottom))
+        const shown = Qt.rect(from.x, from.y, to.x - from.x, to.y - from.y)
+        block.edit(() => runs.filter(run => run.length > 0)
+            .forEach(run => block.drawing.store.erase(run, radius / block.zoom, shown)))
+    }
+    // Removes what a loop encircles or crosses.
+    function eraseInside(loop: var) {
+        block.edit(() => {
+            block.drawing.store.selectInside(loop)
+            block.drawing.store.deleteSelection()
+        })
     }
     // Keeps the zoom when an edit widens the drawing.
     function edit(change: var) {
         const zoom = block.zoom, centre = frame.centre, width = block.extent.width
         change()
         if (block.extent.width !== width)
-            block.show(zoom, centre)
+            block.hold(zoom, centre)
     }
     function pan() {
         const middle = ((block.view?.centre ?? 0) - block.extent.x) * block.zoom
@@ -91,7 +110,7 @@ Item {
         clip: true
         onContentWidthChanged: block.pan()
         onWidthChanged: block.pan()
-        onMovementEnded: block.show(block.zoom, frame.centre)
+        onMovementEnded: block.hold(block.zoom, frame.centre)
         SceneView {
             id: canvas
             width: Math.ceil(block.extent.width * block.zoom)
