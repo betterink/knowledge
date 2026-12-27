@@ -55,8 +55,34 @@ QPainterPath inkArea(const Element &ink) {
     return area;
 }
 
+// Level lines across a box, turned about its middle.
+QPainterPath hatching(const QRectF &box, qreal gap, qreal degrees) {
+    const qreal reach = std::hypot(box.width(), box.height()) / 2;
+    QPainterPath lines;
+    for (qreal y = -reach; y < reach; y += gap) {
+        lines.moveTo(-reach, y);
+        lines.lineTo(reach, y);
+    }
+    return QTransform::fromTranslate(box.center().x(), box.center().y()).rotate(degrees).map(lines);
+}
+
+void paintFill(QPainter &painter, const Element &element) {
+    if (!element.isFilled()) return;
+    const QPainterPath outline = element.outline();
+    const FillStyle style = element.fillStyle();
+    if (style == FillStyle::Solid) return painter.fillPath(outline, element.backgroundColor());
+    // Excalidraw's gap and angles; no width still leaves a gap.
+    const qreal gap = 4 * std::max(element.strokeWidth(), 0.5);
+    QPainterPath lines = hatching(element.box(), gap, -41);
+    if (style == FillStyle::CrossHatch) lines.addPath(hatching(element.box(), gap, 49));
+    painter.save();
+    painter.setClipPath(outline, Qt::IntersectClip);
+    painter.strokePath(element.rotation().map(lines), QPen(element.backgroundColor(), gap / 8));
+    painter.restore();
+}
+
 void paintInk(QPainter &painter, const Element &ink) {
-    if (ink.isFilled()) painter.fillPath(ink.outline(), ink.backgroundColor());
+    paintFill(painter, ink);
     painter.fillPath(ink.rotation().map(inkArea(ink)), ink.strokeColor());
 }
 
@@ -91,9 +117,8 @@ void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &vis
 }
 
 void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
-    const QPainterPath outline = shape.outline();
-    if (shape.isFilled()) painter.fillPath(outline, shape.backgroundColor());
-    painter.strokePath(outline, strokePen(shape, shape.strokeStyle()));
+    paintFill(painter, shape);
+    painter.strokePath(shape.outline(), strokePen(shape, shape.strokeStyle()));
     if (shape.type() != ElementType::Arrow) return;
     QPolygonF points = shape.rotation().map(QPolygonF(shape.points()));
     if (points.size() < 2) return;

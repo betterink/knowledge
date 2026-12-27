@@ -19,14 +19,16 @@ struct Style {
     Q_PROPERTY(QString backgroundColor MEMBER backgroundColor)
     Q_PROPERTY(qreal strokeWidth MEMBER strokeWidth)
     Q_PROPERTY(QString strokeStyle MEMBER strokeStyle)
+    Q_PROPERTY(QString fillStyle MEMBER fillStyle)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
     qreal strokeWidth = 2;
     QString strokeStyle = "solid";
+    QString fillStyle = "solid";
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
-               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle;
+               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle;
     }
 };
 
@@ -37,6 +39,8 @@ struct SceneState {
     // Visible elements, whole groups and labelled shapes at a time.
     ElementIds selection;
     QRectF selectionBounds() const;
+    // Each style key of the selection, null where elements differ.
+    QJsonObject selectionStyle() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -64,6 +68,11 @@ struct Select {
     QPointF point;
     qreal radius;
 };
+// Adds the topmost element within radius, or takes it out.
+struct ToggleSelect {
+    QPointF point;
+    qreal radius;
+};
 // Selects what the loop crosses or goes around.
 struct SelectInside {
     QList<QPointF> loop;
@@ -78,11 +87,15 @@ struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
 };
+// Changes these keys of Style wherever the selection shows them.
+struct SetStyle {
+    QJsonObject style;
+};
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
-using Edit = std::variant<AddFreedraw, AddShape, Erase, Select, SelectInside, ClearSelection, MoveSelection,
-                          ResizeSelection, DeleteSelection, Undo, Redo>;
+using Edit = std::variant<AddFreedraw, AddShape, Erase, Select, ToggleSelect, SelectInside, ClearSelection,
+                          MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
 
 struct SceneAction {
     Edit edit;
