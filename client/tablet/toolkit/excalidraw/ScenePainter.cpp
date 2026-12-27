@@ -105,13 +105,16 @@ void paintArrowhead(QPainter &painter, const Element &arrow, const QString &name
     else painter.drawEllipse(tip, size / 2, size / 2);
 }
 
+// Between an arrow's label and its line.
+constexpr qreal labelGap = 5;
+
 // Keeps an arrow's line from running through its label.
 void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &visible) {
     for (const Element &label : visible) {
         if (label.containerId() != arrow.id()) continue;
         QPainterPath around;
         around.addRect(paintedBounds(arrow));
-        around.addRect(label.box().adjusted(-5, -5, 5, 5));
+        around.addRect(label.box().adjusted(-labelGap, -labelGap, labelGap, labelGap));
         painter.setClipPath(around, Qt::IntersectClip);
     }
 }
@@ -181,9 +184,10 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
 
 QRectF paintedBounds(const Element &element) {
     const qreal width = element.strokeWidth();
-    // Half the widest ink; or the widest arrowhead and its stroke.
+    // Half the widest ink, the widest arrowhead or a label's gap.
     const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
                         : element.type() == ElementType::Arrow  ? 15 + width
+                        : !element.containerId().isEmpty()      ? std::max(width, labelGap)
                                                                 : width;
     return element.bounds().adjusted(-reach, -reach, reach, reach);
 }
