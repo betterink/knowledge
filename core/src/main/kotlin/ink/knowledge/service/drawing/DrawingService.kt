@@ -29,7 +29,8 @@ class DrawingService(
     private val publisher: PublicationService,
     private val state: VaultStateService,
 ) {
-    private val published = ConcurrentHashMap<String, Published>()
+    /** The hash core last wrote to each drawing. */
+    private val written = ConcurrentHashMap<String, String>()
 
     fun read(path: String): DrawingScene {
         requireDrawing(path)
@@ -84,11 +85,11 @@ class DrawingService(
         if (outcome == PublicationOutcome.PUBLISHED) prune(exchange)
     }
 
-    /** Drops the copy before [latest] when it holds a version core wrote. */
+    /** Lets the copy of a version core wrote expire. */
     private fun prune(latest: StoredExchange) {
-        val previous = published[latest.path]
-        published[latest.path] = Published(latest, ownBase = previous?.exchange?.candidateHash == latest.baseHash)
-        previous?.takeIf { it.ownBase }?.exchange?.let { publisher.discard(it.attemptId, it.baseHash) }
+        val written = written.put(latest.path, latest.candidateHash)
+        if (written == latest.baseHash) publisher.expire(latest.attemptId, latest.baseHash)
+        publisher.sweep()
     }
 
     /** Puts back an external write the exchange displaced, or throws. */
@@ -123,10 +124,4 @@ class DrawingService(
     ): DrawingScene? = parsed(bytes)?.let { DrawingScene(path, sha256(bytes), it.scene.toString()) }
 
     private fun parsed(bytes: ByteArray): DrawingFile? = bytes.decodeNoteOrNull()?.let(DrawingFile::parse)
-
-    /** [ownBase] when core wrote the version [exchange] displaced. */
-    private class Published(
-        val exchange: StoredExchange,
-        val ownBase: Boolean,
-    )
 }

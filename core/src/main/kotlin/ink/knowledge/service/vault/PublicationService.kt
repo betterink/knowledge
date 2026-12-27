@@ -15,6 +15,8 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /** Exchanges vault notes, keeping the displaced bytes in a private slot. */
 class PublicationService(
@@ -53,13 +55,23 @@ class PublicationService(
         return staged("$slot$WITHDRAWN") ?: staged(slot)
     }
 
-    /** Deletes a finished attempt's displaced note while it still hashes to [hash]. */
-    fun discard(
+    /** Marks a finished attempt's displaced note, hashing to [hash], for [sweep]. */
+    fun expire(
         attemptId: String,
         hash: String,
     ) {
-        val slot = uuid(attemptId)
-        if (staged(slot)?.let(::sha256) == hash) Files.delete(files.root.resolve(STAGE).resolve(slot))
+        val stage = files.root.resolve(STAGE)
+        Files.move(stage.resolve(uuid(attemptId)), stage.resolve("$attemptId.${System.currentTimeMillis()}.$hash"), ATOMIC_MOVE)
+    }
+
+    /** Deletes marked notes older than [age], unless a program wrote to one since. */
+    fun sweep(age: Duration = 10.minutes) {
+        val latest = System.currentTimeMillis() - age.inWholeMilliseconds
+        val names = Files.list(files.root.resolve(STAGE)).use { slots -> slots.map { it.fileName.toString() }.toList() }
+        names
+            .filter { name -> name.split('.').let { it.size == 3 && (it[1].toLongOrNull() ?: Long.MAX_VALUE) <= latest } }
+            .filter { staged(it)?.let(::sha256) == it.substringAfterLast('.') }
+            .forEach { Files.deleteIfExists(files.root.resolve(STAGE).resolve(it)) }
     }
 
     /** The displaced note, or null once the attempt can never be exchanged. */
