@@ -1,6 +1,7 @@
 #include "InkGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QSizeF>
+#include <QtGui/QPolygonF>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -20,15 +21,30 @@ qreal distanceSquared(QPointF point, QPointF start, QPointF end) {
     return QPointF::dotProduct(gap, gap);
 }
 
-bool intersects(QPointF a, QPointF b, QPointF c, QPointF d) {
+// How far along ab it crosses cd, 0 to 1.
+std::optional<qreal> crossing(QPointF a, QPointF b, QPointF c, QPointF d) {
     const QPointF ab = b - a;
     const QPointF cd = d - c;
     const qreal cross = ab.x() * cd.y() - ab.y() * cd.x();
-    if (cross == 0) return false;
+    if (cross == 0) return std::nullopt;
     const QPointF ac = c - a;
     const qreal t = (ac.x() * cd.y() - ac.y() * cd.x()) / cross;
     const qreal u = (ac.x() * ab.y() - ac.y() * ab.x()) / cross;
-    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? std::optional(t) : std::nullopt;
+}
+
+// Whether some of ab lies inside outline.
+bool enters(QPointF a, QPointF b, const QPolygonF &outline) {
+    QList<qreal> cuts{0, 1};
+    for (qsizetype i = 0; i < outline.size(); ++i)
+        if (const auto t = crossing(a, b, outline[i], outline[(i + 1) % outline.size()])) cuts.append(*t);
+    std::sort(cuts.begin(), cuts.end());
+    for (qsizetype i = 1; i < cuts.size(); ++i) {
+        const QPointF between = a + (b - a) * (cuts[i - 1] + cuts[i]) / 2;
+        // Rounding opens slivers along a straight outline.
+        if (cuts[i] - cuts[i - 1] > 1e-6 && outline.containsPoint(between, Qt::WindingFill)) return true;
+    }
+    return false;
 }
 
 // Between the closest points of two paths.
@@ -40,7 +56,7 @@ qreal distanceSquared(const QList<QPointF> &first, const QList<QPointF> &second)
         for (qsizetype j = 0; j < second.size(); ++j) {
             const QPointF c = second[std::max<qsizetype>(0, j - 1)];
             const QPointF d = second[j];
-            if (intersects(a, b, c, d)) return 0;
+            if (crossing(a, b, c, d)) return 0;
             least = std::min({least, distanceSquared(a, c, d), distanceSquared(b, c, d), distanceSquared(c, a, b),
                               distanceSquared(d, a, b)});
         }
@@ -92,25 +108,29 @@ bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius
     return distanceSquared(eraser, path) <= radius * radius;
 }
 
-QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius) {
+QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius,
+                  const QList<qreal> &inkWidths, InkPen::Eraser type) {
     const auto [left, right] =
         std::minmax_element(eraser.begin(), eraser.end(), [](QPointF a, QPointF b) { return a.x() < b.x(); });
     const auto [top, bottom] =
         std::minmax_element(eraser.begin(), eraser.end(), [](QPointF a, QPointF b) { return a.y() < b.y(); });
-    const auto touched = [&, left = left, right = right, top = top, bottom = bottom](QPointF a, QPointF b) {
+    const auto touched = [&, left = left, right = right, top = top, bottom = bottom](qsizetype from, qsizetype to) {
+        const QPointF a = *path[from], b = *path[to];
+        const qreal reach = radius + inkWidths.value(to) / 2;
         // Most ink is far from the eraser.
-        return !eraser.isEmpty() && std::max(a.x(), b.x()) >= left->x() - radius
-               && std::min(a.x(), b.x()) <= right->x() + radius && std::max(a.y(), b.y()) >= top->y() - radius
-               && std::min(a.y(), b.y()) <= bottom->y() + radius && hits(eraser, {a, b}, radius);
+        return !eraser.isEmpty() && std::max(a.x(), b.x()) >= left->x() - reach
+               && std::min(a.x(), b.x()) <= right->x() + reach && std::max(a.y(), b.y()) >= top->y() - reach
+               && std::min(a.y(), b.y()) <= bottom->y() + reach
+               && (type == InkPen::Eraser::Selection ? enters(a, b, eraser) : hits(eraser, {a, b}, reach));
     };
     QList<Run> runs;
     bool open = false;
     for (qsizetype i = 0; i < path.size(); ++i) {
-        if (path[i] && touched(*path[i], *path[i])) {
+        if (path[i] && touched(i, i)) {
             open = false;
             continue;
         }
-        if (!open || (path[i - 1] && path[i] && touched(*path[i - 1], *path[i]))) runs.append({i, i});
+        if (!open || (path[i - 1] && path[i] && touched(i - 1, i))) runs.append({i, i});
         runs.last().end = i + 1;
         open = true;
     }
@@ -164,6 +184,7 @@ QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &pl
         open = true;
         InkPoint point = samples[i].point;
         point.at = *at;
+        point.sample = i;
         paths.last().append(point);
     }
     return paths;

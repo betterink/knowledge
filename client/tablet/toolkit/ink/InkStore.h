@@ -46,10 +46,10 @@ public:
     QVariantList strokes() const;
     QVariantList groups() const;
     QVariantList edits() const;
-    QVariant originMs() const { return m_ink.originMs ? QVariant(*m_ink.originMs) : QVariant(); }
+    QVariant originMs() const { return m_originMs ? QVariant(*m_originMs) : QVariant(); }
     // The revisions ink is placed on, once each.
     Q_INVOKABLE QStringList outstanding() const;
-    Q_INVOKABLE void startClock(qint64 ms) { dispatch(StartClock{ms}); }
+    Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
     Q_INVOKABLE void erase(const QStringList &strokeIds);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
@@ -69,6 +69,8 @@ private:
     void settle(InkState next);
     InkState m_ink;
     SaveInk m_save;
+    // This launch's clock origin, saved with the strokes drawn.
+    std::optional<qint64> m_originMs;
     // The ink with every refused change in it.
     std::optional<InkState> m_unsaved;
 };

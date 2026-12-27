@@ -155,13 +155,23 @@ QStringList InkStore::outstanding() const {
     return hashes;
 }
 
+// Starts the clock without saving it.
+void InkStore::startClock(qint64 ms) {
+    if (m_originMs) return;
+    InkState ink = m_ink;
+    ink.originMs.reset();
+    m_originMs = reduce(std::move(ink), StartClock{ms}).originMs;
+    emit changed();
+}
+
 void InkStore::draw(const QJsonObject &capture, const QString &groupId, bool localOnly) {
     const StrokeId id{QUuid::fromString(capture["id"].toString())};
     std::vector<std::optional<Anchor>> anchors;
     for (const QJsonValue &anchor : capture["anchors"].toArray())
         anchors.push_back(toAnchor(anchor.toObject()));
-    dispatch(
-        Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors}, localOnly});
+    dispatch(Draw{{id, GroupId{QUuid::fromString(groupId)}, capture["sourceHash"].toString(), capture, anchors},
+                  localOnly,
+                  m_originMs});
 }
 
 void InkStore::erase(const QStringList &strokeIds) {
