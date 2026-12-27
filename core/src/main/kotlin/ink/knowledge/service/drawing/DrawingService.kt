@@ -56,7 +56,7 @@ class DrawingService(
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                if (creates) create(path, scene)
+                if (creates) create(path, scene, save.images)
                 replace(path, scene, save.images, save.baseHash?.lowercase())
             } finally {
                 state.reconcile()
@@ -67,8 +67,11 @@ class DrawingService(
     private fun create(
         path: String,
         scene: JsonObject,
+        images: Map<String, String>,
     ) {
-        val created = publisher.create(path, DrawingFile.create(scene).encodeToByteArray())
+        val empty = DrawingFile.empty()
+        empty.unlisted(scene, images).forEach { (id, image) -> requireImage(id, image) }
+        val created = publisher.create(path, checkNotNull(empty.withScene(scene, images)).encodeToByteArray())
         if (!created && files.newFile(path) != null) throw unsaved(path)
     }
 

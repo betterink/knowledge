@@ -55,8 +55,8 @@ internal class DrawingFile private constructor(
     }
 
     companion object {
-        /** A new note holding [scene], laid out as the plugin does. */
-        fun create(scene: JsonObject): String = checkNotNull(checkNotNull(parse(EMPTY)).withScene(scene))
+        /** A new note with an empty scene, laid out as the plugin does. */
+        fun empty(): DrawingFile = checkNotNull(parse(EMPTY))
 
         /** Null when [text] holds no readable scene. */
         fun parse(text: String): DrawingFile? {

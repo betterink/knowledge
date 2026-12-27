@@ -143,6 +143,28 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun aCreatedDrawingListsItsImages() {
+        Files.delete(drawing)
+        val images = mapOf("abc123" to "Projects/image.png", "h1dden" to "Projects/Missing.png")
+        val create = save.copy(baseHash = null, scene = pictures("abc123"), images = images)
+        val created = drawings.save(path, create)
+        assertEquals(mapOf("abc123" to "Projects/image.png"), created.images)
+        assertContains(Files.readString(drawing), "## Embedded Files\nabc123: [[Projects/image.png]]\n\n%%\n## Drawing\n")
+        assertEquals(created, drawings.save(path, create.copy(requestId = "resent")))
+    }
+
+    @Test
+    fun createsNothingWithAnImageItCannotLink() {
+        Files.delete(drawing)
+        val create = save.copy(baseHash = null, scene = pictures("abc123"))
+        listOf("../image.png", "A/Same.md").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.save(path, create.copy(images = mapOf("abc123" to it))) }
+        }
+        assertFailsWith<NotFoundException> { drawings.save(path, create.copy(images = mapOf("abc123" to "Projects/Missing.png"))) }
+        assertEquals(false, Files.exists(drawing))
+    }
+
+    @Test
     fun createsNothingThroughASwappedFolder() {
         val outside = Files.createTempDirectory("outside")
         val folder = root.resolve("Swapped")
