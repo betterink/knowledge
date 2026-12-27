@@ -20,6 +20,7 @@ BlockView {
         table: table,
         thematicBreak: thematicBreak,
         embed: embed,
+        footnote: footnote,
         unsupported: unsupported
     })
 
@@ -90,6 +91,10 @@ BlockView {
     Component {
         id: embed
         EmbedBlock {}
+    }
+    Component {
+        id: footnote
+        FootnoteBlock {}
     }
     Component {
         id: unsupported
