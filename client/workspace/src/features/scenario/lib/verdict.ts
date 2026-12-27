@@ -5,7 +5,7 @@ const VERDICT: Record<Verdict, string> = {
   ASKED:
     "The writer is offered a choice that contains an acceptable answer, and asking is allowed for this case.",
   NEEDLESS_ASK:
-    "The writer is offered a choice that contains the acceptable answer, but this case has one clear reading, so the question was not needed.",
+    "The writer is offered a choice that contains the acceptable answer, but this case has one clear reading.",
   WRONG: "At least one edit the writer receives matches no acceptable answer.",
   INCOMPLETE:
     "Nothing received is wrong, but part of the expected answer is missing and its ink was left unresolved.",
@@ -20,7 +20,7 @@ const WRONG: Record<NonNullable<Scenario["wrong"]>, string> = {
 };
 
 const STAGE: Record<NonNullable<Scenario["stage"]>, string> = {
-  MODEL: "the model's answer was already not acceptable",
+  MODEL: "the model's answer was not acceptable",
   VERIFICATION:
     "the model's answer was acceptable, and verification dropped part of it",
   ERROR: "the call failed",

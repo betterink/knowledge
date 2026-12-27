@@ -39,6 +39,8 @@ public:
     void resume();
 signals:
     void savesChanged();
+    // Files were renamed: each old path and its new one. Comes before savesChanged.
+    void moved(const QHash<QString, QString> &paths);
 private:
     struct Sending {
         int failures = 0;

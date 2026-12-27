@@ -2,7 +2,6 @@
 #include "DrawingStore.h"
 #include "QueryClient.h"
 #include "SceneStore.h"
-#include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QRectF>
 #include <QtCore/QVariantMap>
@@ -30,6 +29,8 @@ public:
     enum class Status { Loading, Failed, Refused, Missing, Empty, Shown };
     Q_ENUM(Status)
     PageDrawing(QueryClient *client, DrawingStore *saves, const QString &path, QObject *parent);
+    // The file's path now; follows renames.
+    QString path() const { return m_path; }
     Status status() const;
     excalidraw::Scene scene() const;
     excalidraw::SceneStore *store() const;
@@ -39,7 +40,7 @@ public:
     // Sends the unsaved scene again, over theirs while Stale.
     Q_INVOKABLE void keepMine();
     // Shows the scene without the room that edits left around it.
-    Q_INVOKABLE void refit();
+    void refit();
     // Drops the unsaved scene for core's.
     Q_INVOKABLE void takeTheirs() { m_saves->discard(m_path); }
 signals:
@@ -66,7 +67,7 @@ private:
     std::variant<Status, Shown> m_state = Status::Loading;
 };
 
-// Each embedded drawing by path, kept while its blocks scroll away and pages close.
+// Each embedded drawing, kept while its blocks scroll away and pages close.
 class PageDrawings : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -78,6 +79,8 @@ public:
     explicit PageDrawings(QObject *parent = nullptr) : QObject(parent) {}
     // An empty path gives a drawing that never loads.
     Q_INVOKABLE PageDrawing *at(const QString &path);
+    // Fits the drawing's embeds, dropping zooms that only edits held.
+    Q_INVOKABLE void refit(PageDrawing *drawing);
     QVariantMap views() const { return m_views; }
     Q_INVOKABLE void setView(const QString &embed, const QVariantMap &view) {
         m_views[embed] = view;
@@ -88,6 +91,5 @@ signals:
 private:
     QueryClient *m_client = nullptr;
     DrawingStore *m_saves = nullptr;
-    QHash<QString, PageDrawing *> m_drawings;
     QVariantMap m_views;
 };
