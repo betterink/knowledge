@@ -43,6 +43,8 @@ public:
     // Each file's path by ID.
     QHash<QString, QString> filePaths() const;
 signals:
+    // Comes before changed, which QML hears ahead of C++.
+    void listed();
     void changed();
     void syncChanged();
     void refreshFailed(const QString &reason);

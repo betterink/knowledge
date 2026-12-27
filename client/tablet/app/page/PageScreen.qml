@@ -11,6 +11,7 @@ Rectangle {
     required property WorkspaceStore store
     required property QueryClient client
     required property FileInkStates fileInkStates
+    required property PageDrawings drawings
     required property WorkareaState workarea
     required property string path
     required property string label
@@ -40,8 +41,12 @@ Rectangle {
         [WorkareaState.Columns.Landscape]: Tokens.columns.landscape,
         [WorkareaState.Columns.Narrow]: Tokens.columns.narrow
     })[screen.workarea.columns]
+    // The drawing embed that shows its controls, by block ID.
+    property string selectedEmbed
     // A resolved wikilink's workspace node.
     signal pageOpened(var node)
+    // The writer asked to edit an embedded drawing.
+    signal drawingOpened(PageDrawing drawing)
     signal folderOpened(string path)
 
     // Asks how the revisions ink is still placed on reach the newest one.
@@ -98,6 +103,12 @@ Rectangle {
             const files = screen.server.replace(/\/$/, "") + "/v1/files/"
             return image && screen.server ? files + node.path.split("/").map(encodeURIComponent).join("/") : ""
         }
+    }
+
+    // The drawing an embed names, or empty; looked up again when the workspace changes.
+    function drawingPath(raw: string, workspace: string): string {
+        const node = screen.store.linkTarget(screen.path, raw)
+        return node.format === "EXCALIDRAW" ? node.path : ""
     }
 
     color: Tokens.paper
@@ -172,7 +183,7 @@ Rectangle {
             return repeated ? blocks.slice(1) : blocks
         }
         embedSource: screen.imageSources(screen.store.name)
-        components: ({ baseEmbed: baseEmbed })
+        components: ({ baseEmbed: baseEmbed, embed: embed })
         onLinkActivated: (kind, value) => {
             if (kind === "wikilink") screen.openLink(value)
         }
@@ -184,6 +195,9 @@ Rectangle {
             lineHeight: Tokens.dp(Tokens.type.h1.leading)
             wrapMode: Text.Wrap
             text: screen.label
+        }
+        TapHandler {
+            onTapped: screen.selectedEmbed = ""
         }
         // The writing margin's rule scrolls with the page.
         Rule {
@@ -224,6 +238,20 @@ Rectangle {
             client: screen.client
             host: screen.path
             onRowOpened: path => screen.openRow(path)
+        }
+    }
+    Component {
+        id: embed
+        PageEmbed {
+            id: slot
+            drawings: screen.drawings
+            host: screen.path
+            path: screen.drawingPath(slot.block.raw, screen.store.name)
+            tappable: screen.workarea.tool === WorkareaState.Tool.Pointer
+            selected: slot.tappable && screen.selectedEmbed === slot.block.id
+            onPicked: screen.selectedEmbed = slot.block.id
+            onOpened: drawing => screen.drawingOpened(drawing)
+            onNoticeMade: notice => pageInk.covers = [...pageInk.covers.filter(cover => cover), notice]
         }
     }
     InkText {

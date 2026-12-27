@@ -25,7 +25,7 @@ DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, 
                            int retryDelayMs, QObject *parent)
     : QObject(parent), m_http(http), m_client(client), m_db(db), m_retryDelayMs(retryDelayMs) {
     follow(workspace);
-    connect(&workspace, &WorkspaceStore::changed, this, [this, &workspace] { follow(workspace); });
+    connect(&workspace, &WorkspaceStore::listed, this, [this, &workspace] { follow(workspace); });
     const auto rows = m_db.query("SELECT file_id, request, newer FROM drawing");
     if (!rows) qCritical().noquote() << "Unsaved drawings unreadable:" << m_db.lastError();
     for (const QVariantList &row : rows.value_or(QList<QVariantList>())) {
@@ -51,19 +51,20 @@ QString DrawingStore::pathOf(const QString &fileId) const {
 }
 
 void DrawingStore::follow(const WorkspaceStore &workspace) {
-    QHash<QString, QString> before;
-    for (const auto &[fileId, save] : m_saves)
+    QHash<QString, QString> before, moves;
+    for (const QString &fileId : m_paths.keys())
         before[fileId] = pathOf(fileId);
     const QHash<QString, QString> paths = workspace.filePaths();
     for (const auto &[fileId, path] : paths.asKeyValueRange()) {
         m_ids[path] = fileId;
         m_paths[fileId] = path;
+        if (const QString last = before.value(fileId); !last.isEmpty() && last != path) moves[last] = path;
     }
     // A file made again at its path takes the unsaved scene.
     for (const auto &[fileId, last] : m_paths.asKeyValueRange()) {
         const QString next = m_ids.value(last);
         const Draft *held = draft(fileId);
-        if (!held || next == fileId || m_saves.count(next)) continue;
+        if (!held || before.contains(next) || m_saves.count(next)) continue;
         keep(next, {held->request, held->newer, Failed{"Not saved yet"}});
         forget(fileId);
         m_saves.erase(fileId);
@@ -79,6 +80,7 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
         held->state = Sending{};
         send(fileId);
     }
+    if (!moves.isEmpty()) emit moved(moves);
     emit savesChanged();
 }
 

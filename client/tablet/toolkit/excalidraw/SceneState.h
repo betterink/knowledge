@@ -107,6 +107,8 @@ struct SetText {
 struct Erase {
     QList<QPointF> path;
     qreal radius;
+    // The part of the scene the writer sees; null for all of it.
+    QRectF shown = {};
 };
 // Selects the topmost element within radius, or nothing.
 struct Select {

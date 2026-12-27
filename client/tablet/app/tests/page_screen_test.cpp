@@ -11,10 +11,14 @@
 #include "InkStore.h"
 #include "InlineLayout.h"
 #include "InstanceCache.h"
+#include "PageDrawings.h"
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
 #include "PagePicture.h"
 #include "PenStroke.h"
+#include "SceneCanvas.h"
+#include "SceneView.h"
+#include "StrokeSurface.h"
 #include "TabletNavigation.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
@@ -40,6 +44,7 @@
 #include <QtGui/QPolygonF>
 #include <QtGui/QScreen>
 #include <QtGui/QTabletEvent>
+#include <QtGui/qtestsupport_gui.h>
 #include <QtCore/QUrlQuery>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -56,6 +61,7 @@
 #include <memory>
 #include <vector>
 
+Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
@@ -84,11 +90,14 @@ static const QByteArray viewRequest = "/v1/views/c0ffee";
 static int warnings = 0;
 namespace {
 QString loggedGroup;
-}
+// Warnings that name a QML file.
+int qmlErrors = 0;
+} // namespace
 
 // Counts QML and test warnings, skipping Qt's own categories.
 static void collect(QtMsgType type, const QMessageLogContext &context, const QString &message) {
     if (message.startsWith("Ink group:")) loggedGroup = message;
+    if (message.startsWith("qrc:")) ++qmlErrors;
     if ((type == QtWarningMsg || type == QtCriticalMsg) && !QByteArray(context.category).startsWith("qt.")) ++warnings;
     std::fprintf(stderr, "%s\n", qPrintable(message));
 }
@@ -102,13 +111,21 @@ static QJsonObject link(const QString &raw, const QJsonValue &target, const QStr
             {"alias", QJsonValue()}, {"kind", kind},     {"start", 0}, {"end", 0}};
 }
 
+// The IDs of renamed files; any other file's is its path.
+namespace {
+QHash<QString, QString> renamedIds;
+}
+
 static QJsonObject file(const QString &kind, const QString &path, const QString &format, const QByteArray &body) {
     return {{"kind", kind},
             {"path", path},
             {"name", path.section('/', -1).section('.', 0, 0)},
             {"parent", "Notes"},
             {"format", format},
-            {"version", QJsonObject{{"id", path}, {"hash", sha256(body)}, {"size", body.size()}, {"modified", 0}}}};
+            {"version", QJsonObject{{"id", renamedIds.value(path, path)},
+                                    {"hash", sha256(body)},
+                                    {"size", body.size()},
+                                    {"modified", 0}}}};
 }
 
 static QJsonObject markdownPage(const QString &path, const QByteArray &body, const QJsonArray &links) {
@@ -123,8 +140,16 @@ static QJsonArray longLinks{link("Other", "Notes/Other.md"), link("Other|it agai
                             link("#Middle", longPath), link("Missing", QJsonValue()),
                             link("My Page|summary", pagePath, "EMBED")};
 
+// What Notes/Drawn.md embeds.
+static const QString drawnPath = "Notes/Drawn.md", planPath = "Notes/Plan.excalidraw.md";
+namespace {
+QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"), link("Plan.excalidraw|300", planPath, "EMBED"),
+                      link("image.png", "Notes/image.png", "EMBED")};
+}
+
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
-static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files) {
+static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files,
+                            const QHash<QString, QByteArray> &drawings) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
     QJsonArray children{
@@ -137,7 +162,12 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
     if (!otherRemoved) children.append(markdownPage("Notes/Other.md", other, {}));
     for (const auto &[path, body] : files.asKeyValueRange())
         if (path.endsWith(".md") && !QStringList{pagePath, longPath, "Notes/Other.md"}.contains(path))
-            children.append(markdownPage(path, body, {}));
+            children.append(markdownPage(path, body, path == drawnPath ? drawnLinks : QJsonArray()));
+    for (const auto &[path, scene] : drawings.asKeyValueRange()) {
+        QJsonObject diagram = file("diagram", path, "EXCALIDRAW", scene);
+        diagram["links"] = QJsonArray();
+        children.append(diagram);
+    }
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
                             {"folderNote", QJsonValue()}, {"format", "FOLDER"}, {"children", children}};
     const QJsonObject archive{
@@ -157,14 +187,18 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
 struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
+    QHash<QString, QByteArray> drawings; // Each scene; its hash stands in for the file's.
     QHash<QString, QJsonObject> views;
     QHash<QString, QJsonArray> steps; // Each note's transformations, oldest first.
     QStringList origins;              // The revisions the last changes request named.
     QHash<QByteArray, int> requests;
+    int saves = 0;
+    QByteArray saveError; // The status that answers saves, if not core's own.
     QList<QTcpSocket *> streams;
     bool holdViews = false;
     bool holdImage = false;
     bool indexDown = false;
+    bool drawingsRefused = false;
     bool archiveRemoved = false;
     bool otherRemoved = false;
     QList<std::pair<QTcpSocket *, QByteArray>> held;
@@ -173,7 +207,11 @@ struct FakeVault {
         QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
             QTcpSocket *socket = server.nextPendingConnection();
             QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
-                const QByteArray path = socket->readAll().split(' ').value(1);
+                const QByteArray request = socket->peek(socket->bytesAvailable());
+                const QByteArray path = request.split(' ').value(1);
+                const auto sent = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+                if (request.startsWith("POST /v1/drawings/")) return sent.isEmpty() ? void() : save(socket, path, sent);
+                socket->readAll();
                 if (path.startsWith("/v1/changes/")) return answerChanges(socket, path);
                 if (path == "/v1/events") {
                     streams.append(socket);
@@ -218,19 +256,42 @@ struct FakeVault {
     void answer(QTcpSocket *socket, const QByteArray &path) {
         const QString name = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/files/").size()));
         const QString id = QString::fromUtf8(path.mid(QByteArray("/v1/views/").size()));
+        const QString drawing = QUrl::fromPercentEncoding(path.mid(QByteArray("/v1/drawings/").size()));
+        const bool drawn = path.startsWith("/v1/drawings/") && drawings.contains(drawing) && !drawingsRefused;
         const bool view = path.startsWith("/v1/views/") && views.contains(id);
-        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view
+        const bool found = path == "/v1/workspace" || (path == "/v1/views" && !indexDown) || view || drawn
                            || (path.startsWith("/v1/files/") && files.contains(name));
-        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files)
+        const QByteArray body = path == "/v1/workspace" ? workspace(archiveRemoved, otherRemoved, files, drawings)
+                                : drawn                 ? drawingScene(drawing)
                                 : path == "/v1/views"   ? index()
                                 : view                  ? QJsonDocument(views[id]).toJson(QJsonDocument::Compact)
                                                         : files.value(name);
         // Core's view ETag is the result hash that change events carry.
         const QByteArray etag = view ? "\r\nETag: \"" + views[id]["resultHash"].toString().toUtf8() + "\"" : "";
-        socket->write((found ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found") + QByteArray("\r\nContent-Length: ")
+        const QByteArray missing = drawingsRefused ? "HTTP/1.1 400 Bad Request" : "HTTP/1.1 404 Not Found";
+        socket->write((found ? "HTTP/1.1 200 OK" : missing) + QByteArray("\r\nContent-Length: ")
                       + QByteArray::number(found ? body.size() : 0) + etag + "\r\nConnection: close\r\n\r\n"
                       + (found ? body : QByteArray()));
         socket->disconnectFromHost();
+    }
+    // Saves over the edited version only, as core's own text.
+    void save(QTcpSocket *socket, const QByteArray &target, const QJsonObject &sent) {
+        const QString path = QUrl::fromPercentEncoding(target.mid(QByteArray("/v1/drawings/").size()));
+        const bool stale = sent["baseHash"].toString() != sha256(drawings[path]);
+        ++saves;
+        if (saveError.isEmpty() && !stale)
+            drawings[path] = QJsonDocument::fromJson(sent["scene"].toString().toUtf8()).toJson(QJsonDocument::Indented);
+        const QByteArray status = stale ? "412 Precondition Failed" : "200 OK";
+        const QByteArray body = saveError.isEmpty() ? drawingScene(path) : R"({"message":"Saving is off"})";
+        socket->readAll();
+        socket->write("HTTP/1.1 " + (saveError.isEmpty() ? status : saveError) + "\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
+    QByteArray drawingScene(const QString &path) const {
+        const QByteArray scene = drawings[path];
+        return QJsonDocument(QJsonObject{{"path", path}, {"hash", sha256(scene)}, {"scene", QString::fromUtf8(scene)}})
+            .toJson(QJsonDocument::Compact);
     }
     void release() {
         holdViews = false;
@@ -626,8 +687,20 @@ bool aligned(const QJsonArray &drawn, const QJsonArray &asked) {
                       });
 }
 
+// Icons load on another thread after the page shows.
+void awaitIcons(QQuickItem *view) {
+    constexpr int loading = 2; // Image.Loading
+    waitUntil([&] {
+        const auto items = descendants(view);
+        return std::none_of(items.begin(), items.end(), [](const QQuickItem *item) {
+            return item->property("source").toUrl().scheme() == "data" && item->property("status").toInt() == loading;
+        });
+    });
+}
+
 // The page view without ink, as it draws now.
 PageImage pageImage(QQuickItem *view) {
+    awaitIcons(view);
     const auto frame = view->grabToImage();
     if (!frame || !waitUntil([&] { return !frame->image().isNull(); })) return {};
     const QImage image = frame->image();
@@ -739,6 +812,7 @@ QStringList faults(const api::InkGroup &group, const std::vector<api::Stroke> &d
 // Settles the page's ink and waits for its captures; meanwhile runs before the frame they grab.
 void settle(QQuickItem *ink, const std::function<void()> &meanwhile = [] {}) {
     auto *evidence = ink->findChild<PageEvidence *>();
+    awaitIcons(ink->property("view").value<QQuickItem *>());
     bool done = false;
     const auto watch = QObject::connect(evidence, &PageEvidence::settled, [&done] { done = true; });
     evidence->settle();
@@ -1119,7 +1193,827 @@ void revertedSource(const MovedInk &moved) {
     pass(before, "a change that was undone leaves ink in place");
 }
 
+// A scene of outlined boxes.
+QByteArray sceneOf(const QList<QRectF> &boxes) {
+    QJsonArray elements;
+    for (const QRectF &box : boxes) {
+        QJsonObject element = bounds(box);
+        element["id"] = QString("Box%1").arg(elements.size(), 5, 10, QChar('0'));
+        element["type"] = "rectangle";
+        element["strokeColor"] = "#1e1e1e";
+        elements.append(element);
+    }
+    return QJsonDocument(QJsonObject{{"type", "excalidraw"}, {"elements", elements}}).toJson(QJsonDocument::Compact);
+}
+
+// Notes/Drawn.md: a paragraph, Plan at its own size, Plan at 300, an image and a paragraph.
+struct DrawnPage {
+    static inline const QByteArray body =
+        "Above.\n\n![[Plan.excalidraw]]\n\n![[Plan.excalidraw|300]]\n\n![[image.png]]\n\nBelow.\n";
+    static inline const QByteArray request = "/v1/drawings/Notes/Plan.excalidraw.md";
+    FakeVault &vault;
+    DrawingStore &saves;
+    PageDrawings &drawings;
+    QQuickItem *screen;
+    void change(int revision, const QByteArray &scene) const {
+        vault.drawings[planPath] = scene;
+        vault.change(revision, {{planPath, version(planPath, scene)}});
+    }
+    // Whether a block draws its scene at this size, with the page's space around it and the next block below.
+    bool draws(int block, QSizeF size) const {
+        return waitUntil([&] {
+            const QQuickItem *item = blockAt(screen, block);
+            const QQuickItem *next = blockAt(screen, block + 1);
+            const auto *view = item ? item->findChild<excalidraw::SceneView *>() : nullptr;
+            return view && view->isVisible() && view->size() == size && item->height() == size.height() + 16
+                   && (!next || next->y() >= item->y() + item->height());
+        });
+    }
+    bool says(int block, const QString &text) const {
+        return waitUntil([&] { return blockAt(screen, block) && shows(blockAt(screen, block), text); });
+    }
+};
+
+void drawsScenes(const DrawnPage &page) {
+    int before = failures;
+    check(page.says(1, "Loading drawing…"), "an unanswered drawing is loading");
+    // 380 by 180 scene units, with 10 more on every side.
+    check(page.draws(1, {400, 200}), "a drawing narrower than the column keeps its own size");
+    check(page.draws(2, {300, 150}), "a |300 alias sets the width");
+    check(page.vault.requests[DrawnPage::request] == 1, "two embeds of one drawing fetch it once");
+    pass(before, "a drawing embed draws its scene at its own width or the one asked for");
+
+    before = failures;
+    QQuickItem *view = markdownView(page.screen);
+    const PageImage screen = pageImage(view);
+    const QImage picture = pagePicture(view, screen.pixelsPerUnit);
+    const QPointF edge = blockAt(page.screen, 1)->mapToItem(view, QPointF(100, 8 + 10)) * screen.pixelsPerUnit;
+    check(alike(picture, screen.image) && qGray(picture.pixel(edge.toPoint())) < 128,
+          "the evidence picture has the drawing as the screen shows it");
+    pass(before, "core's picture of the page has its drawings");
+
+    before = failures;
+    const qreal below = blockAt(page.screen, 4)->y();
+    page.change(19, sceneOf({{100, 100, 180, 180}, {300, 100, 280, 180}}));
+    check(page.draws(1, {500, 200}), "a drawing that still fits grows with its scene");
+    const PageImage grown = pageImage(view);
+    check(alike(pagePicture(view, grown.pixelsPerUnit), grown.image), "all of the grown drawing shows");
+    page.change(20, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+    check(page.draws(1, {400, 200}), "and shrinks with it");
+    const int fetches = page.vault.requests[DrawnPage::request];
+    page.change(21, sceneOf({{0, 0, 1020, 580}}));
+    check(page.draws(1, {520, 300}) && page.draws(2, {300, 174}), "a drawing wider than the column shrinks to it");
+    check(waitUntil([&] { return blockAt(page.screen, 4)->y() == below + 100 + 24; })
+              && page.vault.requests[DrawnPage::request] == fetches + 1,
+          "one refetch makes room for the grown drawing");
+    pass(before, "a change to a drawing refetches it and lays the page out again");
+
+    before = failures;
+    page.vault.saveError = "500 Internal Server Error";
+    page.saves.save(planPath, sha256(page.vault.drawings[planPath]), sceneOf({{0, 0, 180, 80}}));
+    check(page.draws(1, {200, 100}), "an unsaved scene is shown over core's");
+    page.saves.discard(planPath);
+    check(page.draws(1, {520, 300}), "core's scene is shown once the unsaved one is discarded");
+    page.vault.saveError.clear();
+    pass(before, "an embed shows the writer's unsaved scene first");
+}
+
+void explainsMissingDrawings(const DrawnPage &page) {
+    int before = failures;
+    page.change(22, sceneOf({}));
+    check(page.says(1, "Empty drawing."), "a scene with nothing in it is empty");
+    page.change(23, "{}");
+    check(page.says(1, "This drawing has no readable scene."), "text that is no scene cannot be shown");
+    page.change(24, sceneOf({{0, 0, 80, 80}}));
+    check(page.draws(1, {100, 100}), "a repaired drawing is shown again");
+    page.vault.drawings.remove(planPath);
+    page.vault.change(25, {}, {planPath});
+    check(page.says(1, "This drawing has no readable scene."), "a drawing core cannot find is missing");
+    page.vault.drawingsRefused = true;
+    const PageDrawing *refused = page.drawings.at("Notes/Refused.excalidraw.md");
+    check(waitUntil([&] { return refused->status() == PageDrawing::Status::Refused; }),
+          "a drawing core will not serve is refused, not missing");
+    pass(before, "a drawing that cannot be drawn says why");
+
+    before = failures;
+    check(page.says(1, "Plan.excalidraw") && page.says(2, "300"),
+          "an embed whose file left the vault gets the usual placeholder");
+    pass(before, "an embed that names no drawing keeps its usual look");
+}
+
+// Presses at one scene point and releases at another, past the drag threshold.
+void drag(QQuickWindow &window, QPointF from, QPointF to) {
+    const auto send = [&window](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        static quint64 clock = 100000;
+        QMouseEvent event(type, at, at, button, buttons, Qt::NoModifier);
+        event.setTimestamp(clock += 20);
+        QCoreApplication::sendEvent(&window, &event);
+    };
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= 10; ++i)
+        send(QEvent::MouseMove, from + (to - from) * i / 10, Qt::NoButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+}
+
+// Sizing Plan on Notes/Drawn.md with the Pointer.
+struct Sizing {
+    const DrawnPage &page;
+    QQuickWindow &window;
+    QQuickItem *view = markdownView(page.screen);
+    QQuickItem *drawing() const {
+        QQuickItem *item = blockAt(page.screen, 1);
+        return item ? item->findChild<excalidraw::SceneView *>() : nullptr;
+    }
+    bool selected() const { return blockAt(page.screen, 1) && shows(blockAt(page.screen, 1), "Zoom in"); }
+    QQuickItem *control(const QString &name) const { return showing(blockAt(page.screen, 1), name); }
+    void press(const QString &name) const { tap(window, control(name)); }
+    // Where the drawing starts within the part of it the page shows.
+    qreal left() const { return drawing()->mapToItem(blockAt(page.screen, 1), QPointF()).x(); }
+    // Scrolls the drawing away until its block is gone, then back.
+    void scrollAway() const {
+        const QPointer<QQuickItem> old = drawing();
+        QMetaObject::invokeMethod(view, "positionViewAtEnd");
+        // Nothing else runs a delete asked for outside the event loop.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        check(waitUntil([&] { return !old; }), "a block scrolled away is destroyed");
+        QMetaObject::invokeMethod(view, "positionViewAtBeginning");
+        check(waitUntil([&] { return drawing() && drawing()->height() > 0; }), "it is made again");
+    }
+};
+
+void selectsDrawings(const Sizing &sizing, WorkareaState &workarea) {
+    const int before = failures;
+    QQuickItem *screen = sizing.page.screen;
+    const auto opened = [&] { return screen->property("drawing").value<PageDrawing *>(); };
+    PageDrawing *plan = sizing.page.drawings.at(planPath);
+    check(sizing.page.draws(1, {400, 200}) && !sizing.selected(), "a drawing starts without controls");
+    // As on the tablet, where a finger reaches the page under the pen's tools.
+    auto *input = screen->findChild<StrokeSurface *>();
+    workarea.setTool(WorkareaState::Tool::Pen);
+    input->setFingerEnabled(false);
+    tap(sizing.window, sizing.drawing());
+    input->setFingerEnabled(true);
+    workarea.setTool(WorkareaState::Tool::Pointer);
+    check(!sizing.selected(), "a finger tap with the pen tool leaves the drawing alone");
+    tap(sizing.window, sizing.drawing());
+    check(sizing.selected() && !opened(), "a tap selects the drawing and opens nothing");
+    sizing.press("Open drawing");
+    check(opened() == plan, "the open control asks for the drawing's workspace");
+    screen->setProperty("drawing", QVariant::fromValue<PageDrawing *>(nullptr));
+    tap(sizing.window, sizing.drawing());
+    check(opened() == plan && sizing.selected(), "a tap on the selected drawing asks for it too");
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    check(!sizing.selected(), "the controls leave the drawing to the other tools");
+    workarea.setTool(WorkareaState::Tool::Pointer);
+    tap(sizing.window, blockAt(screen, 0));
+    check(!sizing.selected(), "a tap beside the drawing hides its controls");
+    pass(before, "a tap selects a drawing, and the next one opens it");
+}
+
+void zoomsDrawings(const Sizing &sizing) {
+    int before = failures;
+    const auto top = [&] { return blockAt(sizing.page.screen, 0)->mapToItem(sizing.view, QPointF()).y(); };
+    const auto below = [&] { return blockAt(sizing.page.screen, 2)->mapToItem(sizing.view, QPointF()).y(); };
+    sizing.view->setProperty("contentY", sizing.view->property("contentY").toReal() + 70);
+    const qreal above = top(), next = below();
+    check(above < 0, "the block on top is partly scrolled away");
+    tap(sizing.window, sizing.drawing());
+    sizing.press("Zoom in");
+    check(sizing.page.draws(1, {500, 250}) && waitUntil([&] { return below() == next + 50; }) && top() == above,
+          "zooming in makes room below and leaves the top block where it was");
+    sizing.press("Zoom out");
+    check(sizing.page.draws(1, {400, 200}) && waitUntil([&] { return below() == next; }), "zooming out takes it back");
+    pass(before, "zooming a drawing lays the page out again around it");
+
+    before = failures;
+    for (int i = 0; i < 3; ++i)
+        sizing.press("Zoom in");
+    const qreal hidden = 782 - 520;
+    check(sizing.page.draws(1, {782, 391}) && std::abs(sizing.left() + hidden / 2) < 1,
+          "a drawing wider than the column stays centred");
+    const qreal scrolled = sizing.view->property("contentY").toReal();
+    const QPointF start = sizing.drawing()->mapToScene({400, 200});
+    drag(sizing.window, start, start + QPointF(60, 0));
+    check(waitUntil([&] { return std::abs(sizing.left() + hidden / 2) > 30; })
+              && sizing.view->property("contentY").toReal() == scrolled && sizing.selected(),
+          "it pans under the pen without moving the page");
+    waitUntil([&] { return !sizing.drawing()->parentItem()->parentItem()->property("moving").toBool(); });
+    drag(sizing.window, start, start - QPointF(0, 60));
+    check(waitUntil([&] { return sizing.view->property("contentY").toReal() > scrolled + 30; }),
+          "a drag up over it scrolls the page");
+    waitUntil([&] { return !sizing.view->property("moving").toBool(); });
+    const qreal left = sizing.left();
+    sizing.scrollAway();
+    check(sizing.page.draws(1, {782, 391}) && std::abs(sizing.left() - left) < 1 && sizing.selected(),
+          "its size, its place and its controls outlive its block");
+    pass(before, "a drawing keeps the writer's size when it scrolls away and back");
+
+    before = failures;
+    sizing.press("Fit to width");
+    check(sizing.page.draws(1, {520, 260}) && sizing.left() == 0, "fitting fills the column");
+    check(sizing.page.draws(2, {300, 150}), "another embed of the drawing keeps its own size");
+    const auto last = [&](const QString &name) {
+        for (int i = 0; i < 40 && sizing.control(name)->isEnabled(); ++i)
+            sizing.press(name);
+        return sizing.drawing()->size();
+    };
+    const QSizeF least = last("Zoom out"), greatest = last("Zoom in");
+    check(least.width() >= 80 && least.width() < 100, "zooming out stops at a drawing that can still be tapped");
+    check(greatest.width() * greatest.height() <= 12 * 520 * 520 && greatest.width() > 3 * 520,
+          "zooming in stops before the picture gets too large");
+    sizing.press("Fit to width");
+    sizing.page.change(26, sceneOf({{0, 0, 20, 3000}}));
+    check(waitUntil([&] { return sizing.drawing()->height() > 10000; })
+              && sizing.drawing()->width() * sizing.drawing()->height() < 12.1 * 520 * 520,
+          "fitting a tall drawing stops there too");
+    pass(before, "a drawing fits the column on request and its zoom has limits");
+}
+
 using InkPen::Style, InkPen::EraserStyle, InkPen::Eraser, InkPen::Type;
+
+// Drawing on Plan; points are pixels in the block's drawing.
+struct Inking {
+    DrawnPage page;
+    QQuickWindow &window;
+    PageDrawing *plan = page.drawings.at(planPath);
+    QQuickItem *ink = page.screen->findChild<QQuickItem *>("pageInk");
+    QList<excalidraw::Element> visible() const { return plan->scene().visible(); }
+    void stroke(int block, QPointF from, QPointF to) const {
+        const auto *view = blockAt(page.screen, block)->findChild<excalidraw::SceneView *>();
+        tabletStroke(window, ink, along(view->mapToItem(ink, from), view->mapToItem(ink, to)));
+    }
+    void stroke(int block, const QList<QPointF> &corners) const {
+        const auto *view = blockAt(page.screen, block)->findChild<excalidraw::SceneView *>();
+        QList<QPointF> path;
+        for (int i = 1; i < corners.size(); ++i)
+            path += along(view->mapToItem(ink, corners[i - 1]), view->mapToItem(ink, corners[i]));
+        tabletStroke(window, ink, path);
+    }
+    // Whether core has this many saves and the page agrees.
+    bool saved(int saves) const {
+        return waitUntil([&] {
+            return page.vault.saves == saves && page.saves.saves()[planPath].toMap().value("scene").isNull()
+                   && excalidraw::parseScene(QString::fromUtf8(page.vault.drawings[planPath])) == plan->scene();
+        });
+    }
+    // A button of the drawing, once laid out.
+    QQuickItem *button(const QString &name) const {
+        window.grabWindow();
+        return showing(blockAt(page.screen, 1), name);
+    }
+    bool offers(const QString &text, const QStringList &buttons) const {
+        return page.says(1, text)
+               && std::all_of(buttons.begin(), buttons.end(), [&](const QString &name) { return button(name); });
+    }
+};
+
+void drawsOnDrawings(const Inking &inking) {
+    int before = failures;
+    const DrawnPage &page = inking.page;
+    check(page.draws(1, {400, 200}) && page.draws(2, {300, 150}), "the drawing is shown twice");
+    const QPointer<excalidraw::SceneStore> store = inking.plan->store();
+    const int fetches = page.vault.requests[DrawnPage::request];
+    const qsizetype pageInk = recorded(inking.ink).size();
+    inking.stroke(1, {20, 30}, {140, 30});
+    const auto ink = inking.visible().last();
+    check(inking.visible().size() == 3 && ink.type() == excalidraw::ElementType::Freedraw
+              && ink.points().first() == QPointF(110, 120) && ink.points().last() == QPointF(230, 120),
+          "a stroke is drawn in the scene where the pen was");
+    check(ink.pressures().value(1) == 0.5 && ink.strokeWidth() == 0.8, "it keeps its pressure and looks like page ink");
+    check(inking.saved(1) && page.vault.requests[DrawnPage::request] == fetches + 1, "it is saved once");
+    check(store && store == inking.plan->store() && store->canUndo(), "the save keeps the writer's undo");
+    check(page.draws(1, {400, 200}), "ink inside the drawing does not move the page");
+    inking.stroke(1, {4, 60}, {4, 90});
+    check(page.draws(1, {400, 200}) && inking.saved(2), "nor does ink near its edge");
+    inking.plan->store()->undo();
+    check(inking.visible().size() == 3 && inking.saved(3), "the stroke is taken back");
+    inking.stroke(2, {30, 120}, {90, 120});
+    check(inking.visible().last().points().first() == QPointF(130, 250)
+              && qFuzzyCompare(inking.visible().last().strokeWidth(), 0.8 / 0.75) && inking.saved(4),
+          "a stroke on a smaller embed is scaled to the scene");
+    check(recorded(inking.ink).size() == pageInk, "none of it is page ink");
+    pass(before, "the pen draws in the drawing it starts on");
+
+    before = failures;
+    inking.stroke(1, {380, 100}, {440, 100});
+    check(page.draws(1, {450, 200}) && inking.visible().size() == 5 && inking.saved(5),
+          "a stroke that leaves the drawing makes it larger");
+    inking.stroke(1, {480, 150}, {300, 150});
+    check(inking.visible().size() == 5 && recorded(inking.ink).size() == pageInk + 1 && page.vault.saves == 5,
+          "a stroke that starts beside the drawing is page ink");
+    pass(before, "a stroke belongs to the place it starts on");
+}
+
+void erasesDrawings(const Inking &inking, WorkareaState &workarea) {
+    const int before = failures;
+    const qsizetype pageInk = recorded(inking.ink).size();
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    inking.stroke(1, {60, 25}, {60, 40});
+    check(inking.visible().size() == 4 && inking.saved(6), "the eraser removes a stroke of the drawing");
+    inking.stroke(1, {420, 85}, {420, 110});
+    inking.stroke(1, {250, 60}, {250, 75});
+    check(inking.visible().size() == 3 && inking.saved(7), "an eraser that touches nothing saves nothing");
+    check(recorded(inking.ink).size() == pageInk, "page ink beside the eraser stays");
+    inking.plan->store()->undo();
+    check(inking.visible().size() == 4 && inking.saved(8), "each gesture is one step to undo");
+    workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "the page's eraser works in the drawing");
+}
+
+void settlesConflicts(const Inking &inking) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    // As on the tablet, where taps reach the buttons.
+    inking.ink->findChild<StrokeSurface *>()->setFingerEnabled(false);
+    const QByteArray theirs = sceneOf({{100, 100, 280, 80}});
+    const auto edited = [&] {
+        page.vault.drawings[planPath] = theirs;
+        inking.stroke(1, {20, 60}, {80, 60});
+    };
+    edited();
+    const auto mine = inking.visible();
+    check(inking.offers("Also changed elsewhere.", {"Keep mine", "Take theirs"}) && inking.visible() == mine,
+          "a conflict shows the writer's drawing and both choices");
+    check(blockAt(page.screen, 1)->height() == 200 + 16 + 40, "the page makes room for them");
+    const qsizetype pageInk = recorded(inking.ink).size();
+    const QPointF centre = inking.button("Keep mine")->mapToItem(inking.ink, QPointF(20, 20));
+    tabletStroke(inking.window, inking.ink, {centre, centre});
+    check(inking.visible() == mine && recorded(inking.ink).size() == pageInk, "the pen does not write on the buttons");
+    const int asked = page.vault.saves;
+    inking.stroke(1, {100, 60}, {160, 60});
+    check(inking.button("Keep mine") && page.vault.saves == asked, "a stroke meanwhile leaves the choice in place");
+    const auto both = inking.visible();
+    check(both.size() == mine.size() + 1
+              && waitUntil([&] { return page.vault.saves == asked + 1 && inking.button("Take theirs"); }),
+          "and joins the writer's drawing");
+    tap(inking.window, inking.button("Keep mine"));
+    check(inking.saved(11) && inking.visible() == both && inking.plan->store()->canUndo() && page.draws(1, {450, 200}),
+          "keeping mine replaces the other version");
+    edited();
+    check(inking.offers("Also changed elsewhere.", {"Keep mine", "Take theirs"}), "a second conflict asks again");
+    tap(inking.window, inking.button("Take theirs"));
+    check(page.draws(1, {300, 100}) && inking.visible().size() == 1 && !inking.plan->store()->canUndo()
+              && page.vault.drawings[planPath] == theirs,
+          "taking theirs shows it and drops mine");
+    pass(before, "a drawing changed twice waits for the writer's choice");
+}
+
+void retriesSaves(const Inking &inking) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    page.vault.saveError = "500 Internal Server Error";
+    inking.stroke(1, {20, 60}, {80, 60});
+    check(inking.offers("Not saved yet.", {"Retry"}) && !inking.button("Take theirs"),
+          "a failed save says so and offers another try");
+    page.vault.saveError.clear();
+    tap(inking.window, inking.button("Retry"));
+    check(inking.saved(page.vault.saves + 1) && page.draws(1, {300, 100}), "the retry saves it");
+    page.vault.saveError = "400 Bad Request";
+    inking.stroke(1, {20, 70}, {80, 70});
+    check(inking.offers("Not saved: Saving is off", {"Retry", "Take theirs"}), "a refused save can also be dropped");
+    tap(inking.window, inking.button("Take theirs"));
+    check(waitUntil([&] { return inking.visible().size() == 2; }) && page.draws(1, {300, 100}), "core's scene is back");
+    page.vault.saveError.clear();
+    pass(before, "a save that core did not take can be sent again or dropped");
+}
+
+void startsEmptyDrawings(const Inking &inking) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    page.change(30, sceneOf({}));
+    check(page.draws(1, {400, 200}) && page.says(1, "Empty drawing."), "an empty drawing has room to draw");
+    inking.stroke(1, {20, 60}, {80, 60});
+    check(inking.visible().size() == 1 && inking.saved(page.vault.saves + 1) && page.draws(1, {400, 200})
+              && !shows(blockAt(page.screen, 1), "Empty drawing."),
+          "its first stroke stays where the pen was");
+    inking.stroke(2, {280, 60}, {340, 60});
+    check(inking.saved(page.vault.saves + 1) && page.draws(2, {348, 150}), "a drawing that gets wider keeps its zoom");
+    pass(before, "the pen starts an empty drawing");
+}
+
+void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    page.change(31, sceneOf({{100, 100, 180, 180}, {288, 140, 8, 8}, {306, 100, 180, 180}}));
+    check(waitUntil([&] { return inking.visible().size() == 3; }), "a drawing with three boxes");
+    const QVariantMap block = blockAt(page.screen, 1)->property("block").toMap();
+    page.drawings.setView(drawnPath + "#" + block["id"].toString(), {{"zoom", 2.5}, {"centre", 194}});
+    // The frame ends at 520 pixels, before the third box at 540.
+    check(page.draws(1, {1015, 500}), "zoomed wider than the column");
+    const auto boxes = inking.visible();
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    inking.stroke(1, {512, 40}, {555, 40});
+    check(inking.visible() == boxes, "an eraser that leaves the frame spares the hidden box");
+    inking.stroke(1, {{512, 40}, {555, 40}, {555, 250}, {460, 250}});
+    check(inking.visible() == boxes.mid(1) && inking.saved(page.vault.saves + 1),
+          "one that comes back erases only where it is inside");
+    page.change(29, sceneOf({{100, 100, 100, 180}, {306, 100, 174, 180}}));
+    check(waitUntil([&] { return inking.visible()[0].box().width() == 100; }), "a drawing whose second box is hidden");
+    const QVariant eraser = workarea.property("eraser");
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Rubber, 3}));
+    inking.stroke(1, {512, 100}, {517, 300});
+    check(inking.visible().size() == 2, "a thick eraser at the frame's edge spares the box beyond it");
+    workarea.setProperty("eraser", eraser);
+    page.change(32, sceneOf({{100, 100, 80, 60}, {100, 700, 80, 60}}));
+    page.drawings.setView(drawnPath + "#" + block["id"].toString(), {{"zoom", 2}, {"centre", 140}});
+    check(page.draws(1, {200, 1360}), "a drawing taller than the page's view");
+    // The first box ends 30 pixels above the view.
+    QQuickItem *view = markdownView(page.screen);
+    const auto *drawing = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    auto *content = view->property("contentItem").value<QQuickItem *>();
+    view->setProperty("contentY", drawing->mapToItem(content, QPointF(0, 170)).y());
+    inking.window.grabWindow();
+    inking.stroke(1, {100, 190}, {100, 130});
+    check(inking.visible().size() == 2, "an eraser that leaves the page's view spares what is scrolled out of it");
+    QMetaObject::invokeMethod(view, "positionViewAtBeginning");
+    workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "the eraser removes only what the page shows");
+}
+
+// Notes/Drawn.md in the app's own window, worked with the pen alone.
+struct Desk {
+    DrawnPage page;
+    QQuickWindow &window;
+    PageDrawing *plan = page.drawings.at(planPath);
+    QQuickItem *ink = page.screen->findChild<QQuickItem *>("pageInk");
+    WorkareaState *workarea = page.screen->property("workarea").value<WorkareaState *>();
+    // The open workspace's canvas; null while it is closed or its text panel is open.
+    excalidraw::SceneCanvas *canvas() const {
+        for (QQuickItem *item : descendants(window.contentItem()))
+            if (auto *found = qobject_cast<excalidraw::SceneCanvas *>(item); found && found->isVisible()) return found;
+        return nullptr;
+    }
+    void press(const QString &name) const {
+        QQuickItem *button = nullptr;
+        const bool shown = waitUntil([&] {
+            window.grabWindow();
+            return button = showing(window.contentItem(), name);
+        });
+        if (!shown) return check(false, "shows " + name);
+        tapMiddle(button);
+    }
+    void tapMiddle(QQuickItem *item) const {
+        const QPointF middle(item->width() / 2, item->height() / 2);
+        tabletStroke(window, item, {middle, middle});
+    }
+    // The layer of the open text panel; null while it is closed.
+    QQuickItem *panel() const {
+        window.grabWindow();
+        for (QQuickItem *layer : window.contentItem()->childItems())
+            if (layer->inherits("QQuickOverlay") && showing(layer, "Cancel")) return layer;
+        return nullptr;
+    }
+    // Taps keys of the text panel.
+    void type(const QStringList &keys) const {
+        for (const QString &text : keys) {
+            QQuickItem *layer = panel(), *key = nullptr;
+            for (QQuickItem *item : layer ? descendants(layer) : QList<QQuickItem *>())
+                if (item->inherits("QQuickAbstractButton") && item->property("text") == text) key = item;
+            if (!key) return check(false, "has a key " + text);
+            tapMiddle(key);
+        }
+    }
+    // Moves two fingers over the canvas, each from one point to another.
+    void pinch(const QList<QLineF> &fingers) const {
+        static QPointingDevice *screen = QTest::createTouchDevice();
+        for (const auto state : {QEventPoint::Pressed, QEventPoint::Updated, QEventPoint::Released}) {
+            QList<QEventPoint> points;
+            for (const QLineF &finger : fingers) {
+                const QPointF at = canvas()->mapToScene(state == QEventPoint::Pressed ? finger.p1() : finger.p2());
+                points.append(QEventPoint(int(points.size()), state, at, window.mapToGlobal(at)));
+            }
+            qt_handleTouchEventv2(&window, screen, points, Qt::NoModifier);
+        }
+    }
+    // The element core was sent whose key has this value.
+    QJsonObject sent(const QString &key, const QString &value) const {
+        const auto scene = QJsonDocument::fromJson(page.vault.drawings[planPath]).object();
+        for (const QJsonValue &element : scene["elements"].toArray())
+            if (element[key] == value) return element.toObject();
+        return {};
+    }
+    void open() const {
+        window.grabWindow();
+        if (!shows(page.screen, "Open drawing")) {
+            QQuickItem *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+            tabletStroke(window, view, {QPointF(20, 60), QPointF(20, 60)});
+        }
+        press("Open drawing");
+        check(canvas() && canvas()->store() == plan->store() && !page.screen->isVisible(), "the workspace is open");
+    }
+    // Draws in the workspace from one scene point to another.
+    void draw(QPointF from, QPointF to) const {
+        const auto *view = canvas()->property("view").value<excalidraw::SceneView *>();
+        tabletStroke(window, canvas(), along(view->toItem().map(from), view->toItem().map(to)));
+    }
+    // Whether core has the scene; edits made during a save share the next one.
+    bool saved() const {
+        return waitUntil([&] {
+            return page.saves.saves()[planPath].toMap().value("scene").isNull()
+                   && excalidraw::parseScene(QString::fromUtf8(page.vault.drawings[planPath])) == plan->scene();
+        });
+    }
+    bool saved(int saves) const { return saved() && page.vault.saves == saves; }
+    QSizeF size() const { return blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>()->size(); }
+    // Draws past the right edge on the page, which widens the drawing.
+    void widen() const {
+        const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+        const QPointF from = view->mapToItem(ink, QPointF(size().width() - 20, 100));
+        const qreal before = size().width();
+        workarea->setTool(WorkareaState::Tool::Pen);
+        tabletStroke(window, ink, along(from, from + QPointF(60, 0)));
+        workarea->setTool(WorkareaState::Tool::Pointer);
+        check(waitUntil([&] { return size().width() > before; }) && saved(), "a page stroke widens the drawing");
+    }
+    bool inking() const { return window.property("inking").toBool(); }
+};
+
+void editsInWorkspace(const Desk &desk) {
+    int before = failures;
+    const int errors = qmlErrors;
+    const DrawnPage &page = desk.page;
+    const qsizetype pageInk = recorded(desk.ink).size();
+    check(page.draws(1, {400, 200}) && !desk.inking() && !desk.canvas(), "the page shows the drawing");
+    desk.open();
+    check(desk.inking(), "the display holds its pen mode");
+    desk.draw({200, 200}, {640, 600});
+    check(desk.saved(1) && desk.plan->scene().visible().size() == 3, "a stroke is saved once");
+    desk.press("Rectangle");
+    desk.draw({120, 400}, {180, 460});
+    check(desk.saved(2) && desk.plan->scene().visible().size() == 4, "a shape is saved once");
+    // Only its tool still turns the page's pen on.
+    desk.workarea->setTool(WorkareaState::Tool::Pen);
+    desk.press("Undo");
+    check(desk.saved(3) && desk.plan->scene().visible().size() == 3, "undo is saved too");
+    desk.press("Redo");
+    check(desk.saved(4) && recorded(desk.ink).size() == pageInk, "the pen on the toolbar is not page ink");
+    pass(before, "the pen draws in the workspace and leaves the page alone");
+
+    before = failures;
+    desk.press("Pen");
+    desk.draw({110, 110}, {150, 110});
+    desk.press("Done");
+    const QImage first = desk.window.grabWindow();
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    check(!desk.canvas() && page.screen->isVisible() && view->scene() == desk.plan->scene()
+              && desk.plan->scene().visible().size() == 5,
+          "Done goes back to the page and the new drawing");
+    // 540 by 500 scene units with 10 around them, in a column of 504.
+    check(page.draws(1, {504, 468}) && desk.window.grabWindow() == first, "its first frame has the new size");
+    check(desk.saved(5) && page.draws(1, {504, 468}), "the save changes nothing on the page");
+    const auto *text = blockAt(page.screen, 0);
+    const QPointF at = text->mapToItem(desk.ink, QPointF(10, 10));
+    tabletStroke(desk.window, desk.ink, {at, at + QPointF(20, 0)});
+    check(recorded(desk.ink).size() == pageInk + 1 && desk.inking(), "the page takes ink again");
+    desk.workarea->setTool(WorkareaState::Tool::Pointer);
+    check(!desk.inking(), "and the display leaves its pen mode");
+    pass(before, "closing the workspace shows the edited drawing at its new size");
+
+    before = failures;
+    desk.open();
+    for (int i = 0; i < 3; ++i)
+        desk.press("Undo");
+    desk.press("Done");
+    check(page.draws(1, {400, 200}) && desk.saved(), "a drawing made smaller shrinks on the page");
+    check(qmlErrors == errors, "opening and closing leaves no QML errors");
+    pass(before, "the page makes only the room a drawing needs");
+}
+
+void writesInWorkspace(const Desk &desk) {
+    int before = failures;
+    desk.open();
+    // The page's own pen waits under the workspace.
+    desk.workarea->setTool(WorkareaState::Tool::Pen);
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    const qreal zoom = view->zoom();
+    desk.pinch({{{300, 300}, {200, 300}}, {{500, 300}, {600, 300}}});
+    check(view->zoom() == 2 * zoom, "two fingers zoom the drawing");
+    desk.press("Fit");
+    desk.press("Text");
+    desk.draw({100, 400}, {100, 400});
+    check(desk.panel() && desk.inking(), "a tap opens the panel and the display keeps its pen mode");
+    desk.type({"Shift", "O", "u", "t", "Done"});
+    check(!desk.panel() && desk.saved(), "Done sends the text");
+    const QJsonObject text = desk.sent("text", "Out");
+    check(text["type"] == "text" && text["originalText"] == "Out" && text["rawText"] == "Out",
+          "core gets its words under each of Excalidraw's keys");
+    pass(before, "a text is written on the on-screen keys");
+
+    before = failures;
+    QQuickItem *surface = nullptr;
+    for (QQuickItem *item : descendants(desk.window.contentItem()))
+        if (item->property("quarterTurns").isValid()) surface = item;
+    desk.draw({390, 190}, {390, 190});
+    desk.type({"o"});
+    surface->setProperty("quarterTurns", 1);
+    const QQuickItem *layer = desk.panel();
+    check(layer && layer->rotation() == 90 && layer->size() == surface->size()
+              && layer->mapToItem(surface, QPointF()) == QPointF(),
+          "the panel turns with the screen");
+    desk.type({"k", "Done"});
+    check(desk.saved() && desk.sent("text", "ok")["containerId"] == "Box00001",
+          "a label can be finished on the turned screen");
+    surface->setProperty("quarterTurns", 0);
+    pass(before, "the text panel follows the screen");
+}
+
+// Goes on where writesInWorkspace stopped, and closes the workspace.
+void stylesInWorkspace(const Desk &desk) {
+    const int before = failures;
+    const DrawnPage &page = desk.page;
+    desk.press("Select");
+    desk.draw({100, 190}, {100, 190});
+    desk.press("Blue fill");
+    desk.press("Hatched fill");
+    desk.press("Dashed line");
+    check(desk.saved(), "the styles are sent");
+    const QJsonObject box = desk.sent("id", "Box00000");
+    check(box["backgroundColor"] == "#a5d8ff" && box["fillStyle"] == "hachure" && box["strokeStyle"] == "dashed",
+          "core gets the shape's new style");
+    desk.press("Frame");
+    desk.draw({90, 90}, {290, 290});
+    check(desk.saved() && desk.sent("frameId", desk.sent("type", "frame")["id"].toString())["id"] == "Box00000",
+          "core gets the frame around it");
+    desk.press("Done");
+    // From 90 to 480 across, and from the frame's name to the text's last line.
+    check(page.draws(1, {410, 363}), "the preview makes room for the text and the frame's name");
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QRectF words = view->toItem().mapRect(QRectF(100, 387.5, 30, 25));
+    const QImage shown = desk.window.grabWindow().copy(view->mapRectToScene(words).toAlignedRect());
+    QImage blank = shown;
+    blank.fill(Qt::white);
+    check(view->scene() == desk.plan->scene() && shown != blank, "and shows the text");
+    desk.workarea->setTool(WorkareaState::Tool::Pointer);
+    pass(before, "a drawing written and styled in the workspace is saved and shown on the page");
+}
+
+void refitsAfterPageInk(const Desk &desk) {
+    int before = failures;
+    const DrawnPage &page = desk.page;
+    const auto finish = [&] {
+        desk.open();
+        desk.press("Done");
+        desk.window.grabWindow();
+    };
+    desk.widen();
+    check(page.draws(1, {450, 200}), "a page stroke keeps the zoom");
+    desk.open();
+    desk.draw({200, 200}, {640, 600});
+    desk.press("Done");
+    check(page.draws(1, {504, 468}) && desk.saved(), "Done fits the drawing to the column again");
+    pass(before, "a zoom that only a page stroke kept ends with Done");
+
+    before = failures;
+    const QByteArray scene = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+    page.change(38, scene);
+    check(page.draws(1, {400, 200}), "the first drawing is back");
+    desk.press("Fit to width");
+    check(page.draws(1, {504, 252}), "the writer fits it to the column");
+    desk.widen();
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QQuickItem *frame = view->parentItem()->parentItem();
+    const QPointF middle = frame->mapToScene(QPointF(300, 150));
+    drag(desk.window, middle, middle - QPointF(100, 0));
+    check(waitUntil([&] { return frame->property("contentX").toReal() > 0 && !frame->property("moving").toBool(); }),
+          "a finger pans it");
+    finish();
+    // Its width in whole pixels can round up.
+    check(desk.size().width() >= 504 && desk.size().width() <= 505, "Done fits it to the column again");
+    page.change(39, scene);
+    check(page.draws(1, {504, 252}), "as the writer chose");
+    pass(before, "Done keeps the writer's fit to the column");
+
+    before = failures;
+    desk.press("Zoom out");
+    check(page.draws(1, {404, 202}), "the writer zooms out");
+    desk.widen();
+    const QSizeF zoomed = desk.size();
+    finish();
+    check(desk.size() == zoomed, "Done leaves that zoom");
+    pass(before, "Done keeps a zoom the writer chose");
+}
+
+void staysWithRenamedFile(const Desk &desk) {
+    const int before = failures;
+    const DrawnPage &page = desk.page;
+    const QString moved = "Notes/Moved.excalidraw.md";
+    const QJsonArray links = drawnLinks;
+    const auto rename = [&](int revision, const QString &from, const QString &to) {
+        const QByteArray scene = page.vault.drawings.take(from);
+        page.vault.drawings[to] = scene;
+        page.vault.change(revision, {{to, version(to, scene)}}, {from});
+    };
+    page.change(42, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == 2; }), "a drawing to rename");
+    desk.open();
+    page.vault.saveError = "500 Internal Server Error";
+    desk.draw({110, 120}, {200, 120});
+    check(waitUntil([&] { return desk.plan->saved() == DrawingStore::State::Failed; }), "its first stroke waits");
+    renamedIds[moved] = planPath;
+    drawnLinks = {link("Plan.excalidraw", moved, "EMBED")};
+    rename(43, planPath, moved);
+    check(waitUntil([&] { return page.saves.saves().contains(moved); }) && desk.canvas()
+              && desk.plan->scene().visible().size() == 3,
+          "the workspace stays open with the stroke");
+    if (desk.canvas()) desk.draw({110, 140}, {200, 140});
+    page.vault.saveError.clear();
+    page.saves.resume();
+    const auto kept = [&] { return excalidraw::parseScene(QString::fromUtf8(page.vault.drawings[moved])); };
+    check(waitUntil([&] { return kept() && kept()->visible().size() == 4; }), "both strokes reach the renamed file");
+    if (desk.canvas()) desk.press("Done");
+    check(waitUntil([&] { return page.saves.saves()[moved].toMap().value("scene").isNull(); }), "nothing waits");
+    renamedIds.clear();
+    drawnLinks = links;
+    rename(44, moved, planPath);
+    check(waitUntil([&] { return desk.plan->path() == planPath && desk.plan->status() == PageDrawing::Status::Shown; }),
+          "the page has the drawing under its first name again");
+    pass(before, "the workspace stays open when its file is renamed");
+}
+
+void returnsWithTrouble(const Desk &desk) {
+    int before = failures;
+    const DrawnPage &page = desk.page;
+    desk.open();
+    page.vault.drawings[planPath] = sceneOf({{100, 100, 280, 80}});
+    desk.draw({200, 200}, {300, 200});
+    check(waitUntil([&] { return desk.plan->saved() == DrawingStore::State::Stale; }) && desk.canvas(),
+          "a conflict leaves the workspace open");
+    const auto mine = desk.plan->scene();
+    desk.press("Done");
+    check(page.says(1, "Also changed elsewhere.") && shows(page.screen, "Take theirs"), "the page asks which to keep");
+    desk.press("Keep mine");
+    check(desk.saved() && desk.plan->scene() == mine, "mine is saved");
+    desk.open();
+    page.vault.saveError = "500 Internal Server Error";
+    desk.draw({200, 220}, {300, 220});
+    desk.press("Done");
+    check(page.says(1, "Not saved yet."), "a drawing closed before it is saved says so");
+    page.vault.saveError.clear();
+    desk.press("Retry");
+    check(desk.saved(), "and can be sent again");
+    pass(before, "a save that fails in the workspace is settled on the page");
+
+    before = failures;
+    const int errors = qmlErrors;
+    desk.open();
+    page.change(40, sceneOf({{100, 100, 280, 80}}));
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == 1; }) && desk.canvas()
+              && desk.canvas()->store() == desk.plan->store(),
+          "the workspace shows another program's change");
+    desk.draw({150, 120}, {250, 120});
+    check(desk.saved() && desk.plan->scene().visible().size() == 2, "the pen adds to it");
+    desk.press("Text");
+    desk.draw({200, 240}, {200, 240});
+    check(desk.panel(), "the panel is open");
+    page.vault.drawings.remove(planPath);
+    page.vault.change(41, {}, {planPath});
+    check(waitUntil([&] { return page.screen->isVisible(); }) && !desk.canvas(), "a deleted drawing closes it");
+    check(!desk.panel(), "and its text panel");
+    desk.window.grabWindow();
+    const QQuickItem *button = showing(page.screen, "Open drawing");
+    check(button && !button->isEnabled(), "a deleted drawing cannot be opened");
+    check(qmlErrors == errors, "neither leaves a QML error");
+    pass(before, "the workspace follows the drawing's file");
+}
+
+void followsRail(const Inking &inking, WorkareaState &workarea) {
+    int before = failures;
+    const DrawnPage &page = inking.page;
+    for (const QString &embed : page.drawings.views().keys())
+        page.drawings.setView(embed, {});
+    page.change(33, sceneOf({{100, 100, 10, 100}, {140, 140, 20, 20}, {300, 100, 50, 100}}));
+    check(page.draws(1, {270, 120}), "a small box between two others");
+    const auto boxes = inking.visible();
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Selection, 1}));
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    inking.stroke(1, {{26, 26}, {95, 26}, {95, 95}, {26, 95}, {26, 30}});
+    check(inking.visible() == QList{boxes[0], boxes[2]} && inking.saved(page.vault.saves + 1),
+          "the selection eraser takes the box inside its outline and spares the one beside it");
+    inking.plan->store()->undo();
+    check(inking.visible().size() == 3 && inking.saved(page.vault.saves + 1), "as one step to undo");
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Rubber, 1}));
+    pass(before, "the selection eraser works in the drawing");
+
+    before = failures;
+    workarea.setProperty("pen", QVariant::fromValue(Style{Type::Highlighter, 3, "#f7e851"}));
+    workarea.setTool(WorkareaState::Tool::Pen);
+    inking.window.grabWindow();
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QPointF from = view->mapToItem(inking.ink, QPointF(40, 60)), to = from + QPointF(60, 0);
+    tabletSample(inking.window, inking.ink, from, QEvent::TabletPress, 1000, 0.5);
+    tabletSample(inking.window, inking.ink, to, QEvent::TabletMove, 1005, 0.5);
+    const QImage live = pageImage(inking.ink).image;
+    check(live.pixelColor((from + QPointF(30, 0)).toPoint()) == QColor(Qt::black)
+              && live.pixelColor((from + QPointF(30, 10)).toPoint()).alpha() == 0,
+          "ink over a drawing looks the same before the pen lifts");
+    tabletSample(inking.window, inking.ink, to, QEvent::TabletRelease, 1010, 0);
+    const auto ink = inking.visible().last();
+    check(ink.strokeWidth() == 0.8 && ink.json["strokeColor"] == "#1e1e1e" && inking.saved(page.vault.saves + 1),
+          "the rail's pen leaves the drawing's ink as it is");
+    workarea.setProperty("pen", QVariant::fromValue(Style()));
+    pass(before, "a drawing's ink does not take the page's pen");
+}
+
 const Style marker{Type::Marker, 2, Qt::black}, highlighter{Type::Highlighter, 3, "#f7e851"};
 const QList<Style> widePens{
     highlighter, {Type::Shader, 3, "#3366cc"}, {Type::Paintbrush, 3, "#b33e39"}, {Type::Calligraphy, 3, "#227744"}};
@@ -1579,6 +2473,52 @@ void showsCoreTheSameInk(PenPage &page) {
     pass(before, "what core reads does not depend on the pen");
 }
 
+// Plan, held as by its open workspace, is renamed and renamed back while core takes no saves.
+void followsRenames(const Inking &inking) {
+    const int before = failures;
+    const DrawnPage &page = inking.page;
+    const QString moved = "Notes/Moved.excalidraw.md";
+    // A size of its own, as the next test awaits its drawing by size.
+    page.change(34, sceneOf({{100, 100, 180, 180}, {300, 100, 80, 180}}));
+    check(page.draws(1, {300, 200}), "a drawing to rename");
+    page.vault.saveError = "500 Internal Server Error";
+    const auto draw = [&](qreal y) {
+        inking.plan->store()->addFreedraw({{110, y}, {200, y}}, {0.5, 0.5}, {});
+        waitUntil([&] { return inking.plan->saved() == DrawingStore::State::Failed; });
+    };
+    const auto held = [&](const QString &path) {
+        const auto scene = excalidraw::parseScene(page.saves.saves()[path].toMap()["scene"].toString());
+        return scene ? scene->visible().size() : 0;
+    };
+    draw(120);
+    const QJsonArray links = drawnLinks;
+    const QByteArray scene = page.vault.drawings.take(planPath);
+    page.vault.drawings[moved] = scene;
+    renamedIds[moved] = planPath;
+    drawnLinks = {link("Plan.excalidraw", moved, "EMBED")};
+    // The listing comes before the old path answers 404.
+    page.vault.change(35, {{moved, version(moved, scene)}});
+    check(waitUntil([&] { return held(moved) == 3; }) && inking.visible().size() == 3,
+          "a renamed drawing keeps showing its unsaved stroke");
+    draw(140);
+    check(held(moved) == 4, "the next stroke joins it");
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QQuickItem *embed = view ? view->parentItem()->parentItem()->parentItem() : nullptr;
+    check(embed && embed->property("drawing").value<PageDrawing *>() == inking.plan,
+          "the embed shows the same drawing");
+    page.vault.drawings.remove(moved);
+    page.vault.drawings[planPath] = scene;
+    renamedIds.clear();
+    drawnLinks = links;
+    page.vault.change(36, {{planPath, version(planPath, scene)}}, {moved});
+    check(waitUntil([&] { return held(planPath) == 4; }) && inking.visible().size() == 4, "so does a second rename");
+    page.vault.saveError.clear();
+    page.saves.resume();
+    // The first stroke and then both are sent.
+    check(inking.saved(page.vault.saves + 2) && inking.visible().size() == 4, "every stroke reaches the file");
+    pass(before, "a drawing follows its file with its unsaved strokes");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1599,6 +2539,7 @@ int main(int argc, char **argv) {
     VaultEvents events(&http);
     QueryClient queries(&http, *db, 32 << 20, 10);
     VaultQueries::defineFiles(queries);
+    VaultQueries::defineDrawings(queries);
     VaultQueries::defineChanges(queries);
     VaultQueries::defineViews(queries);
     VaultQueries::follow(events, queries);
@@ -1615,6 +2556,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     FileInkStates fileInkStates(*inkDatabase);
+    DrawingStore saves(&http, queries, *inkDatabase, store, 1);
+    PageDrawings drawings;
+    drawings.setProperty("client", QVariant::fromValue(&queries));
+    drawings.setProperty("saves", QVariant::fromValue(&saves));
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -1624,13 +2569,15 @@ int main(int argc, char **argv) {
         if (!waitUntil([&] { return !store.file(path).isEmpty(); })) qFatal() << path << "is not listed";
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\n"
-                          "PageScreen { property var opened: ({}); onPageOpened: node => opened = node }",
+                          "PageScreen { property var opened: ({}); onPageOpened: node => opened = node\n"
+                          "property PageDrawing drawing; onDrawingOpened: asked => drawing = asked }",
                           QUrl());
         std::unique_ptr<QQuickItem> screen(qobject_cast<QQuickItem *>(
             component.createWithInitialProperties({{"store", QVariant::fromValue(&store)},
                                                    {"client", QVariant::fromValue(&client)},
                                                    {"workarea", QVariant::fromValue(&workarea)},
                                                    {"fileInkStates", QVariant::fromValue(&fileInkStates)},
+                                                   {"drawings", QVariant::fromValue(&drawings)},
                                                    {"path", path},
                                                    {"label", path},
                                                    {"server", vault.url().toString()}})));
@@ -1638,6 +2585,22 @@ int main(int argc, char **argv) {
         screen->setParentItem(window.contentItem());
         screen->setSize({600, 800});
         return screen;
+    };
+
+    const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
+        QQmlComponent component(&engine);
+        component.setData("import KnowledgeApp\nMain {}", QUrl());
+        std::unique_ptr<QObject> main(
+            component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
+                                                   {"queryClient", QVariant::fromValue(&queries)},
+                                                   {"fileInkStates", QVariant::fromValue(&ink)},
+                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
+                                                   {"drawingStore", QVariant::fromValue(&drawingStore)},
+                                                   {"server", vault.url().toString()},
+                                                   {"fullscreen", false},
+                                                   {"displayControl", QVariant::fromValue(&display)}}));
+        if (!main) qFatal() << component.errors();
+        return main;
     };
 
     if (argc == 3 && app.arguments().at(1) == "--capture") {
@@ -1869,20 +2832,9 @@ int main(int argc, char **argv) {
         HttpClient coreHttp(core.url());
         const VaultEvents coreEvents(nullptr);
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
-        QQmlComponent component(&engine);
         EpaperDisplayControl display;
         DrawingStore drawingStore(&http, queries, *shellDatabase, store);
-        component.setData("import KnowledgeApp\nMain {}", QUrl());
-        const std::unique_ptr<QObject> main(
-            component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
-                                                   {"queryClient", QVariant::fromValue(&queries)},
-                                                   {"fileInkStates", QVariant::fromValue(&shellInk)},
-                                                   {"conflictStore", QVariant::fromValue(&conflictStore)},
-                                                   {"drawingStore", QVariant::fromValue(&drawingStore)},
-                                                   {"server", vault.url().toString()},
-                                                   {"fullscreen", false},
-                                                   {"displayControl", QVariant::fromValue(&display)}}));
-        if (!main) qFatal() << component.errors();
+        const auto main = openMain(shellInk, drawingStore, display);
         QQuickWindow &shell = *qobject_cast<QQuickWindow *>(main.get());
         // Pen taps reach buttons as mouse events, as in main.cpp.
         const TabletNavigation navigation(&shell, nullptr);
@@ -3360,6 +4312,77 @@ int main(int argc, char **argv) {
         check(nested != under.end() && nested->second.blockKind == Kind::PARAGRAPH,
               "a quote's paragraph keeps its own block type");
         pass(before, "each candidate names the type of its block");
+    }
+    {
+        vault.files[drawnPath] = DrawnPage::body;
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        const auto screen = open(queries, drawnPath);
+        const DrawnPage page{vault, saves, drawings, screen.get()};
+        drawsScenes(page);
+        explainsMissingDrawings(page);
+    }
+    {
+        QByteArray body = DrawnPage::body;
+        for (int i = 1; i <= 60; ++i)
+            body += "\nParagraph " + QByteArray::number(i) + ".\n";
+        vault.files[drawnPath] = body;
+        vault.drawingsRefused = false;
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        queries.invalidate({});
+        workarea.setTool(WorkareaState::Tool::Pointer);
+        const auto screen = open(queries, drawnPath);
+        const DrawnPage page{vault, saves, drawings, screen.get()};
+        const Sizing sizing{page, window};
+        selectsDrawings(sizing, workarea);
+        zoomsDrawings(sizing);
+    }
+    {
+        vault.files[drawnPath] = DrawnPage::body;
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        vault.saves = 0;
+        queries.invalidate({});
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, drawnPath);
+        // Without the sizes chosen above.
+        for (const QString &embed : drawings.views().keys())
+            drawings.setView(embed, {});
+        const Inking inking{{vault, saves, drawings, screen.get()}, window};
+        drawsOnDrawings(inking);
+        erasesDrawings(inking, workarea);
+        settlesConflicts(inking);
+        retriesSaves(inking);
+        startsEmptyDrawings(inking);
+        sparesHiddenParts(inking, workarea);
+        followsRail(inking, workarea);
+        followsRenames(inking);
+    }
+    {
+        vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+        vault.saves = 0;
+        queries.invalidate({});
+        const auto deskDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates deskInk(*deskDatabase);
+        DrawingStore deskSaves(&http, queries, *deskDatabase, store, 1);
+        EpaperDisplayControl display;
+        const auto main = openMain(deskInk, deskSaves, display);
+        auto &shell = *qobject_cast<QQuickWindow *>(main.get());
+        // As in main.cpp, before any page or workspace.
+        const TabletNavigation navigation(&shell, nullptr);
+        QMetaObject::invokeMethod(&shell, "openFile", Q_ARG(QVariant, store.file(drawnPath)));
+        const auto page = [&] { return shell.property("page").value<QQuickItem *>(); };
+        check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the note with the drawing opens");
+        const Desk desk{{vault, deskSaves, *shell.findChild<PageDrawings *>(), page()}, shell};
+        editsInWorkspace(desk);
+        const qsizetype pageInk = recorded(desk.ink).size();
+        const int errors = qmlErrors;
+        writesInWorkspace(desk);
+        stylesInWorkspace(desk);
+        check(recorded(desk.ink).size() == pageInk && qmlErrors == errors, "that leaves no page ink and no QML errors");
+        desk.page.change(37, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+        check(desk.page.draws(1, {400, 200}), "the first drawing is back");
+        refitsAfterPageInk(desk);
+        staysWithRenamedFile(desk);
+        returnsWithTrouble(desk);
     }
     {
         int before = failures;
