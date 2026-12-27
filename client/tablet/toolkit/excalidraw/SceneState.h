@@ -39,7 +39,7 @@ struct Style {
     Q_PROPERTY(QString edges MEMBER edges)
     // Excalidraw's sloppiness from 0 to 2, which the painter does not show.
     Q_PROPERTY(int roughness MEMBER roughness)
-    // Only of arrows; sharp or round. Those of older drawings may be elbow.
+    // Only of arrows; sharp, round or elbow.
     Q_PROPERTY(QString arrowType MEMBER arrowType)
     // Only of arrows; Excalidraw's name or none.
     Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)

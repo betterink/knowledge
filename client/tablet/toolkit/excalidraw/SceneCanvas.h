@@ -113,7 +113,7 @@ private:
     bool hasFrame() const;
     // Above the turned frame, or below it where there is no room.
     QPointF knob() const;
-    // Outlines the shape that would take a dragged end.
+    // Leads a new elbow arrow and outlines the shape that would take a dragged end.
     void aim();
     // What shows of the selection to hold it by.
     QList<Handle> handles() const;
@@ -133,6 +133,8 @@ private:
     std::optional<qsizetype> m_point;
     // The outlined shape, as the store has it.
     std::optional<Element> m_target;
+    // The elbow arrow being drawn, led around the shapes in the store.
+    std::optional<Element> m_elbow;
     // Where locked elements are marked, in scene coordinates.
     QList<QPointF> m_locks;
     Gesture m_gesture;

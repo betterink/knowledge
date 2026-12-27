@@ -382,7 +382,7 @@ void elbowing() {
     page.store.dispatch(ClearSelection{});
     const auto points = [&] { return page.store.scene().elements.last().points(); };
     page.stroke({{750, 640}});
-    check(page.pixel({705, 550}) == Qt::red && page.pixel({795, 730}) == Qt::red && page.pixel({750, 550}) == Qt::black
+    check(page.pixel({705, 550}) == Qt::red && page.pixel({795, 730}) == Qt::red && page.pixel({746, 554}) == Qt::black
               && page.pixel({750, 640}) == Qt::black,
           "an elbow arrow has handles at its ends only");
     check(page.pixel({700, 545}) != Qt::red && page.pixel({690, 535}) == Qt::white, "and no frame");
@@ -409,6 +409,24 @@ void elbowing() {
           "it is led anew while a shape at its end moves");
     page.lift({830, 930});
     check(points().last().toPoint() == QPoint(795, 930) && points().size() == 4, "and stays so");
+}
+
+void drawingElbows() {
+    Editor page;
+    Style style;
+    style.arrowType = "elbow";
+    page.root->setProperty("style", QVariant::fromValue(style));
+    page.choose(Tool::Arrow);
+    const auto isDrawn = [&](QPoint at) { return page.pixel(at) == QColor(style.strokeColor); };
+    // From below the ring to below the image.
+    page.press({{300, 110}, {400, 200}, {480, 230}});
+    check(isDrawn({300, 200}) && isDrawn({450, 260}) && page.store.scene() == PenPage::fixture(),
+          "a new elbow arrow shows the way that it will take around its shapes");
+    page.send(QEvent::TabletMove, {480, 600});
+    check(page.pixel({450, 260}) == Qt::white, "nothing is left of it when the pen goes elsewhere");
+    page.lift({480, 230});
+    check(isDrawn({450, 260}) && page.store.scene().elements.last().json["endBinding"]["elementId"] == "Imag0001",
+          "it is stored that way");
 }
 
 void naming() {
@@ -452,6 +470,7 @@ int main(int argc, char **argv) {
     bending();
     thinning();
     elbowing();
+    drawingElbows();
     naming();
     small();
     return failures ? 1 : 0;

@@ -313,6 +313,12 @@ void shaping() {
     check(page.isChecked("Start none") && page.isChecked("End arrow") && page.isChecked("Curved arrow")
               && !offers("Sharp corners"),
           "an arrow has heads and bends but no corners");
+    page.tap("Elbow arrow");
+    close();
+    page.stroke({{400, 700}, {520, 800}});
+    check(page.last().style("arrowType") == "elbow" && page.last().points().size() == 4, "the next arrow has elbows");
+    page.store.undo();
+    page.tap("Shape");
     page.tap("Sharp arrow");
     page.tap("Start dot");
     page.tap("End bar");
