@@ -1415,6 +1415,8 @@ void zoomsDrawings(const Sizing &sizing) {
     pass(before, "a drawing fits the column on request and its zoom has limits");
 }
 
+using InkPen::Style, InkPen::EraserStyle, InkPen::Eraser, InkPen::Type;
+
 // Drawing on Plan; points are pixels in the block's drawing.
 struct Inking {
     DrawnPage page;
@@ -1607,7 +1609,44 @@ void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
     pass(before, "the eraser removes only what the page shows");
 }
 
-using InkPen::Style, InkPen::EraserStyle, InkPen::Eraser, InkPen::Type;
+void followsRail(const Inking &inking, WorkareaState &workarea) {
+    int before = failures;
+    const DrawnPage &page = inking.page;
+    for (const QString &embed : page.drawings.views().keys())
+        page.drawings.setView(embed, {});
+    page.change(33, sceneOf({{100, 100, 10, 100}, {140, 140, 20, 20}, {300, 100, 50, 100}}));
+    check(page.draws(1, {270, 120}), "a small box between two others");
+    const auto boxes = inking.visible();
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Selection, 1}));
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    inking.stroke(1, {{26, 26}, {95, 26}, {95, 95}, {26, 95}, {26, 30}});
+    check(inking.visible() == QList{boxes[0], boxes[2]} && inking.saved(page.vault.saves + 1),
+          "the selection eraser takes the box inside its outline and spares the one beside it");
+    inking.plan->store()->undo();
+    check(inking.visible().size() == 3 && inking.saved(page.vault.saves + 1), "as one step to undo");
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Rubber, 1}));
+    pass(before, "the selection eraser works in the drawing");
+
+    before = failures;
+    workarea.setProperty("pen", QVariant::fromValue(Style{Type::Highlighter, 3, "#f7e851"}));
+    workarea.setTool(WorkareaState::Tool::Pen);
+    inking.window.grabWindow();
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QPointF from = view->mapToItem(inking.ink, QPointF(40, 60)), to = from + QPointF(60, 0);
+    tabletSample(inking.window, inking.ink, from, QEvent::TabletPress, 1000, 0.5);
+    tabletSample(inking.window, inking.ink, to, QEvent::TabletMove, 1005, 0.5);
+    const QImage live = pageImage(inking.ink).image;
+    check(live.pixelColor((from + QPointF(30, 0)).toPoint()) == QColor(Qt::black)
+              && live.pixelColor((from + QPointF(30, 10)).toPoint()).alpha() == 0,
+          "ink over a drawing looks the same before the pen lifts");
+    tabletSample(inking.window, inking.ink, to, QEvent::TabletRelease, 1010, 0);
+    const auto ink = inking.visible().last();
+    check(ink.strokeWidth() == 0.8 && ink.json["strokeColor"] == "#1e1e1e" && inking.saved(page.vault.saves + 1),
+          "the rail's pen leaves the drawing's ink as it is");
+    workarea.setProperty("pen", QVariant::fromValue(Style()));
+    pass(before, "a drawing's ink does not take the page's pen");
+}
+
 const Style marker{Type::Marker, 2, Qt::black}, highlighter{Type::Highlighter, 3, "#f7e851"};
 const QList<Style> widePens{
     highlighter, {Type::Shader, 3, "#3366cc"}, {Type::Paintbrush, 3, "#b33e39"}, {Type::Calligraphy, 3, "#227744"}};
@@ -3896,6 +3935,7 @@ int main(int argc, char **argv) {
         retriesSaves(inking);
         startsEmptyDrawings(inking);
         sparesHiddenParts(inking, workarea);
+        followsRail(inking, workarea);
     }
     {
         int before = failures;

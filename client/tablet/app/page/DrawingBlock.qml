@@ -54,6 +54,13 @@ Item {
         block.edit(() => runs.filter(run => run.length > 0)
             .forEach(run => block.drawing.store.erase(run, radius / block.zoom)))
     }
+    // Removes what a loop encircles or crosses.
+    function eraseInside(loop: var) {
+        block.edit(() => {
+            block.drawing.store.selectInside(loop)
+            block.drawing.store.deleteSelection()
+        })
+    }
     // Keeps the zoom when an edit widens the drawing.
     function edit(change: var) {
         const zoom = block.zoom, centre = frame.centre, width = block.extent.width

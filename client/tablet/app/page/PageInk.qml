@@ -23,6 +23,8 @@ Item {
     readonly property int tool: workarea.tool
     // Items over the page that take the pen themselves.
     property list<Item> covers
+    // A drawing's ink has one look, whatever the rail's pen.
+    property penStyle drawingPen
     // The drawing the stroke started on.
     property DrawingBlock drawn: null
     // The stroke in that drawing's scene; an eraser's breaks off outside.
@@ -55,9 +57,13 @@ Item {
         const drawing = item as DrawingBlock
         return drawing?.holds(drawing.mapFromItem(ink.view.contentItem, at)) ? drawing : null
     }
+    function begin(at: point) {
+        ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
+        if (ink.drawn && ink.tool === WorkareaState.Tool.Pen) canvas.begin(ink.captureId, ink.drawingPen)
+    }
     function sample(at: point, pressure: real, elapsedMs: real) {
         if (canvas.sampleCount === 0)
-            ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
+            ink.begin(at)
         if (ink.drawn) {
             const inside = ink.drawn.mapFromItem(ink.view.contentItem, at)
             const shown = ink.contains(ink.mapFromItem(ink.view.contentItem, at)) && ink.drawn.holds(inside)
@@ -87,7 +93,8 @@ Item {
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
-            ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius())
+            if (canvas.encircles()) ink.drawn?.eraseInside([].concat(...ink.sceneRuns))
+            else ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius())
         } else if (ink.drawn) {
             ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
