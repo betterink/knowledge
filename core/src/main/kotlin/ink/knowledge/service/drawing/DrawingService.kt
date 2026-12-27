@@ -18,6 +18,8 @@ import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.vault.decodeNoteOrNull
 import kotlinx.serialization.json.JsonObject
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,6 +31,8 @@ class DrawingService(
     private val publisher: PublicationService,
     private val state: VaultStateService,
 ) {
+    private val log = LoggerFactory.getLogger(DrawingService::class.java)
+
     /** The hash core last wrote to each drawing. */
     private val written = ConcurrentHashMap<String, String>()
 
@@ -88,8 +92,14 @@ class DrawingService(
     /** Lets the copy of a version core wrote expire. */
     private fun prune(latest: StoredExchange) {
         val written = written.put(latest.path, latest.candidateHash)
-        if (written == latest.baseHash) publisher.expire(latest.attemptId, latest.baseHash)
-        publisher.sweep()
+        try {
+            if (written == latest.baseHash) publisher.expire(latest.attemptId, latest.baseHash)
+            publisher.sweep()
+        } catch (e: IllegalStateException) {
+            log.warn("Recovery copies stay", e)
+        } catch (e: IOException) {
+            log.warn("Recovery copies stay", e)
+        }
     }
 
     /** Puts back an external write the exchange displaced, or throws. */

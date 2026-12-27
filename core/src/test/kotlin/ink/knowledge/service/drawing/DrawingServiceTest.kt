@@ -90,6 +90,14 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun savesWhenOldCopiesCannotBeSwept() {
+        Files.write(drawing, original)
+        saves(1)
+        Files.createSymbolicLink(root.resolve(".write-recovery/slot.0.hash"), root.resolve("Tasks.md"))
+        saves(2)
+    }
+
+    @Test
     fun keepsACopyAnotherProgramWroteTo() {
         Files.write(drawing, original)
         saves(2)
