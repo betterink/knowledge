@@ -30,8 +30,11 @@ struct SceneState {
     Scene scene;
     // Scenes before and after this one, the nearest last.
     QList<Scene> undo, redo;
+    // Visible elements, whole groups and labelled shapes at a time.
+    ElementIds selection;
+    QRectF selectionBounds() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
-        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo;
+        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
 };
 
@@ -52,9 +55,30 @@ struct Erase {
     QList<QPointF> path;
     qreal radius;
 };
+// Selects the topmost element within radius, or nothing.
+struct Select {
+    QPointF point;
+    qreal radius;
+};
+// Selects what the loop crosses or goes around.
+struct SelectInside {
+    QList<QPointF> loop;
+};
+struct ClearSelection {};
+// Arrows bound to what moves or resizes keep their ends on it.
+struct MoveSelection {
+    qreal dx, dy;
+};
+// Scales away from a corner of selectionBounds(); evenly for text and turned elements.
+struct ResizeSelection {
+    Qt::Corner anchor;
+    qreal scaleX, scaleY;
+};
+struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
-using Edit = std::variant<AddFreedraw, AddShape, Erase, Undo, Redo>;
+using Edit = std::variant<AddFreedraw, AddShape, Erase, Select, SelectInside, ClearSelection, MoveSelection,
+                          ResizeSelection, DeleteSelection, Undo, Redo>;
 
 struct SceneAction {
     Edit edit;

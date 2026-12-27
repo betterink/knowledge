@@ -20,7 +20,7 @@ SceneState act(const SceneState &state, const Edit &edit, quint32 seed = 7) {
 SceneState fixture() {
     QFile file(FIXTURE);
     if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-    return {parseScene(QString::fromUtf8(file.readAll())).value(), {}, {}};
+    return {parseScene(QString::fromUtf8(file.readAll())).value(), {}, {}, {}};
 }
 
 Element find(const SceneState &state, const QString &id) {
@@ -188,11 +188,134 @@ void travelling() {
     check(many.undo.size() == 100, "undo goes back a hundred edits");
 }
 
+ElementIds selected(const SceneState &state, const Edit &edit) { return act(state, edit).selection; }
+
+void selecting() {
+    const SceneState start = fixture();
+    const auto at = [&](QPointF point) { return selected(start, Select{point, 2}); };
+    const auto inside = [&](QRectF loop) {
+        return selected(start, SelectInside{{loop.topLeft(), loop.topRight(), loop.bottomRight(), loop.bottomLeft()}});
+    };
+    check(at({300, 20}) == ElementIds{"Elps0001"} && at({300, 60}).empty(), "a tap selects the paint under it");
+    check(at({100, 60}) == ElementIds{"Labl0001", "Rect0001"}, "a label is selected with its shape");
+    const SceneState covered = with(start, "Dmnd0001", "x", 40);
+    check(selected(covered, Select{{100, 60}, 2}) == ElementIds{"Dmnd0001"}, "a tap selects the topmost element");
+    check(at({420, 180}).empty(), "a tap does not select what is not painted");
+    check(inside({410, 10, 140, 100}) == ElementIds{"Dmnd0001"}, "a loop selects what it goes around");
+    check(inside({200, 40, 10, 40}) == ElementIds{"Arrw0001"}, "a loop selects what it crosses");
+    check(inside({30, 70, 20, 20}).empty(), "a loop within a shape does not select the shape");
+    const SceneState chosen = act(start, Select{{300, 20}, 2});
+    check(chosen.scene == start.scene && chosen.undo.isEmpty(), "selecting is not an edit");
+    check(chosen.selectionBounds() == QRectF(240, 20, 120, 80), "the selection has bounds");
+    check(selected(chosen, Select{{800, 800}, 2}).empty() && selected(chosen, ClearSelection{}).empty(),
+          "a tap on nothing clears the selection");
+}
+
+void moving() {
+    const SceneState start = fixture();
+    const SceneState shape = act(act(start, Select{{100, 60}, 2}), MoveSelection{10, 5});
+    check(find(shape, "Rect0001").box() == QRectF(30, 25, 160, 80) && find(shape, "Labl0001").box().x() == 80,
+          "a shape moves with its label");
+    check(find(shape, "Arrw0001").points() == QList<QPointF>{{190, 65}, {240, 60}}
+              && find(shape, "Arrw0001").json["height"].toDouble() == 5,
+          "an arrow stays bound to the shape that moved");
+    check(version(shape, "Rect0001") == 13 && version(shape, "Arrw0001") == 13
+              && find(shape, "Elps0001") == find(start, "Elps0001"),
+          "a move dates only what it changes");
+    const SceneState both =
+        act(act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}}), MoveSelection{7, 0});
+    check(find(both, "Arrw0001").points() == QList<QPointF>{{187, 60}, {247, 60}}, "an arrow moves with both its ends");
+    check(both.selection.size() == 4 && act(both, MoveSelection{0, 0}) == both, "a move by nothing changes nothing");
+    check(drawing(act(both, Undo{})) == drawing(start), "a move can be undone");
+    const SceneState loop = with(start, "Arrw0001", "endBinding", QJsonObject{{"elementId", "Rect0001"}});
+    check(find(act(act(loop, Select{{100, 60}, 2}), MoveSelection{10, 5}), "Arrw0001").points()
+              == QList<QPointF>{{190, 65}, {250, 65}},
+          "an arrow bound at both ends moves whole without being selected");
+}
+
+bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.01; }
+
+void movingTurnedArrows() {
+    const SceneState turned = with(fixture(), "Arrw0001", "angle", M_PI_2);
+    const auto shown = [&](QPointF shape) {
+        const Element arrow = find(act(act(turned, Select{shape, 2}), MoveSelection{0, 40}), "Arrw0001");
+        return arrow.rotation().map(QPolygonF(arrow.points()));
+    };
+    const QPolygonF start = shown({100, 60}), end = shown({300, 20});
+    check(isNear(start[0], {210, 70}) && isNear(start[1], {210, 90}), "a turned arrow's start follows its shape alone");
+    check(isNear(end[0], {210, 30}) && isNear(end[1], {210, 130}), "so does its end");
+}
+
+void movingArrowLabels() {
+    SceneState start = fixture();
+    QJsonObject label = find(start, "Labl0001").json;
+    for (const auto &[key, value] : {std::pair<const char *, QJsonValue>{"id", "Refs0001"},
+                                     {"containerId", "Arrw0001"},
+                                     {"labelPosition", 0.25},
+                                     {"x", 165},
+                                     {"y", 47.5}})
+        label[key] = value;
+    start.scene.elements.append({label});
+    const auto placed = [&](const ElementIds &ids) {
+        SceneState chosen = start;
+        chosen.selection = ids;
+        const SceneState moved = act(chosen, MoveSelection{0, 40});
+        check(version(moved, "Refs0001") == 13, "a label that follows its arrow is dated");
+        return find({{moved.scene.visible(), {}}, {}, {}, {}}, "Refs0001").box().topLeft();
+    };
+    check(isNear(placed({"Rect0001", "Labl0001", "Elps0001"}), {165, 87.5}),
+          "a label dragged along an arrow follows it when both its shapes move");
+    const QPointF followed = placed({"Rect0001", "Labl0001"});
+    check(followed.x() == 165 && followed.y() > 76 && followed.y() < 79, "it keeps its share of an arrow that bends");
+    check(isNear(placed({"Arrw0001", "Refs0001"}), {165, 87.5}), "a selected one moves once");
+}
+
+void resizing() {
+    const SceneState start = fixture();
+    const auto resized = [&](QPointF tap, const ResizeSelection &resize) {
+        return act(act(start, Select{tap, 2}), resize);
+    };
+    const SceneState ring = resized({300, 20}, {Qt::TopLeftCorner, 2, 0.5});
+    check(find(ring, "Elps0001").box() == QRectF(240, 20, 240, 40), "a shape resizes from its corner");
+    check(find(ring, "Arrw0001").points().last() == QPointF(240, 40), "an arrow stays bound to the shape that resized");
+    check(find(resized({300, 20}, {Qt::BottomRightCorner, 0.5, 0.5}), "Elps0001").box() == QRectF(300, 60, 60, 40),
+          "a shape resizes from the opposite corner");
+    const SceneState labelled = resized({100, 60}, {Qt::TopLeftCorner, 2, 1});
+    check(find(labelled, "Rect0001").box() == QRectF(20, 20, 320, 160) && find(labelled, "Labl0001").fontSize() == 40,
+          "a labelled shape resizes evenly with its text");
+    const SceneState ink = resized({280, 170}, {Qt::TopLeftCorner, 2, 3});
+    check(find(ink, "Free0001").points() == QList<QPointF>{{240, 200}, {320, 170}, {400, 230}, {480, 200}},
+          "ink resizes point by point");
+    const QRectF turned = resized({90, 270}, {Qt::TopLeftCorner, 1, 2}).selectionBounds();
+    check(std::abs(turned.width() - 80) < 0.01 && std::abs(turned.height() - 200) < 0.01
+              && std::abs(turned.x() - 70) < 0.01 && std::abs(turned.y() - 220) < 0.01,
+          "a turned shape resizes evenly where it shows");
+    const SceneState chosen = act(start, Select{{300, 20}, 2});
+    check(act(chosen, ResizeSelection{Qt::TopLeftCorner, -1, 1}) == chosen, "a shape cannot be turned inside out");
+}
+
+void deleting() {
+    const SceneState start = fixture();
+    const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
+    check(deleted(start, gone) == QStringList{"Rect0001", "Labl0001"} && gone.selection.empty(),
+          "deleting takes the whole selection");
+    check(drawing(act(gone, Undo{})) == drawing(start), "a deletion can be undone");
+    const SceneState drawn = act(start, AddShape{Shape::Ellipse, {600, 20}, {660, 50}});
+    const SceneState chosen = act(drawn, Select{{630, 20}, 2});
+    check(chosen.selection.size() == 1 && act(chosen, Undo{}).selection.empty(), "what undo removes is not selected");
+}
+
 } // namespace
 
 int main() {
     adding();
     erasing();
     travelling();
+    selecting();
+    moving();
+    movingTurnedArrows();
+    movingArrowLabels();
+    resizing();
+    deleting();
     return failures ? 1 : 0;
 }

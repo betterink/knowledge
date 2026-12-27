@@ -54,6 +54,13 @@ bool touches(const Element &element, const QList<QPointF> &path, qreal radius) {
     return passes(path, outline, radius + half);
 }
 
+bool encircles(QList<QPointF> loop, const Element &element) {
+    if (loop.isEmpty()) return false;
+    loop.append(loop.first());
+    const QPainterPath outline = element.outline();
+    return passes(loop, outline, 0) || QPolygonF(loop).containsPoint(outline.currentPosition(), Qt::WindingFill);
+}
+
 ElementIds withCompanions(const QList<Element> &visible, ElementIds ids) {
     std::set<QString> groups;
     for (size_t known = 0; known != ids.size() + groups.size();) {
