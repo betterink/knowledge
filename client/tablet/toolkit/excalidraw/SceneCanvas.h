@@ -109,6 +109,8 @@ private:
     bool hasFrame() const;
     // Above the frame, or below it where there is no room.
     QPointF knob() const;
+    // Outlines the shape that would take a dragged end.
+    void aim();
     // What shows of the selection to hold it by.
     QList<Handle> handles() const;
     void repaint(const QRectF &area);
@@ -125,6 +127,8 @@ private:
     std::optional<Element> m_line;
     // The chosen one of them.
     std::optional<qsizetype> m_point;
+    // The outlined shape, as the store has it.
+    std::optional<Element> m_target;
     // Where locked elements are marked, in scene coordinates.
     QList<QPointF> m_locks;
     Gesture m_gesture;
