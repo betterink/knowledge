@@ -40,6 +40,11 @@ MovePoint snap(const SceneState &, MovePoint move, qreal size) {
     return move;
 }
 
+MovePart snap(const SceneState &, MovePart move, qreal size) {
+    move.to = onGrid(move.to, size);
+    return move;
+}
+
 // The upper left corner of all of these, without the names of frames.
 QPointF firstCorner(const Scene &scene, const ElementIds &ids) {
     return SceneState{scene, {}, {}, ids}.selectionBounds().topLeft();

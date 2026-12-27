@@ -207,6 +207,13 @@ QPointF Element::middleBefore(qsizetype index) const {
     return rotation().map(ends / 2 + (ends - beyond) * bend);
 }
 
+std::set<qsizetype> Element::fixedParts() const {
+    std::set<qsizetype> parts;
+    for (const QJsonValue &each : json["fixedSegments"].toArray())
+        parts.insert(each["index"].toInt());
+    return parts;
+}
+
 QPointF Element::labelPoint() const {
     const QList<QPointF> points = this->points();
     if (type() != ElementType::Arrow || points.isEmpty()) return box().center();
