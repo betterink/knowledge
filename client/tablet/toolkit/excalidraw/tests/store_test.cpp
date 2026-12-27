@@ -96,6 +96,11 @@ SceneView {
         store.toggleSelect(Qt.point(480, 60), 2)
         return store.selectionBounds
     }
+    function write() {
+        store.addText(Qt.point(480, 60), "Core", {}, 20, 5, store.textAt(Qt.point(480, 60), 10).containerId)
+        const label = store.textAt(Qt.point(480, 60), 10)
+        store.setText(label.textId, label.text + " API")
+    }
 })",
                       {});
     const std::unique_ptr<QObject> view(
@@ -113,6 +118,11 @@ SceneView {
     check(shape.backgroundColor() == QColor("#ffc9c9") && shape.fillStyle() == FillStyle::Hachure,
           "a style of a few keys reaches the selection");
     check(shape.type() == ElementType::Ellipse && shape.strokeWidth() == 2, "a style left out is Excalidraw's own");
+    QMetaObject::invokeMethod(view.get(), "write");
+    const TextTarget label = textAt(store.scene(), {480, 60}, 10);
+    check(label.containerId == "Dmnd0001" && label.text == "Core API", "a label is found, added and changed");
+    store.undo();
+    store.undo();
     check(visible.size() == 11 && qobject_cast<SceneView *>(view.get())->scene() == store.scene(),
           "the view shows what the store holds");
 }

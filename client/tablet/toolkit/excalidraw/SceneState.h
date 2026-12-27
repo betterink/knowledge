@@ -69,6 +69,11 @@ struct AddText {
     // The shape or arrow without a label that it labels, or empty.
     QString containerId = {};
 };
+// Changes the words of a text; without any it is deleted.
+struct SetText {
+    QString id;
+    QString text;
+};
 // Deletes what the path passes within radius of; frames go with their contents.
 struct Erase {
     QList<QPointF> path;
@@ -108,8 +113,8 @@ struct SetStyle {
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
-using Edit = std::variant<AddFreedraw, AddShape, AddText, Erase, Select, ToggleSelect, SelectInside, ClearSelection,
-                          MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
+using Edit = std::variant<AddFreedraw, AddShape, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
 
 struct SceneAction {
     Edit edit;

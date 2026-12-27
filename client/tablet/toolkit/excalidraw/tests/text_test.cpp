@@ -200,10 +200,90 @@ void wrapping() {
           "a shape narrower than a letter grows to hold one");
 }
 
+void placing() {
+    SceneState turned = fixture();
+    turned.scene.elements[2].json["type"] = "rectangle";
+    turned.scene.elements[2].json["angle"] = M_PI_2;
+    turned = labelled("Elps0001", "Core", turned);
+    turned.scene.elements[3].json["verticalAlign"] = "bottom";
+    turned = act(turned, SetText{turned.scene.elements[3].id(), "Core API"});
+    check(isNear(labelOf(turned, "Elps0001").box().center(), {277.5, 60}),
+          "a label at the bottom of a turned shape stays there");
+}
+
+void changing() {
+    const SceneState start = fixture();
+    const SceneState changed = act(start, SetText{"Labl0001", "Vault index"});
+    const Element label = find(changed, "Labl0001");
+    check(textsOf(label) == QStringList{"Vault index", "Vault index", "Vault index"} && label.json["version"] == 13
+              && label.json["updated"].toInteger() == now,
+          "changed words reach every key that holds them");
+    check(isNear(label.box().center(), {100, 60}) && label.box().width() > 60, "a changed label stays centred");
+    check(find(changed, "Rect0001") == find(start, "Rect0001"), "a shape with room is left alone");
+    check(changed.undo.size() == 1 && act(changed, Undo{}).scene.visible().size() == 10
+              && find(act(changed, Undo{}), "Labl0001").text() == "Vault"
+              && find(act(act(changed, Undo{}), Redo{}), "Labl0001").text() == "Vault index",
+          "a change is one step to undo and redo");
+    check(act(start, SetText{"Labl0001", "Vault"}) == start && act(start, SetText{"Gone0001", "Vault"}) == start,
+          "the same words, or a text that is gone, are no edit");
+    const Element fixed = find(act(start, SetText{"Text0001", "Three lines of text here"}), "Text0001");
+    check(fixed.box().topLeft() == QPointF(240, 240) && fixed.box().width() == 200 && fixed.text().contains('\n')
+              && fixed.json["originalText"] == "Three lines of text here",
+          "a text of a fixed width breaks there");
+    SceneState aligned = act(start, AddText{{600, 100}, "Right"});
+    Element &text = aligned.scene.elements.last();
+    text.json["textAlign"] = "right";
+    text.json["rawText"] = "[[Right]]";
+    const Element longer = find(act(aligned, SetText{text.id(), "Further right"}), text.id());
+    check(std::abs(longer.box().right() - text.box().right()) < 0.01 && longer.box().width() > text.box().width(),
+          "a text aligned right keeps its right edge");
+    check(text.typedText() == "[[Right]]" && act(aligned, SetText{text.id(), "[[Right]]"}) == aligned,
+          "a link that stays as typed is no edit");
+}
+
+void emptying() {
+    const SceneState start = fixture();
+    const SceneState emptied = act(start, SetText{"Labl0001", "  "});
+    check(emptied.scene.elements[1].isDeleted() && emptied.scene.elements[1].json["version"] == 13
+              && emptied.scene.elements.size() == 11,
+          "a text without words stays in the file as deleted");
+    check(find(emptied, "Rect0001").json["boundElements"].toArray()
+              == QJsonArray{QJsonObject{{"id", "Arrw0001"}, {"type", "arrow"}}},
+          "its shape forgets it");
+    check(labelOf(labelled("Rect0001", "Again", emptied), "Rect0001").text() == "Again", "and can have another label");
+    const SceneState back = act(emptied, Undo{});
+    check(find(back, "Labl0001").text() == "Vault"
+              && find(back, "Rect0001").json["boundElements"] == find(start, "Rect0001").json["boundElements"],
+          "undo brings both back");
+}
+
 void saving() {
     const SceneState state = labelled("Dmnd0001", "Grüße 你好\nzweite Zeile");
     const std::optional<Scene> read = parseScene(toJson(state.scene));
     check(read == state.scene && read->bounds() == state.scene.bounds(), "texts survive a save");
+}
+
+void targeting() {
+    const SceneState start = fixture();
+    const auto at = [&](QPointF point) {
+        const TextTarget target = textAt(start.scene, point, 10);
+        return QStringList{target.textId, target.containerId, target.text}.join('|');
+    };
+    check(at({300, 250}) == "Text0001||Two lines of text", "a text is found as it was typed");
+    check(at({100, 60}) == "Labl0001|Rect0001|Vault" && at({100, 85}) == "Labl0001|Rect0001|Vault",
+          "a label is found on it and near it");
+    check(at({300, 60}) == "|Elps0001|" && textAt(start.scene, {300, 60}, 10).box == QRectF(240, 20, 120, 80),
+          "a shape without a label is found by its middle");
+    check(at({300, 22}) == "||" && at({30, 90}) == "||", "but not by its edge, where a text can stand alone");
+    check(at({210, 65}) == "|Arrw0001|", "an arrow is found on its line");
+    SceneState covered = act(start, AddShape{Shape::Rectangle, {420, 20}, {540, 100}});
+    Element &cover = covered.scene.elements.last();
+    check(textAt(covered.scene, {480, 60}, 10).containerId == cover.id(), "the front shape is found first");
+    cover.json["locked"] = true;
+    check(textAt(covered.scene, {480, 60}, 10).containerId == "Dmnd0001", "a locked one is passed over");
+    const SceneState small = act(start, AddShape{Shape::Rectangle, {600, 600}, {620, 620}});
+    check(textAt(small.scene, {635, 610}, 10).containerId.isEmpty(), "a point beside a small shape is not in it");
+    check(at({300, 180}) == "||" && at({480, 180}) == "||" && at({800, 800}) == "||", "ink and images take no label");
 }
 
 } // namespace
@@ -216,6 +296,10 @@ int main(int argc, char **argv) {
     framing();
     labelling();
     wrapping();
+    placing();
+    changing();
+    emptying();
     saving();
+    targeting();
     return failures ? 1 : 0;
 }
