@@ -61,9 +61,30 @@ void remove(Element &element, Stamp &stamp) {
     stamp.touch(element);
 }
 
+const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
+
+// The shape an arrow's end is bound to, or empty.
+QString boundTo(const Element &arrow, bool isStart) {
+    return arrow.json.value(bindingKey(isStart))["elementId"].toString();
+}
+
+// Cuts what ties an element to these arrows, labels and shapes.
+void forget(Element &element, const ElementIds &ids, Stamp &stamp) {
+    const QJsonObject before = element.json;
+    for (const bool isStart : {true, false})
+        if (ids.count(boundTo(element, isStart))) element.json[bindingKey(isStart)] = QJsonValue::Null;
+    const QJsonArray bound = before["boundElements"].toArray();
+    QJsonArray kept;
+    for (const QJsonValue &each : bound)
+        if (!ids.count(each["id"].toString())) kept.append(each);
+    if (kept.size() != bound.size()) element.json["boundElements"] = kept;
+    if (element.json != before) stamp.touch(element);
+}
+
+// As in Excalidraw, what stays lets go of them.
 void remove(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     for (Element &element : scene.elements)
-        if (ids.count(element.id()) && !element.isDeleted()) remove(element, stamp);
+        if (!element.isDeleted()) ids.count(element.id()) ? remove(element, stamp) : forget(element, ids, stamp);
 }
 
 // Every key Excalidraw gives a new element of any type.
@@ -164,25 +185,11 @@ qsizetype indexOf(const Scene &scene, const QString &id) {
 
 // Lets a shape forget a label or an arrow.
 void unbind(Scene &scene, const QString &shape, const QString &id, Stamp &stamp) {
-    const qsizetype index = indexOf(scene, shape);
-    if (index < 0) return;
-    Element &container = scene.elements[index];
-    QJsonArray bound;
-    for (const QJsonValue &each : container.json["boundElements"].toArray())
-        if (each["id"] != id) bound.append(each);
-    container.json["boundElements"] = bound;
-    stamp.touch(container);
+    if (const qsizetype index = indexOf(scene, shape); index >= 0) forget(scene.elements[index], {id}, stamp);
 }
 
 // An arrow's points where they show.
 QPolygonF shownPoints(const Element &arrow) { return arrow.rotation().map(QPolygonF(arrow.points())); }
-
-const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
-
-// The shape an arrow's end is bound to, or empty.
-QString boundTo(const Element &arrow, bool isStart) {
-    return arrow.json.value(bindingKey(isStart))["elementId"].toString();
-}
 
 // Binds an arrow's end to this shape, or to none.
 void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Element> &shape, Stamp &stamp) {
@@ -660,12 +667,9 @@ void apply(SceneState &state, const SetText &set, Stamp &stamp) {
     if (index < 0) return;
     if (scene.elements[index].type() == ElementType::Frame) return rename(scene.elements[index], set.text, stamp);
     if (scene.elements[index].typedText() == set.text) return;
+    if (set.text.trimmed().isEmpty()) return remove(scene, {set.id}, stamp);
     Element text = scene.elements[index];
-    if (!set.text.trimmed().isEmpty()) write(scene, text, set.text, stamp);
-    else {
-        text.json["isDeleted"] = true;
-        unbind(scene, text.containerId(), set.id, stamp);
-    }
+    write(scene, text, set.text, stamp);
     stamp.touch(text);
     scene.elements[index] = text;
 }
