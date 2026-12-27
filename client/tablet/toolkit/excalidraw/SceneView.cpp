@@ -38,8 +38,11 @@ void SceneView::setScene(const Scene &scene) {
     if (m_scene == scene) return;
     const QRectF changed = toItem().mapRect(changedBounds(m_scene, scene));
     m_scene = scene;
-    setFillColor(m_scene.background());
     updateHeight();
+    if (fillColor() != m_scene.background()) {
+        setFillColor(m_scene.background());
+        repaint();
+    }
     if (!changed.isNull()) update(changed.toAlignedRect().adjusted(-1, -1, 1, 1));
     emit sceneChanged();
 }
@@ -55,8 +58,14 @@ void SceneView::setViewport(qreal zoom, QPointF offset) {
     m_zoom = zoom;
     m_offset = offset;
     updateHeight();
-    update();
+    repaint();
     emit viewportChanged();
+}
+
+void SceneView::geometryChange(const QRectF &next, const QRectF &old) {
+    QQuickPaintedItem::geometryChange(next, old);
+    // A resized item starts from a blank picture.
+    if (next.size() != old.size()) repaint();
 }
 
 void SceneView::paint(QPainter *painter) { paintScene(*painter, m_scene, toItem()); }
