@@ -1,6 +1,7 @@
 package ink.knowledge.service.drawing
 
 import ink.knowledge.enums.vault.FileFormat
+import ink.knowledge.enums.vault.PublicationOutcome
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
@@ -17,7 +18,10 @@ import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.vault.decodeNoteOrNull
 import kotlinx.serialization.json.JsonObject
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Serves and replaces the Excalidraw scenes kept inside vault drawings. */
 class DrawingService(
@@ -27,6 +31,11 @@ class DrawingService(
     private val publisher: PublicationService,
     private val state: VaultStateService,
 ) {
+    private val log = LoggerFactory.getLogger(DrawingService::class.java)
+
+    /** The hash core last wrote to each drawing. */
+    private val written = ConcurrentHashMap<String, String>()
+
     fun read(path: String): DrawingScene {
         requireDrawing(path)
         return served(path, files.read(path)) ?: throw NotFoundException("No readable scene in $path")
@@ -75,8 +84,22 @@ class DrawingService(
     ) {
         val exchange = StoredExchange(path, UUID.randomUUID().toString(), sha256(expected), sha256(candidate))
         exchanges.open(exchange)
-        publisher.publish(path, exchange.attemptId, expected, candidate)
+        val outcome = publisher.publish(path, exchange.attemptId, expected, candidate)
         settle(exchange, finished = false)
+        if (outcome == PublicationOutcome.PUBLISHED) prune(exchange)
+    }
+
+    /** Lets the copy of a version core wrote expire. */
+    private fun prune(latest: StoredExchange) {
+        val written = written.put(latest.path, latest.candidateHash)
+        try {
+            if (written == latest.baseHash) publisher.expire(latest.attemptId, latest.baseHash)
+            publisher.sweep()
+        } catch (e: IllegalStateException) {
+            log.warn("Recovery copies stay", e)
+        } catch (e: IOException) {
+            log.warn("Recovery copies stay", e)
+        }
     }
 
     /** Puts back an external write the exchange displaced, or throws. */

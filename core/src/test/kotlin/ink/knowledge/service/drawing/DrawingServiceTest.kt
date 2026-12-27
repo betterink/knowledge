@@ -15,11 +15,15 @@ import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
 import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.time.Duration
 
 class DrawingServiceTest : ApplicationFixture() {
     private val path = "Projects/Diagram.excalidraw.md"
@@ -72,6 +76,37 @@ class DrawingServiceTest : ApplicationFixture() {
         assertEquals(saved, drawings.read(path))
         listOf(save, save.copy(requestId = "other")).forEach { assertEquals(saved, drawings.save(path, it)) }
         assertContentEquals(listOf(DrawingFactory.compressed), displaced())
+    }
+
+    @Test
+    fun copiesOfItsOwnVersionsExpire() {
+        Files.write(drawing, original)
+        saves(3)
+        Files.writeString(drawing, external)
+        saves(3)
+        assertEquals(6, displaced().size)
+        publisher.sweep(Duration.ZERO)
+        assertEquals(setOf(DrawingFactory.compressed, external), displaced().toSet())
+    }
+
+    @Test
+    fun savesWhenOldCopiesCannotBeSwept() {
+        Files.write(drawing, original)
+        saves(1)
+        Files.createSymbolicLink(root.resolve(".write-recovery/slot.0.hash"), root.resolve("Tasks.md"))
+        saves(2)
+    }
+
+    @Test
+    fun keepsACopyAnotherProgramWroteTo() {
+        Files.write(drawing, original)
+        saves(2)
+        Files.newOutputStream(drawing, StandardOpenOption.WRITE).use { open ->
+            saves(3)
+            open.write(external.encodeToByteArray())
+        }
+        publisher.sweep(Duration.ZERO)
+        assertTrue(displaced().any { it.startsWith(external) })
     }
 
     @Test
@@ -184,5 +219,14 @@ class DrawingServiceTest : ApplicationFixture() {
         database: Database = this.database,
     ) = DrawingService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
 
-    private fun displaced() = Files.list(root.resolve(".write-recovery")).use { slots -> slots.map(Files::readString).toList() }
+    /** Saves [count] scenes in a row. */
+    private fun saves(count: Int) =
+        repeat(count) {
+            val scene = """{"elements":[],"from":"${UUID.randomUUID()}"}"""
+            drawings.save(path, DrawingSave("request $it", sha256(Files.readAllBytes(drawing)), scene))
+        }
+
+    private fun displaced() = slots().map(Files::readString)
+
+    private fun slots() = Files.list(root.resolve(".write-recovery")).use { it.toList() }
 }
