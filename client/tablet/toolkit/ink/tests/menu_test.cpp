@@ -132,6 +132,11 @@ void choosing() {
     check(menus.chosen("eraserMenu") == QStringList{"eraser2", "thickness1"}, "the menu marks the app's eraser");
     menus.tap("eraserMenu", "eraseAll");
     check(menus.root->property("erasedAll") == 1, "erasing all strokes is reported once");
+    const QQuickItem *eraseAll = Menus::named(menus.window->contentItem(), "eraseAll");
+    // The label's last letter, and two corners of the grey.
+    for (const QPointF at : {QPointF(186, 30), QPointF(-16, 2), QPointF(196, 66)})
+        menus.tap(eraseAll->mapToScene(at));
+    check(menus.root->property("erasedAll") == 4, "all that turns grey erases all strokes");
     check(menus.root->property("below") == 0, "choices do not reach what lies below");
     menus.tap("toolbar", "type2");
     menus.tap("toolbar", "thickness1");

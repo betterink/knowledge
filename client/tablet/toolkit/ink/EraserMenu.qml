@@ -45,13 +45,13 @@ ToolMenu {
         objectName: "eraseAll"
         width: 3 * menu.cell
         height: menu.cell
-        ToolMenu.Tap {
-            id: touch
-            onTapped: menu.eraseAll()
-        }
         Rectangle {
             anchors { fill: parent; margins: -menu.inset; topMargin: 0; bottomMargin: Tokens.hairline - menu.inset / 2 }
             color: touch.pressed ? Tokens.wash : Tokens.paper
+            ToolMenu.Tap {
+                id: touch
+                onTapped: menu.eraseAll()
+            }
         }
         ToolIcon {
             id: all
