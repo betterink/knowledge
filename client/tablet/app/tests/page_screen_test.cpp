@@ -870,6 +870,69 @@ QJsonObject transformation(const QByteArray &from, const QByteArray &to, int sta
             {"appliedProposalIds", QJsonArray()}};
 }
 
+// Pen timestamps start over when the app relaunches.
+void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const auto *canvas = ink->findChild<PageInkCanvas *>();
+    const auto line = [&](qreal y, quint64 at) { return penStroke(window, ink, along({100, y}, {160, y}), at); };
+    const QVariantMap saved = line(400, 500000);
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    check(recorded(ink) == QVariantList{saved}, "a relaunched page shows its saved ink");
+    const QVariantMap beside = line(425, 2000);
+    const QVariantMap across = penStroke(window, ink, along({130, 405}, {130, 375}), 4000);
+    const QVariantMap next = line(350, 4400);
+    const QString group = saved["groupId"].toString(), another = beside["groupId"].toString();
+    check(!another.isEmpty() && another != group, "ink near saved ink is not one burst with it");
+    check(across["groupId"] == group && next["groupId"] == group, "a burst that starts on saved ink shares its group");
+    check(canvas->groupIds() == QStringList{group, another}, "new ink is drawn above saved ink");
+    QStringList sent;
+    if (const auto drawn = canvas->drawn(group))
+        for (const DrawnStroke &stroke : drawn->strokes)
+            sent << stroke.id;
+    check(sent == QStringList{saved["id"].toString(), across["id"].toString(), next["id"].toString()},
+          "core is sent a group's strokes in the order they were drawn");
+}
+
+// Converts a group and leaves its edit open to review.
+void openReview(InkStore &store, const GroupId &group, const StrokeId &stroke) {
+    const SubmissionId request{QUuid::createUuid()};
+    const int revision = store.state().groups.at(group).revision;
+    store.dispatch(Queue{request, "note.md", "s1", {{group, revision}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    const Recognised answer{{"r"}, {{{"e"}, {Proposal{{"p"}, {stroke}, {}, {}}}}}, {}};
+    store.dispatch(Deliver{request, {{group, revision, answer}}});
+}
+
+// The new clock starts moments after the ink under review.
+void drawnBesideAReview(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const QVariantMap reviewed = penStroke(window, ink, along({100, 300}, {160, 300}), 9000);
+    const QString group = reviewed["groupId"].toString();
+    openReview(*ink->property("inkStore").value<InkStore *>(), {QUuid::fromString(group)},
+               {QUuid::fromString(reviewed["id"].toString())});
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    const auto reviews = [&] { return list(ink->property("inkStore").value<InkStore *>()->property("edits")); };
+    check(reviews().size() == 1, "a relaunched page keeps its open review");
+    const QVariantMap beside = penStroke(window, ink, along({100, 275}, {160, 275}), 9400);
+    check(!beside.isEmpty() && beside["groupId"] != group, "ink near reviewed ink is not one burst with it");
+    check(reviews().size() == 1, "ink drawn after a relaunch leaves an open review alone");
+}
+
+// A disk refuses a launch's first stroke, then takes it.
+void firstStrokeRefused(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched, Database &disk) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const qsizetype kept = recorded(ink).size();
+    const QString page = QString(" on a page with %1 strokes").arg(kept);
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    disk.exec("PRAGMA query_only=ON");
+    tabletStroke(window, ink, along({100, 500}, {160, 500}), 3000);
+    check(relaunched.unsaved() && recorded(ink).size() == kept, "a launch's first stroke is refused" + page);
+    disk.exec("PRAGMA query_only=OFF");
+    relaunched.resave();
+    check(!relaunched.unsaved() && recorded(ink).size() == kept + 1, "a retry brings the refused stroke back" + page);
+}
+
 // Ink on Notes/Moved.md while its source changes.
 struct MovedInk {
     static inline const QString path = "Notes/Moved.md";
@@ -2322,6 +2385,27 @@ int main(int argc, char **argv) {
                   "a scroll while the pen is down cancels the stroke");
         }
         pass(before, "scrolling the page cancels a stroke in progress");
+    }
+    {
+        int before = failures;
+        const QString relaunchedPath = "Notes/Relaunched.md";
+        vault.files[relaunchedPath] = "Ink outlives the app.\n";
+        workarea.setTool(WorkareaState::Tool::Pen);
+        FileInkStates relaunched(*inkDatabase), again(*inkDatabase), full(*inkDatabase);
+        const auto screen = open(queries, relaunchedPath);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to relaunch is laid out");
+        drawnAfterARelaunch(window, screen.get(), relaunched);
+        drawnBesideAReview(window, screen.get(), again);
+        pass(before, "ink drawn after a relaunch follows the ink saved before it");
+
+        before = failures;
+        firstStrokeRefused(window, screen.get(), full, *inkDatabase);
+        const QString unwrittenPath = "Notes/Unwritten.md";
+        vault.files[unwrittenPath] = "No ink yet.\n";
+        const auto unwritten = open(queries, unwrittenPath);
+        check(waitUntil([&] { return labelAt(unwritten.get(), 0); }), "the page without ink is laid out");
+        firstStrokeRefused(window, unwritten.get(), full, *inkDatabase);
+        pass(before, "a launch's first stroke survives a failed save");
     }
     {
         const int before = failures;
