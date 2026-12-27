@@ -1775,6 +1775,43 @@ void refitsAfterPageInk(const Desk &desk) {
     pass(before, "Done keeps a zoom the writer chose");
 }
 
+void staysWithRenamedFile(const Desk &desk) {
+    const int before = failures;
+    const DrawnPage &page = desk.page;
+    const QString moved = "Notes/Moved.excalidraw.md";
+    const QJsonArray links = drawnLinks;
+    const auto rename = [&](int revision, const QString &from, const QString &to) {
+        const QByteArray scene = page.vault.drawings.take(from);
+        page.vault.drawings[to] = scene;
+        page.vault.change(revision, {{to, version(to, scene)}}, {from});
+    };
+    page.change(42, sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}}));
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == 2; }), "a drawing to rename");
+    desk.open();
+    page.vault.saveError = "500 Internal Server Error";
+    desk.draw({110, 120}, {200, 120});
+    check(waitUntil([&] { return desk.plan->saved() == DrawingStore::State::Failed; }), "its first stroke waits");
+    renamedIds[moved] = planPath;
+    drawnLinks = {link("Plan.excalidraw", moved, "EMBED")};
+    rename(43, planPath, moved);
+    check(waitUntil([&] { return page.saves.saves().contains(moved); }) && desk.canvas()
+              && desk.plan->scene().visible().size() == 3,
+          "the workspace stays open with the stroke");
+    if (desk.canvas()) desk.draw({110, 140}, {200, 140});
+    page.vault.saveError.clear();
+    page.saves.resume();
+    const auto kept = [&] { return excalidraw::parseScene(QString::fromUtf8(page.vault.drawings[moved])); };
+    check(waitUntil([&] { return kept() && kept()->visible().size() == 4; }), "both strokes reach the renamed file");
+    if (desk.canvas()) desk.press("Done");
+    check(waitUntil([&] { return page.saves.saves()[moved].toMap().value("scene").isNull(); }), "nothing waits");
+    renamedIds.clear();
+    drawnLinks = links;
+    rename(44, moved, planPath);
+    check(waitUntil([&] { return desk.plan->path() == planPath && desk.plan->status() == PageDrawing::Status::Shown; }),
+          "the page has the drawing under its first name again");
+    pass(before, "the workspace stays open when its file is renamed");
+}
+
 void returnsWithTrouble(const Desk &desk) {
     int before = failures;
     const DrawnPage &page = desk.page;
@@ -4214,6 +4251,7 @@ int main(int argc, char **argv) {
         const Desk desk{{vault, deskSaves, *shell.findChild<PageDrawings *>(), page()}, shell};
         editsInWorkspace(desk);
         refitsAfterPageInk(desk);
+        staysWithRenamedFile(desk);
         returnsWithTrouble(desk);
     }
     {
