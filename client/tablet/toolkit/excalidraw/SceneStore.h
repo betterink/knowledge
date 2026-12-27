@@ -2,6 +2,7 @@
 #include "SceneState.h"
 #include "SceneText.h"
 #include <QtCore/QObject>
+#include <algorithm>
 #include <functional>
 #include <optional>
 
@@ -55,6 +56,11 @@ public:
         dispatch(AddText{position, text, style, containerId});
     }
     Q_INVOKABLE void setText(const QString &id, const QString &text) { dispatch(SetText{id, text}); }
+    // Whether it is in the scene and not deleted.
+    Q_INVOKABLE bool contains(const QString &id) const {
+        return std::any_of(m_state.scene.elements.begin(), m_state.scene.elements.end(),
+                           [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
+    }
     Q_INVOKABLE excalidraw::TextTarget textAt(QPointF point, qreal radius) const {
         return excalidraw::textAt(m_state.scene, point, radius);
     }

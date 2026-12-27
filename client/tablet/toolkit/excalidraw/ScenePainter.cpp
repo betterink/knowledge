@@ -58,15 +58,32 @@ QPainterPath inkArea(const Element &ink) {
     return area;
 }
 
-// Level lines across a box, turned about its middle.
-QPainterPath hatching(const QRectF &box, qreal gap, qreal degrees) {
-    const qreal reach = std::hypot(box.width(), box.height()) / 2;
-    QPainterPath lines;
-    for (qreal y = -reach; y < reach; y += gap) {
-        lines.moveTo(-reach, y);
-        lines.lineTo(reach, y);
+// The parts of parallel lines inside an outline; level takes them level.
+QPainterPath hatching(const QPainterPath &outline, const QTransform &level, qreal first, qreal gap) {
+    QList<QList<qreal>> crossings(qsizetype(std::ceil(-2 * first / gap)) + 1);
+    for (const QPolygonF &part : outline.toSubpathPolygons(level)) {
+        QPointF from = part.last();
+        for (const QPointF to : part) {
+            const QPointF along = to - from;
+            const qreal top = std::min(from.y(), to.y()), bottom = std::max(from.y(), to.y());
+            for (auto i = qsizetype(std::max(0., std::ceil((top - first) / gap))); i < crossings.size(); ++i) {
+                const qreal y = first + qreal(i) * gap;
+                if (y >= bottom) break;
+                crossings[i].append(from.x() + along.x() * (y - from.y()) / along.y());
+            }
+            from = to;
+        }
     }
-    return QTransform::fromTranslate(box.center().x(), box.center().y()).rotate(degrees).map(lines);
+    QPainterPath lines;
+    for (qsizetype i = 0; i < crossings.size(); ++i) {
+        QList<qreal> &ends = crossings[i];
+        std::sort(ends.begin(), ends.end());
+        for (qsizetype end = 1; end < ends.size(); end += 2) {
+            lines.moveTo(ends[end - 1], first + qreal(i) * gap);
+            lines.lineTo(ends[end], first + qreal(i) * gap);
+        }
+    }
+    return level.inverted().map(lines);
 }
 
 void paintFill(QPainter &painter, const Element &element) {
@@ -76,12 +93,18 @@ void paintFill(QPainter &painter, const Element &element) {
     if (style == FillStyle::Solid) return painter.fillPath(outline, element.backgroundColor());
     // Excalidraw's gap and angles; no width still leaves a gap.
     const qreal gap = 4 * std::max(element.strokeWidth(), 0.5);
-    QPainterPath lines = hatching(element.box(), gap, -41);
-    if (style == FillStyle::CrossHatch) lines.addPath(hatching(element.box(), gap, 49));
-    painter.save();
-    painter.setClipPath(outline, Qt::IntersectClip);
-    painter.strokePath(element.rotation().map(lines), QPen(element.backgroundColor(), gap / 8));
-    painter.restore();
+    const QRectF box = element.box();
+    const QPointF centre = box.center();
+    // Curves are as smooth as the pixels allow.
+    const qreal zoom = std::sqrt(std::abs(painter.deviceTransform().determinant()));
+    const auto hatched = [&](qreal degrees) {
+        const QTransform turned = QTransform::fromTranslate(centre.x(), centre.y()).rotate(degrees);
+        const QTransform level = (turned * element.rotation()).inverted() * QTransform::fromScale(zoom, zoom);
+        return hatching(outline, level, -std::hypot(box.width(), box.height()) / 2 * zoom, gap * zoom);
+    };
+    QPainterPath lines = hatched(-41);
+    if (style == FillStyle::CrossHatch) lines.addPath(hatched(49));
+    painter.strokePath(lines, QPen(element.backgroundColor(), gap / 8, Qt::SolidLine, Qt::FlatCap));
 }
 
 void paintInk(QPainter &painter, const Element &ink) {
@@ -108,13 +131,16 @@ void paintArrowhead(QPainter &painter, const Element &arrow, const QString &name
     else painter.drawEllipse(tip, size / 2, size / 2);
 }
 
+// Between an arrow's label and its line.
+constexpr qreal labelGap = 5;
+
 // Keeps an arrow's line from running through its label.
 void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &visible) {
     for (const Element &label : visible) {
         if (label.containerId() != arrow.id()) continue;
         QPainterPath around;
         around.addRect(paintedBounds(arrow));
-        around.addRect(label.box().adjusted(-5, -5, 5, 5));
+        around.addRect(label.box().adjusted(-labelGap, -labelGap, labelGap, labelGap));
         painter.setClipPath(around, Qt::IntersectClip);
     }
 }
@@ -216,9 +242,10 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
 
 QRectF paintedBounds(const Element &element) {
     const qreal width = element.strokeWidth();
-    // Half the widest ink; or the widest arrowhead and its stroke.
+    // Half the widest ink, the widest arrowhead or a label's gap.
     const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
                         : element.type() == ElementType::Arrow  ? 15 + width
+                        : !element.containerId().isEmpty()      ? std::max(width, labelGap)
                                                                 : width;
     const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
     return element.bounds().adjusted(-reach, -reach - name, reach, reach);

@@ -3049,13 +3049,13 @@ int main(int argc, char **argv) {
             const QPointF strokePoint(ink->width() / 2, ink->height() / 2);
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "Pen resumes after More closes");
-            check(press("More") && press("About"), "About opens from More with the Pen selected");
+            check(press("More") && press("Exit"), "Exit opens from More with the Pen selected");
             drawn = false;
             shell.update();
-            check(waitUntil([&] { return drawn && shows(root, "OK"); }), "the dialog shows");
+            check(waitUntil([&] { return drawn && shows(root, "Cancel"); }), "the dialog shows");
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "a dialog keeps the pen off the page under it");
-            check(press("OK"), "the dialog closes");
+            check(press("Cancel"), "the dialog closes");
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 2, "Pen resumes after the dialog closes");
         }

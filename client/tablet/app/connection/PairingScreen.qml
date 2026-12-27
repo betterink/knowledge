@@ -101,7 +101,7 @@ Item {
             id: choices
             Note {
                 visible: list.count === 0
-                text: "Searching this network… You can also enter an address below."
+                text: "Searching this network…"
             }
             ListView {
                 id: list
@@ -168,7 +168,7 @@ Item {
                 width: parent.width
                 spacing: Tokens.space8
                 Note {
-                    text: "An administrator approves this tablet in the workspace, which then shows a code."
+                    text: "Approving this tablet in the workspace shows a code."
                 }
                 Button {
                     variant: "primary"
