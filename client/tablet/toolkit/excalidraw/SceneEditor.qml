@@ -8,6 +8,7 @@ Item {
     required property SceneStore store
     property alias tool: canvas.tool
     property alias style: canvas.style
+    property alias snapsToObjects: canvas.snapsToObjects
     readonly property alias view: shown
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select

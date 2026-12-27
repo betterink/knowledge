@@ -1,7 +1,6 @@
 #include "SceneCanvas.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
-#include "SceneSnap.h"
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
 #include <QtGui/QGuiApplication>
@@ -21,6 +20,8 @@ Scene added(const Edit &edit) { return reduce({}, {edit, 0, 0}).scene; }
 constexpr qreal tapRadius = 10, handleSize = 10;
 // In dp: how far from a handle the pen holds it.
 constexpr qreal handleReach = 2 * handleSize;
+// In dp, as in Excalidraw: how far a shape snaps, and how large a guide marks its points.
+constexpr qreal snapReach = 8, snapMark = 4;
 // In dp, from the frame to the middle of the knob.
 constexpr qreal knobGap = 30;
 // In dp, as Excalidraw outlines a shape: beside it, and how wide.
@@ -40,7 +41,8 @@ SceneState held(const SceneState &state) {
 }
 
 Edit edit(const Grab &grab, Middle) {
-    return MoveSelection{grab.to.x() - grab.from.x(), grab.to.y() - grab.from.y(), grab.reach};
+    const QPointF by = grab.to - grab.from, to = by + align(grab.snapping, by).shift;
+    return MoveSelection{to.x(), to.y(), grab.reach};
 }
 
 Edit edit(const Grab &grab, Qt::Corner corner) {
@@ -175,7 +177,13 @@ QRectF bounds(const Scene &scene) {
     return all;
 }
 QRectF bounds(const Edit &edit) { return bounds(added(edit)); }
-QRectF bounds(const Grab &grab) { return grab.isMoved() ? bounds(grab.now.scene) : QRectF(); }
+QRectF bounds(const Grab &grab) {
+    if (!grab.isMoved()) return {};
+    QRectF all = bounds(grab.now.scene);
+    for (const QList<QPointF> &guide : grab.guides)
+        all |= QPolygonF(guide).boundingRect().adjusted(-grab.reach, -grab.reach, grab.reach, grab.reach);
+    return all;
+}
 
 QRectF latestBounds(const Gesture &gesture) {
     return std::visit([](const auto &each) { return bounds(latest(each)); }, gesture);
@@ -235,9 +243,6 @@ void paint(QPainter &painter, const Erase &erase, const Guides &guides) {
 void paint(QPainter &painter, const SelectInside &select, const Guides &guides) {
     paintPath(painter, guides.toItem.map(QPolygonF(select.loop)), QPen(guides.line, guides.unit));
 }
-void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
-    if (grab.isMoved()) paintScene(painter, grab.now.scene, guides.toItem, guides.pictures);
-}
 
 bool isNewPoint(const Grip &grip) {
     const auto *point = std::get_if<LinePoint>(&grip);
@@ -245,6 +250,21 @@ bool isNewPoint(const Grip &grip) {
 }
 
 QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
+
+void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
+    if (!grab.isMoved()) return;
+    paintScene(painter, grab.now.scene, guides.toItem, guides.pictures);
+    painter.setPen(hairline(guides));
+    const qreal arm = snapMark * guides.unit / 2;
+    for (const QList<QPointF> &guide : grab.guides) {
+        const QPolygonF points = guides.toItem.map(QPolygonF(guide));
+        painter.drawLine(points.first(), points.last());
+        for (const QPointF at : points) {
+            painter.drawLine(at - QPointF(arm, arm), at + QPointF(arm, arm));
+            painter.drawLine(at - QPointF(arm, -arm), at + QPointF(arm, -arm));
+        }
+    }
+}
 
 void paintFrame(QPainter &painter, const QRectF &frame, const QTransform &turned, const Guides &guides) {
     painter.save();
@@ -369,8 +389,14 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
 void SceneCanvas::addSample(QPointF position, qreal pressure) {
     const QPointF at = m_view->toScene(position);
     const QRectF before = latestBounds(placed(m_store->state(), m_gesture));
-    if (std::holds_alternative<std::monostate>(m_gesture)) m_gesture = begin(at, pressure);
-    else std::visit([&](auto &gesture) { extend(gesture, at, pressure, slip() / m_view->zoom()); }, m_gesture);
+    if (std::holds_alternative<std::monostate>(m_gesture)) {
+        m_gesture = begin(at, pressure);
+        if (auto *grab = std::get_if<Grab>(&m_gesture);
+            grab && m_snapsToObjects && std::holds_alternative<Middle>(grab->grip))
+            grab->snapping =
+                snappingOf(m_store->scene(), grab->held, m_view->toItem().inverted().mapRect(boundingRect()),
+                           snapReach * m_unit / m_view->zoom());
+    } else std::visit([&](auto &gesture) { extend(gesture, at, pressure, slip() / m_view->zoom()); }, m_gesture);
     repaint(before | latestBounds(placed(m_store->state(), m_gesture)));
     polish();
 }
@@ -381,6 +407,7 @@ void SceneCanvas::updatePolish() {
     if (!grab || !grab->isMoved()) return;
     const QRectF before = bounds(*grab);
     grab->now = reduce(grab->held, {edit(*grab), 0, 0});
+    grab->guides = align(grab->snapping, grab->to - grab->from).guides;
     repaint(before | bounds(*grab));
     settle();
 }

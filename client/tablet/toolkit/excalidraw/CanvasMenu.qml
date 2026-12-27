@@ -6,6 +6,9 @@ import Ink.Design
 IconButton {
     id: menu
     required property SceneStore store
+    // As in Excalidraw, never together with the grid.
+    readonly property bool snapsToObjects: wantsObjects && !store.hasGrid
+    property bool wantsObjects: false
     // Excalidraw's own quick picks.
     readonly property var colors: [
         { value: "#ffffff", text: "White paper" },
@@ -51,11 +54,27 @@ IconButton {
                     }
                 }
                 Title { text: "Snap to" }
-                IconButton {
-                    text: "Grid"
-                    checked: menu.store.hasGrid
-                    contentItem: VectorPath { path: "M3 3 H21 V21 H3 Z M3 9 H21 M3 15 H21 M9 3 V21 M15 3 V21" }
-                    onClicked: menu.store.hasGrid = !menu.store.hasGrid
+                Row {
+                    IconButton {
+                        text: "Grid"
+                        checked: menu.store.hasGrid
+                        contentItem: VectorPath { path: "M3 3 H21 V21 H3 Z M3 9 H21 M3 15 H21 M9 3 V21 M15 3 V21" }
+                        onClicked: {
+                            menu.wantsObjects = false
+                            menu.store.hasGrid = !menu.store.hasGrid
+                        }
+                    }
+                    IconButton {
+                        text: "Objects"
+                        checked: menu.snapsToObjects
+                        contentItem: VectorPath {
+                            path: "M6 15 L2 11 L8.8 4.2 A7.8 7.8 0 0 1 19.8 15.2 L13 22 L9 18 L15.4 11.6 A2.1 2.1 0 0 0 12.4 8.6 L6 15 M5 8 L9 12 M12 15 L16 19"
+                        }
+                        onClicked: {
+                            menu.wantsObjects = !menu.snapsToObjects
+                            menu.store.hasGrid = false
+                        }
+                    }
                 }
             }
             IconButton {

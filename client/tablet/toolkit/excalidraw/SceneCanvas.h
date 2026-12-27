@@ -1,4 +1,5 @@
 #pragma once
+#include "SceneSnap.h"
 #include "SceneStore.h"
 #include "SceneView.h"
 #include <QtCore/QPointer>
@@ -32,6 +33,9 @@ struct Grab {
     SceneState held, now;
     // How far beside a shape its arrows may end.
     qreal reach;
+    // Nothing unless the selection moves in line with other shapes.
+    Snapping snapping = {};
+    QList<QList<QPointF>> guides = {};
     bool isMoved() const { return to != from; }
 };
 
@@ -60,6 +64,8 @@ class SceneCanvas : public QQuickPaintedItem {
     // Taken up by the next gesture, like the style.
     Q_PROPERTY(Tool tool MEMBER m_tool NOTIFY toolChanged)
     Q_PROPERTY(excalidraw::Style style MEMBER m_style NOTIFY changed)
+    // Moves the selection in line with the shapes around it.
+    Q_PROPERTY(bool snapsToObjects MEMBER m_snapsToObjects NOTIFY changed)
     // Item pixels per dp.
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
     Q_PROPERTY(QColor trailColor MEMBER m_trailColor NOTIFY changed)
@@ -121,6 +127,7 @@ private:
     Tool m_tool = Tool::Pen;
     Style m_style;
     qreal m_unit = 1;
+    bool m_snapsToObjects = false;
     QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
     SelectionFrame m_frame;
