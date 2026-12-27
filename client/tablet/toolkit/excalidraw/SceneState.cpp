@@ -543,7 +543,9 @@ void apply(SceneState &state, const AddImage &added, Stamp &stamp) {
     const qreal longest = std::max(added.size.width(), added.size.height());
     QRectF box({}, added.size * std::min(1., longestImage / longest));
     box.moveCenter(added.center);
-    QJsonObject json = created("image", box, {"transparent"}, state.scene, stamp);
+    Style style{"transparent"};
+    style.opacity = added.opacity;
+    QJsonObject json = created("image", box, style, state.scene, stamp);
     json["fileId"] = added.fileId;
     // The vault has the file already.
     json["status"] = "saved";

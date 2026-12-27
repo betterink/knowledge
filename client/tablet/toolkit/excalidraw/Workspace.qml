@@ -10,7 +10,7 @@ Rectangle {
     // Of the images in the drawing.
     property alias pictures: editor.view.pictures
     signal closed
-    // The writer tapped where store.addImage should put one.
+    // The writer tapped where store.addImage should put one, as faint as nextStyle.
     signal imageWanted(at: point)
 
     readonly property var tools: [

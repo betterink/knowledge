@@ -180,6 +180,7 @@ Window {
             anchors.fill: parent
             active: false
             sourceComponent: Workspace {
+                id: editor
                 store: window.editing.store
                 pictures: loaded.pictures
                 onClosed: window.closeDrawing()
@@ -192,7 +193,7 @@ Window {
                     // Where the image goes, in the scene.
                     property point at
                     store: window.workspaceStore
-                    onChosen: (file, size) => window.editing.addImage(file, at, size)
+                    onChosen: (file, size) => window.editing.addImage(file, at, size, editor.nextStyle.opacity)
                 }
                 DrawingPictures {
                     id: loaded

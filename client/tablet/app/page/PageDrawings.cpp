@@ -131,13 +131,13 @@ PageDrawing::Shown PageDrawing::show(const QVariantMap &drawing, const excalidra
             fitted(scene)};
 }
 
-void PageDrawing::addImage(const QVariantMap &file, const QPointF &center, const QSizeF &size) {
+void PageDrawing::addImage(const QVariantMap &file, const QPointF &center, const QSizeF &size, int opacity) {
     auto &shown = std::get<Shown>(m_state);
     const QString path = file["path"].toString();
     // The images of one file share its file ID.
     const QString fileId = shown.images.key(path, file["id"].toString().remove('-'));
     shown.images[fileId] = path;
-    shown.store->addImage(fileId, center, size);
+    shown.store->addImage(fileId, center, size, opacity);
 }
 
 void PageDrawing::refit() {
