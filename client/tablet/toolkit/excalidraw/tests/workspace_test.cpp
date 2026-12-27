@@ -200,6 +200,39 @@ void arranging() {
           "a copy of it is selected");
 }
 
+void groupingAndLocking() {
+    Workspace page;
+    const auto listed = [&] {
+        page.tap("Arrange");
+        page.window.grabWindow();
+        QStringList texts;
+        for (const char *text : {"Duplicate", "Group", "Ungroup", "Bring to front", "Lock", "Unlock all"})
+            if (Workspace::find(page.window.contentItem(), text)) texts << text;
+        return texts.join(", ");
+    };
+    const ElementIds &selection = page.store.state().selection;
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    check(listed() == "Duplicate, Bring to front, Lock", "one shape cannot be grouped");
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
+    page.stroke({page.at({480, 180})});
+    check(listed() == "Duplicate, Group, Bring to front, Lock", "two shapes can");
+    page.tap("Group");
+    check(listed() == "Duplicate, Ungroup, Bring to front, Lock", "a group can be taken apart");
+    page.tap("Ungroup");
+    page.stroke({page.at({480, 300})});
+    page.stroke({page.at({480, 60})});
+    check(selection == ElementIds{"Dmnd0001"}, "then a tap selects one of them");
+    page.tap("Arrange");
+    page.tap("Lock");
+    page.stroke({page.at({480, 60})});
+    check(selection.empty() && !page.button("Delete")->isEnabled(), "a locked shape is not selected");
+    check(listed() == "Unlock all", "it can be unlocked without a selection");
+    page.tap("Unlock all");
+    check(selection == ElementIds{"Dmnd0001"} && !page.store.hasLocked(), "which selects it");
+}
+
 void holding() {
     Workspace page;
     const auto enabled = [&] {
@@ -373,6 +406,7 @@ int main(int argc, char **argv) {
     undoing();
     deleting();
     arranging();
+    groupingAndLocking();
     holding();
     zooming();
     panning();

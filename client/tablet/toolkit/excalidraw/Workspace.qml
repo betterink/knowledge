@@ -113,7 +113,11 @@ Rectangle {
         onTriggered: workspace.choose("opacity", value)
     }
 
-    component Reorder: T.Action {
+    component Arrangement: T.Action {
+        enabled: workspace.store.hasSelection
+    }
+
+    component Reorder: Arrangement {
         required property int to
         onTriggered: workspace.store.orderSelection(to)
     }
@@ -152,33 +156,56 @@ Rectangle {
             id: arrange
             text: "Arrange"
             icon.name: "more-horizontal"
-            enabled: workspace.canEdit && workspace.store.hasSelection
+            enabled: workspace.canEdit && (workspace.store.hasSelection || workspace.store.hasLocked)
             onClicked: arrangements.open()
             Menu {
                 id: arrangements
                 y: arrange.height
                 // Keeps the pen off the drawing behind it.
                 modal: true
-                T.Action {
-                    text: "Duplicate"
-                    onTriggered: workspace.store.duplicateSelection()
-                }
-                Reorder {
-                    text: "Bring to front"
-                    to: Excalidraw.ToFront
-                }
-                Reorder {
-                    text: "Bring forward"
-                    to: Excalidraw.Forward
-                }
-                Reorder {
-                    text: "Send backward"
-                    to: Excalidraw.Backward
-                }
-                Reorder {
-                    text: "Send to back"
-                    to: Excalidraw.ToBack
-                }
+                // It lists only what can be done.
+                onAboutToShow: actions = choices.filter(each => each.enabled)
+                readonly property list<T.Action> choices: [
+                    Arrangement {
+                        text: "Duplicate"
+                        onTriggered: workspace.store.duplicateSelection()
+                    },
+                    T.Action {
+                        text: "Group"
+                        enabled: workspace.store.canGroup
+                        onTriggered: workspace.store.groupSelection()
+                    },
+                    T.Action {
+                        text: "Ungroup"
+                        enabled: workspace.store.canUngroup
+                        onTriggered: workspace.store.ungroupSelection()
+                    },
+                    Reorder {
+                        text: "Bring to front"
+                        to: Excalidraw.ToFront
+                    },
+                    Reorder {
+                        text: "Bring forward"
+                        to: Excalidraw.Forward
+                    },
+                    Reorder {
+                        text: "Send backward"
+                        to: Excalidraw.Backward
+                    },
+                    Reorder {
+                        text: "Send to back"
+                        to: Excalidraw.ToBack
+                    },
+                    Arrangement {
+                        text: "Lock"
+                        onTriggered: workspace.store.lockSelection()
+                    },
+                    T.Action {
+                        text: "Unlock all"
+                        enabled: workspace.store.hasLocked
+                        onTriggered: workspace.store.unlockAll()
+                    }
+                ]
             }
         }
         Row {

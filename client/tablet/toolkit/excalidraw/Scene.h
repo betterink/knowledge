@@ -26,7 +26,8 @@ struct Element {
     ElementType type() const;
     bool isDeleted() const { return json["isDeleted"].toBool(); }
     // Whether the writer sees it and may change it.
-    bool isEditable() const { return type() != ElementType::Unknown && !json["locked"].toBool(); }
+    bool isEditable() const { return type() != ElementType::Unknown && !isLocked(); }
+    bool isLocked() const { return json["locked"].toBool(); }
     // The outermost group it is in, or empty.
     QString groupId() const;
     // The frame that holds it, or empty.

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <functional>
 #include <utility>
 
 namespace excalidraw {
@@ -652,6 +653,70 @@ void apply(SceneState &state, const OrderSelection &order, Stamp &stamp) {
     }
 }
 
+void apply(SceneState &state, const GroupSelection &, Stamp &stamp) {
+    if (!state.canGroup()) return;
+    QList<Element> &elements = state.scene.elements;
+    const auto isMember = [&](const Element &element) { return state.selection.count(element.id()) > 0; };
+    std::set<QString> frames;
+    for (const Element &element : std::as_const(elements))
+        if (isMember(element) && !state.selection.count(element.containerId())) frames.insert(element.frameId());
+    const QString group = stamp.id(state.scene);
+    for (Element &element : elements) {
+        if (!isMember(element)) continue;
+        QJsonArray groups = element.json["groupIds"].toArray();
+        groups.append(group);
+        element.json["groupIds"] = groups;
+        // As in Excalidraw, members from different frames leave them.
+        if (frames.size() > 1) element.json["frameId"] = QJsonValue::Null;
+        element.json["index"] = QJsonValue::Null;
+        stamp.touch(element);
+    }
+    const auto top = std::find_if(elements.rbegin(), elements.rend(), isMember).base();
+    std::stable_partition(elements.begin(), top, std::not_fn(isMember));
+}
+
+void apply(SceneState &state, const UngroupSelection &, Stamp &stamp) {
+    if (!state.canUngroup()) return;
+    for (Element &element : state.scene.elements) {
+        if (!state.selection.count(element.id()) || element.groupId().isEmpty()) continue;
+        QJsonArray groups = element.json["groupIds"].toArray();
+        groups.removeLast();
+        element.json["groupIds"] = groups;
+        stamp.touch(element);
+    }
+    // Each of them may now lie outside its frame.
+    reframe(state.scene, state.selection, stamp);
+}
+
+void setLocked(Scene &scene, const ElementIds &ids, bool isLocked, Stamp &stamp) {
+    for (Element &element : scene.elements) {
+        if (!ids.count(element.id()) || element.isLocked() == isLocked) continue;
+        element.json["locked"] = isLocked;
+        stamp.touch(element);
+    }
+}
+
+void apply(SceneState &state, const LockSelection &, Stamp &stamp) {
+    setLocked(state.scene, withFrameContents(state.scene.visible(), state.selection), true, stamp);
+    state.selection.clear();
+}
+
+// Elements of unknown types stay locked, as the writer does not see them.
+ElementIds lockedIn(const Scene &scene) {
+    ElementIds locked;
+    for (const Element &element : scene.elements)
+        if (element.isLocked() && !element.isDeleted() && element.type() != ElementType::Unknown)
+            locked.insert(element.id());
+    return locked;
+}
+
+void apply(SceneState &state, const UnlockAll &, Stamp &stamp) {
+    const ElementIds locked = lockedIn(state.scene);
+    if (locked.empty()) return;
+    setLocked(state.scene, locked, false, stamp);
+    state.selection = withCompanions(state.scene.visible(), locked);
+}
+
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
     QJsonObject json = element.json;
@@ -691,6 +756,12 @@ void travel(SceneState &state, QList<Scene> &from, QList<Scene> &to, Stamp &stam
         element.json["version"] = version;
         stamp.touch(element);
     }
+    // What is selected may be locked or grouped again.
+    const QList<Element> visible = state.scene.visible();
+    ElementIds selection;
+    for (const Element &element : visible)
+        if (state.selection.count(element.id()) && element.isEditable()) selection.insert(element.id());
+    state.selection = withCompanions(visible, selection);
 }
 
 void apply(SceneState &state, const Undo &, Stamp &stamp) { travel(state, state.undo, state.redo, stamp); }
@@ -741,6 +812,26 @@ std::optional<Pivot> SceneState::pivot() const {
     if (isElbowed(turned.first())) return std::nullopt;
     return Pivot{turned.first().box().center(), turned.first().angle()};
 }
+
+bool SceneState::canGroup() const {
+    const QList<Element> visible = scene.visible();
+    const QHash<QString, Element> known = byId(visible);
+    std::set<QString> units;
+    for (const Element &element : visible) {
+        if (!selection.count(element.id())) continue;
+        if (selection.count(element.frameId())) return false;
+        units.insert(unitOf(element, known));
+    }
+    return units.size() > 1;
+}
+
+bool SceneState::canUngroup() const {
+    return std::any_of(scene.elements.begin(), scene.elements.end(), [&](const Element &element) {
+        return selection.count(element.id()) && !element.groupId().isEmpty();
+    });
+}
+
+bool SceneState::hasLocked() const { return !lockedIn(scene).empty(); }
 
 SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;

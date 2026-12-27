@@ -71,6 +71,10 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
+    // Whether the selection holds several units; no frame is grouped with its contents.
+    bool canGroup() const;
+    bool canUngroup() const;
+    bool hasLocked() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -153,6 +157,14 @@ struct DuplicateSelection {};
 struct OrderSelection {
     Order to;
 };
+// Brings the selection together where its topmost element lies.
+struct GroupSelection {};
+// Takes only the outermost groups apart.
+struct UngroupSelection {};
+// Locks the selection, which is then empty; frames go with their contents.
+struct LockSelection {};
+// Selects what it unlocks.
+struct UnlockAll {};
 struct Undo {};
 struct Redo {};
 // Clockwise radians about pivot(). Arrows let go of the shapes that stay.
@@ -161,7 +173,8 @@ struct RotateSelection {
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          OrderSelection, Undo, Redo, RotateSelection>;
+                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, Undo, Redo,
+                          RotateSelection>;
 
 struct SceneAction {
     Edit edit;
