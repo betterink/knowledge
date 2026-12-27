@@ -3,6 +3,7 @@
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtGui/QMouseEvent>
+#include <QtGui/QStyleHints>
 #include <QtGui/QTabletEvent>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
@@ -97,19 +98,20 @@ Window {
             press(at, down, QPointingDevice::primaryPointingDevice());
     }
     // Pen events, then the mouse events Qt makes of those that nobody accepts.
-    void tap(QPointF at) {
+    void tap(QPointF at, int held = 0) {
         for (const bool down : {true, false}) {
+            if (!down) waitUntil([] { return false; }, held);
             QTabletEvent tablet(down ? QEvent::TabletPress : QEvent::TabletRelease, &pen, at, at, down ? 0.5 : 0, 0, 0,
                                 0, 0, 0, Qt::NoModifier, Qt::LeftButton, down ? Qt::LeftButton : Qt::NoButton);
             QCoreApplication::sendEvent(window, &tablet);
             if (!tablet.isAccepted()) press(at, down, &pen);
         }
     }
-    void tap(const QString &menu, const QString &name) {
+    void tap(const QString &menu, const QString &name, int held = 0) {
         window->grabWindow(); // Lays the menus out.
         const QQuickItem *item = named(named(window->contentItem(), menu), name);
         check(item && item->isVisible(), name + " is shown");
-        if (item) tap(item->mapToScene({item->width() / 2, item->height() / 2}));
+        if (item) tap(item->mapToScene({item->width() / 2, item->height() / 2}), held);
     }
 };
 
@@ -185,6 +187,14 @@ void showing() {
     check(look("eraserMenu", "eraseAll").startsWith("#ffffff"), "and white again after");
 }
 
+void holding() {
+    QGuiApplication::styleHints()->setMousePressAndHoldInterval(1);
+    Menus menus;
+    if (!menus.window) return;
+    menus.tap("penMenu", "type2", 10);
+    check(menus.tools.pen.type == Type::Marker, "a choice held past a long press is picked");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -193,6 +203,7 @@ int main(int argc, char **argv) {
     choosing();
     covering();
     showing();
+    holding();
     return failures ? 1 : 0;
 }
 

@@ -12,6 +12,7 @@ Rectangle {
     // Takes a pen as well as a finger, and keeps the press from what lies below.
     component Tap: TapHandler {
         gesturePolicy: TapHandler.ReleaseWithinBounds
+        longPressThreshold: 0
     }
     component Cell: Rectangle {
         id: tile
