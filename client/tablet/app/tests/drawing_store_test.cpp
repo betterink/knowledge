@@ -26,7 +26,7 @@ struct Drawings {
     FakeCore core;
     HttpClient http{core.url()};
     // The drawing's path; empty once it is deleted.
-    QString at = path;
+    QString at = path, id = "drawing-id";
     QString hash = "h0", scene = "old";
     QList<CoreAnswer> script;
     QList<api::DrawingSave> saves;
@@ -69,7 +69,7 @@ struct Drawings {
     // The drawing beside a file that stays.
     QByteArray listing() const {
         QJsonArray files{file("other-id", "Other.excalidraw.md")};
-        if (!at.isEmpty()) files.append(file("drawing-id", at));
+        if (!at.isEmpty()) files.append(file(id, at));
         const QJsonObject root{{"path", ""},       {"name", "vault"},    {"parent", {}},
                                {"folderNote", {}}, {"format", "FOLDER"}, {"children", files}};
         return QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson(QJsonDocument::Compact);
@@ -380,6 +380,17 @@ void deletions(const QString &directory) {
     check(waitUntil([&] { return drawings.scene == "mine"; }, 1000), "it is sent once the vault lists its file");
 }
 
+void recreations(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(run.reaches(State::Failed), "an unsaved scene waits");
+    drawings.id = "new-id";
+    run.refresh();
+    check(waitUntil([&] { return drawings.scene == "mine"; }, 1000), "a drawing made again takes the unsaved scene");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -397,6 +408,7 @@ int main(int argc, char **argv) {
     renames(directory.filePath("renames"));
     renamesDuringRun(directory.filePath("renames-during-run"));
     deletions(directory.filePath("deletions"));
+    recreations(directory.filePath("recreations"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";

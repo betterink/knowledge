@@ -59,6 +59,15 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
         m_ids[path] = fileId;
         m_paths[fileId] = path;
     }
+    // A file made again at its path takes the unsaved scene.
+    for (const auto &[fileId, last] : m_paths.asKeyValueRange()) {
+        const QString next = m_ids.value(last);
+        const Draft *held = draft(fileId);
+        if (!held || next == fileId || m_saves.count(next)) continue;
+        keep(next, {held->request, held->newer, Failed{"Not saved yet"}});
+        forget(fileId);
+        m_saves.erase(fileId);
+    }
     for (auto &[fileId, save] : m_saves) {
         const QString path = pathOf(fileId);
         if (path.isEmpty() || path == before[fileId]) continue;
