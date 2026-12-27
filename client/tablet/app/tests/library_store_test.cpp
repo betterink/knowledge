@@ -224,6 +224,11 @@ void failing() {
     run.store.save(run.library().without("box"));
     check(waitUntil([&] { return run.failures.size() == 2; }) && run.failures.last() == "Publication is disabled",
           "a busy file is tried again, a refusal is told");
+
+    vault.script = {{500, ""}};
+    run.store.resume();
+    check(waitUntil([&] { return run.failures.size() == 3; }) && run.failures.last() == "HTTP 500",
+          "an answer without a message tells its status");
 }
 
 void refetching() {
