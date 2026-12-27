@@ -2,6 +2,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 tablet := "python3 tools/tablet.py"
 mac_build := "build/tablet-mac"
+theatre := "git+https://github.com/betterink/theatre@v0.1.0"
 
 # List recipes
 default:
@@ -105,6 +106,22 @@ demo vault="":
     (umask 077 && curl -sf --insecure "$url/health" | jq --rawfile token "$VERIFY_RUN/token" --arg url "$url" \
         '{instance_id, name: "demo", token: ($token | rtrimstr("\n")), endpoints: [$url]}' > "$connection")
     {{tablet}} preview --connection "$connection"
+
+# Runs on the tablet when it answers over ssh, else in a Mac window.
+# The tablet is THEATRE_TABLET, else the USB address. vault as in demo.
+# Later args go to theatre dev, such as --on mac or --headless.
+# Backend on a vault plus the app with live QML and the viewer in a browser
+[positional-arguments]
+dev *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    vault=""
+    if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then vault="$1"; shift; fi
+    tablet="${THEATRE_TABLET:-root@10.11.99.1}"
+    target=(--on mac)
+    ! ssh -o BatchMode=yes -o ConnectTimeout=3 "$tablet" true 2>/dev/null || target=(--on tablet --tablet "$tablet")
+    echo "Running: ${target[*]}"
+    DEV_VAULT="$vault" uvx --from {{theatre}} theatre dev "${target[@]}" --open "$@"
 
 # Lint and format
 
