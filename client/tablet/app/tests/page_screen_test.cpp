@@ -345,6 +345,15 @@ static void tapAt(QQuickWindow &window, QPointF point) {
     QCoreApplication::sendEvent(&window, &release);
 }
 
+// Sends a finger to a screen, as Qt Test does.
+Q_GUI_EXPORT bool qt_handleTouchEventv2(QWindow *window, const QPointingDevice *device,
+                                        const QList<QEventPoint> &points, Qt::KeyboardModifiers modifiers);
+static void finger(QQuickWindow &window, QPointF point, QEventPoint::State state) {
+    static const QPointingDevice screen("screen", 1, QInputDevice::DeviceType::TouchScreen,
+                                        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 5, 0);
+    qt_handleTouchEventv2(&window, &screen, {QEventPoint(1, state, point, window.mapToGlobal(point))}, {});
+}
+
 static void tap(QQuickWindow &window, QQuickItem *item) {
     tapAt(window, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
 }
@@ -1738,7 +1747,8 @@ int main(int argc, char **argv) {
                       "the capture clock preserves ties, stroke duration and the pause between strokes");
             }
             tabletSample(shell, ink, point, QEvent::TabletPress, 1280, 0.5);
-            check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
+            page()->property("workarea").value<WorkareaState *>()->setTool(WorkareaState::Tool::Select);
+            check(onlyChecked("Select"), "Select is the only checked tool");
             tabletSample(shell, ink, point, QEvent::TabletRelease, 1281, 0.0);
             check(records().size() == 2, "a tool change cancels the pressed stroke");
             const QPointF topLeft = first->mapToItem(ink, QPointF());
@@ -2147,6 +2157,20 @@ int main(int argc, char **argv) {
             }
             tabletSample(shell, overlay(), points[last], QEvent::TabletRelease, 1000 + last, 0);
         };
+        const auto write = [&](qreal down) { return penStroke(shell, overlay(), line(down))["id"].toString(); };
+        // A palm presses the rail before or during a stroke and lifts during or after it.
+        const auto palmDuring = [&](const QString &text, bool before, bool after) {
+            const QPointF at = showing(root, text)->mapToScene({4, 4});
+            const QList<QPointF> points = line(0);
+            const qsizetype end = points.size() - 1, down = before ? 0 : end / 2, up = after ? end + 1 : end / 2;
+            for (qsizetype i = 0; i <= end + 1; ++i) {
+                if (i == down) finger(shell, at, QEventPoint::Pressed);
+                if (i == up) finger(shell, at, QEventPoint::Released);
+                if (i > end) break;
+                const auto type = i == 0 ? QEvent::TabletPress : i == end ? QEvent::TabletRelease : QEvent::TabletMove;
+                tabletSample(shell, overlay(), points[i], type, 1000 + i, i == end ? 0 : 0.5);
+            }
+        };
         check(rail("Pen") && penMenu(), "the pen's menu is open");
         tools->setTool(WorkareaState::Tool::Select);
         check(!penMenu() && onlyChecked("Select"), "a tool changed without a tap closes the pen's menu");
@@ -2165,8 +2189,39 @@ int main(int argc, char **argv) {
         pass(before, "the pen's menu closes with its tool and stays shut during a stroke");
 
         before = failures;
+        for (const QString &text : QStringList{"Files", "Pointer", "Pen", "Select", "Eraser", "More"})
+            for (const int order : {0, 1, 2, 3}) {
+                const bool first = order & 1, last = order & 2;
+                const auto palm = QString("a palm on %1, down %2 the stroke and up %3 it, ")
+                                      .arg(text, first ? "before" : "during", last ? "after" : "during");
+                palmDuring(text, first, last);
+                check(nextFrame() && onlyChecked("Pen") && !penMenu() && !treeOpen() && !shows(root, "Rotate"),
+                      palm + "changes nothing");
+                tabletStroke(shell, overlay(), line(30));
+                qsizetype points = 0;
+                for (const QVariant &stroke : recorded(overlay()))
+                    points += stroke.toMap()["points"].toList().size();
+                check(inkCount() == 2 && points == 2 * line(0).size(), palm + "costs neither it nor the next stroke");
+                pageStore()->erase(strokeIds(overlay()));
+            }
+        check(!write(0).isEmpty() && waitUntil([&] { return enabled("Convert"); }), "Convert can send the ink");
+        const auto railImage = [&] {
+            const QImage image = shell.grabWindow();
+            return image.copy(0, 0, qRound(overlay()->mapToScene({}).x() * image.devicePixelRatio()), image.height());
+        };
+        const QImage idle = railImage();
+        tabletSample(shell, overlay(), blank, QEvent::TabletPress, 1000, 0.5);
+        check(railImage() == idle, "the rail looks the same during a stroke");
+        tabletSample(shell, overlay(), blank, QEvent::TabletRelease, 1001, 0);
+        pageStore()->erase(strokeIds(overlay()));
+        finger(shell, showing(root, "Pen")->mapToScene({4, 4}), QEventPoint::Pressed);
+        finger(shell, showing(root, "Pen")->mapToScene({4, 4}), QEventPoint::Released);
+        check(penMenu(), "a finger opens the menu between strokes");
+        check(rail("Pen") && !penMenu(), "Pen closes the menu");
+        pass(before, "a palm on the rail costs no ink");
+
+        before = failures;
         byPen = true;
-        const auto write = [&](qreal down) { return penStroke(shell, overlay(), line(down))["id"].toString(); };
         const auto penOf = [&](const QString &id) {
             return QJsonObject::fromVariantMap(record(overlay(), id)["pen"].toMap());
         };
