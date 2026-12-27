@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class DrawingServiceTest : ApplicationFixture() {
     private val path = "Projects/Diagram.excalidraw.md"
@@ -72,6 +73,52 @@ class DrawingServiceTest : ApplicationFixture() {
         assertEquals(saved, drawings.read(path))
         listOf(save, save.copy(requestId = "other")).forEach { assertEquals(saved, drawings.save(path, it)) }
         assertContentEquals(listOf(DrawingFactory.compressed), displaced())
+    }
+
+    @Test
+    fun createsAMissingDrawingOnce() {
+        Files.delete(drawing)
+        val create = save.copy(baseHash = null, scene = DrawingFactory.SCENE)
+        val nested = "Gone/Deep/Diagram.excalidraw.md"
+        listOf(path, nested).forEach {
+            val created = drawings.save(it, create)
+            assertEquals(drawings.read(it), created)
+            assertEquals(parseScene(DrawingFactory.SCENE), parseScene(created.scene))
+            assertEquals(
+                created.hash,
+                state.snapshot.value.index.files[it]
+                    ?.hash,
+            )
+            assertEquals(created, drawings.save(it, create.copy(requestId = "resent")))
+        }
+        val text = Files.readString(drawing)
+        assertTrue(text.startsWith(DrawingFactory.HEADER + DrawingFactory.TEXTS), text)
+        assertEquals(emptyList(), displaced())
+        drawings.save(path, save.copy(baseHash = sha256(Files.readAllBytes(drawing))))
+    }
+
+    @Test
+    fun creatingNeverReplacesADrawing() {
+        Files.writeString(drawing, external)
+        val stale = assertFailsWith<StaleDrawingException> { drawings.save(path, save.copy(baseHash = null)) }
+        assertEquals(drawings.read(path), stale.current)
+        assertEquals(external, Files.readString(drawing))
+    }
+
+    @Test
+    fun createsOnlyWhereItMay() {
+        Files.delete(drawing)
+        val create = save.copy(baseHash = null)
+        Files.createSymbolicLink(root.resolve("Linked"), Files.createTempDirectory("outside"))
+        Files.createSymbolicLink(root.resolve("Dangling.excalidraw.md"), root.resolve("Nowhere.excalidraw.md"))
+        listOf("New.md", ".trash/New.excalidraw.md", "../New.excalidraw.md", "Linked/New.excalidraw.md", "A//New.excalidraw.md").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.save(it, create) }
+        }
+        assertFailsWith<NotFoundException> { drawings.save("Dangling.excalidraw.md", create) }
+        assertFailsWith<IllegalArgumentException> { drawings.save("Tasks.md/New.excalidraw.md", create) }
+        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, create) }
+        assertFailsWith<NotFoundException> { drawings.save(path, save) }
+        assertEquals(false, Files.exists(drawing))
     }
 
     @Test

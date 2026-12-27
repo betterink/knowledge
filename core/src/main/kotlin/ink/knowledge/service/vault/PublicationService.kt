@@ -11,6 +11,9 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.SYNC
+import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
@@ -78,7 +81,7 @@ class PublicationService(
             Files.move(stage.resolve(slot), stage.resolve("$slot$WITHDRAWN"), ATOMIC_MOVE)
             true
         } catch (_: NoSuchFileException) {
-            Files.createDirectories(stage, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+            stage()
             runCatching {
                 Files.createDirectory(
                     stage.resolve(slot),
@@ -99,6 +102,32 @@ class PublicationService(
             null
         }
     }
+
+    /** Creates [path] whole; an existing file is never replaced. */
+    fun create(
+        path: String,
+        content: ByteArray,
+    ) {
+        val target = files.newFile(path) ?: return
+        val slot = stage().resolve(UUID.randomUUID().toString())
+        try {
+            Files.write(slot, content, CREATE_NEW, WRITE, SYNC)
+            Files.createDirectories(target.parent)
+            Files.createLink(target, slot)
+        } catch (_: FileAlreadyExistsException) {
+            // The caller reads what is there
+        } finally {
+            Files.deleteIfExists(slot)
+        }
+    }
+
+    /** The private slot folder, created if missing. */
+    private fun stage(): Path =
+        Files
+            .createDirectories(
+                files.root.resolve(STAGE),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")),
+            ).also { check(Files.isDirectory(it, NOFOLLOW_LINKS)) }
 
     /** True once the companion of [path] exists; an existing file is never replaced. */
     fun createCompanion(
