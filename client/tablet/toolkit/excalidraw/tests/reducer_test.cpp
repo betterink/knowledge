@@ -1089,6 +1089,11 @@ void flipping() {
     const SceneState frame = flipped(framed(), {"Fram0001"});
     check(find(frame, "Boxx0001").box().x() == 220 && find(frame, "Fram0001").box().x() == 100,
           "a frame flips what it holds");
+    check(find(frame, "Arrw0001").json["startBinding"].isObject()
+              && find(frame, "Arrw0001").json["endBinding"].isNull(),
+          "an arrow in it lets go of a shape outside only");
+    const SceneState beside = flipped(with(framed(), "Arrw0001", "frameId", {}), {"Arrw0001", "Fram0001"});
+    check(find(beside, "Arrw0001").json["startBinding"].isObject(), "one beside it keeps a shape inside");
 }
 
 } // namespace
