@@ -583,9 +583,23 @@ void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp 
     }
 }
 
+// As in Excalidraw, elbow arrows between shapes that do not both move stay, with their labels.
+ElementIds withoutHeldElbows(const QList<Element> &visible, ElementIds ids) {
+    ElementIds held;
+    for (const Element &arrow : visible) {
+        const QString start = boundTo(arrow, true), end = boundTo(arrow, false);
+        if (isElbowed(arrow) && !start.isEmpty() && !end.isEmpty() && !(ids.count(start) && ids.count(end)))
+            held.insert(arrow.id());
+    }
+    for (const Element &element : visible)
+        if (held.count(element.id()) || held.count(element.containerId())) ids.erase(element.id());
+    return ids;
+}
+
 void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
     if (move.dx == 0 && move.dy == 0) return;
-    const ElementIds moved = withFrameContents(state.scene.visible(), state.selection);
+    const QList<Element> visible = state.scene.visible();
+    const ElementIds moved = withoutHeldElbows(visible, withFrameContents(visible, state.selection));
     transform(state.scene, moved, QTransform::fromTranslate(move.dx, move.dy), moved, stamp);
     letGoBeside(state, moved, move.reach, stamp);
 }

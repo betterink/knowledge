@@ -207,7 +207,10 @@ void fixing() {
     const SceneState moved = act(start, MoveSelection{40, 100});
     check(isNear(points(moved), {{305, 150}, {450, 150}, {450, 450}, {535, 450}}) && isFixedAt(moved, 2),
           "a part that was fixed by hand stays, however the ends move");
+    start.selection = {"Elbo", "Ring"};
+    check(points(act(start, MoveSelection{40, 100})) == points(moved), "also when the arrow is selected too");
     start.selection = {"Elbo"};
+    check(act(start, MoveSelection{40, 100}) == start, "an arrow between shapes that stay does not move");
     const SceneState below = act(start, MovePoint{0, {200, 206}});
     check(isNear(points(below), {{200, 205}, {200, 245}, {450, 245}, {450, 350}, {495, 350}}) && isFixedAt(below, 3)
               && find(below, "Elbo").json["startIsSpecial"] == true,
