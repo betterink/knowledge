@@ -850,8 +850,11 @@ void apply(SceneState &state, const Paste &paste, Stamp &stamp) {
         return std::any_of(visible.begin(), visible.end(),
                            [&](const Element &each) { return each.type() == copy.type() && each.box() == copy.box(); });
     };
+    // By whole cells, so that it stays on the grid.
+    const std::optional<Grid> grid = state.scene.grid();
+    const qreal step = grid ? std::ceil(copyShift / grid->size) * grid->size : copyShift;
     while (isCovering())
-        by += {copyShift, copyShift};
+        by += {step, step};
     ElementIds copied;
     state.selection.clear();
     for (const Element &element : paste.elements) {
