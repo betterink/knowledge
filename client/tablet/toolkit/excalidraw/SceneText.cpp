@@ -69,7 +69,7 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     const qreal share = container ? inscribed(*container) : 1, edge = container ? 2 * padding : 0;
     // Excalidraw's shares of an arrow's width and of the letters' size.
     const qreal room = isOnArrow ? std::max(0.7 * shape.width(), 11 * size) : shape.width() * share - edge;
-    TextLayout laid{text.typedText(), {}, shape.size()};
+    TextLayout laid{text.json["originalText"].toString(text.text()), {}, shape.size()};
     if (container || isFixed) laid.text = wrapped(laid.text, font, room / scale);
     laid.box.setSize({isFixed ? shape.width() : textWidth(laid.text, font) * scale,
                       qreal(laid.text.count('\n') + 1) * size * text.lineHeight()});
@@ -112,10 +112,10 @@ TextTarget textAt(const Scene &scene, QPointF point, qreal radius) {
     const auto hit = std::find_if(visible.rbegin(), visible.rend(),
                                   [&](const Element &element) { return element.isEditable() && isHit(element); });
     if (hit == visible.rend()) return {};
-    if (hit->type() == ElementType::Text) return {hit->id(), hit->containerId(), hit->typedText(), hit->box()};
+    if (hit->type() == ElementType::Text) return {hit->id(), hit->containerId(), hit->typedText(), hit->bounds()};
     for (const Element &label : visible)
-        if (label.containerId() == hit->id()) return {label.id(), hit->id(), label.typedText(), label.box()};
-    return {{}, hit->id(), {}, hit->box()};
+        if (label.containerId() == hit->id()) return {label.id(), hit->id(), label.typedText(), label.bounds()};
+    return {{}, hit->id(), {}, hit->bounds()};
 }
 
 } // namespace excalidraw

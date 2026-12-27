@@ -41,7 +41,7 @@ public:
     QString containerId;
     // As typed.
     QString text;
-    // Of the text, or of the shape it would label.
+    // Around the text, or the shape it would label.
     QRectF box;
 };
 // Finds a text, or a shape near its middle, or an arrow on its line.

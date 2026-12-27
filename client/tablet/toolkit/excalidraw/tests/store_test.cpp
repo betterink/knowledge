@@ -97,7 +97,7 @@ SceneView {
         return store.selectionBounds
     }
     function write() {
-        store.addText(Qt.point(480, 60), "Core", {}, 20, 5, store.textAt(Qt.point(480, 60), 10).containerId)
+        store.addText(Qt.point(480, 60), "Core", {}, store.textAt(Qt.point(480, 60), 10).containerId)
         const label = store.textAt(Qt.point(480, 60), 10)
         store.setText(label.textId, label.text + " API")
     }

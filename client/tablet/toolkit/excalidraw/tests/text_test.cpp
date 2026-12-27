@@ -39,7 +39,7 @@ Element labelOf(const SceneState &state, const QString &shape) {
 }
 
 SceneState labelled(const QString &shape, const QString &text, const SceneState &state = fixture()) {
-    return act(state, AddText{{}, text, {}, 20, 5, shape});
+    return act(state, AddText{{}, text, {}, shape});
 }
 
 bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.01; }
@@ -47,6 +47,8 @@ bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.01; }
 QStringList textsOf(const Element &text) {
     return {text.text(), text.json["originalText"].toString(), text.json["rawText"].toString()};
 }
+
+const Style red{"#e03131", "transparent", 2, "solid", "solid", 40};
 
 // The columns and rows an element's paint takes up.
 QRect painted(const Element &element) {
@@ -63,7 +65,7 @@ QRect painted(const Element &element) {
 }
 
 void adding() {
-    const SceneState state = act(fixture(), AddText{{600, 100}, "Hello\nwide world", {"#e03131"}, 40});
+    const SceneState state = act(fixture(), AddText{{600, 100}, "Hello\nwide world", red});
     QJsonObject json = state.scene.elements.last().json;
     const QString id = json.take("id").toString();
     check(id.size() == 8 && std::all_of(id.begin(), id.end(), [](QChar c) { return c.isLetterOrNumber(); }),
@@ -113,13 +115,13 @@ void adding() {
 }
 
 void measuring() {
-    const Element text = act(fixture(), AddText{{600, 100}, "Hello\nwide world", {}, 40}).scene.elements.last();
+    const Element text = act(fixture(), AddText{{600, 100}, "Hello\nwide world", red}).scene.elements.last();
     const QRectF box = text.box();
     const QRect paint = painted(text);
     check(box.toAlignedRect().contains(paint) && box.right() - paint.right() < 6 && paint.left() - box.left() < 6,
           "it measures what the painter needs");
     const auto height = [](int family) {
-        return act(fixture(), AddText{{600, 100}, "Code", {}, 20, family}).scene.elements.last().box().height();
+        return act(fixture(), AddText{{600, 100}, "Code", {}, {}, family}).scene.elements.last().box().height();
     };
     check(height(5) == 25 && height(3) == 24 && height(2) == 23, "a line is as high as Excalidraw makes it");
 }
@@ -168,7 +170,7 @@ void labelling() {
     check(isNear(labelOf(turned, "Elps0001").box().center(), grown.box().center()) && grown.box().width() == 120
               && grown.box().height() > 80,
           "a turned shape grows along its own sides");
-    const SceneState twice = act(state, AddText{{250, 30}, "Late", {}, 20, 5, "Elps0001"});
+    const SceneState twice = act(state, AddText{{250, 30}, "Late", {}, "Elps0001"});
     const Element late = twice.scene.elements.last();
     check(late.text() == "Late" && late.containerId().isEmpty() && late.box().topLeft() == QPointF(250, 30)
               && find(twice, "Elps0001") == shape,
@@ -246,6 +248,30 @@ void changing() {
           "a link that stays as typed is no edit");
 }
 
+void resizing() {
+    SceneState start = labelled("Elps0001", "Every change goes through one reducer");
+    start.selection = {"Elps0001", labelOf(start, "Elps0001").id()};
+    const SceneState large = act(start, SetStyle{{{"fontSize", 36}}});
+    const Element label = labelOf(large, "Elps0001"), shape = find(large, "Elps0001");
+    check(label.fontSize() == 36 && label.typedText() == "Every change goes through one reducer"
+              && qRound(label.box().height()) == 45 * (label.text().count('\n') + 1)
+              && label.text().count('\n') > labelOf(start, "Elps0001").text().count('\n'),
+          "larger words break again");
+    check(shape.box().height() > find(start, "Elps0001").box().height()
+              && isNear(shape.box().center(), label.box().center()) && !shape.json.contains("fontSize"),
+          "their shape grows around them and takes no size");
+    check(large.undo.size() == start.undo.size() + 1 && act(large, SetStyle{{{"fontSize", 36}}}) == large,
+          "a size is one step, and the same size none");
+    SceneState linked = act(fixture(), AddText{{600, 100}, "Page"});
+    Element &link = linked.scene.elements.last();
+    link.json["rawText"] = "[[Page]]";
+    linked.selection = {link.id()};
+    const Element grown = act(linked, SetStyle{{{"fontSize", 28}}}).scene.elements.last();
+    check(textsOf(grown) == QStringList{"Page", "Page", "[[Page]]"} && grown.box().height() == 35
+              && grown.box().topLeft() == QPointF(600, 100),
+          "a link stays a link in another size");
+}
+
 void changingDraggedLabels() {
     SceneState start = labelled("Arrw0001", "Reads");
     const QString id = labelOf(start, "Arrw0001").id();
@@ -295,6 +321,9 @@ void targeting() {
           "a shape without a label is found by its middle");
     check(at({300, 22}) == "||" && at({30, 90}) == "||", "but not by its edge, where a text can stand alone");
     check(at({210, 65}) == "|Arrw0001|", "an arrow is found on its line");
+    SceneState turned = start;
+    turned.scene.elements[2].json["angle"] = M_PI_2;
+    check(textAt(turned.scene, {300, 60}, 10).box.toAlignedRect() == QRect(260, 0, 80, 120), "turned as it is");
     SceneState covered = act(start, AddShape{Shape::Rectangle, {420, 20}, {540, 100}});
     Element &cover = covered.scene.elements.last();
     check(textAt(covered.scene, {480, 60}, 10).containerId == cover.id(), "the front shape is found first");
@@ -317,6 +346,7 @@ int main(int argc, char **argv) {
     wrapping();
     placing();
     changing();
+    resizing();
     changingDraggedLabels();
     emptying();
     saving();

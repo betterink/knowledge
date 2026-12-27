@@ -18,6 +18,7 @@ Rectangle {
         { value: SceneCanvas.Tool.Diamond, icon: "diamond", text: "Diamond" },
         { value: SceneCanvas.Tool.Line, icon: "minus", text: "Line" },
         { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" },
+        { value: SceneCanvas.Tool.Text, icon: "type", text: "Text" },
         { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" }
     ]
     // Excalidraw's own quick picks, as its files name them.
@@ -47,13 +48,20 @@ Rectangle {
         { value: "hachure", text: "Hatched fill", lines: 4 },
         { value: "cross-hatch", text: "Cross-hatched fill", lines: 8 }
     ]
+    readonly property var sizes: [
+        { value: 16, label: "S", text: "Small text" },
+        { value: 20, label: "M", text: "Medium text" },
+        { value: 28, label: "L", text: "Large text" },
+        { value: 36, label: "XL", text: "Extra large text" }
+    ]
     // Of the next element, under Excalidraw's names.
     property var nextStyle: ({
         strokeColor: "#1e1e1e",
         strokeWidth: 1,
         strokeStyle: "solid",
         backgroundColor: "transparent",
-        fillStyle: "solid"
+        fillStyle: "solid",
+        fontSize: 20
     })
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
@@ -113,6 +121,27 @@ Rectangle {
             icon.name: "trash-2"
             enabled: workspace.canEdit && workspace.store.hasSelection
             onClicked: workspace.store.deleteSelection()
+        }
+        Row {
+            leftPadding: Tokens.space8
+            enabled: workspace.store.writable
+            // Only texts have a size.
+            visible: workspace.store.hasSelection ? workspace.shownStyle.fontSize !== undefined
+                                                  : editor.tool === SceneCanvas.Tool.Text
+            Repeater {
+                model: workspace.sizes
+                Choice {
+                    id: size
+                    key: "fontSize"
+                    contentItem: InkText {
+                        variant: "bodyStrong"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideNone
+                        text: size.modelData.label
+                    }
+                }
+            }
         }
     }
     Row {
