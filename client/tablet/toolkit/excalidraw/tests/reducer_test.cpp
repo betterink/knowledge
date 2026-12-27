@@ -899,11 +899,12 @@ void shaping() {
           "another sloppiness is drawn anew");
     check(find(rough, "Text0001") == find(start, "Text0001") && act(rough, SetStyle{{{"roughness", 2}}}) == rough,
           "a text has none, and the same choice changes nothing");
+}
 
+void readingShapes() {
+    const SceneState round = act(selecting(fixture(), {"Rect0001", "Turn0001"}), SetStyle{{{"edges", "round"}}});
     const auto shown = [&](const ElementIds &ids, const QString &key) {
-        SceneState state = round;
-        state.selection = ids;
-        return state.selectionStyle().value(key);
+        return selecting(round, ids).selectionStyle().value(key);
     };
     check(shown({"Rect0001"}, "edges") == "round" && shown({"Rect0001", "Turn0001"}, "edges") == "round"
               && shown({"Arrw0001"}, "startArrowhead") == "none" && shown({"Arrw0001"}, "endArrowhead") == "triangle"
@@ -1126,6 +1127,7 @@ int main(int argc, char **argv) {
     ordering();
     orderingAgain();
     shaping();
+    readingShapes();
     aligning();
     flipping();
     grouping();
