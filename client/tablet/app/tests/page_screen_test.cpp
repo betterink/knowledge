@@ -33,6 +33,7 @@
 #include <QtCore/QtMath>
 #include <QtCore/QUuid>
 #include <QtGui/QImage>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPolygonF>
@@ -2217,7 +2218,13 @@ int main(int argc, char **argv) {
         finger(shell, showing(root, "Pen")->mapToScene({4, 4}), QEventPoint::Pressed);
         finger(shell, showing(root, "Pen")->mapToScene({4, 4}), QEventPoint::Released);
         check(penMenu(), "a finger opens the menu between strokes");
-        check(rail("Pen") && !penMenu(), "Pen closes the menu");
+        showing(root, "More")->forceActiveFocus();
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent space(type, Qt::Key_Space, Qt::NoModifier, " ");
+            QCoreApplication::sendEvent(&shell, &space);
+        }
+        check(shows(root, "Rotate") && !penMenu(), "More closes the pen's menu when a key opens it");
+        check(rail("Pointer") && rail("Pen") && !shows(root, "Rotate"), "a tap on the rail closes More");
         pass(before, "a palm on the rail costs no ink");
 
         before = failures;

@@ -68,6 +68,10 @@ Item {
             target: screen
             function onPathChanged() { settings.close() }
         }
+        Connections {
+            target: menu
+            function onAboutToShow() { settings.close() }
+        }
     }
 
     Rectangle {
