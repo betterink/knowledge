@@ -11,6 +11,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTemporaryDir>
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -42,14 +43,25 @@ struct Drawings {
         core.answer = [this](const CoreRequest &request) {
             if (request.path == "/v1/workspace") return CoreAnswer{200, listing()};
             const QByteArray named = QByteArray::fromPercentEncoding(request.path);
-            check(named == "/v1/drawings/" + path.toUtf8() || named == "/v1/drawings/" + renamed.toUtf8(),
+            check(named == "/v1/drawings/" + path.toUtf8() || named == "/v1/drawings/" + renamed.toUtf8()
+                      || request.method == "POST",
                   "a request names its drawing");
             if (at.isEmpty() || named != "/v1/drawings/" + at.toUtf8()) {
                 if (during) std::exchange(during, {})();
+                const auto save = api::parse<api::DrawingSave>(request.body);
+                if (at.isEmpty() && save && !save->baseHash)
+                    return create(QString::fromUtf8(named.mid(13)), save->scene);
                 return CoreAnswer{404, R"({"status":404,"message":"No such file"})"};
             }
             return request.method == "GET" ? CoreAnswer{200, live()} : answer(request.body);
         };
+    }
+    CoreAnswer create(const QString &path, const QString &next) {
+        if (!script.isEmpty()) return script.takeFirst();
+        at = path;
+        id = "new-id";
+        write(next);
+        return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, live()};
     }
     CoreAnswer answer(const QByteArray &body) {
         saves << api::parse<api::DrawingSave>(body).value_or(api::DrawingSave{});
@@ -440,6 +452,8 @@ void recreations(const QString &directory) {
     check(waitUntil([&] { return drawings.scene == "mine"; }, 1000), "a drawing made again takes the unsaved scene");
 }
 
+const QVariantList gone{QVariantMap{{"id", "drawing-id"}, {"path", path}, {"error", ""}}};
+
 void replacements(const QString &directory) {
     Drawings drawings;
     Run run(drawings, directory);
@@ -452,6 +466,155 @@ void replacements(const QString &directory) {
     run.refresh();
     check(run.entry().isEmpty(), "another drawing moved to that path does not take it");
     check(run.ink->query("SELECT 1 FROM drawing")->size() == 1, "and it is kept");
+    check(run.store.deleted() == gone, "it is still named");
+    run.store.restore("drawing-id");
+    const QString beside = "N/A b 1.excalidraw.md";
+    check(waitUntil([&] { return drawings.at == beside; }) && drawings.scene == "mine",
+          "it is restored beside the other");
+}
+
+// Leaves an unsaved scene of a drawing that is then deleted.
+void loseFile(Drawings &drawings, Run &run) {
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine");
+    check(run.reaches(State::Failed) && run.store.deleted().isEmpty(), "an unsaved scene of a listed file waits");
+    drawings.at.clear();
+    run.refresh();
+}
+
+void keepsDeleted(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        loseFile(drawings, run);
+        check(run.store.deleted() == gone, "a deleted drawing with an unsaved scene is named");
+    }
+    {
+        Run run(drawings, directory);
+        check(run.store.deleted() == gone, "a restart still names it");
+        drawings.script = {{409, R"({"status":409,"message":"Publication is disabled"})"}};
+        run.store.restore("drawing-id");
+        check(run.store.deleted().isEmpty(), "it is not named while it is being restored");
+        check(waitUntil([&] { return !run.store.deleted().isEmpty(); })
+                  && run.store.deleted()[0].toMap()["error"] == "Publication is disabled",
+              "a refusal says why");
+        drawings.lost = 1;
+        drawings.during = [&] { drawings.during = [&] { run.refresh(); }; };
+        run.store.restore("drawing-id");
+        check(waitUntil([&] { return run.settles() || run.entry().isEmpty(); }) && drawings.scene == "mine"
+                  && drawings.at == path && run.store.deleted().isEmpty(),
+              "restoring creates the file, once");
+        run.refresh();
+        check(waitUntil([&] { return run.ink->query("SELECT 1 FROM drawing")->isEmpty(); }) && drawings.hash == "h1",
+              "nothing is left unsaved");
+        check(waitUntil([&] { return run.query.data().toMap()["scene"] == "mine"; }), "the preview shows the new file");
+        run.save("later");
+        check(waitUntil([&] { return drawings.scene == "later"; }), "the new file takes edits");
+    }
+}
+
+// A draft kept before paths were.
+void upgrades(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        drawings.script = {{}, {}, {}, {}};
+        run.save("mine");
+        check(run.reaches(State::Failed) && run.ink->exec("UPDATE drawing SET path = NULL"), "an old draft waits");
+    }
+    { const Run run(drawings, directory); }
+    drawings.at.clear();
+    { const Run run(drawings, directory); }
+    Run run(drawings, directory);
+    check(run.store.deleted() == gone, "its path is known once a listing has it");
+}
+
+// Two drawings deleted at one path, each with an unsaved scene.
+void twins(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        loseFile(drawings, run);
+        check(run.ink->exec("INSERT INTO drawing(file_id, request, path) VALUES(?, ?, ?)",
+                            {"a-id", api::encode(api::DrawingSave{"r", "h", "twin"}), path}),
+              "an earlier drawing was deleted there too");
+    }
+    Run run(drawings, directory);
+    const QVariantList twin{QVariantMap{{"id", "a-id"}, {"path", path}, {"error", ""}}};
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }), "one is restored");
+    run.refresh();
+    check(run.store.deleted() == twin && run.entry()["scene"].toString() != "twin", "the other stays apart from it");
+    drawings.at.clear();
+    run.store.restore("a-id");
+    check(waitUntil([&] { return drawings.at == "N/A b 1.excalidraw.md"; }) && drawings.scene == "twin",
+          "it gets its own file");
+}
+
+void twinsAtOnce(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run);
+    run.ink->exec("INSERT INTO drawing(file_id, request, path) VALUES(?, ?, ?)",
+                  {"a-id", api::encode(api::DrawingSave{"r", "h", "twin"}), "N/A b.Excalidraw.md"});
+    run.ink->exec("INSERT INTO drawing(file_id, request, path) VALUES(?, ?, ?)",
+                  {"b-id", api::encode(api::DrawingSave{"r", "h", "twin"}), "N/A b.Excalidraw.md"});
+    Run next(drawings, directory);
+    next.store.restore("a-id");
+    next.store.restore("b-id");
+    const auto asked = [&](const QByteArray &name) {
+        return std::any_of(drawings.core.requests.begin(), drawings.core.requests.end(), [&](const CoreRequest &each) {
+            return each.method == "POST" && QByteArray::fromPercentEncoding(each.path) == "/v1/drawings/" + name;
+        });
+    };
+    check(waitUntil([&] { return asked("N/A b.Excalidraw.md") && asked("N/A b 1.Excalidraw.md"); }),
+          "two restored before a listing get two files");
+}
+
+void restoresAfterAnotherLeft(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run);
+    drawings.at = path;
+    drawings.id = "new-id";
+    drawings.write("theirs");
+    run.store.restore("drawing-id");
+    check(run.reaches(State::Stale), "another file is in the way");
+    drawings.at.clear();
+    check(run.store.deleted().size() == 1, "the drawing is still named");
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path && drawings.scene == "mine"; }), "a second try restores it");
+}
+
+void discardsDeleted(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        loseFile(drawings, run);
+    }
+    Run run(drawings, directory);
+    run.store.drop("drawing-id");
+    check(run.store.deleted().isEmpty() && run.ink->query("SELECT 1 FROM drawing")->isEmpty() && drawings.at.isEmpty(),
+          "a deleted drawing's scene can be dropped after a restart");
+}
+
+void restoresOverAnother(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run);
+    // Made again by another program, not yet listed.
+    drawings.at = path;
+    drawings.id = "new-id";
+    drawings.write("theirs");
+    run.store.restore("drawing-id");
+    check(run.reaches(State::Stale) && drawings.scene == "theirs", "a restored drawing never replaces a new file");
+    check(run.store.deleted()[0].toMap()["error"] == "Another file was made there.", "the reason is given");
+    const auto sent = drawings.saves.size();
+    run.refresh();
+    check(waitUntil([&] { return drawings.saves.size() > sent && run.state() == State::Stale; })
+              && run.preview()["scene"] == "mine" && drawings.scene == "theirs",
+          "its unsaved scene stays with the new file");
+    check(run.store.deleted().isEmpty(), "and the notice ends");
 }
 
 } // namespace
@@ -474,6 +637,13 @@ int main(int argc, char **argv) {
     deletions(directory.filePath("deletions"));
     recreations(directory.filePath("recreations"));
     replacements(directory.filePath("replacements"));
+    keepsDeleted(directory.filePath("keeps-deleted"));
+    upgrades(directory.filePath("upgrades"));
+    twins(directory.filePath("twins"));
+    twinsAtOnce(directory.filePath("twins-at-once"));
+    restoresAfterAnotherLeft(directory.filePath("another-left"));
+    discardsDeleted(directory.filePath("discards-deleted"));
+    restoresOverAnother(directory.filePath("restores-over-another"));
     if (failures) return 1;
     qInfo() << "PASS: an edited scene shows until core has it, is never lost to a conflict, a lost reply, a later"
                " edit or a restart, and never replaces a version the writer has not seen";

@@ -60,6 +60,10 @@ add_executable(drawing-images-test drawing_images_test.cpp)
 target_link_libraries(drawing-images-test PRIVATE knowledge-app rm::testing)
 add_test(NAME drawing-images COMMAND drawing-images-test)
 
+add_executable(deleted-drawings-test deleted_drawings_test.cpp)
+target_link_libraries(deleted-drawings-test PRIVATE knowledge-app rm::testing)
+add_test(NAME deleted-drawings COMMAND deleted-drawings-test)
+
 add_executable(conflict-review-test conflict_review_test.cpp)
 target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
 add_test(NAME conflict-review COMMAND conflict-review-test)

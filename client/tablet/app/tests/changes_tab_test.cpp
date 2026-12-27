@@ -128,7 +128,7 @@ struct Tab {
     // The tab's name, then the text in the list, top to bottom.
     QStringList reads() {
         window.grabWindow();
-        QStringList texts{visible("QQuickAbstractButton").value(4)->property("text").toString()};
+        QStringList texts{visible("QQuickAbstractButton").value(3)->property("text").toString()};
         for (const QQuickItem *item : visible("QQuickText"))
             if (item->mapToItem(panel.get(), QPointF()).y() > 56) texts << item->property("text").toString();
         return texts;
