@@ -1,4 +1,5 @@
 import QtQuick
+import Ink.Design
 
 // The panel around a tool's choices, and the parts that both menus and the toolbar share.
 Rectangle {
@@ -19,49 +20,60 @@ Rectangle {
         property alias outline: glyph.outline
         property alias solid: glyph.solid
         property alias weight: glyph.weight
-        readonly property color ink: chosen ? "white" : "black"
         signal tapped()
         width: panel.cell
         height: width
-        color: chosen ? "black" : "white"
-        Tap { onTapped: tile.tapped() }
+        color: chosen || touch.pressed ? Tokens.wash : Tokens.paper
+        Tap {
+            id: touch
+            onTapped: tile.tapped()
+        }
         ToolIcon {
             id: glyph
             visible: outline !== ""
             anchors.centerIn: parent
             width: 28 * tile.panel.unit
             height: width
-            color: tile.ink
+            color: Tokens.ink
         }
     }
+    // Only white needs an outline.
     component Dot: Rectangle {
+        id: dot
         required property real unit
-        property color outline: "black"
         height: width
         radius: width / 2
-        border { color: outline; width: Math.max(1, 1.5 * unit) }
+        border { color: Qt.colorEqual(dot.color, Tokens.paper) ? Tokens.ink : dot.color; width: Math.max(1, 1.5 * unit) }
     }
     component Title: Text {
         required property real unit
         height: 44 * unit
         verticalAlignment: Text.AlignVCenter
+        color: Tokens.ink
         font.pixelSize: 15 * unit
     }
     component Rule: Rectangle {
         required property ToolMenu panel
         x: -panel.inset
         width: panel.width
-        height: 1
-        color: "black"
+        height: Tokens.hairline
+        color: Tokens.rule
+    }
+    // A panel's border, drawn over its choices.
+    component Frame: Rectangle {
+        anchors.fill: parent
+        color: "transparent"
+        border { color: Tokens.ink; width: Tokens.hairline }
     }
 
     width: 3 * cell + 2 * inset
     height: column.height + inset / 2
-    border.color: "black"
+    color: Tokens.paper
     // Taps between the choices stay in the menu.
     Tap {}
     Column {
         id: column
         x: menu.inset
     }
+    Frame {}
 }

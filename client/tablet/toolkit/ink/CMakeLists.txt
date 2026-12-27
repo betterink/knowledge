@@ -6,9 +6,11 @@ qt_add_qml_module(rm-ink
     STATIC
     PLUGIN_TARGET rm-ink
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Ink/Strokes
+    # Where qmllint and qmlcachegen find Ink.Design.
+    IMPORT_PATH ${CMAKE_CURRENT_BINARY_DIR}/../design
     SOURCES InkState.cpp InkState.h InkStore.cpp InkStore.h InkCodec.cpp InkCodec.h
         PenStroke.cpp PenStroke.h ToolIcon.cpp ToolIcon.h
     QML_FILES PenToolbar.qml PenMenu.qml EraserMenu.qml ToolMenu.qml ToolThickness.qml)
 add_library(rm::ink ALIAS rm-ink)
 target_include_directories(rm-ink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(rm-ink PUBLIC Qt6::Qml Qt6::Quick)
+target_link_libraries(rm-ink PUBLIC Qt6::Qml Qt6::Quick rm::design)

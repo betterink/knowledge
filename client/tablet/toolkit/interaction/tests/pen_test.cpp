@@ -1,3 +1,4 @@
+#include "InkDesign.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "Toolkit.h"
@@ -161,6 +162,7 @@ void destroying() {
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
+    InkDesign::install(app);
     Ink::registerTypes();
     choosing();
     erasing();
