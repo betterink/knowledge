@@ -1607,6 +1607,13 @@ void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
     inking.stroke(1, {{512, 40}, {555, 40}, {555, 250}, {460, 250}});
     check(inking.visible() == boxes.mid(1) && inking.saved(page.vault.saves + 1),
           "one that comes back erases only where it is inside");
+    page.change(29, sceneOf({{100, 100, 100, 180}, {306, 100, 174, 180}}));
+    check(waitUntil([&] { return inking.visible()[0].box().width() == 100; }), "a drawing whose second box is hidden");
+    const QVariant eraser = workarea.property("eraser");
+    workarea.setProperty("eraser", QVariant::fromValue(EraserStyle{Eraser::Rubber, 3}));
+    inking.stroke(1, {512, 100}, {517, 300});
+    check(inking.visible().size() == 2, "a thick eraser at the frame's edge spares the box beyond it");
+    workarea.setProperty("eraser", eraser);
     page.change(32, sceneOf({{100, 100, 80, 60}, {100, 700, 80, 60}}));
     page.drawings.setView(drawnPath + "#" + block["id"].toString(), {{"zoom", 2}, {"centre", 140}});
     check(page.draws(1, {200, 1360}), "a drawing taller than the page's view");

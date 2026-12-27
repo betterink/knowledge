@@ -179,6 +179,13 @@ void erasing() {
     grouped = with(grouped, "Dmnd0001", "groupIds", QJsonArray{"outer"});
     check(deleted(grouped, act(grouped, Erase{{{480, 60}}, 2})) == QStringList{"Elps0001", "Dmnd0001"},
           "a group is erased together");
+    const QRectF diamond = find(before, "Dmnd0001").box();
+    const QPointF beside(diamond.left() - 15, diamond.center().y());
+    const QRectF shown(beside.x() - 50, 0, 55, 1000);
+    check(erased({beside}, 20) == "Dmnd0001" && act(before, Erase{{beside}, 20, shown}) == before,
+          "an element outside the part shown is not erased");
+    check(act(before, Erase{{beside}, 20, shown.adjusted(0, 0, 20, 0)}) == act(before, Erase{{beside}, 20}),
+          "one that shows in part is");
 }
 
 void travelling() {
