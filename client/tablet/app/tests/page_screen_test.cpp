@@ -2247,7 +2247,7 @@ int main(int argc, char **argv) {
         vault.otherRemoved = true;
         vault.files.remove("Notes/Other.md");
         vault.change(13, {}, {"Notes/Other.md"});
-        check(waitUntil([&] { return !page(); }) && !penMenu(), "a page that is deleted takes the menu with it");
+        check(waitUntil([&] { return !page() && !penMenu(); }), "a page that is deleted takes the menu with it");
         pass(before, "a picked pen writes from the next stroke on, on every page");
 
         before = failures;
