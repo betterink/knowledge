@@ -61,8 +61,9 @@ Item {
         function toggle() { visible = current && !visible }
         onCurrentChanged: close()
         x: parent.width + Tokens.space8
-        width: contentChildren[0].width
-        height: contentChildren[0].height
+        implicitWidth: contentItem.implicitWidth
+        implicitHeight: contentItem.implicitHeight
+        contentItem: Column {}
         closePolicy: T.Popup.CloseOnPressOutsideParent
         Connections {
             target: screen
