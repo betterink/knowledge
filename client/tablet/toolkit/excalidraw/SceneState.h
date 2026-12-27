@@ -89,6 +89,8 @@ struct SceneState {
     std::optional<Pivot> pivot() const;
     // The line or arrow that is selected alone, unless it is an elbow arrow.
     std::optional<Element> line() const;
+    // What a copy takes: the selection and what its frames hold.
+    QList<Element> copied() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
     bool canGroup() const;
     bool canUngroup() const;
@@ -218,10 +220,15 @@ struct MovePoint {
     bool isNew = false;
     qreal reach = 0;
 };
+// Adds copies of these on top, with their middle there, and selects them.
+struct Paste {
+    QList<Element> elements;
+    QPointF middle;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                           OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, MovePoint>;
+                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, MovePoint, Paste>;
 
 struct SceneAction {
     Edit edit;
