@@ -160,7 +160,7 @@ class PublicationService(
     }
 
     private companion object {
-        val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW)
+        val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW, FileFormat.EXCALIDRAW_LIBRARY)
         const val STAGE = ".write-recovery"
         const val WITHDRAWN = ".withdrawn"
         const val INSTALLED = 0
