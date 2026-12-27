@@ -1,5 +1,6 @@
 package ink.knowledge.util.drawing
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -25,3 +26,13 @@ private fun JsonElement.normalized(): JsonElement =
 private fun number(literal: String): JsonPrimitive =
     literal.toLongOrNull()?.let(::JsonPrimitive)
         ?: JsonPrimitive(literal.toDouble().also { require(it.isFinite()) })
+
+@OptIn(ExperimentalSerializationApi::class)
+private val tabs =
+    Json {
+        prettyPrint = true
+        prettyPrintIndent = "\t"
+    }
+
+/** This scene as the plugin lays out an uncompressed one. */
+internal fun JsonObject.indented(): String = tabs.encodeToString(this)

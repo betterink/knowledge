@@ -1,25 +1,47 @@
 package ink.knowledge.util.drawing
 
+import ink.knowledge.models.conversion.TextRange
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
 import org.commonmark.node.Node
+import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 
+/** Any other source makes the plugin migrate the drawing as legacy. */
+private const val SOURCE = "https://github.com/zsviczian/obsidian-excalidraw-plugin/releases/tag/2.30.1"
 private val headings = listOf("\n## Drawing\n", "\n# Drawing\n")
-private val parser = Parser.builder().build()
+private val parser = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build()
+
+/** Offset of the last Drawing heading, or 0 without one. */
+internal fun String.drawingStart(): Int = headings.maxOf { lastIndexOf(it) } + 1
 
 /** The scene an Excalidraw plugin note keeps under its Drawing heading. */
 internal class DrawingFile private constructor(
+    private val lines: String,
+    private val block: TextRange,
     val scene: JsonObject,
 ) {
+    /** The note's text holding [edited], or null when it already does. */
+    fun withScene(edited: JsonObject): String? {
+        val next = JsonObject(edited + ("source" to (edited["source"] ?: scene["source"] ?: JsonPrimitive(SOURCE))))
+        if (next == scene) return null
+        val head = updateTextElements(lines.substring(0, block.start), scene, next)
+        // The plugin needs a line break after the closing fence
+        val tail = lines.substring(block.end).ifEmpty { "\n" }
+        return "$head```json\n${next.indented()}\n```$tail".drop(1)
+    }
+
     companion object {
         /** Null when [text] holds no readable scene. */
         fun parse(text: String): DrawingFile? {
             val lines = "\n" + text.replace("\r\n", "\n")
             // Text elements above may hold Markdown that hides the heading
-            val start = headings.maxOf { lines.lastIndexOf(it) }.takeIf { it >= 0 } ?: return null
-            return block(parser.parse(lines.substring(start + 1)))?.let(::json)?.let(::parseScene)?.let(::DrawingFile)
+            val start = lines.drawingStart().takeIf { it > 0 } ?: return null
+            val block = block(parser.parse(lines.substring(start))) ?: return null
+            val span = TextRange(start + block.sourceSpans.first().inputIndex, start + block.sourceSpans.last().run { inputIndex + length })
+            return json(block)?.let(::parseScene)?.let { DrawingFile(lines, span, it) }
         }
 
         private fun block(section: Node): FencedCodeBlock? =
