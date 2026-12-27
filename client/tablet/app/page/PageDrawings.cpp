@@ -33,6 +33,11 @@ PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const QString
       m_query(client, path.isEmpty() ? QStringList() : QStringList{"drawing", path}) {
     connect(&m_query, &Query::stateChanged, this, &PageDrawing::read);
     connect(m_saves, &DrawingStore::savesChanged, this, &PageDrawing::read);
+    connect(m_saves, &DrawingStore::moved, this, [this](const QHash<QString, QString> &paths) {
+        if (!paths.contains(m_path)) return;
+        m_path = paths[m_path];
+        m_query.setKey({"drawing", m_path});
+    });
     read();
 }
 
@@ -115,7 +120,17 @@ void PageDrawing::refit() {
 }
 
 PageDrawing *PageDrawings::at(const QString &path) {
-    PageDrawing *&drawing = m_drawings[path];
-    if (!drawing) drawing = new PageDrawing(m_client, m_saves, path, this);
-    return drawing;
+    for (auto *drawing : findChildren<PageDrawing *>())
+        if (drawing->path() == path) return drawing;
+    return new PageDrawing(m_client, m_saves, path, this);
+}
+
+void PageDrawings::refit(PageDrawing *drawing) {
+    drawing->refit();
+    for (QVariant &each : m_views) {
+        const QVariantMap view = each.toMap();
+        if (view["held"].value<PageDrawing *>() != drawing) continue;
+        each = view["fill"].toBool() ? QVariantMap{{"fill", true}} : QVariantMap();
+    }
+    emit viewsChanged();
 }
