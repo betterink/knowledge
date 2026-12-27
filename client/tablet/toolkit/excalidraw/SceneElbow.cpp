@@ -126,7 +126,7 @@ struct Crossing {
 };
 
 // Row by row.
-struct Grid {
+struct Lattice {
     qsizetype columns;
     QList<Crossing> crossings;
 
@@ -144,7 +144,7 @@ struct Grid {
     }
 };
 
-Grid gridOf(const Exit &from, const Exit &to, const Box &first, const Box &second) {
+Lattice gridOf(const Exit &from, const Exit &to, const Box &first, const Box &second) {
     std::set<qreal> xs, ys;
     for (const Side side : sides) {
         const qreal out = outward(side), outer = out * std::max(out * first[side], out * second[side]);
@@ -152,7 +152,7 @@ Grid gridOf(const Exit &from, const Exit &to, const Box &first, const Box &secon
     }
     for (const Exit &exit : {from, to})
         isLevel(exit.side) ? ys.insert(exit.at.y()) : xs.insert(exit.at.x());
-    Grid grid{qsizetype(xs.size()), {}};
+    Lattice grid{qsizetype(xs.size()), {}};
     for (const qreal y : ys)
         for (const qreal x : xs)
             grid.crossings.append({{x, y}});
@@ -171,7 +171,7 @@ int turnsLeft(QPointF by, Side way, Side last) {
 }
 
 // Reaches the next crossing, unless blocked or reached at less cost.
-void reach(Grid &grid, qsizetype index, Side way, const Exit &from, const Exit &to, QList<qsizetype> &reached) {
+void reach(Lattice &grid, qsizetype index, Side way, const Exit &from, const Exit &to, QList<qsizetype> &reached) {
     const Crossing current = grid.crossings[index];
     const Side came = current.from < 0 ? from.side : towards(current.at - grid.crossings[current.from].at);
     const qsizetype next = grid.next(index, way);
@@ -189,7 +189,7 @@ void reach(Grid &grid, qsizetype index, Side way, const Exit &from, const Exit &
 }
 
 // Excalidraw's A* search for the fewest turns; empty without a way.
-QList<QPointF> search(Grid grid, const Exit &from, const Exit &to) {
+QList<QPointF> search(Lattice grid, const Exit &from, const Exit &to) {
     const QList<Crossing> &crossings = grid.crossings;
     const qsizetype start = grid.indexOf(from.at), end = grid.indexOf(to.at);
     QList<qsizetype> reached{start};
@@ -240,7 +240,7 @@ QList<QPointF> elbowRoute(const ElbowEnd &start, const ElbowEnd &end) {
     Box a = grown(first, second), b = grown(second, first);
     if (!isNear) part(a, b, first.box, second.box);
     const Exit from = exitOf(start, first.side, a), to = exitOf(end, second.side, b);
-    Grid grid = gridOf(from, to, first.box, second.box);
+    Lattice grid = gridOf(from, to, first.box, second.box);
     // The arrow never runs through its bound ends.
     for (const ElbowEnd &each : {start, end})
         if (const qsizetype index = grid.indexOf(each.at); each.shape && index >= 0)
