@@ -38,6 +38,11 @@ QSizeF SceneStore::originalSize(const Pictures &pictures) const {
     return image ? excalidraw::originalSize(*image, pictures) : QSizeF();
 }
 
+Library SceneStore::collectSelection(const Library &library) const {
+    const SceneAction now = m_date({});
+    return collected(library, m_state.copied(), now.epochMs, now.seed);
+}
+
 void SceneStore::resave() {
     if (m_unsaved) settle(*m_unsaved);
 }
