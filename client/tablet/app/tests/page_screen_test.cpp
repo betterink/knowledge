@@ -1512,7 +1512,8 @@ void sparesHiddenParts(const Inking &inking, WorkareaState &workarea) {
     inking.stroke(1, {512, 40}, {555, 40});
     check(inking.visible() == boxes, "an eraser that leaves the frame spares the hidden box");
     inking.stroke(1, {{512, 40}, {555, 40}, {555, 250}, {460, 250}});
-    check(inking.visible() == boxes.mid(1), "one that comes back erases only where it is inside");
+    check(inking.visible() == boxes.mid(1) && inking.saved(page.vault.saves + 1),
+          "one that comes back erases only where it is inside");
     workarea.setTool(WorkareaState::Tool::Pen);
     pass(before, "the eraser removes only what the page shows");
 }
