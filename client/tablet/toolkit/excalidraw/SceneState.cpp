@@ -101,10 +101,23 @@ void reframe(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     QHash<QString, Element> containers;
     for (const Element &element : visible)
         containers.insert(element.id(), element);
+    // A label goes with its shape, and a shape with its group.
+    const auto unitOf = [&](const Element &element) {
+        const Element shape = containers.value(element.containerId(), element);
+        return shape.groupId().isEmpty() ? shape.id() : shape.groupId();
+    };
+    const ElementIds whole = withCompanions(visible, ids);
+    QHash<QString, QList<Element>> units;
+    for (const Element &element : visible)
+        if (whole.count(element.id()) && element.type() != ElementType::Frame
+            && !containers.contains(element.containerId()))
+            units[unitOf(element)].append(element);
+    QHash<QString, QString> around;
+    for (auto unit = units.cbegin(); unit != units.cend(); ++unit)
+        around.insert(unit.key(), frameAround(frames, unit.value()));
     for (Element &element : scene.elements) {
-        if (!ids.count(element.id()) || element.isDeleted() || element.type() == ElementType::Frame) continue;
-        // A label goes with its shape.
-        const QString frame = frameAround(frames, containers.value(element.containerId(), element));
+        if (!whole.count(element.id()) || element.isDeleted() || element.type() == ElementType::Frame) continue;
+        const QString frame = around.value(unitOf(element));
         if (frame == element.frameId()) continue;
         element.json["frameId"] = frame.isEmpty() ? QJsonValue() : frame;
         stamp.touch(element);

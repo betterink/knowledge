@@ -458,6 +458,24 @@ void joiningFrames() {
           "a change of one shape leaves the frames of others alone");
 }
 
+void joiningFramesInGroups() {
+    SceneState grouped = framed();
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(with(grouped, id, "groupIds", QJsonArray{"group"}), id, "frameId", QJsonValue::Null);
+    const SceneState chosen = act(grouped, Select{{320, 140}, 2});
+    const auto frames = [](const SceneState &state) {
+        return QStringList{frameOf(state, "Boxx0001"), frameOf(state, "Labl0001"), frameOf(state, "Disk0001")};
+    };
+    const SceneState out = act(chosen, MoveSelection{0, 200});
+    const SceneState half = act(out, MoveSelection{0, -200});
+    check(frames(half) == QStringList{"", "", ""}, "half a group inside a frame does not join it");
+    const SceneState wide = act(act(half, frameEdge), ResizeSelection{Qt::TopLeftCorner, 1.5, 1});
+    check(frames(wide) == QStringList{"Fram0001", "Fram0001", "Fram0001"}, "a group wholly inside joins as one");
+    const SceneState across = act(act(wide, Select{{320, 140}, 2}), MoveSelection{200, 0});
+    check(frames(across) == QStringList{"Fram0001", "Fram0001", "Fram0001"}, "it stays while a part is inside");
+    check(frames(act(across, MoveSelection{200, 0})) == QStringList{"", "", ""}, "and leaves as one");
+}
+
 void resizingFrames() {
     const SceneState start = framed();
     const SceneState chosen = act(start, frameEdge);
@@ -504,6 +522,7 @@ int main() {
     deleting();
     movingFrames();
     joiningFrames();
+    joiningFramesInGroups();
     resizingFrames();
     deletingFrames();
     return failures ? 1 : 0;
