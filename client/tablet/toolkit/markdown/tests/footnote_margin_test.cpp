@@ -80,6 +80,12 @@ void besideItsLine(const Page &page) {
     check(page.value("count") == 3, "the margin's notes are not in the column");
 }
 
+void besideItsTableCell(const Page &page) {
+    page.show("Intro\n\n| a | head[^1] |\n|---|---|\n| cell[^2] | d |\n\n[^1]: first\n[^2]: second");
+    check(std::abs(page.baseline("first") - page.baseline("head")) < 0.01, "a header cell's note is level with it");
+    check(std::abs(page.baseline("second") - page.baseline("cell")) < 0.01, "a body cell's note is level with it");
+}
+
 void movesDown(const Page &page) {
     page.show("- a[^1]\n- b[^2]\n- c[^3]\n\n" + filler + "\n\nd[^4]\n\n[^1]: L" + filler + "\n[^2]: M" + filler
               + "\n[^3]: third\n[^4]: far");
@@ -179,6 +185,7 @@ int main(int argc, char **argv) {
     view->setParentItem(window.contentItem());
     const Page page{window, view.get()};
     besideItsLine(page);
+    besideItsTableCell(page);
     movesDown(page);
     hidesWithItsMarker(page);
     staysWhileScrolling(page);

@@ -370,7 +370,7 @@ struct Builder {
         fresh = false;
         cursor = end;
         see(node, start, end);
-        if (reference.ref_id == 1) references[reference.id] = start;
+        if (!references.contains(reference.id)) references[reference.id] = start;
         // A wikilink already shows its source.
         if (linked(start)) return;
         const QString number = QString::number(reference.id);
