@@ -11,6 +11,10 @@ QML_NAMED_ELEMENT(Excalidraw)
 enum class Shape { Rectangle, Ellipse, Diamond, Line, Arrow };
 Q_ENUM_NS(Shape)
 
+// Where an element goes among those above and below it.
+enum class Order { ToBack, Backward, Forward, ToFront };
+Q_ENUM_NS(Order)
+
 // Excalidraw's number for the font it starts with.
 constexpr int excalifont = 5;
 
@@ -142,6 +146,13 @@ struct SetStyle {
 };
 // Frames deleted alone leave their contents, which are then selected.
 struct DeleteSelection {};
+// Selects copies, which lie right above what they copy.
+struct DuplicateSelection {};
+// One step passes a whole group, frame or labelled shape.
+// What moves without its frame stays among the frame's contents.
+struct OrderSelection {
+    Order to;
+};
 struct Undo {};
 struct Redo {};
 // Clockwise radians about pivot(). Arrows let go of the shapes that stay.
@@ -149,8 +160,8 @@ struct RotateSelection {
     qreal angle;
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
-                          RotateSelection>;
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                          OrderSelection, Undo, Redo, RotateSelection>;
 
 struct SceneAction {
     Edit edit;

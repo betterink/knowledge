@@ -696,6 +696,152 @@ void deletingFrames() {
     check(deleted(start, act(start, Erase{{frameEdge.point}, 2})).size() == 4, "so does an erased frame");
 }
 
+Element copyOf(const SceneState &state, const QString &id) {
+    const QList<Element> &elements = state.scene.elements;
+    const Element original = find(state, id);
+    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) {
+        return state.selection.count(each.id()) && each.type() == original.type();
+    });
+}
+
+void duplicating() {
+    const SceneState start = fixture();
+    const SceneState both = act(act(start, Select{{100, 60}, 2}), DuplicateSelection{});
+    const Element rectangle = copyOf(both, "Rect0001"), label = copyOf(both, "Labl0001");
+    const QStringList dated{"created", "id", "seed", "updated", "version", "versionNonce", "x", "y"};
+    check(changedKeys(find(start, "Rect0001"), rectangle) == QStringList{"boundElements"} + dated
+              && changedKeys(find(start, "Labl0001"), label) == QStringList{"containerId"} + dated,
+          "a copy is like what it copies in every other key");
+    check(rectangle.box() == QRectF(30, 30, 160, 80) && label.box().topLeft() == QPointF(80, 57.5)
+              && rectangle.id().size() == 8 && rectangle.json["seed"] != find(start, "Rect0001").json["seed"],
+          "it lies a little aside under an id Obsidian keeps");
+    check(label.containerId() == rectangle.id()
+              && rectangle.json["boundElements"] == QJsonArray{QJsonObject{{"id", label.id()}, {"type", "text"}}},
+          "a copied label belongs to the copied shape, which has no arrow");
+    check(both.selection == ElementIds{rectangle.id(), label.id()} && both.scene.elements[2] == rectangle
+              && both.scene.elements[3] == label,
+          "the copies are selected and lie right above");
+    check(drawing(act(both, Undo{})) == drawing(start) && both.undo.size() == 1, "that is one step to undo");
+    check(act(start, DuplicateSelection{}) == start, "without a selection there is nothing to copy");
+
+    const SceneState alone = act(act(start, Select{{210, 60}, 2}), DuplicateSelection{});
+    const Element free = copyOf(alone, "Arrw0001");
+    check(free.json["startBinding"].isNull() && free.json["endBinding"].isNull() && free.points().size() == 2,
+          "an arrow copied alone is bound to nothing");
+    SceneState all = start;
+    all.selection = {"Arrw0001", "Elps0001", "Labl0001", "Rect0001"};
+    const SceneState twice = act(with(all, "Elps0001", "index", "a3"), DuplicateSelection{});
+    const Element arrow = copyOf(twice, "Arrw0001"), ellipse = copyOf(twice, "Elps0001");
+    check(arrow.json["startBinding"]["elementId"] == copyOf(twice, "Rect0001").id()
+              && arrow.json["endBinding"]["elementId"] == ellipse.id()
+              && arrow.json["endBinding"]["fixedPoint"] == QJsonArray{0, 0.5}
+              && ellipse.json["boundElements"][0]["id"] == arrow.id(),
+          "an arrow copied with its shapes is bound to the copies");
+    check(ellipse.json["index"].isNull(), "Excalidraw numbers a copy by its place");
+}
+
+void duplicatingTogether() {
+    SceneState grouped = fixture();
+    for (const char *id : {"Elps0001", "Dmnd0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"inner", "outer"});
+    grouped = with(grouped, "Imag0001", "groupIds", QJsonArray{"outer"});
+    const SceneState copied = act(act(grouped, Select{{300, 20}, 2}), DuplicateSelection{});
+    const auto groups = [&](const QString &id) { return copyOf(copied, id).json["groupIds"].toArray(); };
+    const QJsonArray inner = groups("Elps0001");
+    check(copied.selection.size() == 3 && inner == groups("Dmnd0001") && groups("Imag0001") == QJsonArray{inner[1]},
+          "copies of a group are grouped alike");
+    check(inner[0] != inner[1] && inner[0] != "inner" && inner[1] != "outer", "but in groups of their own");
+    const QList<Element> &elements = copied.scene.elements;
+    check(elements[7].id() == "Imag0001" && copied.selection.count(elements[8].id())
+              && copied.selection.count(elements[10].id()) && elements[11].id() == "Turn0001",
+          "they lie together above the whole group");
+
+    const SceneState start = framed();
+    const SceneState frame = act(act(start, frameEdge), DuplicateSelection{});
+    const QString id = copyOf(frame, "Fram0001").id();
+    // What each element from the original frame up is.
+    QStringList held;
+    for (const Element &element : frame.scene.elements.mid(4))
+        held << element.json["type"].toString() + (element.frameId() == id ? " in the copy" : "");
+    check(frame.selection == ElementIds{id}
+              && held
+                     == QStringList{"frame", "rectangle in the copy", "text in the copy", "arrow in the copy", "frame",
+                                    "ellipse"},
+          "a frame is copied with what it holds");
+    const SceneState box = act(act(start, Select{{120, 125}, 2}), DuplicateSelection{});
+    check(copyOf(box, "Boxx0001").frameId() == "Fram0001", "a copy of what it holds stays in it");
+}
+
+// From back to front: two shapes, a group, a labelled shape, a frame that holds two, and a shape.
+SceneState stacked() {
+    return {parseScene(R"({"elements": [
+        {"id": "A", "type": "ellipse", "index": "a1", "version": 1}, {"id": "gone", "type": "ellipse", "isDeleted": true},
+        {"id": "B", "type": "ellipse", "index": "a2", "version": 1}, {"id": "C", "type": "ellipse", "groupIds": ["g"]},
+        {"id": "D", "type": "ellipse", "groupIds": ["g"]}, {"id": "E", "type": "rectangle"},
+        {"id": "e", "type": "text", "containerId": "E"}, {"id": "F", "type": "ellipse", "frameId": "H"},
+        {"id": "G", "type": "ellipse", "frameId": "H"}, {"id": "H", "type": "frame", "width": 90, "height": 90},
+        {"id": "I", "type": "ellipse", "x": 200}]})")
+                .value(),
+            {},
+            {},
+            {}};
+}
+
+QString order(const SceneState &state) {
+    QString ids;
+    for (const Element &element : state.scene.visible())
+        ids += element.id();
+    return ids;
+}
+
+void ordering() {
+    const auto put = [](const ElementIds &ids, Order to, int times = 1) {
+        SceneState state = stacked();
+        state.selection = ids;
+        for (int i = 0; i < times; ++i)
+            state = act(state, OrderSelection{to});
+        return order(state);
+    };
+    check(order(stacked()) == "ABCDEeFGHI", "the scene starts from back to front");
+    check(put({"A"}, Order::Forward) == "BACDEeFGHI" && put({"A"}, Order::Forward, 2) == "BCDAEeFGHI"
+              && put({"A"}, Order::Forward, 3) == "BCDEeAFGHI" && put({"A"}, Order::Forward, 4) == "BCDEeFGHAI",
+          "a step forward passes a shape, a group, a labelled shape or a frame");
+    check(put({"I"}, Order::Backward) == "ABCDEeIFGH" && put({"I"}, Order::Backward, 2) == "ABCDIEeFGH"
+              && put({"I"}, Order::Backward, 3) == "ABICDEeFGH",
+          "so does a step backward");
+    check(put({"A"}, Order::ToFront) == "BCDEeFGHIA" && put({"I"}, Order::ToBack) == "IABCDEeFGH",
+          "a shape goes over or under everything");
+    check(put({"C", "D"}, Order::Backward) == "ACDBEeFGHI" && put({"E", "e"}, Order::ToBack) == "EeABCDFGHI"
+              && put({"H"}, Order::ToBack) == "FGHABCDEeI" && put({"H"}, Order::ToFront) == "ABCDEeIFGH"
+              && put({"A", "I"}, Order::Backward) == "ABCDEeIFGH",
+          "what is selected keeps its own order, and a frame takes its contents along");
+    check(put({"F"}, Order::Forward, 3) == "ABCDEeGFHI" && put({"G"}, Order::ToBack) == "ABCDEeGFHI"
+              && put({"F"}, Order::ToFront) == "ABCDEeGHFI" && put({"A", "F"}, Order::ToFront) == "BCDEeGHFIA",
+          "what a frame holds moves among its contents");
+    check(put({"H", "I"}, Order::Forward) == "ABCDEeFGHI" && put({"A", "B"}, Order::Forward) == "CDABEeFGHI",
+          "what is selected never passes itself");
+}
+
+void orderingAgain() {
+    SceneState start = stacked();
+    start.selection = {"A"};
+    const SceneState moved = act(start, OrderSelection{Order::Forward});
+    check(find(moved, "A").json["index"].isNull() && version(moved, "A") == 2 && find(moved, "B") == find(start, "B"),
+          "only what moved is numbered again");
+    check(moved.selection == start.selection && moved.undo.size() == 1, "it stays selected");
+    const SceneState back = act(moved, Undo{}), again = act(back, Redo{});
+    check(order(back) == order(start) && find(back, "A").json["index"] == "a1" && order(again) == order(moved),
+          "undo and redo restore the order");
+    // As if Obsidian had numbered neither.
+    const SceneState unnumbered = act(with(start, "A", "index", QJsonValue::Null), OrderSelection{Order::Forward});
+    check(version(act(unnumbered, Undo{}), "A") == 3, "an open Obsidian takes a step back only when it is newer");
+    SceneState top = start;
+    top.selection = {"I"};
+    check(act(top, OrderSelection{Order::ToFront}) == top && act(top, OrderSelection{Order::Forward}) == top
+              && act(start, OrderSelection{Order::ToBack}) == start,
+          "what is at an end already is no step to undo");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -722,5 +868,9 @@ int main(int argc, char **argv) {
     joiningFramesInGroups();
     resizingFrames();
     deletingFrames();
+    duplicating();
+    duplicatingTogether();
+    ordering();
+    orderingAgain();
     return failures ? 1 : 0;
 }

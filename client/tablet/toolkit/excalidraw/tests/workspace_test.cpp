@@ -169,11 +169,42 @@ void deleting() {
     page.takeBack("deleting");
 }
 
+void arranging() {
+    Workspace page;
+    const auto choose = [&](const QString &text) {
+        page.tap("Arrange");
+        page.tap(text);
+        page.window.grabWindow();
+        check(!Workspace::find(page.window.contentItem(), text), "a choice closes the menu");
+    };
+    // Its place among the elements that show, from the back.
+    const auto place = [&](const QString &id) {
+        const QList<Element> visible = page.store.scene().visible();
+        return std::find_if(visible.begin(), visible.end(), [&](const Element &each) { return each.id() == id; })
+               - visible.begin();
+    };
+    check(!page.button("Arrange")->isEnabled(), "there is nothing to arrange at first");
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    choose("Bring forward");
+    check(place("Dmnd0001") == 4, "the diamond goes above the arrow");
+    choose("Bring to front");
+    check(place("Dmnd0001") == 9, "then above everything");
+    choose("Send backward");
+    check(place("Dmnd0001") == 8, "then under the text");
+    choose("Send to back");
+    check(place("Dmnd0001") == 0 && page.store.state().undo.size() == 4, "and under everything, each in one step");
+    choose("Duplicate");
+    const ElementIds &selection = page.store.state().selection;
+    check(page.store.scene().visible().size() == 11 && selection.size() == 1 && !selection.count("Dmnd0001"),
+          "a copy of it is selected");
+}
+
 void holding() {
     Workspace page;
     const auto enabled = [&] {
         QStringList enabled;
-        for (const char *text : {"Undo", "Redo", "Delete"})
+        for (const char *text : {"Undo", "Redo", "Delete", "Arrange"})
             if (page.button(text)->isEnabled()) enabled << text;
         return enabled.join(' ');
     };
@@ -182,11 +213,11 @@ void holding() {
     page.stroke({at({480, 60}), at({480, 160})});
     page.stroke({at({480, 160}), at({480, 260})});
     page.tap("Undo");
-    check(enabled() == "Undo Redo Delete", "a moved shape can be moved back, again, and deleted");
+    check(enabled() == "Undo Redo Delete Arrange", "a moved shape can be moved back, again, and deleted");
     page.press({at({480, 160}), at({480, 200})});
     check(enabled().isEmpty(), "nothing else changes the drawing while the pen holds a shape");
     page.lift(at({480, 200}));
-    check(enabled() == "Undo Delete", "it can once the pen lets go");
+    check(enabled() == "Undo Delete Arrange", "it can once the pen lets go");
 }
 
 void zooming() {
@@ -341,6 +372,7 @@ int main(int argc, char **argv) {
     fading();
     undoing();
     deleting();
+    arranging();
     holding();
     zooming();
     panning();

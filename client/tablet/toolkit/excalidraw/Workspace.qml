@@ -113,6 +113,11 @@ Rectangle {
         onTriggered: workspace.choose("opacity", value)
     }
 
+    component Reorder: T.Action {
+        required property int to
+        onTriggered: workspace.store.orderSelection(to)
+    }
+
     // Keeps touches from what lies under the workspace.
     MouseArea {
         anchors.fill: parent
@@ -142,6 +147,39 @@ Rectangle {
             icon.name: "trash-2"
             enabled: workspace.canEdit && workspace.store.hasSelection
             onClicked: workspace.store.deleteSelection()
+        }
+        Command {
+            id: arrange
+            text: "Arrange"
+            icon.name: "more-horizontal"
+            enabled: workspace.canEdit && workspace.store.hasSelection
+            onClicked: arrangements.open()
+            Menu {
+                id: arrangements
+                y: arrange.height
+                // Keeps the pen off the drawing behind it.
+                modal: true
+                T.Action {
+                    text: "Duplicate"
+                    onTriggered: workspace.store.duplicateSelection()
+                }
+                Reorder {
+                    text: "Bring to front"
+                    to: Excalidraw.ToFront
+                }
+                Reorder {
+                    text: "Bring forward"
+                    to: Excalidraw.Forward
+                }
+                Reorder {
+                    text: "Send backward"
+                    to: Excalidraw.Backward
+                }
+                Reorder {
+                    text: "Send to back"
+                    to: Excalidraw.ToBack
+                }
+            }
         }
         Row {
             leftPadding: Tokens.space8

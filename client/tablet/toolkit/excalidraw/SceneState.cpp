@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <utility>
 
 namespace excalidraw {
 namespace {
@@ -95,6 +96,19 @@ void setPoints(QJsonObject &json, const QList<QPointF> &points) {
     json["points"] = relative;
 }
 
+QHash<QString, Element> byId(const QList<Element> &elements) {
+    QHash<QString, Element> known;
+    for (const Element &element : elements)
+        known.insert(element.id(), element);
+    return known;
+}
+
+// A label goes with its shape, and a shape with its group.
+QString unitOf(const Element &element, const QHash<QString, Element> &known) {
+    const Element shape = known.value(element.containerId(), element);
+    return shape.groupId().isEmpty() ? shape.id() : shape.groupId();
+}
+
 // Frames take in what lies inside and let go of what left.
 void reframe(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     const QList<Element> visible = scene.visible();
@@ -102,26 +116,19 @@ void reframe(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     std::copy_if(visible.begin(), visible.end(), std::back_inserter(frames),
                  [](const Element &element) { return element.type() == ElementType::Frame; });
     if (frames.isEmpty()) return;
-    QHash<QString, Element> containers;
-    for (const Element &element : visible)
-        containers.insert(element.id(), element);
-    // A label goes with its shape, and a shape with its group.
-    const auto unitOf = [&](const Element &element) {
-        const Element shape = containers.value(element.containerId(), element);
-        return shape.groupId().isEmpty() ? shape.id() : shape.groupId();
-    };
+    const QHash<QString, Element> containers = byId(visible);
     const ElementIds whole = withCompanions(visible, ids);
     QHash<QString, QList<Element>> units;
     for (const Element &element : visible)
         if (whole.count(element.id()) && element.type() != ElementType::Frame
             && !containers.contains(element.containerId()))
-            units[unitOf(element)].append(element);
+            units[unitOf(element, containers)].append(element);
     QHash<QString, QString> around;
     for (auto unit = units.cbegin(); unit != units.cend(); ++unit)
         around.insert(unit.key(), frameAround(frames, unit.value()));
     for (Element &element : scene.elements) {
         if (!whole.count(element.id()) || element.isDeleted() || element.type() == ElementType::Frame) continue;
-        const QString frame = around.value(unitOf(element));
+        const QString frame = around.value(unitOf(element, containers));
         if (frame == element.frameId()) continue;
         element.json["frameId"] = frame.isEmpty() ? QJsonValue() : frame;
         stamp.touch(element);
@@ -499,6 +506,152 @@ void apply(SceneState &state, const DeleteSelection &, Stamp &stamp) {
     }
 }
 
+// How far right and down of what they copy Excalidraw puts copies.
+constexpr qreal copyShift = 10;
+
+// Under new ids and without ties to what is not copied.
+Element copyOf(Element element, const QHash<QString, QString> &renamed, Stamp &stamp) {
+    place(element, QTransform::fromTranslate(copyShift, copyShift));
+    QJsonObject &json = element.json;
+    const auto follow = [&](const QJsonValue &id) {
+        const QString name = renamed.value(id.toString());
+        return name.isEmpty() ? QJsonValue() : name;
+    };
+    QJsonArray groups, bound;
+    for (const QJsonValue &group : json.value("groupIds").toArray())
+        groups.append(follow(group));
+    for (const QJsonValue &each : json.value("boundElements").toArray()) {
+        QJsonObject binding = each.toObject();
+        binding["id"] = follow(binding["id"]);
+        if (!binding["id"].isNull()) bound.append(binding);
+    }
+    for (const char *end : {"startBinding", "endBinding"}) {
+        QJsonObject binding = json.value(end).toObject();
+        if (binding.isEmpty()) continue;
+        binding["elementId"] = follow(binding["elementId"]);
+        json[end] = binding["elementId"].isNull() ? QJsonValue() : binding;
+    }
+    if (json.contains("containerId")) json["containerId"] = follow(json["containerId"]);
+    if (renamed.contains(element.frameId())) json["frameId"] = follow(json["frameId"]);
+    json["id"] = follow(json["id"]);
+    json["groupIds"] = groups;
+    if (json.value("boundElements").isArray()) json["boundElements"] = bound;
+    // Excalidraw numbers it by its place in the file.
+    json["index"] = QJsonValue::Null;
+    json["seed"] = stamp.number();
+    json["created"] = stamp.epochMs;
+    stamp.touch(element);
+    return element;
+}
+
+void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
+    Scene &scene = state.scene;
+    const QList<Element> visible = scene.visible();
+    const QHash<QString, Element> known = byId(visible);
+    const ElementIds chosen = withFrameContents(visible, state.selection);
+    QHash<QString, QString> renamed;
+    const auto rename = [&](const QString &id) {
+        if (!renamed.contains(id)) renamed.insert(id, stamp.id(scene));
+        return renamed[id];
+    };
+    ElementIds copied, selection;
+    for (const QString &id : chosen) {
+        copied.insert(rename(id));
+        for (const QJsonValue &group : known[id].json["groupIds"].toArray())
+            rename(group.toString());
+    }
+    for (const QString &id : state.selection)
+        selection.insert(renamed[id]);
+    // The copies of a whole group, frame or labelled shape lie together right above it.
+    QHash<QString, QList<Element>> copies, above;
+    QHash<QString, QString> tops;
+    for (const Element &element : std::as_const(scene.elements)) {
+        if (!chosen.count(element.id())) continue;
+        const Element shape = known.value(element.containerId(), element);
+        const QString unit = unitOf(known.value(chosen.count(shape.frameId()) ? shape.frameId() : shape.id()), known);
+        copies[unit].append(copyOf(element, renamed, stamp));
+        tops[unit] = element.id();
+    }
+    for (auto top = tops.cbegin(); top != tops.cend(); ++top)
+        above.insert(top.value(), copies[top.key()]);
+    QList<Element> stack;
+    for (const Element &element : std::as_const(scene.elements))
+        stack << element << above.value(element.id());
+    scene.elements = stack;
+    reframe(scene, copied, stamp);
+    state.selection = selection;
+}
+
+struct Stacked {
+    Element element;
+    // The frame it is in or is itself, or empty.
+    QString frame;
+    QString unit;
+    bool isMoved;
+    // The frame it cannot leave, or empty.
+    QString within;
+};
+
+// The end of the topmost that fits.
+template <class Fits> QList<Stacked>::iterator above(QList<Stacked> &stack, const Fits &fits) {
+    return std::find_if(stack.rbegin(), stack.rend(), fits).base();
+}
+
+void raiseByOne(QList<Stacked> &stack) {
+    for (qsizetype i = stack.size() - 1; i >= 0; --i) {
+        const Stacked moved = stack[i];
+        if (!moved.isMoved) continue;
+        const auto next = std::find_if(stack.begin() + i + 1, stack.end(), [&](const Stacked &each) {
+            return !each.element.isDeleted() && (moved.within.isEmpty() || each.element.frameId() == moved.within);
+        });
+        if (next == stack.end() || next->isMoved) continue;
+        const Stacked passed = *next;
+        const bool isFramed = moved.within.isEmpty() && !passed.frame.isEmpty();
+        std::rotate(stack.begin() + i, stack.begin() + i + 1, above(stack, [&](const Stacked &each) {
+                        return isFramed ? each.frame == passed.frame : each.unit == passed.unit;
+                    }));
+    }
+}
+
+void raiseToTop(QList<Stacked> &stack) {
+    std::set<QString> frames;
+    for (const Stacked &each : std::as_const(stack))
+        if (each.isMoved) frames.insert(each.within);
+    for (const QString &frame : frames) {
+        const auto top = above(stack, [&](const Stacked &each) { return frame.isEmpty() || each.frame == frame; });
+        std::stable_partition(stack.begin(), top,
+                              [&](const Stacked &each) { return !each.isMoved || each.within != frame; });
+    }
+}
+
+void apply(SceneState &state, const OrderSelection &order, Stamp &stamp) {
+    QList<Element> &elements = state.scene.elements;
+    const QList<Element> visible = state.scene.visible();
+    const QHash<QString, Element> known = byId(visible);
+    const ElementIds moved = withFrameContents(visible, state.selection);
+    QList<Stacked> stack;
+    for (const Element &element : std::as_const(elements)) {
+        const bool isFrame = element.type() == ElementType::Frame;
+        const QString frame = isFrame ? element.id() : known.value(element.containerId(), element).frameId();
+        stack.append({element, frame, unitOf(element, known), moved.count(element.id()) > 0,
+                      isFrame || moved.count(frame) ? QString() : frame});
+    }
+    const bool isUp = order.to == Order::Forward || order.to == Order::ToFront;
+    if (!isUp) std::reverse(stack.begin(), stack.end());
+    order.to == Order::Forward || order.to == Order::Backward ? raiseByOne(stack) : raiseToTop(stack);
+    if (!isUp) std::reverse(stack.begin(), stack.end());
+    QList<Element> ordered;
+    for (const Stacked &each : std::as_const(stack))
+        ordered.append(each.element);
+    if (ordered == elements) return;
+    elements = ordered;
+    for (Element &element : elements) {
+        if (!moved.count(element.id())) continue;
+        element.json["index"] = QJsonValue::Null;
+        stamp.touch(element);
+    }
+}
+
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
     QJsonObject json = element.json;
@@ -507,23 +660,36 @@ QJsonObject content(const Element &element) {
     return json;
 }
 
+// What each of these lies right above, leaving out all others.
+QHash<QString, QString> underEach(const QList<Element> &elements, const QHash<QString, Element> &these) {
+    QHash<QString, QString> under;
+    QString last;
+    for (const Element &element : elements)
+        if (these.contains(element.id())) under.insert(element.id(), std::exchange(last, element.id()));
+    return under;
+}
+
 // Takes the last of from, under newer versions, as a merge ignores older ones.
 void travel(SceneState &state, QList<Scene> &from, QList<Scene> &to, Stamp &stamp) {
     if (from.isEmpty()) return;
     to.append(state.scene);
-    QHash<QString, Element> wanted;
-    for (const Element &element : from.takeLast().elements)
-        wanted.insert(element.id(), element);
+    const QList<Element> wanted = from.takeLast().elements;
+    const QHash<QString, Element> kept = byId(wanted), known = byId(state.scene.elements);
+    const QHash<QString, QString> under = underEach(state.scene.elements, kept), underWanted = underEach(wanted, kept);
+    auto next = wanted.begin();
     for (Element &element : state.scene.elements) {
-        const auto found = wanted.constFind(element.id());
-        if (found == wanted.constEnd()) {
+        if (!kept.contains(element.id())) {
             if (!element.isDeleted()) remove(element, stamp);
-        } else if (*found != element && content(*found) != content(element)) {
-            const QJsonValue version = element.json["version"];
-            element = *found;
-            element.json["version"] = version;
-            stamp.touch(element);
+            continue;
         }
+        const Element then = *next++;
+        element = known[then.id()];
+        const bool isPlaced = under[then.id()] == underWanted[then.id()];
+        if (isPlaced && (then == element || content(then) == content(element))) continue;
+        const QJsonValue version = element.json["version"];
+        element = then;
+        element.json["version"] = version;
+        stamp.touch(element);
     }
 }
 
