@@ -77,7 +77,9 @@ private:
     };
     static QVariantMap describe(const Draft &draft);
     static QVariantMap describe(const Saved &saved);
-    // Whether another listed file has this path.
+    // Whether another drawing was restored, or is being restored, at this path.
+    bool claimed(const QString &path, const QString &fileId) const;
+    // Whether a restored drawing needs another path.
     bool taken(const QString &path, const QString &fileId) const;
     // The file's current path, or its last; empty when unknown or another file's now.
     QString pathOf(const QString &fileId) const;

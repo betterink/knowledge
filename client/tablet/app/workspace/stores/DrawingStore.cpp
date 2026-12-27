@@ -6,6 +6,7 @@
 #include <QtCore/QJsonValue>
 #include <QtCore/QTimer>
 #include <QtCore/QUuid>
+#include <algorithm>
 
 static constexpr int maxRetries = 3;
 
@@ -58,18 +59,26 @@ QVariantList DrawingStore::deleted() const {
         const QString path = m_paths.value(fileId);
         if (!held || path.isEmpty() || !m_listed || m_listed->contains(fileId)) continue;
         const bool restores = !held->request.baseHash && !taken(path, fileId);
-        // While Stale, the file made at its path is yet to be listed.
-        if (restores && (std::holds_alternative<Sending>(held->state) || std::holds_alternative<Stale>(held->state)))
-            continue;
-        const QString error = restores ? describe(*held)["error"].toString() : QString();
+        if (restores && std::holds_alternative<Sending>(held->state)) continue;
+        const bool stale = std::holds_alternative<Stale>(held->state);
+        const QString error = !restores ? QString()
+                              : stale   ? "Another file was made there."
+                                        : describe(*held)["error"].toString();
         (restores ? failed : deleted) << QVariantMap{{"id", fileId}, {"path", path}, {"error", error}};
     }
     return deleted + failed;
 }
 
+bool DrawingStore::claimed(const QString &path, const QString &fileId) const {
+    return std::any_of(m_saves.begin(), m_saves.end(), [&](const auto &each) {
+        const auto *held = std::get_if<Draft>(&each.second);
+        return each.first != fileId && m_paths.value(each.first) == path && (!held || !held->request.baseHash);
+    });
+}
+
 bool DrawingStore::taken(const QString &path, const QString &fileId) const {
     const QString owner = m_ids.value(path);
-    return owner != fileId && m_listed && m_listed->contains(owner);
+    return claimed(path, fileId) || (owner != fileId && m_listed && m_listed->contains(owner));
 }
 
 QString DrawingStore::pathOf(const QString &fileId) const {
@@ -92,7 +101,7 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
     for (const auto &[fileId, last] : m_paths.asKeyValueRange()) {
         const QString next = m_ids.value(last);
         const Draft *held = draft(fileId);
-        if (!held || before.contains(next) || m_saves.count(next)) continue;
+        if (!held || before.contains(next) || m_saves.count(next) || claimed(last, fileId)) continue;
         keep(next, {held->request, held->newer, Failed{"Not saved yet"}});
         forget(fileId);
         m_saves.erase(fileId);
@@ -192,7 +201,7 @@ void DrawingStore::restore(const QString &fileId) {
     const Draft *held = draft(fileId);
     if (!held) return;
     const QString last = m_paths.value(fileId);
-    const qsizetype suffix = last.indexOf(".excalidraw", last.lastIndexOf('/') + 1);
+    const qsizetype suffix = last.indexOf(".excalidraw", last.lastIndexOf('/') + 1, Qt::CaseInsensitive);
     QString path = last;
     for (int i = 1; taken(path, fileId); ++i)
         path = last.left(suffix) + QString(" %1").arg(i) + last.mid(suffix);

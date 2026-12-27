@@ -11,6 +11,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTemporaryDir>
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -481,6 +482,63 @@ void upgrades(const QString &directory) {
     check(run.store.deleted() == gone, "its path is known once a listing has it");
 }
 
+// Two drawings deleted at one path, each with an unsaved scene.
+void twins(const QString &directory) {
+    Drawings drawings;
+    {
+        Run run(drawings, directory);
+        loseFile(drawings, run);
+        check(run.ink->exec("INSERT INTO drawing(file_id, request, path) VALUES(?, ?, ?)",
+                            {"a-id", api::encode(api::DrawingSave{"r", "h", "twin"}), path}),
+              "an earlier drawing was deleted there too");
+    }
+    Run run(drawings, directory);
+    const QVariantList twin{QVariantMap{{"id", "a-id"}, {"path", path}, {"error", ""}}};
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }), "one is restored");
+    run.refresh();
+    check(run.store.deleted() == twin && run.entry()["scene"].toString() != "twin", "the other stays apart from it");
+    drawings.at.clear();
+    run.store.restore("a-id");
+    check(waitUntil([&] { return drawings.at == "N/A b 1.excalidraw.md"; }) && drawings.scene == "twin",
+          "it gets its own file");
+}
+
+void twinsAtOnce(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run);
+    run.ink->exec("INSERT INTO drawing(file_id, request, path) VALUES(?, ?, ?)",
+                  {"a-id", api::encode(api::DrawingSave{"r", "h", "twin"}), "N/A b.Excalidraw.md"});
+    run.ink->exec("INSERT INTO drawing(file_id, request, path) VALUES(?, ?, ?)",
+                  {"b-id", api::encode(api::DrawingSave{"r", "h", "twin"}), "N/A b.Excalidraw.md"});
+    Run next(drawings, directory);
+    next.store.restore("a-id");
+    next.store.restore("b-id");
+    const auto asked = [&](const QByteArray &name) {
+        return std::any_of(drawings.core.requests.begin(), drawings.core.requests.end(), [&](const CoreRequest &each) {
+            return each.method == "POST" && QByteArray::fromPercentEncoding(each.path) == "/v1/drawings/" + name;
+        });
+    };
+    check(waitUntil([&] { return asked("N/A b.Excalidraw.md") && asked("N/A b 1.Excalidraw.md"); }),
+          "two restored before a listing get two files");
+}
+
+void restoresAfterAnotherLeft(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run);
+    drawings.at = path;
+    drawings.id = "new-id";
+    drawings.write("theirs");
+    run.store.restore("drawing-id");
+    check(run.reaches(State::Stale), "another file is in the way");
+    drawings.at.clear();
+    check(run.store.deleted().size() == 1, "the drawing is still named");
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path && drawings.scene == "mine"; }), "a second try restores it");
+}
+
 void discardsDeleted(const QString &directory) {
     Drawings drawings;
     {
@@ -503,12 +561,13 @@ void restoresOverAnother(const QString &directory) {
     drawings.write("theirs");
     run.store.restore("drawing-id");
     check(run.reaches(State::Stale) && drawings.scene == "theirs", "a restored drawing never replaces a new file");
-    check(run.store.deleted().isEmpty(), "a file made again is not called deleted");
+    check(run.store.deleted()[0].toMap()["error"] == "Another file was made there.", "the reason is given");
     const auto sent = drawings.saves.size();
     run.refresh();
     check(waitUntil([&] { return drawings.saves.size() > sent && run.state() == State::Stale; })
               && run.preview()["scene"] == "mine" && drawings.scene == "theirs",
           "its unsaved scene stays with the new file");
+    check(run.store.deleted().isEmpty(), "and the notice ends");
 }
 
 } // namespace
@@ -532,6 +591,9 @@ int main(int argc, char **argv) {
     replacements(directory.filePath("replacements"));
     keepsDeleted(directory.filePath("keeps-deleted"));
     upgrades(directory.filePath("upgrades"));
+    twins(directory.filePath("twins"));
+    twinsAtOnce(directory.filePath("twins-at-once"));
+    restoresAfterAnotherLeft(directory.filePath("another-left"));
     discardsDeleted(directory.filePath("discards-deleted"));
     restoresOverAnother(directory.filePath("restores-over-another"));
     if (failures) return 1;
