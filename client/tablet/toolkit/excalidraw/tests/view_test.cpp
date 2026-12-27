@@ -126,6 +126,20 @@ void repainting() {
     check(shown.window.grabWindow().pixelColor(5, 5) == QColor("#ffec99"), "the canvas has its own colour");
 }
 
+void relabelling() {
+    Scene scene = fixture();
+    const auto set = [&](const char *key, const QJsonValue &value) { find(scene, "Labl0001").json[key] = value; };
+    set("containerId", "Arrw0001");
+    set("width", 40);
+    Shown shown(scene);
+    set("width", 20);
+    shown.change(scene, {180, 35, 60, 50}, "narrowing an arrow's label");
+    set("width", 40);
+    shown.change(scene, {180, 35, 60, 50}, "widening an arrow's label");
+    set("isDeleted", true);
+    shown.change(scene, {180, 35, 60, 50}, "deleting an arrow's label");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -134,5 +148,6 @@ int main(int argc, char **argv) {
     fromQml();
     fitting();
     repainting();
+    relabelling();
     return failures ? 1 : 0;
 }
