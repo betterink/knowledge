@@ -21,6 +21,11 @@ QRectF grown(const QRectF &extent, const excalidraw::Scene &scene) {
     return extent | bounds.adjusted(-padding, -padding, padding, padding);
 }
 
+// An empty scene gets room for its first stroke.
+QRectF fitted(const excalidraw::Scene &scene) {
+    return grown(scene.visible().isEmpty() ? QRectF(0, 0, 400, 200) : QRectF(), scene);
+}
+
 } // namespace
 
 PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const QString &path, QObject *parent)
@@ -82,8 +87,11 @@ void PageDrawing::read() {
         return;
     }
     const auto scene = excalidraw::parseScene(json);
-    if (scene) m_state = show(hash, json, *scene);
-    else m_state = drawing.isEmpty() ? why : Status::Missing;
+    if (shown && !scene) emit lost();
+    std::variant<Status, Shown> next = drawing.isEmpty() ? why : Status::Missing;
+    if (scene) next = show(hash, json, *scene);
+    // Outlives changed(), when its users let go of the old store.
+    const auto old = std::exchange(m_state, std::move(next));
     emit changed();
 }
 
@@ -101,13 +109,28 @@ PageDrawing::Shown PageDrawing::show(const QString &hash, const QString &json, c
         shown.extent = grown(shown.extent, shown.store->scene());
         emit changed();
     });
-    // Room for the first stroke of an empty drawing.
-    const QRectF room = scene.visible().isEmpty() ? QRectF(0, 0, 400, 200) : QRectF();
-    return {hash, json, std::move(store), grown(room, scene)};
+    return {hash, json, std::move(store), fitted(scene)};
+}
+
+void PageDrawing::refit() {
+    auto *shown = std::get_if<Shown>(&m_state);
+    if (!shown) return;
+    shown->extent = fitted(shown->store->scene());
+    emit changed();
 }
 
 PageDrawing *PageDrawings::at(const QString &path) {
     for (auto *drawing : findChildren<PageDrawing *>())
         if (drawing->path() == path) return drawing;
     return new PageDrawing(m_client, m_saves, path, this);
+}
+
+void PageDrawings::refit(PageDrawing *drawing) {
+    drawing->refit();
+    for (QVariant &each : m_views) {
+        const QVariantMap view = each.toMap();
+        if (view["held"].value<PageDrawing *>() != drawing) continue;
+        each = view["fill"].toBool() ? QVariantMap{{"fill", true}} : QVariantMap();
+    }
+    emit viewsChanged();
 }

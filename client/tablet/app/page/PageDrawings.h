@@ -18,7 +18,7 @@ class PageDrawing : public QObject {
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
     // Edits the scene; replaced when another program changes it.
     Q_PROPERTY(excalidraw::SceneStore *store READ store NOTIFY changed)
-    // What embeds show, in scene coordinates; edits only grow it.
+    // What embeds show, in scene coordinates; edits only grow it until refit().
     Q_PROPERTY(QRectF extent READ extent NOTIFY changed)
     // How the last save that core answered went; never Saving.
     Q_PROPERTY(DrawingStore::State saved READ saved NOTIFY changed)
@@ -39,10 +39,14 @@ public:
     QString saveError() const { return m_answer["error"].toString(); }
     // Sends the unsaved scene again, over theirs while Stale.
     Q_INVOKABLE void keepMine();
+    // Shows the scene without the room that edits left around it.
+    void refit();
     // Drops the unsaved scene for core's.
     Q_INVOKABLE void takeTheirs() { m_saves->discard(m_path); }
 signals:
     void changed();
+    // The store is about to go, with none to follow.
+    void lost();
 private:
     struct Shown {
         QString hash; // The version the next edit starts from.
@@ -73,6 +77,8 @@ public:
     explicit PageDrawings(QObject *parent = nullptr) : QObject(parent) {}
     // An empty path gives a drawing that never loads.
     Q_INVOKABLE PageDrawing *at(const QString &path);
+    // Fits the drawing's embeds, dropping zooms that only edits held.
+    Q_INVOKABLE void refit(PageDrawing *drawing);
     QVariantMap views() const { return m_views; }
     Q_INVOKABLE void setView(const QString &embed, const QVariantMap &view) {
         m_views[embed] = view;
