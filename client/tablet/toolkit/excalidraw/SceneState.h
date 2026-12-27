@@ -83,6 +83,16 @@ struct SelectionFrame {
     qreal angle = 0;
 };
 
+// An image being cropped, as one step to undo.
+struct Cropping {
+    // The size of its picture, as the file has it.
+    QSizeF original;
+    bool isChanged = false;
+    friend bool operator==(const Cropping &a, const Cropping &b) {
+        return a.original == b.original && a.isChanged == b.isChanged;
+    }
+};
+
 struct SceneState {
     Scene scene;
     // Scenes before and after this one, the nearest last.
@@ -91,6 +101,8 @@ struct SceneState {
     ElementIds selection;
     // Of line(), while it has points to spare.
     std::optional<qsizetype> point = {};
+    // Of image(), until any other edit.
+    std::optional<Cropping> cropping = {};
     QRectF selectionBounds() const;
     // As in Excalidraw, a shape on its own turns it along.
     SelectionFrame selectionFrame() const;
@@ -100,6 +112,8 @@ struct SceneState {
     std::optional<Pivot> pivot() const;
     // The line or arrow that is selected alone, unless it is an elbow arrow.
     std::optional<Element> line() const;
+    // The image that is selected alone.
+    std::optional<Element> image() const;
     // What a copy takes: the selection and what its frames hold.
     QList<Element> copied() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
@@ -112,7 +126,7 @@ struct SceneState {
     int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection
-               && a.point == b.point;
+               && a.point == b.point && a.cropping == b.cropping;
     }
 };
 
@@ -261,11 +275,20 @@ struct Paste {
 struct Unlock {
     QString id;
 };
+// Starts to crop image(); original is its file's size.
+struct StartCrop {
+    QSizeF original;
+};
+// Moves these edges, or without any the picture behind them.
+struct CropImage {
+    Qt::Edges edges;
+    QPointF by;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                           OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
                           DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
-                          SelectPoint, RemovePoint, Paste, Unlock>;
+                          SelectPoint, RemovePoint, Paste, Unlock, StartCrop, CropImage>;
 
 struct SceneAction {
     Edit edit;

@@ -1,5 +1,6 @@
 #include "SceneState.h"
 #include "SceneBinding.h"
+#include "SceneCrop.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
 #include "SceneText.h"
@@ -537,6 +538,29 @@ void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
     if (by.isIdentity()) return;
     transform(state.scene, state.selection, by, holdsFrame ? all : state.selection, stamp, stretch);
     letGoBeside(state, state.selection, resize.reach, stamp);
+}
+
+void apply(SceneState &state, const StartCrop &start, Stamp &) {
+    const std::optional<Element> image = state.image();
+    if (image && !image->box().isEmpty() && !shownPart(*image, start.original).isEmpty())
+        state.cropping = Cropping{start.original};
+}
+
+void apply(SceneState &state, const CropImage &crop, Stamp &stamp) {
+    if (!state.cropping) return;
+    const Element before = state.image().value_or(Element{});
+    const auto [box, json] = cropped(before, state.cropping->original, crop.edges, crop.by);
+    const QRectF old = before.box();
+    const QTransform turned = before.rotation();
+    const QTransform by = turned.inverted()
+                          * QTransform::fromTranslate(box.x(), box.y())
+                                .scale(box.width() / old.width(), box.height() / old.height())
+                                .translate(-old.x(), -old.y())
+                          * turned;
+    Element &image = state.scene.elements[indexOf(state.scene, before.id())];
+    image.json["crop"] = json;
+    if (by.isIdentity() && image != before) stamp.touch(image);
+    transform(state.scene, state.selection, by, state.selection, stamp, stretch);
 }
 
 bool isOnArrow(const Scene &scene, const Element &label) {
@@ -1270,6 +1294,12 @@ std::optional<Element> SceneState::line() const {
     return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
 }
 
+std::optional<Element> SceneState::image() const {
+    const QList<Element> chosen = unlabelled(*this);
+    const bool isImage = chosen.size() == 1 && chosen.first().type() == ElementType::Image;
+    return isImage ? std::optional(chosen.first()) : std::nullopt;
+}
+
 QList<Element> SceneState::copied() const {
     QList<Element> visible = scene.visible();
     const ElementIds chosen = withFrameContents(visible, selection);
@@ -1305,12 +1335,16 @@ SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;
     const ElementIds selected = state.selection;
     Stamp stamp{action.epochMs, QRandomGenerator(action.seed)};
+    if (!std::holds_alternative<CropImage>(action.edit)) state.cropping.reset();
+    const bool goesOn = state.cropping && state.cropping->isChanged;
     std::visit([&](const auto &edit) { apply(state, edit, stamp); }, action.edit);
     deselectDeleted(state);
     deselectPoint(state, selected);
     const bool travelled = std::holds_alternative<Undo>(action.edit) || std::holds_alternative<Redo>(action.edit);
     if (travelled || state.scene == before) return state;
     state.redo.clear();
+    if (goesOn) return state;
+    if (state.cropping) state.cropping->isChanged = true;
     state.undo.append(before);
     if (state.undo.size() > undoLimit) state.undo.removeFirst();
     return state;
