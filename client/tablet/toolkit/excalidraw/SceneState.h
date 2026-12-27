@@ -100,6 +100,8 @@ struct SceneState {
     std::optional<Pivot> pivot() const;
     // The line or arrow that is selected alone, unless it is an elbow arrow.
     std::optional<Element> line() const;
+    // The shape that can take a link, which has to be selected alone.
+    std::optional<Element> linkable() const;
     // What a copy takes: the selection and what its frames hold.
     QList<Element> copied() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
@@ -269,11 +271,15 @@ struct SetCanvasColor {
 struct SetGrid {
     bool isOn;
 };
+// Gives linkable() a link on one line, or none if it is empty.
+struct SetLink {
+    QString link;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                           OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
                           DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
-                          SelectPoint, RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid>;
+                          SelectPoint, RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink>;
 
 struct SceneAction {
     Edit edit;

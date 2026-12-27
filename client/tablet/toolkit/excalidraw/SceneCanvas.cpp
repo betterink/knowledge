@@ -22,6 +22,8 @@ constexpr qreal tapRadius = 10, handleSize = 10;
 constexpr qreal handleReach = 2 * handleSize;
 // In dp, as in Excalidraw: how far a shape snaps, and how large a guide marks its points.
 constexpr qreal snapReach = 8, snapMark = 4;
+// In dp: the size of a link's mark, how far out of a corner it lies and how far a tap reaches.
+constexpr qreal linkSize = 14, linkGap = 12, linkReach = 16;
 // In dp, from the frame to the middle of the knob.
 constexpr qreal knobGap = 30;
 // In dp, as Excalidraw outlines a shape: beside it, and how wide.
@@ -116,6 +118,17 @@ Gesture placed(const SceneState &state, const Gesture &gesture) {
 
 // How far a tap may slip, in item pixels.
 qreal slip() { return QGuiApplication::styleHints()->startDragDistance(); }
+
+// Where the select tool tapped, unless on a handle.
+std::optional<QPointF> tapOf(const Gesture &done, qreal slip) {
+    if (const auto *grab = std::get_if<Grab>(&done))
+        return grab->isMoved() || !std::holds_alternative<Middle>(grab->grip) ? std::nullopt
+                                                                              : std::optional(grab->from);
+    const auto *select = std::get_if<SelectInside>(&done);
+    if (!select) return std::nullopt;
+    const QSizeF size = QPolygonF(select->loop).boundingRect().size();
+    return std::hypot(size.width(), size.height()) <= slip ? std::optional(select->loop.first()) : std::nullopt;
+}
 
 void extend(std::monostate, QPointF, qreal, qreal) {}
 
@@ -306,6 +319,37 @@ QList<QPointF> lockedCorners(const Scene &scene) {
     return corners;
 }
 
+// As in Excalidraw, beside the upper right corner, in item coordinates.
+QPointF linkMark(const Element &element, const QTransform &toItem, qreal unit) {
+    const QPointF out = QTransform().rotateRadians(element.angle()).map(QPointF(linkGap, -linkGap) * unit);
+    return toItem.map(element.rotation().map(element.box().topRight())) + out;
+}
+
+// Excalidraw's arrow out of a box, on its grid of 24 units.
+void paintLink(QPainter &painter, QPointF at, const Guides &guides) {
+    const qreal scale = linkSize * guides.unit / 24;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(at);
+    painter.scale(scale, scale);
+    painter.translate(-12, -12);
+    painter.fillRect(QRectF(0, 0, 24, 24), guides.handle);
+    painter.setPen(QPen(guides.line, 2.5));
+    painter.drawPolyline(QPolygonF{{18, 13}, {18, 21}, {3, 21}, {3, 6}, {11, 6}});
+    painter.drawPolyline(QPolygonF{{15, 3}, {21, 3}, {21, 9}});
+    painter.drawLine(10, 14, 21, 3);
+    painter.restore();
+}
+
+// What shows the mark of its link.
+QList<Element> linkedIn(const Scene &scene, const ElementIds &selection) {
+    QList<Element> linked = scene.visible();
+    linked.removeIf([&](const Element &element) {
+        return element.link().isEmpty() || element.type() == ElementType::Unknown || selection.count(element.id());
+    });
+    return linked;
+}
+
 void paintHandle(QPainter &painter, const Handle &handle, const Guides &guides) {
     const bool isCorner = std::holds_alternative<Qt::Corner>(handle.grip);
     const qreal half = handleSize * guides.unit / (isNewPoint(handle.grip) ? 4 : 2);
@@ -414,7 +458,10 @@ void SceneCanvas::updatePolish() {
 
 void SceneCanvas::finish() {
     const Gesture done = drop();
-    if (const auto *grab = std::get_if<Grab>(&done)) {
+    const std::optional<QPointF> tapped = tapOf(done, slip() / m_view->zoom());
+    if (const QString link = tapped ? linkAt(*tapped) : QString(); tapped && !link.isEmpty())
+        emit linkChosen(link, m_view->toItem().map(*tapped));
+    else if (const auto *grab = std::get_if<Grab>(&done)) {
         const Select select{grab->from, tapRadius * m_unit / m_view->zoom()};
         if (grab->isMoved()) {
             // A shape dragged from outside the selection moves alone.
@@ -453,11 +500,19 @@ void SceneCanvas::tap(const Select &select) {
 }
 
 QString SceneCanvas::tappedLock(const Gesture &done) const {
-    const auto *select = std::get_if<SelectInside>(&done);
-    if (!select) return {};
-    const QSizeF size = QPolygonF(select->loop).boundingRect().size();
-    const bool isTap = std::hypot(size.width(), size.height()) * m_view->zoom() <= slip();
-    return isTap ? m_store->state().lockedAt(select->loop.first(), tapRadius * m_unit / m_view->zoom()) : QString();
+    const std::optional<QPointF> tap = tapOf(done, slip() / m_view->zoom());
+    if (!tap || !std::holds_alternative<SelectInside>(done)) return {};
+    return m_store->state().lockedAt(*tap, tapRadius * m_unit / m_view->zoom());
+}
+
+QString SceneCanvas::linkAt(QPointF at) const {
+    const QTransform toItem = m_view->toItem();
+    QString link;
+    // The last one lies on top.
+    for (const Element &element : m_linked)
+        if (QLineF(toItem.map(at), linkMark(element, toItem, m_unit)).length() <= linkReach * m_unit)
+            link = element.link();
+    return link;
 }
 
 void SceneCanvas::cancel() {
@@ -493,6 +548,10 @@ void SceneCanvas::settle() {
     const SceneState state = isMoved ? grab->now : m_store ? m_store->state() : SceneState();
     if (const QList<QPointF> locks = m_store ? lockedCorners(m_store->scene()) : QList<QPointF>(); locks != m_locks) {
         m_locks = locks;
+        update();
+    }
+    if (const QList<Element> linked = linkedIn(scene(), state.selection); linked != m_linked) {
+        m_linked = linked;
         update();
     }
     // As in Excalidraw, no frame shows while the selection turns.
@@ -564,6 +623,8 @@ void SceneCanvas::paint(QPainter *painter) {
                    placed(m_store->state(), m_gesture));
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
         paintLock(*painter, guides.toItem.map(at), guides);
+    for (const Element &element : std::as_const(m_linked))
+        paintLink(*painter, linkMark(element, guides.toItem, m_unit), guides);
     if (hasFrame()) paintFrame(*painter, frame(m_frame.box), turned(m_frame), guides);
     for (const Handle &handle : handles())
         paintHandle(*painter, handle, guides);

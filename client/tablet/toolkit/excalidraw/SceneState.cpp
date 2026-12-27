@@ -1242,6 +1242,17 @@ QList<Element> unlabelled(const SceneState &state) {
     return chosen;
 }
 
+void apply(SceneState &state, const SetLink &set, Stamp &stamp) {
+    const std::optional<Element> linked = state.linkable();
+    const QString link = QString(set.link).remove('\n').trimmed();
+    if (!linked || linked->link() == link) return;
+    for (Element &element : state.scene.elements) {
+        if (element.id() != linked->id()) continue;
+        element.json["link"] = link.isEmpty() ? QJsonValue() : QJsonValue(link);
+        stamp.touch(element);
+    }
+}
+
 // Any edit can delete what is selected.
 void deselectDeleted(SceneState &state) {
     for (const Element &element : std::as_const(state.scene.elements))
@@ -1296,6 +1307,11 @@ std::optional<Element> SceneState::line() const {
     if (chosen.size() != 1 || isElbowed(chosen.first()) || chosen.first().points().size() < 2) return std::nullopt;
     const ElementType type = chosen.first().type();
     return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
+}
+
+std::optional<Element> SceneState::linkable() const {
+    const QList<Element> chosen = unlabelled(*this);
+    return chosen.size() == 1 ? std::optional(chosen.first()) : std::nullopt;
 }
 
 QList<Element> SceneState::copied() const {

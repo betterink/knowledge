@@ -70,6 +70,8 @@ struct Element {
     Qt::Alignment textAlign() const;
     // The shape or arrow a text labels, or empty.
     QString containerId() const { return json["containerId"].toString(); }
+    // Where it leads, or empty.
+    QString link() const { return json["link"].toString(); }
     // Names the file of an image.
     QString fileId() const { return json["fileId"].toString(); }
 

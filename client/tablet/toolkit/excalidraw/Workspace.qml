@@ -12,6 +12,8 @@ Rectangle {
     signal closed
     // The writer tapped where store.addImage should put one, as faint as nextStyle.
     signal imageWanted(at: point)
+    // The writer chose to open what a shape leads to.
+    signal linkWanted(link: string)
 
     readonly property var tools: [
         { value: SceneCanvas.Tool.Select, icon: "mouse-pointer-2", text: "Select" },
@@ -335,6 +337,19 @@ Rectangle {
                     Reorder {
                         text: "Send to back"
                         to: Excalidraw.ToBack
+                    },
+                    T.Action {
+                        text: "Link"
+                        enabled: workspace.store.canLink
+                        onTriggered: {
+                            linking.text = workspace.store.selectionLink
+                            linking.open()
+                        }
+                    },
+                    T.Action {
+                        text: "Remove link"
+                        enabled: workspace.store.selectionLink !== ""
+                        onTriggered: workspace.store.setLink("")
                     },
                     Arrangement {
                         text: "Lock"
@@ -666,6 +681,13 @@ Rectangle {
             }
         }
     }
+    TextEntry {
+        id: linking
+        // Keeps the pen and fingers off everything behind it.
+        modal: true
+        placeholder: "Link"
+        onAccepted: text => workspace.store.setLink(text)
+    }
     CanvasMenu {
         id: canvasMenu
         x: Tokens.space8
@@ -684,6 +706,7 @@ Rectangle {
         style: workspace.nextStyle
         snapsToObjects: canvasMenu.snapsToObjects
         onImageWanted: at => workspace.imageWanted(at)
+        onLinkWanted: link => workspace.linkWanted(link)
         function fit() {
             view.center(Tokens.scale)
         }

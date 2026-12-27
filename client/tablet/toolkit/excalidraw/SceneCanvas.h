@@ -96,6 +96,8 @@ signals:
     void imageWanted(QPointF at);
     // The pen tapped a locked element where nothing else lies, in item coordinates.
     void lockedChosen(const QString &id, QPointF at);
+    // The pen tapped the mark of a link, in item coordinates.
+    void linkChosen(const QString &link, QPointF at);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;
@@ -106,6 +108,8 @@ private:
     void tap(const Select &select);
     // The locked element that a gesture tapped, or empty.
     QString tappedLock(const Gesture &done) const;
+    // The link whose mark lies there, in scene coordinates, or empty.
+    QString linkAt(QPointF at) const;
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
@@ -140,6 +144,8 @@ private:
     std::optional<Element> m_target;
     // Where locked elements are marked, in scene coordinates.
     QList<QPointF> m_locks;
+    // What shows the mark of its link; the selection does not.
+    QList<Element> m_linked;
     Gesture m_gesture;
 };
 
