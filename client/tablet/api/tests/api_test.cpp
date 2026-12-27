@@ -75,6 +75,13 @@ int checkMergeContracts() {
     if (!conflict || conflict->currentExcerpt != "desk" || conflict->proposedExcerpt != "pen") return 16;
     return 0;
 }
+
+int checkDrawingContracts() {
+    const QByteArray creates = encode(DrawingSave{"r", std::nullopt, "{}"});
+    if (creates != R"({"baseHash":null,"requestId":"r","scene":"{}"})") return 17;
+    const auto create = parse<DrawingSave>(creates), replace = parse<DrawingSave>(encode(DrawingSave{"r", "h", "{}"}));
+    return create && !create->baseHash && replace && replace->baseHash == "h" ? 0 : 18;
+}
 } // namespace
 
 int main() {
@@ -148,6 +155,7 @@ int main() {
     const auto *animation = gif ? std::get_if<Animation>(&gif->metadata) : nullptr;
     if (!animation || animation->width != 20 || animation->height != 10 || animation->frames != 3) return 10;
     if (const int failureCode = checkMergeContracts()) return failureCode;
+    if (const int failureCode = checkDrawingContracts()) return failureCode;
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;
 }
