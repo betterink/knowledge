@@ -1,7 +1,10 @@
 #include "ScenePainter.h"
+#include "SceneText.h"
+#include <QtCore/QCache>
+#include <QtCore/QHash>
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
-#include <QtGui/QFontMetricsF>
+#include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <algorithm>
 #include <cmath>
@@ -55,8 +58,34 @@ QPainterPath inkArea(const Element &ink) {
     return area;
 }
 
+// Level lines across a box, turned about its middle.
+QPainterPath hatching(const QRectF &box, qreal gap, qreal degrees) {
+    const qreal reach = std::hypot(box.width(), box.height()) / 2;
+    QPainterPath lines;
+    for (qreal y = -reach; y < reach; y += gap) {
+        lines.moveTo(-reach, y);
+        lines.lineTo(reach, y);
+    }
+    return QTransform::fromTranslate(box.center().x(), box.center().y()).rotate(degrees).map(lines);
+}
+
+void paintFill(QPainter &painter, const Element &element) {
+    if (!element.isFilled()) return;
+    const QPainterPath outline = element.outline();
+    const FillStyle style = element.fillStyle();
+    if (style == FillStyle::Solid) return painter.fillPath(outline, element.backgroundColor());
+    // Excalidraw's gap and angles; no width still leaves a gap.
+    const qreal gap = 4 * std::max(element.strokeWidth(), 0.5);
+    QPainterPath lines = hatching(element.box(), gap, -41);
+    if (style == FillStyle::CrossHatch) lines.addPath(hatching(element.box(), gap, 49));
+    painter.save();
+    painter.setClipPath(outline, Qt::IntersectClip);
+    painter.strokePath(element.rotation().map(lines), QPen(element.backgroundColor(), gap / 8));
+    painter.restore();
+}
+
 void paintInk(QPainter &painter, const Element &ink) {
-    if (ink.isFilled()) painter.fillPath(ink.outline(), ink.backgroundColor());
+    paintFill(painter, ink);
     painter.fillPath(ink.rotation().map(inkArea(ink)), ink.strokeColor());
 }
 
@@ -91,9 +120,8 @@ void cutLabel(QPainter &painter, const Element &arrow, const QList<Element> &vis
 }
 
 void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
-    const QPainterPath outline = shape.outline();
-    if (shape.isFilled()) painter.fillPath(outline, shape.backgroundColor());
-    painter.strokePath(outline, strokePen(shape, shape.strokeStyle()));
+    paintFill(painter, shape);
+    painter.strokePath(shape.outline(), strokePen(shape, shape.strokeStyle()));
     if (shape.type() != ElementType::Arrow) return;
     QPolygonF points = shape.rotation().map(QPolygonF(shape.points()));
     if (points.size() < 2) return;
@@ -103,28 +131,48 @@ void paintShape(QPainter &painter, const Element &shape, const QColor &paper) {
 
 // Excalidraw's fonts are not on the tablet, so the app's stand in.
 void paintText(QPainter &painter, const Element &text) {
-    constexpr int em = 100;
-    // Excalidraw numbers its code fonts 3 and 8.
-    QFont font(text.fontFamily() == 3 || text.fontFamily() == 8 ? "OpenMono" : "Geist");
-    font.setPixelSize(em);
+    const QFont font = textFont(text.fontFamily());
     const QStringList lines = text.text().split('\n');
-    const QFontMetricsF metrics(font);
-    qreal widest = 1;
-    for (const QString &line : lines)
-        widest = std::max(widest, metrics.horizontalAdvance(line));
     const QRectF box = text.box();
-    const qreal scale = text.fontSize() / em;
+    const qreal scale = text.fontSize() / textEm;
     // Wider letters are squeezed into the width the text was wrapped to.
-    const qreal across = std::min(scale, box.width() / widest);
+    const qreal across = std::min(scale, box.width() / std::max(1., textWidth(text.text(), font)));
     painter.setTransform(text.rotation(), true);
     painter.translate(box.topLeft());
     painter.scale(across, scale);
     painter.setFont(font);
     painter.setPen(text.strokeColor());
-    const QSizeF line(box.width() / across, em * text.lineHeight());
+    const QSizeF line(box.width() / across, textEm * text.lineHeight());
     for (qsizetype i = 0; i < lines.size(); ++i)
         painter.drawText(QRectF({0, qreal(i) * line.height()}, line),
                          int(text.textAlign() | Qt::AlignVCenter) | Qt::TextDontClip, lines[i]);
+}
+
+// A file's picture, or none; ids name their content.
+QImage pictureOf(const Scene &scene, const QString &fileId) {
+    static thread_local QCache<QString, QImage> pictures(64 << 20);
+    if (const QImage *known = pictures[fileId]) return *known;
+    const QString url = scene.rest["files"][fileId]["dataURL"].toString();
+    if (url.isEmpty()) return {};
+    const QImage picture = QImage::fromData(QByteArray::fromBase64(url.mid(url.indexOf(',') + 1).toLatin1()));
+    pictures.insert(fileId, new QImage(picture), std::max<qsizetype>(picture.sizeInBytes(), 1));
+    return picture;
+}
+
+void paintImage(QPainter &painter, const Element &image, const QImage &picture) {
+    // Excalidraw's placeholder.
+    if (picture.isNull()) return painter.fillPath(image.outline(), QColor("#e7e7e7"));
+    const QJsonValue crop = image.json["crop"], flip = image.json["scale"];
+    const QRectF part = crop.isObject() ? QRectF(crop["x"].toDouble(), crop["y"].toDouble(), crop["width"].toDouble(),
+                                                 crop["height"].toDouble())
+                                        : QRectF(picture.rect());
+    const QRectF box = image.box();
+    painter.setClipPath(image.outline(), Qt::IntersectClip);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setTransform(image.rotation(), true);
+    painter.translate(box.center());
+    painter.scale(flip[0].toDouble(1), flip[1].toDouble(1));
+    painter.drawImage(box.translated(-box.center()), picture, part);
 }
 
 } // namespace
@@ -138,14 +186,26 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
     const qreal opacity = painter.opacity();
     const QColor paper = scene.background();
     const QList<Element> visible = scene.visible();
+    QHash<QString, QPainterPath> frames;
+    for (const Element &element : visible)
+        if (element.type() == ElementType::Frame) frames.insert(element.id(), element.outline());
     for (const Element &element : visible) {
         if (clipped && !clip.intersects(paintedBounds(element))) continue;
         painter.save();
         painter.setOpacity(opacity * element.opacity());
+        if (const auto frame = frames.constFind(element.frameId()); frame != frames.constEnd())
+            painter.setClipPath(*frame, Qt::IntersectClip);
         switch (element.type()) {
         case ElementType::Unknown: break;
         case ElementType::Freedraw: paintInk(painter, element); break;
         case ElementType::Text: paintText(painter, element); break;
+        case ElementType::Image:
+            paintImage(painter, element, pictureOf(scene, element.json["fileId"].toString()));
+            break;
+        case ElementType::Frame:
+            paintShape(painter, element, paper);
+            paintText(painter, nameOf(element));
+            break;
         case ElementType::Arrow: cutLabel(painter, element, visible); [[fallthrough]];
         default: paintShape(painter, element, paper);
         }
@@ -160,7 +220,8 @@ QRectF paintedBounds(const Element &element) {
     const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
                         : element.type() == ElementType::Arrow  ? 15 + width
                                                                 : width;
-    return element.bounds().adjusted(-reach, -reach, reach, reach);
+    const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
+    return element.bounds().adjusted(-reach, -reach - name, reach, reach);
 }
 
 } // namespace excalidraw

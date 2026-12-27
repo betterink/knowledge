@@ -18,6 +18,8 @@ Rectangle {
         { value: SceneCanvas.Tool.Diamond, icon: "diamond", text: "Diamond" },
         { value: SceneCanvas.Tool.Line, icon: "minus", text: "Line" },
         { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" },
+        { value: SceneCanvas.Tool.Text, icon: "type", text: "Text" },
+        { value: SceneCanvas.Tool.Frame, icon: "frame", text: "Frame" },
         { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" }
     ]
     // Excalidraw's own quick picks, as its files name them.
@@ -29,14 +31,63 @@ Rectangle {
         { value: "#f08c00", text: "Orange" }
     ]
     readonly property var widths: [{ value: 1, text: "Thin" }, { value: 2, text: "Medium" }, { value: 4, text: "Thick" }]
-    property string strokeColor: colors[0].value
-    property real strokeWidth: widths[0].value
+    // Their samples are 20dp long.
+    readonly property var lines: [
+        { value: "solid", text: "Solid line", dashes: 1, dash: 20, gap: 0 },
+        { value: "dashed", text: "Dashed line", dashes: 3, dash: 5, gap: 2.5 },
+        { value: "dotted", text: "Dotted line", dashes: 4, dash: 2, gap: 4 }
+    ]
+    readonly property var fills: [
+        { value: "transparent", text: "No fill" },
+        { value: "#ffc9c9", text: "Red fill" },
+        { value: "#b2f2bb", text: "Green fill" },
+        { value: "#a5d8ff", text: "Blue fill" },
+        { value: "#ffec99", text: "Yellow fill" }
+    ]
+    readonly property var hatches: [
+        { value: "solid", text: "Solid fill", lines: 0 },
+        { value: "hachure", text: "Hatched fill", lines: 4 },
+        { value: "cross-hatch", text: "Cross-hatched fill", lines: 8 }
+    ]
+    readonly property var sizes: [
+        { value: 16, label: "S", text: "Small text" },
+        { value: 20, label: "M", text: "Medium text" },
+        { value: 28, label: "L", text: "Large text" },
+        { value: 36, label: "XL", text: "Extra large text" }
+    ]
+    // Of the next element, under Excalidraw's names.
+    property var nextStyle: ({
+        strokeColor: "#1e1e1e",
+        strokeWidth: 1,
+        strokeStyle: "solid",
+        backgroundColor: "transparent",
+        fillStyle: "solid",
+        fontSize: 20
+    })
+    // What the style buttons show; a mixed selection checks none.
+    readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
+    readonly property real barHeight: Tokens.headerHeight + Tokens.target + Tokens.space8
+
+    // Styles the selection, and whatever comes next.
+    function choose(key: string, value: var) {
+        nextStyle = Object.assign({}, nextStyle, { [key]: value })
+        if (store.hasSelection) store.setStyle({ [key]: value })
+    }
 
     anchors.fill: parent
     color: Tokens.paper
 
     component Command: IconButton {
         icon.color: enabled ? Tokens.ink : Tokens.ink3
+    }
+
+    // One value for one key of the style.
+    component Choice: IconButton {
+        required property var modelData
+        required property string key
+        text: modelData.text
+        checked: workspace.shownStyle[key] === modelData.value
+        onClicked: workspace.choose(key, modelData.value)
     }
 
     // Keeps touches from what lies under the workspace.
@@ -69,21 +120,71 @@ Rectangle {
             enabled: workspace.store.writable && workspace.store.hasSelection
             onClicked: workspace.store.deleteSelection()
         }
+        Row {
+            leftPadding: Tokens.space8
+            enabled: workspace.store.writable
+            // Only texts have a size.
+            visible: workspace.store.hasSelection ? workspace.shownStyle.fontSize !== undefined
+                                                  : editor.tool === SceneCanvas.Tool.Text
+            Repeater {
+                model: workspace.sizes
+                Choice {
+                    id: size
+                    key: "fontSize"
+                    contentItem: InkText {
+                        variant: "bodyStrong"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideNone
+                        text: size.modelData.label
+                    }
+                }
+            }
+        }
     }
     Row {
         anchors.right: workspace.right
         anchors.rightMargin: Tokens.space8
         y: Tokens.space8
+        IconButton {
+            text: "Zoom out"
+            icon.name: "minus"
+            onClicked: editor.view.zoomBy(0.8)
+        }
+        IconButton {
+            text: "Zoom in"
+            icon.name: "plus"
+            onClicked: editor.view.zoomBy(1.25)
+        }
+        IconButton {
+            text: "Fit"
+            icon.name: "scan"
+            onClicked: editor.fit()
+        }
+    }
+    Row {
+        x: Tokens.space8
+        y: Tokens.headerHeight
         spacing: Tokens.space16
+        enabled: workspace.store.writable
+        Row {
+            Repeater {
+                model: workspace.colors
+                Choice {
+                    id: swatch
+                    key: "strokeColor"
+                    contentItem: Rectangle {
+                        color: swatch.modelData.value
+                    }
+                }
+            }
+        }
         Row {
             Repeater {
                 model: workspace.widths
-                IconButton {
+                Choice {
                     id: step
-                    required property var modelData
-                    text: modelData.text
-                    checked: workspace.strokeWidth === modelData.value
-                    onClicked: workspace.strokeWidth = modelData.value
+                    key: "strokeWidth"
                     contentItem: Item {
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
@@ -97,40 +198,80 @@ Rectangle {
         }
         Row {
             Repeater {
-                model: workspace.colors
-                IconButton {
-                    id: swatch
-                    required property var modelData
-                    text: modelData.text
-                    checked: workspace.strokeColor === modelData.value
-                    onClicked: workspace.strokeColor = modelData.value
-                    contentItem: Rectangle {
-                        color: swatch.modelData.value
+                model: workspace.lines
+                Choice {
+                    id: line
+                    key: "strokeStyle"
+                    contentItem: Item {
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: Tokens.dp(line.modelData.gap)
+                            Repeater {
+                                model: line.modelData.dashes
+                                Rectangle {
+                                    width: Tokens.dp(line.modelData.dash)
+                                    height: Tokens.dp(2)
+                                    color: Tokens.ink
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
         Row {
-            IconButton {
-                text: "Zoom out"
-                icon.name: "minus"
-                onClicked: editor.view.zoomBy(0.8)
+            Repeater {
+                model: workspace.fills
+                Choice {
+                    id: fill
+                    key: "backgroundColor"
+                    contentItem: Rectangle {
+                        color: fill.modelData.value
+                        border.width: Tokens.hairline
+                        border.color: Tokens.ink3
+                        Rectangle {
+                            visible: fill.modelData.value === "transparent"
+                            anchors.centerIn: parent
+                            width: parent.width * 1.4
+                            height: Tokens.hairline
+                            rotation: -45
+                            color: Tokens.ink3
+                        }
+                    }
+                }
             }
-            IconButton {
-                text: "Zoom in"
-                icon.name: "plus"
-                onClicked: editor.view.zoomBy(1.25)
-            }
-            IconButton {
-                text: "Fit"
-                icon.name: "scan"
-                onClicked: editor.fit()
+        }
+        Row {
+            Repeater {
+                model: workspace.hatches
+                Choice {
+                    id: hatch
+                    key: "fillStyle"
+                    contentItem: Rectangle {
+                        clip: true
+                        color: hatch.modelData.lines ? Tokens.paper : Tokens.rule
+                        border.width: Tokens.hairline
+                        border.color: Tokens.ink
+                        Repeater {
+                            model: hatch.modelData.lines
+                            Rectangle {
+                                required property int index
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: (index % 4 - 1.5) * Tokens.dp(7)
+                                width: parent.width * 1.5
+                                height: Tokens.hairline
+                                rotation: index < 4 ? -45 : 45
+                                color: Tokens.ink
+                            }
+                        }
+                    }
+                }
             }
         }
     }
     Column {
         x: Tokens.space8
-        y: Tokens.headerHeight + Tokens.space12
+        y: workspace.barHeight + Tokens.space12
         spacing: Tokens.space8
         Repeater {
             model: workspace.tools
@@ -146,11 +287,11 @@ Rectangle {
     SceneEditor {
         id: editor
         x: Tokens.railWidth
-        y: Tokens.headerHeight
+        y: workspace.barHeight
         width: workspace.width - x
         height: workspace.height - y
         store: workspace.store
-        style: ({ strokeColor: workspace.strokeColor, strokeWidth: workspace.strokeWidth })
+        style: workspace.nextStyle
         function fit() {
             view.center(Tokens.scale)
         }
@@ -159,13 +300,13 @@ Rectangle {
         Component.onCompleted: fit()
     }
     Rule {
-        y: Tokens.headerHeight - height
+        y: workspace.barHeight - height
         width: workspace.width
     }
     Rule {
         vertical: true
         x: Tokens.railWidth - width
-        y: Tokens.headerHeight
+        y: workspace.barHeight
         height: editor.height
     }
     T.Action {

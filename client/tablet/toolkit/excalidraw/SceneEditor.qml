@@ -8,7 +8,19 @@ Item {
     property alias tool: canvas.tool
     property alias style: canvas.style
     readonly property alias view: shown
+    // What the text panel changes while it is open.
+    property excalidrawTextTarget target
+    // Moves the drawing up, so that the target shows above the panel.
+    readonly property real lift: {
+        if (!panel.visible) return 0
+        const room = height - panel.height
+        const middle = (target.box.y + target.box.height / 2 - shown.offset.y) * shown.zoom
+        const bottom = middle + target.box.height / 2 * shown.zoom + Tokens.space8
+        // Of a target taller than the room, the middle shows.
+        return Math.max(0, Math.ceil(Math.min(bottom - room, middle - room / 2)))
+    }
 
+    clip: true
     onToolChanged: {
         input.cancelCapture()
         store.clearSelection()
@@ -18,17 +30,34 @@ Item {
     SceneView {
         id: shown
         anchors.fill: parent
+        anchors.topMargin: -editor.lift
         scene: canvas.scene
         onViewportChanged: canvas.update()
+        Rectangle {
+            readonly property rect box: editor.target.box
+            visible: panel.visible
+            x: (box.x - shown.offset.x) * shown.zoom - Tokens.space4
+            y: (box.y - shown.offset.y) * shown.zoom - Tokens.space4
+            width: box.width * shown.zoom + Tokens.space8
+            height: box.height * shown.zoom + Tokens.space8
+            color: "transparent"
+            border.width: Tokens.hairline
+            border.color: Tokens.ink
+        }
     }
     SceneCanvas {
         id: canvas
-        anchors.fill: parent
+        anchors.fill: shown
         store: editor.store
         view: shown
         unit: Tokens.scale
         trailColor: Tokens.rule
         guideColor: Tokens.ink
+        onTextChosen: target => {
+            editor.target = target
+            panel.text = target.text
+            panel.open()
+        }
     }
     SceneStrokeSurface {
         id: input
@@ -54,6 +83,23 @@ Item {
         function follow() {
             const at = centroid.position
             if (active) shown.offset = Qt.point(held.x - at.x / shown.zoom, held.y - at.y / shown.zoom)
+        }
+    }
+    ScenePinchGesture {
+        anchors.fill: parent
+        onStarted: shown.startPinch()
+        onUpdated: (scale, centre, translation) => shown.pinch(scale, centre, translation)
+        onCanceled: shown.cancelPinch()
+    }
+    TextEntry {
+        id: panel
+        // Keeps the pen and fingers off everything behind it.
+        modal: true
+        placeholder: "Text"
+        onAccepted: text => {
+            const { textId, containerId, box } = editor.target
+            if (textId) editor.store.setText(textId, text)
+            else editor.store.addText(Qt.point(box.x, box.y), text, editor.style, containerId)
         }
     }
 }

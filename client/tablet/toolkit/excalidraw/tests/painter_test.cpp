@@ -2,6 +2,7 @@
 #include "ScenePainter.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
+#include <QtCore/QBuffer>
 #include <QtCore/QFile>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
@@ -59,7 +60,12 @@ void shapes() {
     check(at(100, 199) == QColor("#1971c2") && at(180, 159) == QColor("#1971c2"), "a line passes through its points");
     check(at(90, 312) == QColor(255, 228, 228) && marked(image, {42, 262, 20, 16}) == 0,
           "a turned shape is painted where it turned to, as opaque as it says");
-    check(marked(image, {410, 130, 140, 100}) == 0, "an unknown element is left out");
+    check(at(480, 180) == QColor("#e7e7e7") && at(410, 180) == QColor(Qt::white), "an image without its file is grey");
+    check(marked(painted(drawn(R"({"type": "embeddable", "x": 50, "y": 50, "width": 80, "height": 80,
+        "strokeColor": "#1e1e1e", "backgroundColor": "#b2f2bb"})")),
+                 {0, 0, 200, 200})
+              == 0,
+          "an unknown element is left out");
     check(marked(painted(read(FIXTURE), QTransform::fromTranslate(-1900, -1900)), {0, 0, 560, 340}) == 0,
           "a deleted element is left out");
     check(painted(read(FIXTURE), QTransform::fromScale(0.5, 0.5)).pixelColor(15, 40) == QColor("#a5d8ff"),
@@ -75,6 +81,43 @@ void fills() {
         check(inside("[2, 2]") == (QString(type) == "arrow" ? blank : filled), QString("a %1 loop").arg(type));
         check(inside("[0, 80]") == blank, QString("an open %1 has no fill").arg(type));
     }
+}
+
+void hatches() {
+    const QString shape = R"({"type": "%1", "x": 100, "y": 100, "width": 100, "height": 100, "strokeWidth": 2,
+        "strokeColor": "transparent", "backgroundColor": "#2f9e44", "fillStyle": "%2", "angle": %3})";
+    const QRect inside(120, 120, 60, 60);
+    // How often a line of pixels goes from paper to paint.
+    const auto lines = [](const QImage &image, QPoint from, QPoint step) {
+        int count = 0;
+        for (int i = 0; i < 60; ++i) {
+            const auto isPaint = [&](int at) { return image.pixelColor(from + step * at).lightness() < 215; };
+            count += isPaint(i + 1) && !isPaint(i);
+        }
+        return count;
+    };
+    const auto filled = [&](const char *style, const char *type = "rectangle", qreal angle = 0) {
+        return painted(drawn(shape.arg(type, style).arg(angle)));
+    };
+    const int solid = marked(filled("solid"), inside), hachure = marked(filled("hachure"), inside),
+              cross = marked(filled("cross-hatch"), inside);
+    check(solid == 3600 && hachure > 400 && hachure < 1800 && cross > 1.5 * hachure && cross < 3000,
+          "hachure leaves gaps, which cross-hatch halves");
+    // Lines 8 apart at 41 degrees are 8 / cos(41) = 10.6 apart down and 8 / sin(41) = 12.2 across.
+    const QImage rising = filled("hachure");
+    const int down = lines(rising, {150, 120}, {0, 1}), across = lines(rising, {120, 150}, {1, 0});
+    check(down >= 5 && down <= 6 && across >= 4 && across <= 5, "hachure lines are four stroke widths apart");
+    int same = 0;
+    for (int x = 120; x < 160; ++x)
+        for (int y = 140; y < 180; ++y)
+            same += (rising.pixelColor(x, y) == Qt::white) == (rising.pixelColor(x + 8, y - 7) == Qt::white);
+    check(same > 1500, "they rise to the right");
+    check(marked(filled("hachure", "ellipse"), {100, 100, 12, 12}) == 0
+              && marked(filled("hachure", "ellipse"), inside) > 400,
+          "they stay inside the shape");
+    check(filled("zigzag") == rising, "a zigzag is hatched too");
+    const QImage level = filled("hachure", "rectangle", 41 * M_PI / 180);
+    check(lines(level, {120, 150}, {1, 0}) == 0 && lines(level, {150, 120}, {0, 1}) >= 7, "they turn with the shape");
 }
 
 void ink() {
@@ -110,6 +153,81 @@ void text() {
                   && marked(squeezed, {0, 100, 96, 25}) == 0,
               QString("wide text aligned %1 stays inside its box").arg(align));
     }
+}
+
+// A scene with one image element of a file whose quarters are red, green, blue and black.
+Scene pictured(const QString &fileId, const QString &more) {
+    QImage quarters(20, 20, QImage::Format_RGB32);
+    quarters.fill(Qt::black);
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 20; ++x)
+            if (x < 10 || y < 10) quarters.setPixelColor(x, y, y >= 10 ? Qt::blue : x < 10 ? Qt::red : Qt::green);
+    QByteArray png;
+    QBuffer buffer(&png);
+    quarters.save(&buffer, "PNG");
+    return parseScene(QString(R"({"elements": [{"type": "image", "x": 100, "y": 100, "width": 80, "height": 80,
+        "fileId": "%1"%2}], "files": {"%1": {"dataURL": "data:image/png;base64,%3"}}})")
+                          .arg(fileId, more, QString::fromLatin1(png.toBase64())))
+        .value();
+}
+
+void images() {
+    // The colours of an image's quarters, in reading order.
+    const auto quarters = [](const QString &more) {
+        const QImage image = painted(pictured("quarters", more));
+        QStringList names;
+        for (const QPoint at : {QPoint(115, 115), QPoint(165, 115), QPoint(115, 165), QPoint(165, 165)})
+            names << image.pixelColor(at).name();
+        return names.join(' ');
+    };
+    const QString red = "#ff0000", green = "#00ff00", blue = "#0000ff", black = "#000000";
+    check(quarters("") == QStringList{red, green, blue, black}.join(' '), "an image shows the picture of its file");
+    check(quarters(R"(, "scale": [-1, 1])") == QStringList{green, red, black, blue}.join(' '), "it can be mirrored");
+    check(quarters(R"(, "crop": {"x": 0, "y": 0, "width": 10, "height": 20})")
+              == QStringList{red, red, blue, blue}.join(' '),
+          "it can be cropped");
+    check(quarters(R"(, "angle": 1.5707963267948966)") == QStringList{blue, red, black, green}.join(' '),
+          "it can be turned");
+    check(painted(pictured("quarters", R"(, "roundness": {"type": 3})")).pixelColor(102, 102) == Qt::white,
+          "it can have round corners");
+    Scene broken = pictured("broken", "");
+    broken.rest["files"] = QJsonObject{{"broken", QJsonObject{{"dataURL", "data:image/png;base64,AAAA"}}}};
+    check(painted(broken).pixelColor(115, 115) == QColor("#e7e7e7"), "a file that is no picture is grey");
+}
+
+void frames() {
+    const QImage image = painted(drawn(R"(
+        {"id": "Boxx0001", "type": "rectangle", "x": 60, "y": 120, "width": 80, "height": 40, "frameId": "Fram0001",
+         "backgroundColor": "#b2f2bb"},
+        {"id": "Boxx0002", "type": "rectangle", "x": 60, "y": 170, "width": 80, "height": 40, "backgroundColor": "#b2f2bb"},
+        {"id": "Fram0001", "type": "frame", "x": 100, "y": 100, "width": 200, "height": 120, "strokeColor": "#bbb"})"));
+    check(image.pixelColor(200, 100) == QColor("#bbbbbb") && image.pixelColor(200, 150) == Qt::white,
+          "a frame shows its edge");
+    check(image.pixelColor(120, 140) == QColor("#b2f2bb") && image.pixelColor(80, 140) == Qt::white,
+          "a frame cuts its contents off");
+    check(image.pixelColor(80, 190) == QColor("#b2f2bb"), "but nothing else");
+}
+
+void frameNames() {
+    // The columns its name takes up, above a frame 200 wide.
+    const auto name = [](const QString &keys, int width = 200) {
+        const QImage image = painted(drawn(QString(R"({"id": "Fram0001", "type": "frame", "x": 100, "y": 100,
+            "width": %1, "height": 100, "strokeColor": "#bbb"%2})")
+                                               .arg(width)
+                                               .arg(keys)));
+        QRect ink;
+        for (int y = 0; y < 98; ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixelColor(x, y) != Qt::white) ink |= QRect(x, y, 1, 1);
+        return ink;
+    };
+    const QRect plain = name("");
+    check(plain.left() >= 100 && plain.left() < 104 && plain.top() > 79 && plain.width() > 30 && plain.width() < 60,
+          "a frame without a name shows a short one above its corner");
+    check(name(R"(, "name": null)") == plain && name(R"(, "name": "Frame")") == plain, "which is Frame");
+    const QRect lengthy = name(R"(, "name": "Everything that happens between a tap and a save")");
+    check(lengthy.width() > 150 && lengthy.right() <= 300, "a long name is cut to the frame's width");
+    check(name("", 3).isEmpty(), "a tiny frame shows none");
 }
 
 void arrowheads() {
@@ -151,7 +269,9 @@ void arrowLabels() {
 }
 
 void bounds() {
-    const Scene scene = read(FIXTURE);
+    Scene scene = read(FIXTURE);
+    scene.elements +=
+        drawn(R"({"id": "Fram0001", "type": "frame", "x": 200, "y": 80, "width": 90, "height": 60})").elements;
     for (const Element &element : scene.visible()) {
         const QImage image = painted({{element}, {}});
         const QRect inside = paintedBounds(element).toAlignedRect();
@@ -176,8 +296,12 @@ int main(int argc, char **argv) {
     }
     shapes();
     fills();
+    hatches();
     ink();
     text();
+    images();
+    frames();
+    frameNames();
     arrowheads();
     arrowLabels();
     bounds();
