@@ -155,7 +155,7 @@ QStringList InkStore::outstanding() const {
     return hashes;
 }
 
-// Saves nothing, as a failed save would cancel the stroke.
+// Starts the clock without saving it.
 void InkStore::startClock(qint64 ms) {
     if (m_originMs) return;
     InkState ink = m_ink;
