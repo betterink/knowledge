@@ -14,6 +14,9 @@ Item {
     required property string sourceHash
 
     required property InkStore inkStore
+    // The next stroke's.
+    property penStyle pen
+    property eraserStyle eraser
     readonly property alias evidence: captures
     property string captureId
     property var selection: []
@@ -79,7 +82,7 @@ Item {
             return
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
-            ink.drawn?.erase(ink.scenePoints, canvas.eraserRadius)
+            ink.drawn?.erase(ink.scenePoints, canvas.eraserRadius())
         } else if (ink.drawn) {
             ink.drawn.write(ink.scenePoints, ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
@@ -94,7 +97,8 @@ Item {
                 sourceHash: ink.sourceHash,
                 points: canvas.samples(),
                 blocks: canvas.targets(false),
-                anchors: canvas.sampleAnchors()
+                anchors: canvas.sampleAnchors(),
+                pen: canvas.strokePen()
             }, groupId, localOnly)
             console.info("Ink group:", groupId, canvas.candidateIds(groupId).join(" "))
         }
@@ -118,8 +122,6 @@ Item {
         offset: Qt.point(ink.view.contentX, ink.view.contentY)
         source: ink.source
         selecting: ink.tool === WorkareaState.Tool.Select
-        erasing: ink.tool === WorkareaState.Tool.Eraser
-        eraserRadius: Tokens.dp(10)
         inkColor: Tokens.ink
         lassoColor: Tokens.ink3
         unit: Tokens.scale
@@ -147,6 +149,14 @@ Item {
         }
     }
     Connections {
+        target: ink.workarea
+        // Pages kept for Back are hidden.
+        enabled: ink.visible && ink.inkStore.writable
+        function onEraseAllRequested() {
+            canvas.eraseAll()
+        }
+    }
+    Connections {
         target: ink.view
         function onMovementStarted() {
             captures.settle()
@@ -161,6 +171,8 @@ Item {
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
             ink.captureId = strokeId
+            if (ink.tool === WorkareaState.Tool.Eraser) canvas.beginErasing(ink.eraser)
+            else canvas.begin(strokeId, ink.pen)
             ink.inkStore.startClock(timestampMs)
         }
         covers: ink.covers
