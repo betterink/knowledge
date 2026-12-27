@@ -228,11 +228,11 @@ void bending() {
     check(points() == QList<QPointF>{{610, 520}, {735, 670}, {860, 620}}, "the frame still moves the line");
     page.store.undo();
     page.stroke({{840, 595}});
-    check(page.store.state().undo.size() == 4 && page.store.hasSelection(), "a tap on a handle does nothing");
+    check(page.store.state().undo.size() == 4 && page.store.hasSelection(), "a tap on a handle is no step to undo");
     page.store.dispatch(SetStyle{{{"edges", "sharp"}}});
     page.stroke({{725, 650}, {725, 580}});
     page.stroke({{725, 580}, {700, 540}});
-    check(page.pixel({700, 540}) == Qt::red, "a handle moves with its point, also within the same frame");
+    check(page.pixel({700, 540}) == Qt::black, "a handle moves with its point, also within the same frame");
     page.stroke({{862, 612}, {862, 662}});
     check(points().last() == QPointF(850, 650) && points()[1] == QPointF(700, 560),
           "between a corner and a point the nearer one is held");
@@ -249,6 +249,33 @@ void bending() {
     page.window.grabWindow();
     const QPointF middle = page.view()->toItem().map(QPointF(650, 530));
     check(page.pixel(middle.toPoint()) != Qt::red, "a short stretch leaves room to hold the line");
+}
+
+void thinning() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    const auto points = [&] { return page.store.scene().elements.last().points(); };
+    page.store.addShape(Shape::Line, {600, 500}, {800, 500}, {});
+    page.store.dispatch(SetStyle{});
+    page.stroke({{640, 500}});
+    page.stroke({{800, 500}});
+    check(!page.store.hasPoint() && page.pixel({800, 500}) == Qt::red, "neither end of a straight line can go");
+    page.stroke({{700, 500}, {700, 600}});
+    page.stroke({{800, 500}});
+    check(page.store.hasPoint() && page.pixel({800, 500}) == Qt::black && page.pixel({700, 600}) == Qt::red
+              && page.store.state().undo.size() == 2,
+          "a tap on a point of a bent line fills its handle");
+    page.press({{700, 600}, {700, 640}, {700, 660}});
+    check(page.pixel({700, 660}) == Qt::black && page.pixel({800, 500}) == Qt::red, "so does moving another one then");
+    page.lift({700, 660});
+    check(page.pixel({700, 660}) == Qt::black && page.store.hasPoint(), "which stays filled");
+    page.stroke({{650, 580}});
+    check(!page.store.hasPoint() && page.store.hasSelection() && page.pixel({700, 660}) == Qt::red,
+          "a tap on the line itself keeps only the line selected");
+    page.stroke({{700, 660}});
+    page.store.removePoint();
+    check(points() == QList<QPointF>{{600, 500}, {800, 500}} && page.pixel({700, 660}) == Qt::white,
+          "a point that goes takes its handle along");
 }
 
 void naming() {
@@ -287,6 +314,7 @@ int main(int argc, char **argv) {
     turningMore();
     binding();
     bending();
+    thinning();
     naming();
     small();
     return failures ? 1 : 0;

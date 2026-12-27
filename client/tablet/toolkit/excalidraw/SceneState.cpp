@@ -322,6 +322,7 @@ ElementIds idsAt(const Scene &scene, QPointF point, qreal radius) {
 
 void apply(SceneState &state, const Select &select, Stamp &) {
     state.selection = idsAt(state.scene, select.point, select.radius);
+    state.point.reset();
 }
 
 void apply(SceneState &state, const ToggleSelect &toggle, Stamp &) {
@@ -574,6 +575,25 @@ void layOut(Scene &scene, Element &text, Stamp &stamp) {
               {container->id()}, stamp);
 }
 
+// What is tied to a line follows its new points.
+void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
+    for (const bool isStart : {true, false}) {
+        if (line.type() != ElementType::Arrow) break;
+        const qsizetype shape = indexOf(scene, boundTo(line, isStart));
+        // Its arrow may now come from another side.
+        if (shape >= 0 && line.json.value(bindingKey(isStart))["focus"].isDouble())
+            attach(scene, line, isStart, scene.elements[shape], stamp);
+    }
+    stamp.touch(line);
+    carryLabels(scene, {{line.id(), {before, line}}}, stamp);
+    for (Element &label : scene.elements)
+        if (label.containerId() == line.id() && !label.isDeleted()) {
+            layOut(scene, label, stamp);
+            stamp.touch(label);
+        }
+    reframe(scene, {line.id()}, stamp);
+}
+
 void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
     const std::optional<Element> before = state.line();
     if (!before) return;
@@ -589,22 +609,33 @@ void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
         point = isStart ? last : first;
     Element &line = scene.elements[indexOf(scene, before->id())];
     showPoints(line, points);
-    for (const bool side : {true, false}) {
-        if (line.type() != ElementType::Arrow) break;
-        const qsizetype shape = indexOf(scene, boundTo(line, side));
-        if (side ? isStart : isEnd) land(scene, line, side, move.reach, stamp);
-        // Its arrow may now come from another side.
-        else if (shape >= 0 && line.json.value(bindingKey(side))["focus"].isDouble())
-            attach(scene, line, side, scene.elements[shape], stamp);
+    if (line.type() == ElementType::Arrow && (isStart || isEnd)) land(scene, line, isStart, move.reach, stamp);
+    retie(scene, *before, line, stamp);
+    // As in Excalidraw's line editor, the held point is chosen.
+    if (state.point) state.point = move.index;
+}
+
+void apply(SceneState &state, const SelectPoint &select, Stamp &) { state.point = select.index; }
+
+void apply(SceneState &state, const RemovePoint &, Stamp &stamp) {
+    if (!state.point) return;
+    const Element before = state.line().value_or(Element{});
+    const qsizetype index = *state.point;
+    QPolygonF points = shownPoints(before);
+    const bool isStart = index == 0, isEnd = index == points.size() - 1;
+    points.remove(index);
+    Element &line = state.scene.elements[indexOf(state.scene, before.id())];
+    if (before.json["polygon"].toBool()) {
+        // As in Excalidraw, it closes at the next corner.
+        if (isStart) points.last() = points.first();
+        if (isEnd) points.first() = points.last();
+        line.json["polygon"] = points.size() > 3;
     }
-    stamp.touch(line);
-    carryLabels(scene, {{line.id(), {*before, line}}}, stamp);
-    for (Element &label : scene.elements)
-        if (label.containerId() == line.id() && !label.isDeleted()) {
-            layOut(scene, label, stamp);
-            stamp.touch(label);
-        }
-    reframe(scene, {line.id()}, stamp);
+    showPoints(line, points);
+    if (line.type() == ElementType::Arrow && (isStart || isEnd))
+        attach(state.scene, line, isStart, std::nullopt, stamp);
+    retie(state.scene, before, line, stamp);
+    state.point = std::max<qsizetype>(index - 1, 0);
 }
 
 void write(Scene &scene, Element &text, const QString &words, Stamp &stamp) {
@@ -1177,6 +1208,14 @@ void deselectDeleted(SceneState &state) {
         if (element.isDeleted()) state.selection.erase(element.id());
 }
 
+// Another selection or too few points leave none chosen.
+void deselectPoint(SceneState &state, const ElementIds &before) {
+    if (!state.point) return;
+    const std::optional<Element> line = state.selection == before ? state.line() : std::nullopt;
+    const qsizetype count = line ? line->points().size() : 0;
+    if (count <= 2 || *state.point >= count) state.point.reset();
+}
+
 } // namespace
 
 QRectF SceneState::selectionBounds() const {
@@ -1246,9 +1285,11 @@ QString SceneState::lockedAt(QPointF point, qreal radius) const { return topAt(s
 
 SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;
+    const ElementIds selected = state.selection;
     Stamp stamp{action.epochMs, QRandomGenerator(action.seed)};
     std::visit([&](const auto &edit) { apply(state, edit, stamp); }, action.edit);
     deselectDeleted(state);
+    deselectPoint(state, selected);
     const bool travelled = std::holds_alternative<Undo>(action.edit) || std::holds_alternative<Redo>(action.edit);
     if (travelled || state.scene == before) return state;
     state.redo.clear();

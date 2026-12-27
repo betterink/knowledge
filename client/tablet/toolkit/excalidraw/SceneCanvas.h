@@ -21,6 +21,8 @@ struct Handle {
     Grip grip;
     // In item coordinates.
     QPointF at;
+    // Whether Delete takes its point.
+    bool isChosen = false;
 };
 
 struct Grab {
@@ -121,6 +123,8 @@ private:
     bool m_canTurn = false;
     // Whose points can be moved, as shown.
     std::optional<Element> m_line;
+    // The chosen one of them.
+    std::optional<qsizetype> m_point;
     // Where locked elements are marked, in scene coordinates.
     QList<QPointF> m_locks;
     Gesture m_gesture;

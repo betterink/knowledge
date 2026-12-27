@@ -33,6 +33,8 @@ class SceneStore : public QObject {
     QML_UNCREATABLE("A store needs a scene and a way to save it")
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY changed)
+    // Whether a point of the selected line is chosen.
+    Q_PROPERTY(bool hasPoint READ hasPoint NOTIFY changed)
     // Without the width of strokes, in scene coordinates.
     Q_PROPERTY(QRectF selectionBounds READ selectionBounds NOTIFY changed)
     // Each style key of the selection, null where elements differ.
@@ -52,6 +54,7 @@ public:
     const SceneState &state() const { return m_state; }
     const Scene &scene() const { return m_state.scene; }
     bool hasSelection() const { return !m_state.selection.empty(); }
+    bool hasPoint() const { return m_state.point.has_value(); }
     QRectF selectionBounds() const { return m_state.selectionBounds(); }
     QJsonObject selectionStyle() const { return m_state.selectionStyle(); }
     bool canGroup() const { return m_state.canGroup(); }
@@ -98,6 +101,7 @@ public:
     }
     Q_INVOKABLE void setStyle(const QJsonObject &style) { dispatch(SetStyle{style}); }
     Q_INVOKABLE void deleteSelection() { dispatch(DeleteSelection{}); }
+    Q_INVOKABLE void removePoint() { dispatch(RemovePoint{}); }
     Q_INVOKABLE void duplicateSelection() { dispatch(DuplicateSelection{}); }
     // What pasteScene can add later, also once the originals are gone.
     Q_INVOKABLE excalidraw::Scene copySelection() const { return {m_state.copied(), {}}; }

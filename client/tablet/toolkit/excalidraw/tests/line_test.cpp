@@ -138,6 +138,82 @@ void binding() {
           "a binding to a fixed point is left as it is");
 }
 
+void choosing() {
+    const SceneState bent = selecting({"Bent"}), chosen = act(bent, SelectPoint{1});
+    check(chosen.point == 1 && !(chosen == bent) && chosen.scene == bent.scene && chosen.undo.isEmpty(),
+          "choosing a point is no step to undo");
+    check(act(chosen, MoveSelection{5, 5}).point == 1 && act(chosen, SetStyle{{{"strokeWidth", 4}}}).point == 1,
+          "it stays chosen while its line moves or looks different");
+    check(!act(chosen, Select{{150, 125}, 5}).point && !act(chosen, ClearSelection{}).point
+              && !act(chosen, ToggleSelect{{400, 150}, 5}).point && !act(chosen, DuplicateSelection{}).point,
+          "another tap or selection lets go of it");
+    check(act(chosen, MovePoint{2, {300, 40}}).point == 2 && act(chosen, MovePoint{1, {150, 90}, true}).point == 1
+              && !act(bent, MovePoint{2, {300, 40}}).point,
+          "once one is chosen, the point that moves is");
+    check(!act(selecting({"Arrw", "Word"}), SelectPoint{1}).point && !act(selecting({"Elbo"}), SelectPoint{1}).point
+              && !act(bent, SelectPoint{3}).point,
+          "a line of two points, an elbow arrow and a missing point offer none");
+}
+
+void removing() {
+    const auto without = [](const SceneState &state, qsizetype index) {
+        return act(act(state, SelectPoint{index}), RemovePoint{});
+    };
+    const SceneState bent = selecting({"Bent"}), first = without(bent, 0);
+    const QJsonObject json = find(first, "Bent").json;
+    check(json["points"] == QJsonArray{QJsonArray{0, 0}, QJsonArray{100, -50}} && json["x"] == 200 && json["y"] == 150
+              && json["width"] == 100 && json["height"] == 50 && json["version"] == 5,
+          "without its first point a line starts at the next");
+    check(shown(without(bent, 1), "Bent") == QList<QPointF>{{100, 100}, {300, 100}}
+              && shown(without(bent, 2), "Bent") == QList<QPointF>{{100, 100}, {200, 150}},
+          "any other point goes alone");
+    check(first.undo.size() == 1 && shown(act(first, Undo{}), "Bent") == shown(bent, "Bent")
+              && shown(act(act(first, Undo{}), Redo{}), "Bent") == shown(first, "Bent"),
+          "that is one step to undo and to do again");
+    check(!first.point && without(first, 0) == first && act(bent, RemovePoint{}) == bent,
+          "a line keeps two points, and all of them while none is chosen");
+    const SceneState longer = act(bent, MovePoint{1, {150, 90}, true});
+    check(without(longer, 2).point == 1 && without(longer, 0).point == 0, "the point before is chosen next");
+    const SceneState side = selecting({"Side"}), straight = without(side, 1);
+    check(shown(straight, "Side") == QList<QPointF>{shown(side, "Side").first(), shown(side, "Side").last()},
+          "the other points of a turned line show where they were");
+
+    const SceneState square = act(selecting({"Loop"}), MovePoint{3, {90, 610}, true});
+    const auto isPolygon = [](const SceneState &state) { return find(state, "Loop").json["polygon"].toBool(); };
+    check(shown(without(square, 4), "Loop") == QList<QPointF>{{90, 610}, {200, 500}, {200, 600}, {90, 610}}
+              && shown(without(square, 0), "Loop") == QList<QPointF>{{200, 500}, {200, 600}, {90, 610}, {200, 500}}
+              && isPolygon(without(square, 4)),
+          "a polygon closes without the corner where it was closed");
+    check(!isPolygon(without(selecting({"Loop"}), 1)), "a triangle without a corner is no polygon");
+}
+
+void lettingGo() {
+    const auto without = [](const SceneState &state, qsizetype index) {
+        return act(act(state, SelectPoint{index}), RemovePoint{});
+    };
+    const auto end = [](const SceneState &state, const char *key) { return find(state, "Arrw").json.value(key); };
+    const auto bound = [](const SceneState &state, const QString &shape) {
+        return find(state, shape).json["boundElements"].toArray().size();
+    };
+    const SceneState landed = act(selecting({"Arrw", "Word"}), MovePoint{1, {795, 170}});
+    const SceneState bent = act(landed, MovePoint{1, {650, 300}, true}), loose = without(bent, 2);
+    check(end(loose, "endBinding").isNull() && bound(loose, "Ring") == 0 && bound(loose, "Boxx") == 1
+              && end(loose, "startBinding")["elementId"] == "Boxx",
+          "the shape at a removed end and its arrow let go of each other");
+    const SceneState other = without(bent, 0);
+    check(end(other, "startBinding").isNull() && bound(other, "Boxx") == 0 && bound(other, "Ring") == 1,
+          "so they do at the start");
+    check(end(act(loose, Undo{}), "endBinding") == end(bent, "endBinding") && bound(act(loose, Undo{}), "Ring") == 1,
+          "undo ties both again");
+    const SceneState straight = without(bent, 1);
+    check(end(straight, "startBinding") == end(landed, "startBinding")
+              && end(straight, "endBinding") == end(landed, "endBinding"),
+          "without a point between, both ends stay bound and aim along the new line");
+    const SceneState around = act(bent, MovePoint{2, {450, 205}});
+    check(end(around, "endBinding")["elementId"] == "Boxx" && bound(without(around, 2), "Boxx") == 1,
+          "a shape at both ends keeps the arrow that still has one there");
+}
+
 void following() {
     SceneState arrow = selecting({"Arrw", "Word"});
     const SceneState narrow = act(arrow, MovePoint{1, {545, 400}});
@@ -203,6 +279,9 @@ int main(int argc, char **argv) {
     moving();
     closing();
     binding();
+    choosing();
+    removing();
+    lettingGo();
     following();
     restyling();
     offered();

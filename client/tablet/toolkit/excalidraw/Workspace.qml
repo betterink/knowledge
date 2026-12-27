@@ -265,7 +265,7 @@ Rectangle {
             text: "Delete"
             icon.name: "trash-2"
             enabled: workspace.canEdit && workspace.store.hasSelection
-            onClicked: workspace.store.deleteSelection()
+            onClicked: workspace.store.hasPoint ? workspace.store.removePoint() : workspace.store.deleteSelection()
         }
         Command {
             id: arrange
