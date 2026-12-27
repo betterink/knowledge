@@ -14,6 +14,8 @@ IconButton {
         { value: "#fffce8", text: "Yellow paper" },
         { value: "#fdf8f6", text: "Bronze paper" }
     ]
+    component Title: InkText { leftPadding: Tokens.space8; variant: "small" }
+
     text: "Canvas"
     contentItem: VectorPath {
         path: "M2 3 H22 M21 3 V14 A2 2 0 0 1 19 16 H5 A2 2 0 0 1 3 14 V3 M7 21 L12 16 L17 21"
@@ -27,11 +29,7 @@ IconButton {
         contentItem: Row {
             Column {
                 spacing: Tokens.space4
-                InkText {
-                    leftPadding: Tokens.space8
-                    variant: "small"
-                    text: "Canvas background"
-                }
+                Title { text: "Canvas background" }
                 Row {
                     Repeater {
                         model: menu.colors
@@ -51,6 +49,13 @@ IconButton {
                         color: menu.store.colorOf(current)
                         onChosen: color => menu.store.setCanvasColor(color)
                     }
+                }
+                Title { text: "Snap to" }
+                IconButton {
+                    text: "Grid"
+                    checked: menu.store.hasGrid
+                    contentItem: VectorPath { path: "M3 3 H21 V21 H3 Z M3 9 H21 M3 15 H21 M9 3 V21 M15 3 V21" }
+                    onClicked: menu.store.hasGrid = !menu.store.hasGrid
                 }
             }
             IconButton {

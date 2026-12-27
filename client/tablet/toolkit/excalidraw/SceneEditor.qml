@@ -43,6 +43,7 @@ Item {
         anchors.fill: parent
         anchors.topMargin: -editor.lift
         scene: editor.draft?.scene ?? canvas.scene
+        gridColor: Tokens.rule
         onViewportChanged: canvas.update()
         Rectangle {
             readonly property rect box: editor.draft?.box ?? Qt.rect(0, 0, 0, 0)

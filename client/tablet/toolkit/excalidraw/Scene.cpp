@@ -203,6 +203,20 @@ QRectF Element::bounds() const { return rotation().map(sharpened(*this)).boundin
 
 QColor Scene::background() const { return toColor(canvasColor(), Qt::white); }
 
+Grid Scene::storedGrid() const {
+    const QJsonValue appState = rest["appState"];
+    // Excalidraw's own limits.
+    const auto read = [&](const char *key, int fallback) {
+        const QJsonValue value = appState[key];
+        return value.isDouble() ? std::clamp(qRound(value.toDouble()), 1, 100) : fallback;
+    };
+    return {read("gridSize", Grid().size), read("gridStep", Grid().step)};
+}
+
+std::optional<Grid> Scene::grid() const {
+    return rest["appState"]["gridModeEnabled"].toBool() ? std::optional(storedGrid()) : std::nullopt;
+}
+
 QList<Element> Scene::visible() const {
     QList<Element> visible;
     std::copy_if(elements.begin(), elements.end(), std::back_inserter(visible),

@@ -2,6 +2,7 @@
 #include "SceneBinding.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
+#include "SceneSnap.h"
 #include "SceneText.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
@@ -249,8 +250,12 @@ void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
     add(state.scene, json, stamp);
 }
 
+// As in Excalidraw, a box without a width or height is nothing.
+bool isFlat(QPointF from, QPointF to) { return QRectF(from, to).normalized().isEmpty(); }
+
 void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
-    if (added.from == added.to) return;
+    const bool isLinear = added.shape == Shape::Line || added.shape == Shape::Arrow;
+    if (isLinear ? added.from == added.to : isFlat(added.from, added.to)) return;
     static const QHash<Shape, const char *> types{{Shape::Rectangle, "rectangle"},
                                                   {Shape::Ellipse, "ellipse"},
                                                   {Shape::Diamond, "diamond"},
@@ -259,7 +264,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     Element element{
         created(types[added.shape], QRectF(added.from, added.to).normalized(), added.style, state.scene, stamp)};
     QJsonObject &json = element.json;
-    if (added.shape == Shape::Line || added.shape == Shape::Arrow) {
+    if (isLinear) {
         setPoints(json, {added.from, added.to});
         for (const char *key : {"startBinding", "endBinding", "startArrowhead", "endArrowhead"})
             json[key] = QJsonValue::Null;
@@ -277,7 +282,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
 }
 
 void apply(SceneState &state, const AddFrame &added, Stamp &stamp) {
-    if (added.from == added.to) return;
+    if (isFlat(added.from, added.to)) return;
     // Every frame of Excalidraw's looks like this.
     Style style{"#bbb", "transparent", 2};
     style.opacity = added.opacity;
@@ -1139,6 +1144,18 @@ void paintCanvas(Scene &scene, const QString &color) {
 
 void apply(SceneState &state, const SetCanvasColor &set, Stamp &) { paintCanvas(state.scene, set.color); }
 
+void apply(SceneState &state, const SetGrid &set, Stamp &) {
+    if (set.isOn == state.scene.grid().has_value()) return;
+    const Grid grid = state.scene.storedGrid();
+    QJsonObject appState = state.scene.rest["appState"].toObject();
+    appState["gridModeEnabled"] = set.isOn;
+    appState["gridSize"] = grid.size;
+    appState["gridStep"] = grid.step;
+    // Obsidian's plugin would turn the grid on for this older key.
+    appState.remove("previousGridSize");
+    state.scene.rest["appState"] = appState;
+}
+
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
     QJsonObject json = element.json;
@@ -1316,11 +1333,12 @@ SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;
     const ElementIds selected = state.selection;
     Stamp stamp{action.epochMs, QRandomGenerator(action.seed)};
-    std::visit([&](const auto &edit) { apply(state, edit, stamp); }, action.edit);
+    std::visit([&](const auto &edit) { apply(state, edit, stamp); }, snapped(state, action.edit));
     deselectDeleted(state);
     deselectPoint(state, selected);
     const bool travelled = std::holds_alternative<Undo>(action.edit) || std::holds_alternative<Redo>(action.edit);
-    if (travelled || state.scene == before) return state;
+    const bool isSame = state.scene.elements == before.elements && state.scene.canvasColor() == before.canvasColor();
+    if (travelled || isSame) return state;
     state.redo.clear();
     state.undo.append(before);
     if (state.undo.size() > undoLimit) state.undo.removeFirst();

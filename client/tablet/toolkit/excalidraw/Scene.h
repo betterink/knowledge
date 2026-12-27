@@ -93,6 +93,13 @@ using ElementIds = std::set<QString>;
 // How far a frame's name reaches above it.
 constexpr qreal frameNameHeight = 20.5;
 
+struct Grid {
+    int size = 20;
+    // Every such line is bolder.
+    int step = 5;
+    friend bool operator==(const Grid &a, const Grid &b) { return a.size == b.size && a.step == b.step; }
+};
+
 struct Scene {
     Q_GADGET
     QML_VALUE_TYPE(excalidrawScene)
@@ -105,6 +112,10 @@ public:
     // Of the canvas, as the file names it.
     QString canvasColor() const { return rest["appState"]["viewBackgroundColor"].toString("#ffffff"); }
     QColor background() const;
+    // As the file has it, on or off.
+    Grid storedGrid() const;
+    // Nothing while it is off.
+    std::optional<Grid> grid() const;
     // Arrow labels are placed on their arrow, as Excalidraw does.
     QList<Element> visible() const;
     // Of the visible elements and the names of frames; null when there are none.

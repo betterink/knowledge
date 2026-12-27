@@ -1,6 +1,7 @@
 #include "SceneCanvas.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
+#include "SceneSnap.h"
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
 #include <QtGui/QGuiApplication>
@@ -28,8 +29,11 @@ constexpr Qt::Corner corners[] = {Qt::TopLeftCorner, Qt::TopRightCorner, Qt::Bot
 
 // The selection and the arrows that follow it.
 SceneState held(const SceneState &state) {
-    const QList<Element> moved = reduce(state, {MoveSelection{1, 1}, 0, 0}).scene.elements;
-    SceneState held{{}, {}, {}, state.selection, state.point};
+    SceneState free = state;
+    // A grid would swallow this move.
+    free.scene.rest = {};
+    const QList<Element> moved = reduce(free, {MoveSelection{1, 1}, 0, 0}).scene.elements;
+    SceneState held{{{}, state.scene.rest}, {}, {}, state.selection, state.point};
     for (qsizetype i = 0; i < moved.size(); ++i)
         if (moved[i] != state.scene.elements[i]) held.scene.elements.append(state.scene.elements[i]);
     return held;
@@ -99,6 +103,13 @@ QPainterPath around(Element shape, qreal by) {
     shape.json["width"] = box.width() + 2 * x;
     shape.json["height"] = box.height() + 2 * y;
     return shape.outline();
+}
+
+// A new shape where the store would put it.
+Gesture placed(const SceneState &state, const Gesture &gesture) {
+    if (const auto *shape = std::get_if<AddShape>(&gesture)) return std::get<AddShape>(snapped(state, *shape));
+    if (const auto *frame = std::get_if<AddFrame>(&gesture)) return std::get<AddFrame>(snapped(state, *frame));
+    return gesture;
 }
 
 // How far a tap may slip, in item pixels.
@@ -357,10 +368,10 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
 
 void SceneCanvas::addSample(QPointF position, qreal pressure) {
     const QPointF at = m_view->toScene(position);
-    const QRectF before = latestBounds(m_gesture);
+    const QRectF before = latestBounds(placed(m_store->state(), m_gesture));
     if (std::holds_alternative<std::monostate>(m_gesture)) m_gesture = begin(at, pressure);
     else std::visit([&](auto &gesture) { extend(gesture, at, pressure, slip() / m_view->zoom()); }, m_gesture);
-    repaint(before | latestBounds(m_gesture));
+    repaint(before | latestBounds(placed(m_store->state(), m_gesture)));
     polish();
 }
 
@@ -429,14 +440,15 @@ void SceneCanvas::cancel() {
 
 Gesture SceneCanvas::drop() {
     const Gesture dropped = std::exchange(m_gesture, {});
-    repaint(std::visit([](const auto &gesture) { return bounds(gesture); }, dropped));
+    if (m_store)
+        repaint(std::visit([](const auto &gesture) { return bounds(gesture); }, placed(m_store->state(), dropped)));
     aim();
     return dropped;
 }
 
 void SceneCanvas::aim() {
     const SceneState state = m_store ? m_store->state() : SceneState();
-    const QString id = targetOf(state, m_gesture);
+    const QString id = targetOf(state, placed(state, m_gesture));
     std::optional<Element> target;
     if (!id.isEmpty())
         for (const Element &element : state.scene.elements)
@@ -520,7 +532,9 @@ void SceneCanvas::repaint(const QRectF &area) {
 void SceneCanvas::paint(QPainter *painter) {
     const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor, m_view->pictures()};
     if (m_target) paintOutline(*painter, *m_target, guides);
-    std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
+    if (m_store)
+        std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); },
+                   placed(m_store->state(), m_gesture));
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
         paintLock(*painter, guides.toItem.map(at), guides);
     if (hasFrame()) paintFrame(*painter, frame(m_frame.box), turned(m_frame), guides);
