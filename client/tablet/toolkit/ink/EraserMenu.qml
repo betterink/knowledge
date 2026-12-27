@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Ink.Design
 
-// The kind of eraser and its thickness. Its owner shows it and keeps what is picked.
+// The owner shows this menu and keeps the picked eraser.
 ToolMenu {
     id: menu
     required property eraserStyle eraser

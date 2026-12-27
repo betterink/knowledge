@@ -98,7 +98,7 @@ Window {
         for (const bool down : {true, false})
             press(at, down, QPointingDevice::primaryPointingDevice());
     }
-    // Pen events, then the mouse events Qt makes of those that nobody accepts.
+    // Pen events, then Qt's mouse events for those nobody accepts.
     void tap(QPointF at) {
         for (const bool down : {true, false}) {
             QTabletEvent tablet(down ? QEvent::TabletPress : QEvent::TabletRelease, &pen, at, at, down ? 0.5 : 0, 0, 0,
