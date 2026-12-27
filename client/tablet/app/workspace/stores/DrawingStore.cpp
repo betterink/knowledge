@@ -34,6 +34,7 @@ DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, 
             m_paths[fileId] = path;
             if (!m_ids.contains(path)) m_ids[path] = fileId;
         }
+        if (m_paths.value(fileId) != path) keepPath(fileId);
         QString error;
         const auto request = api::parse<api::DrawingSave>(row[1].toByteArray(), &error);
         const auto newer = row[2].isNull() ? std::nullopt : std::optional(row[2].toString());
@@ -54,14 +55,21 @@ QVariantList DrawingStore::deleted() const {
     QVariantList deleted, failed;
     for (const auto &[fileId, save] : m_saves) {
         const auto *held = std::get_if<Draft>(&save);
-        const QString path = pathOf(fileId);
+        const QString path = m_paths.value(fileId);
         if (!held || path.isEmpty() || !m_listed || m_listed->contains(fileId)) continue;
-        const bool restores = !held->request.baseHash;
-        if (restores && std::holds_alternative<Sending>(held->state)) continue;
-        if (restores) failed << QVariantMap{{"path", path}, {"error", describe(*held)["error"]}};
-        else deleted << QVariantMap{{"path", path}, {"error", QString()}};
+        const bool restores = !held->request.baseHash && !taken(path, fileId);
+        // While Stale, the file made at its path is yet to be listed.
+        if (restores && (std::holds_alternative<Sending>(held->state) || std::holds_alternative<Stale>(held->state)))
+            continue;
+        const QString error = restores ? describe(*held)["error"].toString() : QString();
+        (restores ? failed : deleted) << QVariantMap{{"id", fileId}, {"path", path}, {"error", error}};
     }
     return deleted + failed;
+}
+
+bool DrawingStore::taken(const QString &path, const QString &fileId) const {
+    const QString owner = m_ids.value(path);
+    return owner != fileId && m_listed && m_listed->contains(owner);
 }
 
 QString DrawingStore::pathOf(const QString &fileId) const {
@@ -95,8 +103,7 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
         if (auto *saved = std::get_if<Saved>(&save); saved && saved->fetching)
             saved->fetching->setKey({"drawing", path});
         auto *held = std::get_if<Draft>(&save);
-        if (held && !m_db.exec("UPDATE drawing SET path = ? WHERE file_id = ?", {path, fileId}))
-            qCritical().noquote() << "Path of unsaved drawing" << path << "not kept:" << m_db.lastError();
+        if (held) keepPath(fileId);
         if (!held || std::holds_alternative<Sending>(held->state) || std::holds_alternative<Stale>(held->state))
             continue;
         held->state = Sending{};
@@ -141,6 +148,11 @@ void DrawingStore::keep(const QString &fileId, Draft draft) {
     m_saves[fileId] = std::move(draft);
 }
 
+void DrawingStore::keepPath(const QString &fileId) {
+    if (!m_db.exec("UPDATE drawing SET path = ? WHERE file_id = ?", {m_paths.value(fileId), fileId}))
+        qCritical().noquote() << "Path of unsaved drawing" << fileId << "not kept:" << m_db.lastError();
+}
+
 void DrawingStore::forget(const QString &fileId) {
     if (!m_db.exec("DELETE FROM drawing WHERE file_id = ?", {fileId}))
         qCritical().noquote() << "Unsaved drawing of file" << fileId << "not forgotten:" << m_db.lastError();
@@ -167,18 +179,25 @@ void DrawingStore::save(const QString &path, const QString &baseHash, const QStr
     emit savesChanged();
 }
 
-void DrawingStore::discard(const QString &path) {
-    const QString fileId = m_ids.value(path);
+void DrawingStore::discard(const QString &path) { drop(m_ids.value(path)); }
+
+void DrawingStore::drop(const QString &fileId) {
     if (!draft(fileId)) return;
     forget(fileId);
     m_saves.erase(fileId);
     emit savesChanged();
 }
 
-void DrawingStore::restore(const QString &path) {
-    const QString fileId = m_ids.value(path);
+void DrawingStore::restore(const QString &fileId) {
     const Draft *held = draft(fileId);
     if (!held) return;
+    const QString last = m_paths.value(fileId);
+    const qsizetype suffix = last.indexOf(".excalidraw", last.lastIndexOf('/') + 1);
+    QString path = last;
+    for (int i = 1; taken(path, fileId); ++i)
+        path = last.left(suffix) + QString(" %1").arg(i) + last.mid(suffix);
+    m_paths[fileId] = path;
+    m_ids[path] = fileId;
     keep(fileId, {{newId(), std::nullopt, held->scene()}, {}, Sending{}});
     send(fileId);
     emit savesChanged();

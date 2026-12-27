@@ -23,8 +23,8 @@ class DrawingStore : public QObject {
     // hash: the version to edit from. scene: set while the {"drawing", path} query lacks it; show it
     // instead. theirs: core's version while Stale.
     Q_PROPERTY(QVariantMap saves READ saves NOTIFY savesChanged)
-    // Files gone from the vault with a scene still unsaved: {path, error}. error: why restore()
-    // failed; those come last.
+    // Files gone from the vault with a scene still unsaved: {id, path, error}. id: core's for the
+    // file. path: its last. error: why restore() failed; those come last.
     Q_PROPERTY(QVariantList deleted READ deleted NOTIFY savesChanged)
 public:
     // Refused: core will not take the scene. Failed: core may have it; resume sends it again.
@@ -39,8 +39,10 @@ public:
     Q_INVOKABLE void save(const QString &path, const QString &baseHash, const QString &scene);
     // Drops the unsaved scene; a request already sent may still be saved.
     Q_INVOKABLE void discard(const QString &path);
-    // Creates a deleted file again from its unsaved scene.
-    Q_INVOKABLE void restore(const QString &path);
+    // Creates a deleted file again from its unsaved scene, beside any file now at its path.
+    Q_INVOKABLE void restore(const QString &fileId);
+    // Drops the unsaved scene of a deleted file.
+    Q_INVOKABLE void drop(const QString &fileId);
     // Sends failed saves again, as once core is reachable.
     void resume();
 signals:
@@ -75,12 +77,15 @@ private:
     };
     static QVariantMap describe(const Draft &draft);
     static QVariantMap describe(const Saved &saved);
+    // Whether another listed file has this path.
+    bool taken(const QString &path, const QString &fileId) const;
     // The file's current path, or its last; empty when unknown or another file's now.
     QString pathOf(const QString &fileId) const;
     // Takes the workspace's paths; unsaved scenes of moved files are sent again.
     void follow(const WorkspaceStore &workspace);
     Draft *draft(const QString &fileId);
     void keep(const QString &fileId, Draft draft);
+    void keepPath(const QString &fileId);
     void forget(const QString &fileId);
     void send(const QString &fileId);
     void receive(const QString &fileId, const HttpResponse &response);

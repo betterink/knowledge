@@ -6,6 +6,7 @@ import Ink.Design
 Toast {
     id: notice
     required property DrawingStore saves
+    readonly property string fileId: notice.saves.deleted[0]?.id ?? ""
     readonly property string path: notice.saves.deleted[0]?.path ?? ""
     readonly property string error: notice.saves.deleted[0]?.error ?? ""
     readonly property string name: notice.path.slice(notice.path.lastIndexOf("/") + 1)
@@ -22,7 +23,7 @@ Toast {
     onMessageChanged: Qt.callLater(notice.update)
     Component.onCompleted: notice.update()
     // The answer is about the drawing asked about.
-    onPathChanged: question.close()
+    onFileIdChanged: question.close()
     T.Action {
         id: review
         text: "Review"
@@ -31,11 +32,12 @@ Toast {
     Dialog {
         id: question
         title: `Restore “${notice.name}”?`
-        message: "The drawing is no longer in the vault. Restoring it creates the file again with your edits."
+        message: `${notice.path} is no longer in the vault. Restoring it creates a new file with the drawing as this `
+            + "tablet has it. Image links and other text of the old file are not restored."
         acceptText: "Restore"
         rejectText: "Discard edits"
-        onAccepted: notice.saves.restore(notice.path)
-        onRejected: notice.saves.discard(notice.path)
+        onAccepted: notice.saves.restore(notice.fileId)
+        onRejected: notice.saves.drop(notice.fileId)
         onClosed: Qt.callLater(notice.update)
     }
 }
