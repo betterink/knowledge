@@ -89,4 +89,4 @@ private fun String.withTitle(): String {
 }
 
 /** Offset after the data heading, or where one belongs. */
-private fun String.textsPlace(): Int = indexOf(DATA).takeIf { it >= 0 }?.plus(DATA.length) ?: dataEnd()
+private fun String.textsPlace(): Int = indexOf(DATA).takeIf { it >= 0 }?.plus(DATA.length) ?: filesHeading(0) ?: dataEnd()
