@@ -2,6 +2,7 @@
 #include "DrawingStore.h"
 #include "QueryClient.h"
 #include "SceneStore.h"
+#include "WorkspaceStore.h"
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QRectF>
@@ -19,6 +20,8 @@ class PageDrawing : public QObject {
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
     // Edits the scene; replaced when another program changes it.
     Q_PROPERTY(excalidraw::SceneStore *store READ store NOTIFY changed)
+    // The picture of each image that the vault has, by file ID; see WorkspaceStore.
+    Q_PROPERTY(QVariantMap images READ images NOTIFY changed)
     // What embeds show, in scene coordinates; edits only grow it until refit().
     Q_PROPERTY(QRectF extent READ extent NOTIFY changed)
     // How the last save that core answered went; never Saving.
@@ -29,10 +32,12 @@ public:
     // Missing: no file, or no scene in it that can be read. Empty: a scene with nothing to see.
     enum class Status { Loading, Failed, Refused, Missing, Empty, Shown };
     Q_ENUM(Status)
-    PageDrawing(QueryClient *client, DrawingStore *saves, const QString &path, QObject *parent);
+    PageDrawing(QueryClient *client, DrawingStore *saves, const WorkspaceStore *workspace, const QString &path,
+                QObject *parent);
     Status status() const;
     excalidraw::Scene scene() const;
     excalidraw::SceneStore *store() const;
+    QVariantMap images() const;
     QRectF extent() const;
     DrawingStore::State saved() const { return m_answer["state"].value<DrawingStore::State>(); }
     QString saveError() const { return m_answer["error"].toString(); }
@@ -58,6 +63,7 @@ private:
     void read();
     Shown show(const QVariantMap &drawing, const excalidraw::Scene &scene);
     DrawingStore *m_saves;
+    const WorkspaceStore *m_workspace;
     QString m_path;
     Query m_query;
     // The DrawingStore entry now, and as core last answered.
@@ -72,6 +78,7 @@ class PageDrawings : public QObject {
     QML_ELEMENT
     Q_PROPERTY(QueryClient *client MEMBER m_client REQUIRED)
     Q_PROPERTY(DrawingStore *saves MEMBER m_saves REQUIRED)
+    Q_PROPERTY(WorkspaceStore *workspace MEMBER m_workspace REQUIRED)
     // How the writer sized each embed, by page path and block ID, until the app closes.
     Q_PROPERTY(QVariantMap views READ views NOTIFY viewsChanged)
 public:
@@ -88,6 +95,7 @@ signals:
 private:
     QueryClient *m_client = nullptr;
     DrawingStore *m_saves = nullptr;
+    WorkspaceStore *m_workspace = nullptr;
     QHash<QString, PageDrawing *> m_drawings;
     QVariantMap m_views;
 };

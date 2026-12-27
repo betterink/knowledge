@@ -72,6 +72,10 @@ Item {
         enabled: block.tappable
         onClicked: block.selected ? block.opened() : block.picked()
     }
+    DrawingPictures {
+        id: loaded
+        images: block.drawing.images
+    }
     Flickable {
         id: frame
         readonly property real centre: block.extent.x + (frame.contentX + frame.width / 2) / block.zoom
@@ -93,6 +97,7 @@ Item {
             width: Math.ceil(block.extent.width * block.zoom)
             height: Math.ceil(block.extent.height * block.zoom)
             scene: block.drawing.scene
+            pictures: loaded.pictures
             zoom: block.zoom
             offset: Qt.point(block.extent.x, block.extent.y)
             Tap {}

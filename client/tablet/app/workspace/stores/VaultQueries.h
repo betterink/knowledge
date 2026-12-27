@@ -4,6 +4,7 @@
 #include <map>
 
 namespace VaultQueries {
+QString fileUrl(const QString &path);
 // {"file", path}: source, body hash and parsed blocks.
 void defineFiles(QueryClient &client);
 QString drawingUrl(const QString &path);

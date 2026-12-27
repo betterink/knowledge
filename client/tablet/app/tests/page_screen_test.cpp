@@ -22,6 +22,8 @@
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
+#include "VaultMedia.h"
+#include "MediaProvider.h"
 #include "VaultQueries.h"
 #include "WorkareaState.h"
 #include "WorkspaceStore.h"
@@ -177,6 +179,7 @@ struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
     QHash<QString, QByteArray> drawings; // Each scene; its hash stands in for the file's.
+    QJsonObject images;                  // The files that every drawing lists.
     QHash<QString, QJsonObject> views;
     QHash<QString, QJsonArray> steps; // Each note's transformations, oldest first.
     QStringList origins;              // The revisions the last changes request named.
@@ -279,7 +282,10 @@ struct FakeVault {
     }
     QByteArray drawingScene(const QString &path) const {
         const QByteArray scene = drawings[path];
-        return QJsonDocument(QJsonObject{{"path", path}, {"hash", sha256(scene)}, {"scene", QString::fromUtf8(scene)}})
+        return QJsonDocument(QJsonObject{{"path", path},
+                                         {"hash", sha256(scene)},
+                                         {"scene", QString::fromUtf8(scene)},
+                                         {"images", images}})
             .toJson(QJsonDocument::Compact);
     }
     void release() {
@@ -1704,6 +1710,28 @@ void stylesInWorkspace(const Desk &desk) {
     pass(before, "a drawing written and styled in the workspace is saved and shown on the page");
 }
 
+void showsPictures(const Desk &desk) {
+    int before = failures;
+    const QJsonObject image{{"id", "Image001"}, {"type", "image"}, {"fileId", "f1"}, {"x", 100},
+                            {"y", 100},         {"width", 180},    {"height", 180}};
+    QBuffer png(&desk.page.vault.files["Notes/image.png"]);
+    QImage red(30, 30, QImage::Format_RGB32);
+    red.fill(Qt::red);
+    red.save(&png, "PNG");
+    desk.page.vault.images = {{"f1", "Notes/image.png"}};
+    desk.page.change(39, QJsonDocument(QJsonObject{{"elements", QJsonArray{image}}}).toJson(QJsonDocument::Compact));
+    check(waitUntil([&] { return desk.plan->images().size() == 1; }), "the drawing has an image");
+    desk.open();
+    const auto shows = [&] {
+        const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+        const QPointF middle = desk.canvas()->mapToScene(view->toItem().map(QPointF(190, 190)));
+        return desk.window.grabWindow().pixelColor(middle.toPoint()) == Qt::red;
+    };
+    check(waitUntil(shows), "the workspace shows its picture");
+    desk.press("Done");
+    pass(before, "the workspace shows the pictures of a drawing");
+}
+
 void returnsWithTrouble(const Desk &desk) {
     int before = failures;
     const DrawnPage &page = desk.page;
@@ -1788,9 +1816,11 @@ int main(int argc, char **argv) {
     }
     FileInkStates fileInkStates(*inkDatabase);
     DrawingStore saves(&http, queries, *inkDatabase, store, 1);
+    engine.addImageProvider(VaultMedia::provider, VaultMedia::create(&http, store, directory.filePath("media")));
     PageDrawings drawings;
     drawings.setProperty("client", QVariant::fromValue(&queries));
     drawings.setProperty("saves", QVariant::fromValue(&saves));
+    drawings.setProperty("workspace", QVariant::fromValue(&store));
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -3297,6 +3327,7 @@ int main(int argc, char **argv) {
         writesInWorkspace(desk);
         stylesInWorkspace(desk);
         check(recorded(desk.ink).size() == pageInk && qmlErrors == errors, "that leaves no page ink and no QML errors");
+        showsPictures(desk);
         returnsWithTrouble(desk);
     }
     {

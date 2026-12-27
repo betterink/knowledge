@@ -13,9 +13,11 @@ QString encoded(const QString &text, const QByteArray &kept = {}) {
 
 } // namespace
 
+QString VaultQueries::fileUrl(const QString &path) { return "v1/files/" + encoded(path, "/"); }
+
 void VaultQueries::defineFiles(QueryClient &client) {
     client.define("file",
-                  {[](const QStringList &key) { return "v1/files/" + encoded(key.value(1), "/"); },
+                  {[](const QStringList &key) { return fileUrl(key.value(1)); },
                    [](const QByteArray &body, QString *) {
                        const QString source = QString::fromUtf8(body);
                        return QVariantMap{
