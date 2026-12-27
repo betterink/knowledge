@@ -1174,6 +1174,8 @@ void savesPens(PenPage &page, Database &inkDatabase) {
     for (const InkStroke &stroke : strokes) {
         const QString id = stroke.capture["id"].toString();
         page.store->erase({id});
+        // An eraser that was refused before its first sample.
+        page.canvas->beginErasing(EraserStyle());
         page.canvas->begin(id, InkPen::toStyle(stroke.capture["pen"].toObject()));
         for (const QJsonValue &point : stroke.capture["points"].toArray())
             page.canvas->addSample({point["x"].toDouble(), point["y"].toDouble()}, point["pressure"].toDouble(),

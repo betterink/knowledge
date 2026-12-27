@@ -403,6 +403,7 @@ void PageInkCanvas::setContent(QQuickItem *content) {
 
 void PageInkCanvas::begin(const QString &strokeId, const InkPen::Style &pen) {
     m_pen = pen;
+    m_eraser.type = InkPen::Eraser::None;
     m_stroke = strokeNumber(strokeId);
 }
 
