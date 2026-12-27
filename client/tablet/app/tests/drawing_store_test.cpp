@@ -49,18 +49,18 @@ struct Drawings {
             if (at.isEmpty() || named != "/v1/drawings/" + at.toUtf8()) {
                 if (during) std::exchange(during, {})();
                 const auto save = api::parse<api::DrawingSave>(request.body);
-                if (at.isEmpty() && save && !save->baseHash)
-                    return create(QString::fromUtf8(named.mid(13)), save->scene);
+                if (at.isEmpty() && save && !save->baseHash) return create(QString::fromUtf8(named.mid(13)), *save);
                 return CoreAnswer{404, R"({"status":404,"message":"No such file"})"};
             }
             return request.method == "GET" ? CoreAnswer{200, live()} : answer(request.body);
         };
     }
-    CoreAnswer create(const QString &path, const QString &next) {
+    CoreAnswer create(const QString &path, const api::DrawingSave &save) {
         if (!script.isEmpty()) return script.takeFirst();
         at = path;
         id = "new-id";
-        write(next);
+        write(save.scene);
+        images = save.images;
         return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, live()};
     }
     CoreAnswer answer(const QByteArray &body) {
@@ -474,9 +474,9 @@ void replacements(const QString &directory) {
 }
 
 // Leaves an unsaved scene of a drawing that is then deleted.
-void loseFile(Drawings &drawings, Run &run) {
+void loseFile(Drawings &drawings, Run &run, const QVariantMap &images = {}) {
     drawings.script = {{}, {}, {}, {}};
-    run.save("mine");
+    run.save("mine", images);
     check(run.reaches(State::Failed) && run.store.deleted().isEmpty(), "an unsaved scene of a listed file waits");
     drawings.at.clear();
     run.refresh();
@@ -511,6 +511,18 @@ void keepsDeleted(const QString &directory) {
         run.save("later");
         check(waitUntil([&] { return drawings.scene == "later"; }), "the new file takes edits");
     }
+}
+
+void restoresImages(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run, {{"f1", drawings.other}, {"f2", "Gone.png"}});
+    drawings.other = "Moved.png";
+    run.refresh();
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }), "a drawing that lost an image file is restored");
+    check(drawings.images == std::map<QString, QString>{{"f1", "Moved.png"}},
+          "with each image file that is left, where it is now");
 }
 
 // A draft kept before paths were.
@@ -638,6 +650,7 @@ int main(int argc, char **argv) {
     recreations(directory.filePath("recreations"));
     replacements(directory.filePath("replacements"));
     keepsDeleted(directory.filePath("keeps-deleted"));
+    restoresImages(directory.filePath("restores-images"));
     upgrades(directory.filePath("upgrades"));
     twins(directory.filePath("twins"));
     twinsAtOnce(directory.filePath("twins-at-once"));
