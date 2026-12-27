@@ -212,8 +212,11 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
                 return grab(corner);
         if (frame.contains(position)) return grab({});
     }
-    m_store->dispatch(Select{at, tapRadius * m_unit / m_view->zoom()});
-    if (m_store->hasSelection()) return grab({});
+    const Select select{at, tapRadius * m_unit / m_view->zoom()};
+    const SceneState picked = reduce(m_store->state(), {select, 0, 0});
+    // A tap adds to the selection and a drag replaces it.
+    if (!picked.selection.empty()) return Grab{at, at, {}, held(picked), {}};
+    m_store->dispatch(select);
     return SelectInside{{at}};
 }
 
@@ -238,9 +241,12 @@ void SceneCanvas::updatePolish() {
 void SceneCanvas::finish() {
     const Gesture done = drop();
     if (const auto *grab = std::get_if<Grab>(&done)) {
-        if (grab->isMoved()) m_store->dispatch(edit(*grab));
-        // A tap picks out what lies under it.
-        else if (!grab->corner) m_store->dispatch(Select{grab->from, tapRadius * m_unit / m_view->zoom()});
+        const Select select{grab->from, tapRadius * m_unit / m_view->zoom()};
+        if (grab->isMoved()) {
+            // A shape dragged from outside the selection moves alone.
+            if (grab->held.selection != m_store->state().selection) m_store->dispatch(select);
+            m_store->dispatch(edit(*grab));
+        } else if (!grab->corner) tap(select);
     } else
         std::visit(
             [&](const auto &gesture) {
@@ -248,6 +254,14 @@ void SceneCanvas::finish() {
             },
             done);
     settle();
+}
+
+void SceneCanvas::tap(const Select &select) {
+    const SceneState &state = m_store->state();
+    const ElementIds picked = reduce(state, {select, 0, 0}).selection;
+    // A second tap on the only one selected keeps it.
+    if (picked.empty() || picked == state.selection) m_store->dispatch(select);
+    else m_store->dispatch(ToggleSelect{select.point, select.radius});
 }
 
 void SceneCanvas::cancel() {

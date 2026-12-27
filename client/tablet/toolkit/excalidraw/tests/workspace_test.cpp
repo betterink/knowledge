@@ -4,6 +4,8 @@
 #include "TestApplication.h"
 #include <QtCore/QTimer>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
+#include <iterator>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -55,6 +57,71 @@ void drawing() {
           "the pen takes the new colour");
 }
 
+void styling() {
+    Workspace page;
+    const auto checked = [&](const QStringList &texts) {
+        return std::all_of(texts.begin(), texts.end(), [&](const QString &text) { return page.isChecked(text); });
+    };
+    check(checked({"No fill", "Solid line", "Solid fill"}), "it opens with a solid line and no fill");
+    const QQuickItem *last = page.button("Cross-hatched fill");
+    check(last->mapToScene({last->width(), 0}).x() <= 900, "the last button is on the screen");
+    page.tap("Rectangle");
+    page.tap("Yellow fill");
+    page.tap("Dashed line");
+    page.stroke({{200, 900}, {300, 1000}});
+    const auto is = [&](const char *key, const QString &value) { return page.last().json[key] == value; };
+    check(is("backgroundColor", "#ffec99") && is("strokeStyle", "dashed") && is("fillStyle", "solid"),
+          "the next shape has the fill and line chosen");
+    page.tap("Hatched fill");
+    page.stroke({{400, 900}, {500, 1000}});
+    check(is("fillStyle", "hachure") && is("backgroundColor", "#ffec99"), "a fill style alone reaches the next shape");
+    page.tap("Cross-hatched fill");
+    page.tap("Dotted line");
+    page.stroke({{600, 900}, {700, 1000}});
+    check(is("fillStyle", "cross-hatch") && is("strokeStyle", "dotted"), "so does every other kind");
+}
+
+void restyling() {
+    Workspace page;
+    const auto tapAt = [&](QPointF at) { page.stroke({page.view()->mapToScene(page.view()->toItem().map(at))}); };
+    const auto is = [&](const char *key, const QJsonValue &value) {
+        return page.store.scene().elements[3].json[key] == value;
+    };
+    const auto filled = [&] {
+        const QStringList fills{"No fill", "Red fill", "Green fill", "Blue fill", "Yellow fill"};
+        QStringList checked;
+        std::copy_if(fills.begin(), fills.end(), std::back_inserter(checked),
+                     [&](const QString &text) { return page.isChecked(text); });
+        return checked.join(' ');
+    };
+    page.tap("Select");
+    tapAt({480, 60});
+    check(filled() == "Green fill" && page.isChecked("Medium") && page.isChecked("Dashed line"),
+          "the toolbar shows the style of the selected shape");
+    page.tap("Blue fill");
+    check(is("backgroundColor", "#a5d8ff") && filled() == "Blue fill" && page.store.state().undo.size() == 1,
+          "a choice restyles it in one step");
+    check(is("strokeStyle", "dashed") && is("strokeWidth", 2), "and changes nothing else about it");
+    page.tap("Red");
+    page.tap("Thick");
+    page.tap("Dotted line");
+    page.tap("Hatched fill");
+    check(is("strokeColor", "#e03131") && is("strokeWidth", 4) && is("strokeStyle", "dotted")
+              && is("fillStyle", "hachure"),
+          "so does every other kind of choice");
+    page.tap("Undo");
+    check(is("fillStyle", "solid") && page.isChecked("Solid fill"), "undo shows in the toolbar");
+    tapAt({300, 20});
+    check(filled().isEmpty() && page.isChecked("Red"), "a mixed selection shows only what its shapes share");
+    page.tap("Yellow fill");
+    check(filled() == "Yellow fill" && is("backgroundColor", "#ffec99"), "a choice makes them alike");
+    page.tap("Pen");
+    check(filled() == "Yellow fill" && page.isChecked("Thick"), "the next stroke takes the last choices");
+    page.tap("Select");
+    tapAt({480, 180});
+    check(filled().isEmpty() && !page.isChecked("Thick"), "an image has no style to show");
+}
+
 void undoing() {
     Workspace page;
     const auto enabled = [&](const QString &text) { return page.button(text)->isEnabled(); };
@@ -67,7 +134,7 @@ void undoing() {
     check(page.store.scene().visible().size() == 11 && enabled("Undo") && !enabled("Redo"), "redo draws it again");
     page.isDiskFull = true;
     page.stroke({{200, 1000}, {300, 1000}});
-    check(!enabled("Undo"), "nothing can change while saving fails");
+    check(!enabled("Undo") && !enabled("Red fill"), "nothing can change while saving fails");
     check(waitUntil([&] { return Workspace::find(page.window.contentItem(), "Retry"); }), "the writer can retry");
     page.isDiskFull = false;
     page.tap("Retry");
@@ -184,7 +251,7 @@ void limiting() {
           "a pinch and the button stop at the same largest zoom");
     check(pinch(apart, close) == 1.5 && pinch(apart, close) == 0.1 && zoomed("Zoom out") == 0.1,
           "and at the same smallest zoom");
-    check(zoomed("Fit") == 1 && isNear(page.view()->toScene({422, 572}), {280, 170}), "fit works after a pinch");
+    check(zoomed("Fit") == 1 && isNear(page.view()->toScene({422, 548}), {280, 170}), "fit works after a pinch");
 }
 
 void interrupting() {
@@ -234,6 +301,8 @@ int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     InkDesign::install(app);
     drawing();
+    styling();
+    restyling();
     undoing();
     deleting();
     zooming();

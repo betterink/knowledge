@@ -59,6 +59,8 @@ protected:
 private:
     Gesture begin(QPointF at, qreal pressure);
     Gesture beginSelect(QPointF at);
+    // Adds what lies there to the selection, or takes it out.
+    void tap(const Select &select);
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
