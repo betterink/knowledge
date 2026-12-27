@@ -219,7 +219,8 @@ void moving() {
     check(find(shape, "Arrw0001").points() == QList<QPointF>{{190, 65}, {240, 60}}
               && find(shape, "Arrw0001").json["height"].toDouble() == 5,
           "an arrow stays bound to the shape that moved");
-    check(version(shape, "Rect0001") == 13 && version(shape, "Arrw0001") == 13 && version(shape, "Elps0001") == 12,
+    check(version(shape, "Rect0001") == 13 && version(shape, "Arrw0001") == 13
+              && find(shape, "Elps0001") == find(start, "Elps0001"),
           "a move dates only what it changes");
     const SceneState both =
         act(act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}}), MoveSelection{7, 0});
