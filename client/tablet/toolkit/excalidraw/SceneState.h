@@ -20,15 +20,19 @@ struct Style {
     Q_PROPERTY(qreal strokeWidth MEMBER strokeWidth)
     Q_PROPERTY(QString strokeStyle MEMBER strokeStyle)
     Q_PROPERTY(QString fillStyle MEMBER fillStyle)
+    // Only of texts.
+    Q_PROPERTY(qreal fontSize MEMBER fontSize)
 public:
     QString strokeColor = "#1e1e1e";
     QString backgroundColor = "transparent";
     qreal strokeWidth = 2;
     QString strokeStyle = "solid";
     QString fillStyle = "solid";
+    qreal fontSize = 20;
     friend bool operator==(const Style &a, const Style &b) {
         return a.strokeColor == b.strokeColor && a.backgroundColor == b.backgroundColor
-               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle;
+               && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
+               && a.fontSize == b.fontSize;
     }
 };
 
@@ -58,16 +62,16 @@ struct AddShape {
     QPointF from, to;
     Style style = {};
 };
+// Excalidraw's number for the font it starts with.
+constexpr int excalifont = 5;
 // Runs from its top left corner; as a label it is broken, centred and grows its shape.
 struct AddText {
     QPointF position;
     QString text;
     Style style = {};
-    qreal fontSize = 20;
-    // Excalidraw's font number.
-    int fontFamily = 5;
     // The shape or arrow without a label that it labels, or empty.
     QString containerId = {};
+    int fontFamily = excalifont;
 };
 // Changes the words of a text; without any it is deleted.
 struct SetText {
@@ -105,7 +109,7 @@ struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
 };
-// Changes these keys of Style wherever the selection shows them.
+// Changes these keys of Style wherever the selection shows them; resized texts are laid out again.
 struct SetStyle {
     QJsonObject style;
 };

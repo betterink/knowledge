@@ -297,9 +297,11 @@ void reading() {
                              {"backgroundColor", mixed},
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
-                             {"strokeStyle", mixed}},
+                             {"strokeStyle", mixed},
+                             {"fontSize", 20}},
           "a selection shows what its shapes share");
-    check(style({{260, 250}}) == QJsonObject{{"strokeColor", "#1e1e1e"}}, "text shows only its colour");
+    check(style({{260, 250}}) == QJsonObject{{"strokeColor", "#1e1e1e"}, {"fontSize", 20}},
+          "text shows only its colour and size");
 }
 
 void moving() {

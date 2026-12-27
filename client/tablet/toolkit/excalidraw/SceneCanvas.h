@@ -16,8 +16,13 @@ struct Grab {
     bool isMoved() const { return to != from; }
 };
 
+// A text to write or change where the pen landed.
+struct Write {
+    QPointF at;
+};
+
 // What the pen is making; nothing while it is up.
-using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, Erase, SelectInside, Grab>;
+using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, Erase, SelectInside, Grab, Write>;
 
 // Paints each pen contact, then stores it as one edit.
 class SceneCanvas : public QQuickPaintedItem {
@@ -37,7 +42,7 @@ class SceneCanvas : public QQuickPaintedItem {
     // Of the lasso and the box around the selection.
     Q_PROPERTY(QColor guideColor MEMBER m_guideColor NOTIFY changed)
 public:
-    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Hand };
+    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Hand };
     Q_ENUM(Tool)
     using QQuickPaintedItem::QQuickPaintedItem;
     SceneStore *store() const { return m_store; }
@@ -53,13 +58,15 @@ signals:
     void changed();
     void toolChanged();
     void sceneChanged();
+    // The pen chose a text, a shape to label or a place for a new text.
+    void textChosen(const excalidraw::TextTarget &target);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;
 private:
     Gesture begin(QPointF at, qreal pressure);
     Gesture beginSelect(QPointF at);
-    // Adds what lies there to the selection, or takes it out.
+    // Adds what lies there to the selection, takes it out or opens its text.
     void tap(const Select &select);
     Gesture drop();
     // Brings the view and the frame up to date.

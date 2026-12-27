@@ -1,7 +1,6 @@
 #include "InkDesign.h"
-#include "PenPage.h"
-#include "SceneCanvas.h"
 #include "TestApplication.h"
+#include "WorkspacePage.h"
 #include <QtCore/QTimer>
 #include <QtQml/QQmlExtensionPlugin>
 #include <algorithm>
@@ -13,29 +12,6 @@ Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 using namespace excalidraw;
 
 namespace {
-
-struct Workspace : PenPage {
-    Workspace() : PenPage("Workspace") {}
-    static QQuickItem *find(QQuickItem *item, const QString &text) {
-        if (item->isVisible() && item->property("text") == text && item->property("checked").isValid()) return item;
-        for (QQuickItem *child : item->childItems())
-            if (QQuickItem *found = find(child, text)) return found;
-        return nullptr;
-    }
-    QQuickItem *button(const QString &text) {
-        QQuickItem *found = find(window.contentItem(), text);
-        if (!found) qFatal("There is no %s button", qPrintable(text));
-        return found;
-    }
-    void tap(const QString &text) {
-        window.grabWindow();
-        const QQuickItem *target = button(text);
-        check(target->width() >= 40 && target->height() >= 40, text + " is large enough to tap");
-        stroke({target->mapToScene({target->width() / 2, target->height() / 2})});
-    }
-    bool isChecked(const QString &text) { return button(text)->property("checked").toBool(); }
-    Element last() const { return store.scene().elements.last(); }
-};
 
 void drawing() {
     Workspace page;

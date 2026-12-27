@@ -264,12 +264,10 @@ qsizetype indexOf(const Scene &scene, const QString &id) {
     return found == scene.elements.end() ? -1 : found - scene.elements.begin();
 }
 
-// Gives a text its words, and its container the size to hold them.
-void write(Scene &scene, Element &text, const QString &words, Stamp &stamp) {
+// Gives a text the box its words fill, and its container the size to hold them.
+void layOut(Scene &scene, Element &text, Stamp &stamp) {
     const qsizetype index = indexOf(scene, text.containerId());
     const std::optional<Element> container = index < 0 ? std::nullopt : std::optional(scene.elements[index]);
-    text.json["originalText"] = words;
-    text.json["rawText"] = words;
     const TextLayout laid = layOut(text, container);
     text.json["text"] = laid.text;
     text.json["x"] = laid.box.x();
@@ -285,12 +283,18 @@ void write(Scene &scene, Element &text, const QString &words, Stamp &stamp) {
               {container->id()}, stamp);
 }
 
+void write(Scene &scene, Element &text, const QString &words, Stamp &stamp) {
+    text.json["originalText"] = words;
+    text.json["rawText"] = words;
+    layOut(scene, text, stamp);
+}
+
 void apply(SceneState &state, const AddText &added, Stamp &stamp) {
     if (added.text.trimmed().isEmpty()) return;
     Scene &scene = state.scene;
     // Measured below; a box without a size has no place.
     Element text{created("text", {added.position, QSizeF(1, 1)}, added.style, scene, stamp)};
-    const QJsonObject own{{"fontSize", added.fontSize},
+    const QJsonObject own{{"fontSize", added.style.fontSize},
                           {"fontFamily", added.fontFamily},
                           {"lineHeight", lineHeightOf(added.fontFamily)},
                           {"textAlign", "left"},
@@ -348,6 +352,7 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
         const Element before = element;
         for (const QString &key : element.styleKeys())
             if (set.style.contains(key)) element.json[key] = set.style[key];
+        if (element.fontSize() != before.fontSize()) layOut(state.scene, element, stamp);
         if (element != before) stamp.touch(element);
     }
 }

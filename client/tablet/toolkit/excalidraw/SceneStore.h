@@ -50,9 +50,9 @@ public:
         dispatch(AddShape{shape, from, to, style});
     }
     // Leave containerId empty for a text of its own.
-    Q_INVOKABLE void addText(QPointF position, const QString &text, const excalidraw::Style &style, qreal fontSize,
-                             int fontFamily, const QString &containerId = {}) {
-        dispatch(AddText{position, text, style, fontSize, fontFamily, containerId});
+    Q_INVOKABLE void addText(QPointF position, const QString &text, const excalidraw::Style &style,
+                             const QString &containerId = {}) {
+        dispatch(AddText{position, text, style, containerId});
     }
     Q_INVOKABLE void setText(const QString &id, const QString &text) { dispatch(SetText{id, text}); }
     Q_INVOKABLE excalidraw::TextTarget textAt(QPointF point, qreal radius) const {
