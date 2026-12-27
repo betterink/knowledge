@@ -25,7 +25,7 @@ DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, 
                            int retryDelayMs, QObject *parent)
     : QObject(parent), m_http(http), m_client(client), m_db(db), m_retryDelayMs(retryDelayMs) {
     follow(workspace);
-    connect(&workspace, &WorkspaceStore::changed, this, [this, &workspace] { follow(workspace); });
+    connect(&workspace, &WorkspaceStore::listed, this, [this, &workspace] { follow(workspace); });
     const auto rows = m_db.query("SELECT file_id, request, newer FROM drawing");
     if (!rows) qCritical().noquote() << "Unsaved drawings unreadable:" << m_db.lastError();
     for (const QVariantList &row : rows.value_or(QList<QVariantList>())) {
