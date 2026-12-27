@@ -211,6 +211,14 @@ void placing() {
     turned = act(turned, SetText{turned.scene.elements[3].id(), "Core API"});
     check(isNear(labelOf(turned, "Elps0001").box().center(), {277.5, 60}),
           "a label at the bottom of a turned shape stays there");
+    SceneState own = act(fixture(), AddText{{600, 300}, "Two", {}});
+    Element &text = own.scene.elements.last();
+    text.json["angle"] = 0.5;
+    const auto corner = [](const Element &each) { return each.rotation().map(each.box().topLeft()); };
+    const Element longer = act(own, SetText{text.id(), "Two lines\nof text"}).scene.elements.last();
+    check(longer.box().width() > text.box().width() && longer.box().height() == 50
+              && isNear(corner(longer), corner(text)),
+          "a turned text stays where it starts");
 }
 
 void changing() {

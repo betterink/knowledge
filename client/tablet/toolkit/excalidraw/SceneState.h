@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include <optional>
 #include <variant>
 
 namespace excalidraw {
@@ -39,6 +40,13 @@ public:
     }
 };
 
+// What a selection turns about.
+struct Pivot {
+    QPointF centre;
+    // How far a shape on its own is turned already.
+    qreal angle = 0;
+};
+
 struct SceneState {
     Scene scene;
     // Scenes before and after this one, the nearest last.
@@ -48,6 +56,8 @@ struct SceneState {
     QRectF selectionBounds() const;
     // Each style key of the selection, null where elements differ.
     QJsonObject selectionStyle() const;
+    // Nothing for frames and lone elbow arrows, which never turn.
+    std::optional<Pivot> pivot() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -126,8 +136,13 @@ struct SetStyle {
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
+// Clockwise radians about pivot(). Arrows let go of the shapes that stay.
+struct RotateSelection {
+    qreal angle;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo>;
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
+                          RotateSelection>;
 
 struct SceneAction {
     Edit edit;

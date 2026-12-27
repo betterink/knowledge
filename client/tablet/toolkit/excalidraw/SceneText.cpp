@@ -87,9 +87,9 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     const QString vertical = text.json["verticalAlign"].toString();
     if (vertical == "top") laid.box.moveTop(inside.top());
     if (vertical == "bottom") laid.box.moveBottom(inside.bottom());
-    // A label turns with its shape, and so about the shape's centre.
-    if (container)
-        laid.box.moveCenter(centre + QTransform().rotateRadians(container->angle()).map(laid.box.center() - centre));
+    // About the shape's centre, or that of the text before; so its first line stays.
+    if (const qreal angle = (container ? *container : text).angle(); angle != 0)
+        laid.box.moveCenter(centre + QTransform().rotateRadians(angle).map(laid.box.center() - centre));
     return laid;
 }
 
