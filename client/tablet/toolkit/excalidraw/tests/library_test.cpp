@@ -133,6 +133,48 @@ void picking() {
     page.takeBack("an item");
 }
 
+// By turns labelled, tall, wide and smaller than a cell.
+Library many(int count) {
+    const Scene drawn = PenPage::fixture();
+    const QList<QJsonArray> kinds{
+        {drawn.elements[0].json, drawn.elements[1].json},
+        {QJsonObject{{"id", "Tall"}, {"type", "ellipse"}, {"x", -700}, {"y", 90}, {"width", 60}, {"height", 500}}},
+        {QJsonObject{{"id", "Wide"}, {"type", "diamond"}, {"x", 400}, {"y", 900}, {"width", 700}, {"height", 50}}},
+        {QJsonObject{{"id", "Tiny"}, {"type", "rectangle"}, {"x", 50}, {"y", 50}, {"width", 30}, {"height", 20}}}};
+    QJsonArray items;
+    for (int i = 0; i < count; ++i)
+        items.append(QJsonObject{{"id", QString::number(i)}, {"elements", kinds[i % kinds.size()]}});
+    return {{{"type", "excalidrawlib"}, {"version", 2}, {"libraryItems", items}}};
+}
+
+void showing(qreal scale) {
+    Workspace page;
+    page.engine.singletonInstance<QObject *>("Ink.Design", "Tokens")->setProperty("scale", scale);
+    // How far an item spans its cell, unless off its middle.
+    const auto span = [&](int i) {
+        const QQuickItem *button = page.button(QString("Library item %1").arg(i));
+        const QImage cell = page.window.grabWindow().copy(button->mapRectToScene(button->boundingRect()).toRect());
+        QRect ink;
+        for (int y = 0; y < cell.height(); ++y)
+            for (int x = 0; x < cell.width(); ++x)
+                if (cell.pixelColor(x, y) != Qt::white) ink |= QRect(x, y, 1, 1);
+        const QPointF off = QRectF(ink).center() - QRectF(cell.rect()).center();
+        return off.manhattanLength() > 3 * scale ? 0 : std::max(ink.width(), ink.height()) / qreal(cell.width());
+    };
+    // One that is cut off spans 0.93, all but the padding.
+    const auto areWhole = [&] {
+        for (int i = 1; i <= 9; ++i)
+            if (const qreal part = span(i); i % 4 == 0 ? part < 0.2 || part > 0.3 : part < 0.8 || part > 0.925)
+                return false;
+        return true;
+    };
+    page.root->setProperty("library", QVariant::fromValue(many(22)));
+    page.tap("Library");
+    check(areWhole(), "each item shows whole in its cell, no larger than it was drawn");
+    page.root->setProperty("library", QVariant::fromValue(many(21)));
+    check(areWhole(), "so do the items of another library");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -141,5 +183,7 @@ int main(int argc, char **argv) {
     reading();
     collecting();
     picking();
+    showing(1);
+    showing(1.5);
     return failures ? 1 : 0;
 }
