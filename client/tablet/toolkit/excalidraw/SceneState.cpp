@@ -563,7 +563,7 @@ void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
     for (const QString &id : state.selection)
         selection.insert(renamed[id]);
     // The copies of a whole group, frame or labelled shape lie together right above it.
-    QHash<QString, QList<Element>> copies, above;
+    QHash<QString, QList<Element>> copies, copiesOver;
     QHash<QString, QString> tops;
     for (const Element &element : std::as_const(scene.elements)) {
         if (!chosen.count(element.id())) continue;
@@ -573,10 +573,10 @@ void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
         tops[unit] = element.id();
     }
     for (auto top = tops.cbegin(); top != tops.cend(); ++top)
-        above.insert(top.value(), copies[top.key()]);
+        copiesOver.insert(top.value(), copies[top.key()]);
     QList<Element> stack;
     for (const Element &element : std::as_const(scene.elements))
-        stack << element << above.value(element.id());
+        stack << element << copiesOver.value(element.id());
     scene.elements = stack;
     reframe(scene, copied, stamp);
     state.selection = selection;
