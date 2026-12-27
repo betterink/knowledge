@@ -9,6 +9,7 @@ Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
 
 using namespace excalidraw;
+using Tool = SceneCanvas::Tool;
 
 namespace {
 
@@ -22,6 +23,8 @@ bool alike(const QImage &a, const QImage &b) {
 
 struct Editor : PenPage {
     Editor() : PenPage("SceneEditor") {}
+    void choose(Tool tool) { root->setProperty("tool", QVariant::fromValue(tool)); }
+    qsizetype shown() const { return store.scene().visible().size(); }
 };
 
 void inking() {
@@ -49,6 +52,56 @@ void inking() {
     page.takeBack("a dot");
 }
 
+void erasing() {
+    Editor page;
+    page.choose(Tool::Eraser);
+    page.press({{300, 5}, {300, 40}, {480, 40}});
+    check(page.pixel({400, 40}) != Qt::white, "the eraser leaves a trail");
+    page.lift({480, 10});
+    check(page.shown() == 8 && page.pixel({400, 40}) == Qt::white, "it takes away the two shapes it crossed");
+    page.takeBack("erasing two shapes");
+    // About 11 units from the line, so 22 pixels.
+    page.view()->setZoom(2);
+    page.stroke({{80, 308}});
+    check(page.shown() == 10, "the eraser misses what it does not reach");
+    page.stroke({{40, 312}});
+    check(page.shown() == 9, "the eraser keeps its size on the panel");
+}
+
+void shaping() {
+    const QList<std::pair<Tool, ElementType>> shapes{{Tool::Rectangle, ElementType::Rectangle},
+                                                     {Tool::Ellipse, ElementType::Ellipse},
+                                                     {Tool::Diamond, ElementType::Diamond},
+                                                     {Tool::Line, ElementType::Line},
+                                                     {Tool::Arrow, ElementType::Arrow}};
+    for (const auto &[tool, type] : shapes) {
+        const QString name = QVariant::fromValue(tool).toString();
+        Editor page;
+        page.choose(tool);
+        page.press({{300, 900}, {250, 850}, {200, 800}});
+        const QImage during = page.window.grabWindow();
+        check(during != Editor().window.grabWindow(), name + " shows while the pen is down");
+        page.lift({200, 800});
+        const Element shape = page.store.scene().elements.last();
+        check(shape.type() == type && QRectF(200, 800, 100, 100).contains(shape.box()) && shape.json["width"] == 100
+                  && shape.json["height"] == 100,
+              name + " runs from press to lift");
+        check(alike(page.window.grabWindow(), during), name + " is stored as it was shown");
+        page.takeBack(name);
+        page.stroke({{300, 900}, {304, 903}});
+        check(!page.store.canUndo(), "a tap draws no " + name);
+    }
+}
+
+void switching() {
+    Editor page;
+    page.press({{200, 900}, {300, 900}});
+    page.choose(Tool::Eraser);
+    check(page.pixel({250, 900}) == Qt::white, "choosing a tool drops the stroke in progress");
+    page.lift({300, 900});
+    check(page.store.scene() == PenPage::fixture(), "which leaves nothing behind");
+}
+
 void refusing() {
     Editor page;
     page.isDiskFull = true;
@@ -59,7 +112,7 @@ void refusing() {
     page.lift({300, 1000});
     page.isDiskFull = false;
     page.store.resave();
-    check(page.store.scene().visible().size() == 11, "only the stroke before is kept");
+    check(page.shown() == 11, "only the stroke before is kept");
 }
 
 // Records where each repaint reaches.
@@ -101,6 +154,9 @@ int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     InkDesign::install(app);
     inking();
+    erasing();
+    shaping();
+    switching();
     refusing();
     repainting();
     return failures ? 1 : 0;
