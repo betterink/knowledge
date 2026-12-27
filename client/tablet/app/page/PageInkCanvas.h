@@ -2,6 +2,7 @@
 #include "InkCrops.h"
 #include "InkGeometry.h"
 #include "InkStore.h"
+#include "PenStroke.h"
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -18,6 +19,13 @@ struct PageLayout {
 };
 // Whether every block laid out in both draws alike.
 bool agree(const PageLayout &a, const PageLayout &b);
+
+// An unbroken run of a stroke where it draws now.
+struct InkPath {
+    InkPen::Style pen;
+    int stroke; // Its number in InkPen::draw.
+    QList<geometry::InkPoint> points;
+};
 
 // Page ink in content coordinates, anchored to the labels under it.
 class PageInkCanvas : public QQuickPaintedItem {
@@ -54,6 +62,9 @@ public:
     QQuickItem *content() const { return m_content; }
     void setContent(QQuickItem *content);
     int sampleCount() const { return static_cast<int>(m_samples.size()); }
+    // The next samples are this stroke's and keep its pen.
+    Q_INVOKABLE void begin(const QString &strokeId, const InkPen::Style &pen);
+    Q_INVOKABLE QJsonObject strokePen() const { return InkPen::toJson(m_pen); }
     // Anchors the sample against the labels laid out now.
     Q_INVOKABLE void addSample(QPointF point, qreal pressure, qreal elapsedMs);
     Q_INVOKABLE void clearSamples();
@@ -97,6 +108,7 @@ private:
         QString id, groupId;
         Accepts accepts;
         qreal endMs;
+        InkPen::Style pen;
         QList<geometry::Sample> samples;
         // What samples were read from.
         QJsonObject capture;
@@ -114,9 +126,11 @@ private:
     QString m_sourceHash;
     QList<PageStroke> m_strokes;
     QPointer<QQuickItem> m_content;
+    InkPen::Style m_pen;
+    int m_stroke = 0;
     QList<geometry::Sample> m_samples;
     // Placed paths of the strokes, then of the samples.
-    QList<QList<geometry::InkPoint>> m_paths, m_samplePaths;
+    QList<InkPath> m_paths, m_samplePaths;
     bool m_repaint = true; // More than ink changed.
     bool m_place = true;   // Strokes may draw elsewhere now.
     QVariantList m_selection;

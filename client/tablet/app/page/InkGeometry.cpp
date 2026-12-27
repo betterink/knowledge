@@ -92,25 +92,28 @@ bool hits(const QList<QPointF> &eraser, const QList<QPointF> &path, qreal radius
     return distanceSquared(eraser, path) <= radius * radius;
 }
 
-QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius) {
+QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius,
+                  const QList<qreal> &inkWidths) {
     const auto [left, right] =
         std::minmax_element(eraser.begin(), eraser.end(), [](QPointF a, QPointF b) { return a.x() < b.x(); });
     const auto [top, bottom] =
         std::minmax_element(eraser.begin(), eraser.end(), [](QPointF a, QPointF b) { return a.y() < b.y(); });
-    const auto touched = [&, left = left, right = right, top = top, bottom = bottom](QPointF a, QPointF b) {
+    const auto touched = [&, left = left, right = right, top = top, bottom = bottom](qsizetype from, qsizetype to) {
+        const QPointF a = *path[from], b = *path[to];
+        const qreal reach = radius + inkWidths.value(to) / 2;
         // Most ink is far from the eraser.
-        return !eraser.isEmpty() && std::max(a.x(), b.x()) >= left->x() - radius
-               && std::min(a.x(), b.x()) <= right->x() + radius && std::max(a.y(), b.y()) >= top->y() - radius
-               && std::min(a.y(), b.y()) <= bottom->y() + radius && hits(eraser, {a, b}, radius);
+        return !eraser.isEmpty() && std::max(a.x(), b.x()) >= left->x() - reach
+               && std::min(a.x(), b.x()) <= right->x() + reach && std::max(a.y(), b.y()) >= top->y() - reach
+               && std::min(a.y(), b.y()) <= bottom->y() + reach && hits(eraser, {a, b}, reach);
     };
     QList<Run> runs;
     bool open = false;
     for (qsizetype i = 0; i < path.size(); ++i) {
-        if (path[i] && touched(*path[i], *path[i])) {
+        if (path[i] && touched(i, i)) {
             open = false;
             continue;
         }
-        if (!open || (path[i - 1] && path[i] && touched(*path[i - 1], *path[i]))) runs.append({i, i});
+        if (!open || (path[i - 1] && path[i] && touched(i - 1, i))) runs.append({i, i});
         runs.last().end = i + 1;
         open = true;
     }

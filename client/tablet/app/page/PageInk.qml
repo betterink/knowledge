@@ -14,6 +14,8 @@ Item {
     required property string sourceHash
 
     required property InkStore inkStore
+    // The next stroke's.
+    property penStyle pen
     readonly property alias evidence: captures
     property string captureId
     property var selection: []
@@ -64,7 +66,8 @@ Item {
                 sourceHash: ink.sourceHash,
                 points: canvas.samples(),
                 blocks: canvas.targets(false),
-                anchors: canvas.sampleAnchors()
+                anchors: canvas.sampleAnchors(),
+                pen: canvas.strokePen()
             }, groupId, localOnly)
             console.info("Ink group:", groupId, canvas.candidateIds(groupId).join(" "))
         }
@@ -131,6 +134,7 @@ Item {
         fingerEnabled: Qt.platform.os === "osx"
         onCaptureStarted: (strokeId, timestampMs) => {
             ink.captureId = strokeId
+            canvas.begin(strokeId, ink.pen)
             ink.inkStore.startClock(timestampMs)
         }
         onSampleCaptured: (position, pressure, timestampMs) => canvas.addSample(
