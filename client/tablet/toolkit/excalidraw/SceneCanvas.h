@@ -39,7 +39,7 @@ class SceneCanvas : public QQuickPaintedItem {
     // Fills the corners that resize the selection.
     Q_PROPERTY(QColor handleColor MEMBER m_handleColor NOTIFY changed)
 public:
-    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow };
+    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Hand };
     Q_ENUM(Tool)
     using QQuickPaintedItem::QQuickPaintedItem;
     SceneStore *store() const { return m_store; }
