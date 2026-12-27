@@ -98,6 +98,22 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun createsNothingThroughASwappedFolder() {
+        val outside = Files.createTempDirectory("outside")
+        val folder = root.resolve("Swapped")
+        val script =
+            Files.writeString(
+                Files.createTempFile("helper", ".sh"),
+                "#!/bin/sh\nln -s $outside $folder\nexec \"$helper\" \"$@\"\n",
+            )
+        script.toFile().setExecutable(true)
+        assertFailsWith<IllegalArgumentException> {
+            drawings(exchange(script.toString())).save("Swapped/New.excalidraw.md", save.copy(baseHash = null))
+        }
+        assertEquals(emptyList(), Files.list(outside).use { it.toList() })
+    }
+
+    @Test
     fun creatingNeverReplacesADrawing() {
         Files.writeString(drawing, external)
         val stale = assertFailsWith<StaleDrawingException> { drawings.save(path, save.copy(baseHash = null)) }

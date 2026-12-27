@@ -43,12 +43,20 @@ class DrawingService(
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                if (creates) publisher.create(path, DrawingFile.create(scene).encodeToByteArray())
+                if (creates) create(path, scene)
                 replace(path, scene, save.baseHash?.lowercase())
             } finally {
                 state.reconcile()
             }
         }
+    }
+
+    private fun create(
+        path: String,
+        scene: JsonObject,
+    ) {
+        val created = publisher.create(path, DrawingFile.create(scene).encodeToByteArray())
+        if (!created && files.newFile(path) != null) throw unsaved(path)
     }
 
     private fun replace(
