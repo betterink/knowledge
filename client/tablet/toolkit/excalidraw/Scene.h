@@ -55,6 +55,8 @@ struct Element {
 
     // Text as wrapped by Excalidraw.
     QString text() const { return json["text"].toString(); }
+    // Text as typed; Obsidian's plugin keeps links only in rawText.
+    QString typedText() const { return json["rawText"].toString(json["originalText"].toString(text())); }
     qreal fontSize() const { return json["fontSize"].toDouble(20); }
     // Excalidraw's font number.
     int fontFamily() const { return json["fontFamily"].toInt(); }
@@ -68,6 +70,8 @@ struct Element {
     QRectF box() const;
     // Turns the unrotated element into place.
     QTransform rotation() const;
+    // Where Excalidraw centres its label.
+    QPointF labelPoint() const;
     // The rotated geometry, without the width of its stroke.
     QPainterPath outline() const;
     QRectF bounds() const { return outline().boundingRect(); }

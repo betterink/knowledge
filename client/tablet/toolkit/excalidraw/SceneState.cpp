@@ -1,5 +1,6 @@
 #include "SceneState.h"
 #include "SceneGeometry.h"
+#include "SceneText.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QRandomGenerator>
@@ -292,6 +293,73 @@ void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
     const QTransform by =
         QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y());
     transform(state.scene, state.selection, by, holdsFrame ? all : state.selection, stamp);
+}
+
+// The place of a visible element, or -1.
+qsizetype indexOf(const Scene &scene, const QString &id) {
+    const auto found = std::find_if(scene.elements.begin(), scene.elements.end(),
+                                    [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
+    return found == scene.elements.end() ? -1 : found - scene.elements.begin();
+}
+
+// Gives a text its words, and its container the size to hold them.
+void write(Scene &scene, Element &text, const QString &words, Stamp &stamp) {
+    const qsizetype index = indexOf(scene, text.containerId());
+    const std::optional<Element> container = index < 0 ? std::nullopt : std::optional(scene.elements[index]);
+    text.json["originalText"] = words;
+    text.json["rawText"] = words;
+    const TextLayout laid = layOut(text, container);
+    text.json["text"] = laid.text;
+    text.json["x"] = laid.box.x();
+    text.json["y"] = laid.box.y();
+    text.json["width"] = laid.box.width();
+    text.json["height"] = laid.box.height();
+    if (!container || laid.container == container->box().size()) return;
+    const QRectF box = container->box();
+    transform(scene, {container->id()},
+              QTransform::fromTranslate(box.x(), box.y())
+                  .scale(laid.container.width() / box.width(), laid.container.height() / box.height())
+                  .translate(-box.x(), -box.y()),
+              {container->id()}, stamp);
+}
+
+void apply(SceneState &state, const AddText &added, Stamp &stamp) {
+    if (added.text.trimmed().isEmpty()) return;
+    Scene &scene = state.scene;
+    // Measured below; a box without a size has no place.
+    Element text{created("text", {added.position, QSizeF(1, 1)}, added.style, scene, stamp)};
+    const QJsonObject own{{"fontSize", added.fontSize},
+                          {"fontFamily", added.fontFamily},
+                          {"lineHeight", lineHeightOf(added.fontFamily)},
+                          {"textAlign", "left"},
+                          {"verticalAlign", "top"},
+                          {"containerId", QJsonValue::Null},
+                          {"autoResize", true},
+                          {"baseFontSize", QJsonValue::Null},
+                          {"labelPosition", QJsonValue::Null},
+                          {"hasTextLink", false}};
+    for (auto each = own.begin(); each != own.end(); ++each)
+        text.json[each.key()] = each.value();
+    const bool isLabelled = std::any_of(scene.elements.begin(), scene.elements.end(), [&](const Element &each) {
+        return !each.isDeleted() && each.containerId() == added.containerId;
+    });
+    const qsizetype index = isLabelled ? -1 : indexOf(scene, added.containerId);
+    if (index >= 0) {
+        Element &container = scene.elements[index];
+        text.json["containerId"] = container.id();
+        text.json["textAlign"] = "center";
+        text.json["verticalAlign"] = "middle";
+        text.json["groupIds"] = container.json["groupIds"];
+        if (container.type() != ElementType::Arrow) text.json["angle"] = container.json["angle"];
+        QJsonArray bound = container.json["boundElements"].toArray();
+        bound.append(QJsonObject{{"id", text.id()}, {"type", "text"}});
+        container.json["boundElements"] = bound;
+        stamp.touch(container);
+    }
+    write(scene, text, added.text, stamp);
+    // Excalidraw keeps a label right above its shape.
+    scene.elements.insert(index < 0 ? scene.elements.size() : index + 1, text);
+    reframe(scene, {text.id()}, stamp);
 }
 
 void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {

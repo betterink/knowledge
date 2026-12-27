@@ -80,17 +80,6 @@ QPainterPath unrotated(const Element &element) {
     return path;
 }
 
-// Excalidraw's place for a label: the middle point, or halfway between the middle two.
-QPointF middle(const Element &arrow) {
-    const QList<QPointF> points = arrow.points();
-    const qsizetype after = points.size() / 2, before = std::max<qsizetype>(after - 1, 0);
-    if (points.size() % 2 == 1) return arrow.rotation().map(points[after]);
-    const QPointF ends = points[before] + points[after];
-    const QPointF beyond = points[std::max<qsizetype>(before - 1, 0)] + points[std::min(after + 1, points.size() - 1)];
-    const qreal bend = arrow.json["roundness"].isObject() ? 1 / 16. : 0;
-    return arrow.rotation().map(ends / 2 + (ends - beyond) * bend);
-}
-
 } // namespace
 
 ElementType Element::type() const {
@@ -171,6 +160,18 @@ QTransform Element::rotation() const {
     return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
 }
 
+QPointF Element::labelPoint() const {
+    const QList<QPointF> points = this->points();
+    if (type() != ElementType::Arrow || points.isEmpty()) return box().center();
+    // The middle point, or halfway between the middle two.
+    const qsizetype after = points.size() / 2, before = std::max<qsizetype>(after - 1, 0);
+    if (points.size() % 2 == 1) return rotation().map(points[after]);
+    const QPointF ends = points[before] + points[after];
+    const QPointF beyond = points[std::max<qsizetype>(before - 1, 0)] + points[std::min(after + 1, points.size() - 1)];
+    const qreal bend = json["roundness"].isObject() ? 1 / 16. : 0;
+    return rotation().map(ends / 2 + (ends - beyond) * bend);
+}
+
 QPainterPath Element::outline() const { return rotation().map(unrotated(*this)); }
 
 QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
@@ -186,7 +187,7 @@ QList<Element> Scene::visible() const {
         const auto arrow = arrows.constFind(label.containerId());
         // A label the writer dragged along its arrow keeps its place.
         if (arrow == arrows.constEnd() || label.json["labelPosition"].isDouble()) continue;
-        const QPointF corner = middle(*arrow) - QPointF(label.box().width(), label.box().height()) / 2;
+        const QPointF corner = arrow->labelPoint() - QPointF(label.box().width(), label.box().height()) / 2;
         label.json["x"] = corner.x();
         label.json["y"] = corner.y();
     }
