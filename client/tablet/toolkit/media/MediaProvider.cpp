@@ -113,7 +113,7 @@ void MediaProvider::cancel(MediaResponse *response) {
 // Every load ends here, so failureOf holds before Image sees the result.
 void MediaProvider::finish(MediaResponse *response, const QImage &image, const Failure &failure) {
     {
-        const QMutexLocker lock(&m_failuresLock);
+        const QMutexLocker lock(&m_resultsLock);
         if (failure.kind == MediaFailure::None) m_failures.remove(response->id);
         else m_failures.insert(response->id, failure.kind);
     }
@@ -121,8 +121,13 @@ void MediaProvider::finish(MediaResponse *response, const QImage &image, const F
 }
 
 MediaFailure::Kind MediaProvider::failureOf(const QString &id) const {
-    const QMutexLocker lock(&m_failuresLock);
+    const QMutexLocker lock(&m_resultsLock);
     return m_failures.value(id, MediaFailure::None);
+}
+
+QSize MediaProvider::sizeOf(const QString &id) const {
+    const QMutexLocker lock(&m_resultsLock);
+    return m_sizes.value(id);
 }
 
 void MediaProvider::pump() {
@@ -171,14 +176,20 @@ void MediaProvider::decode(MediaResponse *response) {
         // The size to scale to is the stored one, before the turn.
         const bool turned = reader.transformation() & QImageIOHandler::TransformationRotate90;
         const QSize stored = turned ? requested.transposed() : requested;
+        // Browsers count the pixels of an SVG differently.
+        const QSize size = reader.format().startsWith("svg") ? QSize() : reader.size();
         if (reader.size().isValid()) reader.setScaledSize(fitted(reader.size(), stored));
         const QImage image = reader.read();
         const Failure failure = image.isNull() ? Failure{MediaFailure::Error, reader.errorString()} : Failure();
         QMetaObject::invokeMethod(
             this,
-            [this, response, id, requested, image, failure] {
+            [this, response, id, requested, original = turned ? size.transposed() : size, image, failure] {
                 if (image.isNull()) drop(id); // Unreadable bytes refetch next time.
                 else m_images.insert(memoryKey(id, requested), new QImage(image), image.sizeInBytes());
+                {
+                    const QMutexLocker lock(&m_resultsLock);
+                    m_sizes.insert(id, original);
+                }
                 if (response) finish(response, image, failure);
             },
             Qt::QueuedConnection);
