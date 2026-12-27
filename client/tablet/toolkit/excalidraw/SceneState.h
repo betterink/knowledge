@@ -87,6 +87,8 @@ struct SceneState {
     bool canGroup() const;
     bool canUngroup() const;
     bool hasLocked() const;
+    // How many whole groups and shapes can be aligned; none beside a frame.
+    int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -177,6 +179,20 @@ struct UngroupSelection {};
 struct LockSelection {};
 // Selects what it unlocks.
 struct UnlockAll {};
+// Lines up whole groups and shapes; arrows between them follow.
+struct AlignSelection {
+    Qt::Orientation along;
+    // From 0 for the first edges to 1 for the last.
+    qreal at;
+};
+// Evens out the gaps, or the centres when there is no room.
+struct DistributeSelection {
+    Qt::Orientation along;
+};
+// Mirrors all but words; arrows on their own only swap their heads.
+struct FlipSelection {
+    Qt::Orientation along;
+};
 struct Undo {};
 struct Redo {};
 // Clockwise radians about pivot(). Arrows let go of the shapes that stay.
@@ -185,8 +201,8 @@ struct RotateSelection {
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, Undo, Redo,
-                          RotateSelection>;
+                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection>;
 
 struct SceneAction {
     Edit edit;

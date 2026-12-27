@@ -284,6 +284,31 @@ void turn(Element &element, const QTransform &by, qreal angle) {
     element.json["angle"] = normalized(element.angle() + angle);
 }
 
+// Words change sides but stay readable.
+void mirror(Element &element, const QTransform &by) {
+    QJsonObject &json = element.json;
+    if (const QList<QPointF> points = element.points(); !points.isEmpty()) {
+        setPoints(json, by.map(QPolygonF(points)));
+    } else {
+        const QPointF centre = element.box().center(), shift = by.map(centre) - centre;
+        place(element, QTransform::fromTranslate(shift.x(), shift.y()));
+    }
+    json["angle"] = normalized(-element.angle());
+    if (element.type() != ElementType::Image) return;
+    const QJsonValue scale = json.value("scale");
+    json["scale"] = QJsonArray{scale[0].toDouble(1) * by.m11(), scale[1].toDouble(1) * by.m22()};
+}
+
+// Keeps an arrow at the same spot of a mirrored shape.
+void mirrorBinding(Element &arrow, const char *end, const QTransform &by) {
+    QJsonObject binding = arrow.json.value(end).toObject();
+    const QJsonValue spot = binding.value("fixedPoint");
+    if (!spot.isArray()) return;
+    const qreal x = spot[0].toDouble(), y = spot[1].toDouble();
+    binding["fixedPoint"] = QJsonArray{by.m11() < 0 ? 1 - x : x, by.m22() < 0 ? 1 - y : y};
+    arrow.json[end] = binding;
+}
+
 // Turning is about the centre, which moves with an end.
 void moveEnd(Element &arrow, bool isStart, const QTransform &by) {
     QPolygonF shown = arrow.rotation().map(QPolygonF(arrow.points()));
@@ -308,15 +333,23 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
     const auto isBound = [&](const Element &arrow, const char *end) {
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
     };
+    const bool isMirror = by.determinant() < 0;
+    const auto move = [&](Element &element) {
+        if (isMirror) mirror(element, by);
+        else if (angle == 0) place(element, by);
+        else turn(element, by, angle);
+    };
     QHash<QString, std::pair<Element, Element>> followed;
     for (Element &element : scene.elements) {
         if (element.isDeleted()) continue;
         const Element before = element;
         const bool isSelected = ids.count(element.id()) > 0;
         const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
-        if (isSelected || (start && end)) angle == 0 ? place(element, by) : turn(element, by, angle);
+        if (isSelected || (start && end)) move(element);
         else if ((start || end) && !element.points().isEmpty()) moveEnd(element, start, by);
         else continue;
+        if (isMirror && start) mirrorBinding(element, "startBinding", by);
+        if (isMirror && end) mirrorBinding(element, "endBinding", by);
         stamp.touch(element);
         if (!isSelected) followed.insert(element.id(), {before, element});
     }
@@ -380,9 +413,8 @@ void unbind(Scene &scene, const QString &shape, const QString &id, Stamp &stamp)
     stamp.touch(container);
 }
 
-void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
-    const std::optional<Pivot> pivot = state.pivot();
-    if (!pivot || rotate.angle == 0) return;
+// Arrows let go of the shapes that stay.
+void letGo(SceneState &state, Stamp &stamp) {
     for (Element &arrow : state.scene.elements) {
         if (!state.selection.count(arrow.id())) continue;
         for (const char *end : {"startBinding", "endBinding"}) {
@@ -392,6 +424,12 @@ void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
             unbind(state.scene, shape, arrow.id(), stamp);
         }
     }
+}
+
+void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
+    const std::optional<Pivot> pivot = state.pivot();
+    if (!pivot || rotate.angle == 0) return;
+    letGo(state, stamp);
     const QPointF centre = pivot->centre;
     const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
                               .rotateRadians(rotate.angle)
@@ -733,6 +771,141 @@ void apply(SceneState &state, const UnlockAll &, Stamp &stamp) {
     state.selection = withCompanions(state.scene.visible(), locked);
 }
 
+QRectF boundsOf(const QList<Element> &visible, const ElementIds &ids) {
+    QPolygonF corners;
+    for (const Element &element : visible) {
+        if (!ids.count(element.id())) continue;
+        const QRectF bounds = element.bounds();
+        corners << bounds.topLeft() << bounds.bottomRight();
+    }
+    return corners.boundingRect();
+}
+
+// The selected groups and shapes, but not the arrows between them.
+QList<ElementIds> alignableIn(const SceneState &state) {
+    const QList<Element> visible = state.scene.visible();
+    const QHash<QString, Element> known = byId(visible);
+    const auto isBound = [&](const Element &arrow, const char *end) {
+        return state.selection.count(arrow.json[end]["elementId"].toString()) > 0;
+    };
+    // In the order of the scene, which decides between equal places.
+    QStringList keys;
+    QHash<QString, ElementIds> units;
+    ElementIds following;
+    for (const Element &element : visible) {
+        if (!state.selection.count(element.id())) continue;
+        if (element.type() == ElementType::Frame) return {};
+        const QString key = unitOf(element, known);
+        if (!units.contains(key)) keys.append(key);
+        units[key].insert(element.id());
+        if (isBound(element, "startBinding") || isBound(element, "endBinding")) following.insert(element.id());
+    }
+    QList<ElementIds> alignable;
+    // An arrow in a group has the group's key.
+    for (const QString &key : std::as_const(keys))
+        if (!following.count(key)) alignable.append(units[key]);
+    return alignable;
+}
+
+// The first edge, the centre or the last edge.
+qreal placeOf(const QRectF &box, Qt::Orientation along, qreal at) {
+    return along == Qt::Horizontal ? box.left() + at * box.width() : box.top() + at * box.height();
+}
+
+void shift(Scene &scene, const ElementIds &ids, Qt::Orientation along, qreal by, Stamp &stamp) {
+    if (std::abs(by) < 1e-9) return;
+    const bool isAcross = along == Qt::Horizontal;
+    transform(scene, ids, QTransform::fromTranslate(isAcross ? by : 0, isAcross ? 0 : by), ids, stamp);
+}
+
+void apply(SceneState &state, const AlignSelection &align, Stamp &stamp) {
+    const QList<Element> visible = state.scene.visible();
+    const QList<ElementIds> units = alignableIn(state);
+    ElementIds all;
+    for (const ElementIds &unit : units)
+        all.insert(unit.begin(), unit.end());
+    const qreal line = placeOf(boundsOf(visible, all), align.along, align.at);
+    for (const ElementIds &unit : units)
+        shift(state.scene, unit, align.along, line - placeOf(boundsOf(visible, unit), align.along, align.at), stamp);
+}
+
+void apply(SceneState &state, const DistributeSelection &distribute, Stamp &stamp) {
+    struct Unit {
+        ElementIds ids;
+        qreal first, last;
+        qreal centre() const { return (first + last) / 2; }
+    };
+    const QList<Element> visible = state.scene.visible();
+    QList<Unit> units;
+    qreal filled = 0;
+    for (const ElementIds &ids : alignableIn(state)) {
+        const QRectF box = boundsOf(visible, ids);
+        units.append({ids, placeOf(box, distribute.along, 0), placeOf(box, distribute.along, 1)});
+        filled += units.last().last - units.last().first;
+    }
+    if (units.size() < 3) return;
+    std::stable_sort(units.begin(), units.end(), [](const Unit &a, const Unit &b) { return a.centre() < b.centre(); });
+    const auto first =
+        std::min_element(units.begin(), units.end(), [](const Unit &a, const Unit &b) { return a.first < b.first; });
+    const auto last =
+        std::max_element(units.begin(), units.end(), [](const Unit &a, const Unit &b) { return a.last < b.last; });
+    const qreal gap = (last->last - first->first - filled) / qreal(units.size() - 1);
+    const qreal step = (last->centre() - first->centre()) / qreal(units.size() - 1);
+    qreal next = gap < 0 ? first->centre() : first->first;
+    for (auto unit = units.begin(); unit != units.end(); ++unit) {
+        if (gap >= 0) {
+            shift(state.scene, unit->ids, distribute.along, next - unit->first, stamp);
+            next += unit->last - unit->first + gap;
+        } else if (unit != first && unit != last) {
+            next += step;
+            shift(state.scene, unit->ids, distribute.along, next - unit->centre(), stamp);
+        }
+    }
+}
+
+void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
+    if (state.selection.empty()) return;
+    Scene &scene = state.scene;
+    const auto isTied = [](const Element &arrow) {
+        return arrow.type() == ElementType::Arrow
+               && (arrow.json["startBinding"].isObject() || arrow.json["endBinding"].isObject());
+    };
+    if (std::all_of(scene.elements.begin(), scene.elements.end(), [&](const Element &element) {
+            // A label is as tied as its arrow.
+            return !state.selection.count(element.id()) || isTied(element)
+                   || state.selection.count(element.containerId());
+        })) {
+        for (Element &arrow : scene.elements) {
+            if (!state.selection.count(arrow.id()) || arrow.startArrowhead() == arrow.endArrowhead()) continue;
+            const QJsonValue start = arrow.json["startArrowhead"];
+            arrow.json["startArrowhead"] = arrow.json["endArrowhead"];
+            arrow.json["endArrowhead"] = start;
+            stamp.touch(arrow);
+        }
+        return;
+    }
+    const QHash<QString, Element> before = byId(scene.visible());
+    const ElementIds flipped = withFrameContents(scene.visible(), state.selection);
+    const QPointF centre = state.selectionBounds().center();
+    const bool isAcross = flip.along == Qt::Horizontal;
+    letGo(state, stamp);
+    transform(scene, flipped,
+              QTransform::fromTranslate(centre.x(), centre.y())
+                  .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
+                  .translate(-centre.x(), -centre.y()),
+              flipped, stamp);
+    // A label keeps to the side of its shape that it is aligned to.
+    const QHash<QString, Element> after = byId(scene.visible());
+    for (Element &label : scene.elements) {
+        const Element shape = after.value(label.containerId());
+        if (!flipped.count(label.id()) || shape.id().isEmpty() || shape.type() == ElementType::Arrow) continue;
+        const Element was = before[shape.id()];
+        const QPointF aside = was.rotation().inverted().map(before[label.id()].box().center()) - was.box().center();
+        const QPointF by = shape.rotation().map(shape.box().center() + aside) - label.box().center();
+        place(label, QTransform::fromTranslate(by.x(), by.y()));
+    }
+}
+
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
     QJsonObject json = element.json;
@@ -794,13 +967,7 @@ void deselectDeleted(SceneState &state) {
 
 QRectF SceneState::selectionBounds() const {
     // Without names, which keep their size when frames are resized.
-    QPolygonF corners;
-    for (const Element &element : scene.visible()) {
-        if (!selection.count(element.id())) continue;
-        const QRectF bounds = element.bounds();
-        corners << bounds.topLeft() << bounds.bottomRight();
-    }
-    return corners.boundingRect();
+    return boundsOf(scene.visible(), selection);
 }
 
 QJsonObject SceneState::selectionStyle() const {
@@ -846,6 +1013,8 @@ bool SceneState::canUngroup() const {
         return selection.count(element.id()) && !element.groupId().isEmpty();
     });
 }
+
+int SceneState::alignable() const { return int(alignableIn(*this).size()); }
 
 bool SceneState::hasLocked() const { return !lockedIn(scene).empty(); }
 

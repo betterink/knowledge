@@ -1000,6 +1000,100 @@ void locking() {
           "a frame is locked with what it holds");
 }
 
+// Two shapes with an arrow between them and a group of two.
+SceneState scattered() {
+    return selecting({parseScene(R"({"elements": [
+        {"id": "A", "type": "rectangle", "width": 20, "height": 20},
+        {"id": "B", "type": "rectangle", "x": 50, "y": 10, "width": 20, "height": 20, "groupIds": ["g"]},
+        {"id": "C", "type": "ellipse", "x": 80, "y": 40, "width": 20, "height": 20, "groupIds": ["g"]},
+        {"id": "D", "type": "ellipse", "x": 200, "y": 30, "width": 40, "height": 10},
+        {"id": "E", "type": "arrow", "x": 20, "y": 10, "points": [[0, 0], [180, 25]],
+         "startBinding": {"elementId": "A"}, "endBinding": {"elementId": "D"}}]})")
+                          .value(),
+                      {},
+                      {},
+                      {}},
+                     {"A", "B", "C", "D", "E"});
+}
+
+void aligning() {
+    const SceneState start = scattered();
+    const auto corners = [](const SceneState &state) {
+        QList<QPointF> corners;
+        for (const char *id : {"A", "B", "C", "D"})
+            corners << find(state, id).box().topLeft();
+        return corners;
+    };
+    const auto aligned = [&](Qt::Orientation along, qreal at) { return act(start, AlignSelection{along, at}); };
+    const SceneState left = aligned(Qt::Horizontal, 0);
+    check(corners(left) == QList<QPointF>{{0, 0}, {0, 10}, {30, 40}, {0, 30}}, "left edges meet, a group as a whole");
+    check(find(left, "E").points() == QList<QPointF>{{20, 10}, {0, 35}}, "an arrow between them follows");
+    check(corners(aligned(Qt::Horizontal, 1)) == QList<QPointF>{{220, 0}, {190, 10}, {220, 40}, {200, 30}}
+              && corners(aligned(Qt::Vertical, 0.5)) == QList<QPointF>{{0, 20}, {50, 5}, {80, 35}, {200, 25}},
+          "so do right edges, and centres from top to bottom");
+    check(left.undo.size() == 1 && act(left, AlignSelection{Qt::Horizontal, 0}) == left, "that is one step, once");
+    check(start.alignable() == 3 && selecting(start, {"B", "C"}).alignable() == 1
+              && selecting(framed(), {"Disk0001", "Dott0001", "Fram0001"}).alignable() == 0,
+          "a frame cannot be aligned");
+
+    const DistributeSelection across{Qt::Horizontal};
+    check(corners(act(start, across)) == QList<QPointF>{{0, 0}, {85, 10}, {115, 40}, {200, 30}}, "the gaps are even");
+    const SceneState even = act(with(start, "A", "width", 20.2), across);
+    check(act(even, across) == even, "even gaps stay as they are");
+    SceneState tight = start;
+    for (const auto &[id, x, width] : {std::tuple{"A", 0, 100}, {"B", 10, 25}, {"C", 35, 25}, {"D", 50, 70}})
+        tight = with(with(tight, id, "x", x), id, "width", width);
+    check(corners(act(tight, across)) == QList<QPointF>{{0, 0}, {42.5, 10}, {67.5, 40}, {50, 30}},
+          "without room the centres are evenly apart");
+    check(corners(act(with(start, "D", "x", -10), across)) == QList<QPointF>{{-10, 0}, {50, 10}, {80, 40}, {10, 30}},
+          "of two on one centre the lower comes first");
+    const SceneState two = selecting(tight, {"A", "B", "C"});
+    check(act(two, across) == two, "two shapes have but one gap");
+}
+
+void flipping() {
+    const SceneState start = fixture();
+    const FlipSelection across{Qt::Horizontal};
+    const auto flipped = [&](const SceneState &state, const ElementIds &ids) {
+        return act(selecting(state, ids), across);
+    };
+    const auto spot = [](const SceneState &state, const char *end) {
+        return find(state, "Arrw0001").json.value(end)["fixedPoint"].toArray();
+    };
+    const SceneState all = flipped(start, {"Arrw0001", "Elps0001", "Labl0001", "Rect0001"});
+    check(find(all, "Rect0001").box() == QRectF(200, 20, 160, 80)
+              && find(all, "Elps0001").box() == QRectF(20, 20, 120, 80)
+              && find(all, "Labl0001").box().center().x() == 280,
+          "shapes change sides with their labels");
+    check(find(all, "Arrw0001").points() == QList<QPointF>{{200, 60}, {140, 60}}
+              && spot(all, "startBinding") == QJsonArray{0, 0.5} && spot(all, "endBinding") == QJsonArray{1, 0.5},
+          "an arrow keeps to the same spots of them");
+    check(all.undo.size() == 1 && find(act(all, across), "Rect0001").box() == QRectF(20, 20, 160, 80),
+          "that is one step, and another flip takes it back");
+    const SceneState alone = flipped(with(start, "Labl0001", "x", 25), {"Labl0001", "Rect0001"});
+    check(find(alone, "Labl0001").box().x() == 25 && find(alone, "Arrw0001").points().first() == QPointF(20, 60)
+              && spot(alone, "startBinding") == QJsonArray{0, 0.5},
+          "a label stays where it is aligned, and an arrow follows its shape");
+    const SceneState labelled = with(start, "Labl0001", "containerId", "Arrw0001");
+    const Element arrow = find(flipped(labelled, {"Arrw0001", "Labl0001"}), "Arrw0001");
+    check(arrow.startArrowhead() == "triangle" && arrow.endArrowhead().isEmpty()
+              && arrow.points() == find(start, "Arrw0001").points(),
+          "an arrow between shapes only swaps its heads");
+    check(find(flipped(start, {"Arrw0001", "Dmnd0001"}), "Arrw0001").json["startBinding"].isNull(),
+          "flipped with others it lets go of those that stay");
+    const SceneState image = flipped(start, {"Imag0001"});
+    check(find(image, "Imag0001").json["scale"].toArray() == QJsonArray{-1, 1}
+              && find(act(image, FlipSelection{Qt::Vertical}), "Imag0001").json["scale"].toArray()
+                     == QJsonArray{-1, -1},
+          "an image is mirrored");
+    const qreal angle = find(start, "Turn0001").angle();
+    check(angle > 0 && qFuzzyCompare(find(flipped(start, {"Turn0001"}), "Turn0001").angle(), 2 * M_PI - angle),
+          "a turned shape leans the other way");
+    const SceneState frame = flipped(framed(), {"Fram0001"});
+    check(find(frame, "Boxx0001").box().x() == 220 && find(frame, "Fram0001").box().x() == 100,
+          "a frame flips what it holds");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1031,6 +1125,8 @@ int main(int argc, char **argv) {
     ordering();
     orderingAgain();
     shaping();
+    aligning();
+    flipping();
     grouping();
     groupingInFrames();
     locking();

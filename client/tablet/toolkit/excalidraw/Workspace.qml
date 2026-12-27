@@ -91,6 +91,22 @@ Rectangle {
         [SceneCanvas.Tool.Line]: ["edges", "roughness"],
         [SceneCanvas.Tool.Arrow]: ["roughness", "startArrowhead", "endArrowhead"]
     })
+    readonly property var acrossMoves: [
+        { text: "Left edges", path: "M4 3 V21 M8 8 H20 M8 16 H14", run: () => store.alignSelection(Qt.Horizontal, 0) },
+        { text: "Centres across", path: "M12 3 V21 M5 8 H19 M8 16 H16", run: () => store.alignSelection(Qt.Horizontal, 0.5) },
+        { text: "Right edges", path: "M20 3 V21 M4 8 H16 M10 16 H16", run: () => store.alignSelection(Qt.Horizontal, 1) },
+        { text: "Even gaps across", path: "M4 4 V20 M20 4 V20 M10 8 H14 V16 H10 Z", least: 3, run: () => store.distributeSelection(Qt.Horizontal) }
+    ]
+    readonly property var downMoves: [
+        { text: "Top edges", path: "M3 4 H21 M8 8 V20 M16 8 V14", run: () => store.alignSelection(Qt.Vertical, 0) },
+        { text: "Centres down", path: "M3 12 H21 M8 5 V19 M16 8 V16", run: () => store.alignSelection(Qt.Vertical, 0.5) },
+        { text: "Bottom edges", path: "M3 20 H21 M8 4 V16 M16 10 V16", run: () => store.alignSelection(Qt.Vertical, 1) },
+        { text: "Even gaps down", path: "M4 4 H20 M4 20 H20 M8 10 H16 V14 H8 Z", least: 3, run: () => store.distributeSelection(Qt.Vertical) }
+    ]
+    readonly property var flips: [
+        { text: "Flip across", path: "M12 3 V21 M8 7 V17 H3 Z M16 7 V17 H21 Z", run: () => store.flipSelection(Qt.Horizontal) },
+        { text: "Flip down", path: "M3 12 H21 M7 8 H17 V3 Z M7 16 H17 V21 Z", run: () => store.flipSelection(Qt.Vertical) }
+    ]
     // Of the next element, under Excalidraw's names.
     property var nextStyle: ({
         strokeColor: "#1e1e1e",
@@ -150,11 +166,7 @@ Rectangle {
                                         : workspace.drawnKeys[editor.tool]?.includes(key) ?? false
         visible: applies
         spacing: Tokens.space4
-        InkText {
-            leftPadding: Tokens.space8
-            variant: "small"
-            text: choices.title
-        }
+        Title { text: choices.title }
         Row {
             Repeater {
                 model: choices.options
@@ -169,6 +181,30 @@ Rectangle {
                 }
             }
         }
+    }
+
+    component Moves: Row {
+        id: moves
+        required property var options
+        Repeater {
+            model: moves.options
+            Command {
+                id: move
+                required property var modelData
+                text: modelData.text
+                enabled: workspace.canEdit && workspace.store.alignable >= (modelData.least ?? 0)
+                contentItem: VectorPath {
+                    path: move.modelData.path
+                    color: move.icon.color
+                }
+                onClicked: modelData.run()
+            }
+        }
+    }
+
+    component Title: InkText {
+        leftPadding: Tokens.space8
+        variant: "small"
     }
 
     component OpacityStep: T.Action {
@@ -275,7 +311,7 @@ Rectangle {
         Command {
             id: outline
             text: "Shape"
-            enabled: workspace.canEdit && (corners.applies || sloppiness.applies)
+            enabled: workspace.canEdit && (workspace.store.hasSelection || corners.applies || sloppiness.applies)
             contentItem: VectorPath {
                 path: "M4 8 H20 M4 16 H20 M9 5 V11 M15 13 V19"
                 color: outline.icon.color
@@ -321,6 +357,19 @@ Rectangle {
                             key: "roughness"
                             title: "Sloppiness in Obsidian"
                             options: workspace.sloppiness
+                        }
+                        Column {
+                            visible: workspace.store.alignable > 1
+                            spacing: Tokens.space4
+                            Title { text: "Align" }
+                            Moves { options: workspace.acrossMoves }
+                            Moves { options: workspace.downMoves }
+                        }
+                        Column {
+                            visible: workspace.store.hasSelection
+                            spacing: Tokens.space4
+                            Title { text: "Flip" }
+                            Moves { options: workspace.flips }
                         }
                     }
                     IconButton {
