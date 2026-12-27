@@ -334,8 +334,9 @@ QTransform sameSpot(const Element &shape, const QTransform &by) {
     return shape.rotation().inverted() * QTransform::fromTranslate(shift.x(), shift.y()) * mirrored.rotation();
 }
 
-// The end takes the side of its mirrored shape that is nearer.
-void moveMirroredEnd(Element &arrow, bool isStart, const QHash<QString, Element> &shapes, const QTransform &by) {
+// The end takes the side of a mirrored shape that is nearer.
+void follow(Element &arrow, bool isStart, const QHash<QString, Element> &shapes, const QTransform &by) {
+    if (by.determinant() > 0) return moveEnd(arrow, isStart, by);
     const auto length = [](const QList<QPointF> &points) { return QLineF(points.first(), points.last()).length(); };
     const char *end = isStart ? "startBinding" : "endBinding";
     Element same = arrow;
@@ -345,6 +346,13 @@ void moveMirroredEnd(Element &arrow, bool isStart, const QHash<QString, Element>
     else mirrorBinding(arrow, end, by);
 }
 
+void move(Element &element, const ElementIds &ids, const QTransform &by, qreal angle) {
+    if (by.determinant() > 0) return angle == 0 ? place(element, by) : turn(element, by, angle);
+    mirror(element, by);
+    for (const char *end : {"startBinding", "endBinding"})
+        if (ids.count(element.json.value(end)["elementId"].toString())) mirrorBinding(element, end, by);
+}
+
 // Those in reframed may end up in another frame; angle is how far by turns.
 void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp,
                qreal angle = 0) {
@@ -352,23 +360,15 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
     const auto isBound = [&](const Element &arrow, const char *end) {
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
     };
-    const bool isMirror = by.determinant() < 0;
-    const QHash<QString, Element> known = isMirror ? byId(scene.visible()) : QHash<QString, Element>();
-    const auto move = [&](Element &element) {
-        if (!isMirror) return angle == 0 ? place(element, by) : turn(element, by, angle);
-        mirror(element, by);
-        for (const char *end : {"startBinding", "endBinding"})
-            if (isBound(element, end)) mirrorBinding(element, end, by);
-    };
+    const QHash<QString, Element> known = by.determinant() < 0 ? byId(scene.visible()) : QHash<QString, Element>();
     QHash<QString, std::pair<Element, Element>> followed;
     for (Element &element : scene.elements) {
         if (element.isDeleted()) continue;
         const Element before = element;
         const bool isSelected = ids.count(element.id()) > 0;
         const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
-        if (isSelected || (start && end)) move(element);
-        else if ((start || end) && !element.points().isEmpty())
-            isMirror ? moveMirroredEnd(element, start, known, by) : moveEnd(element, start, by);
+        if (isSelected || (start && end)) move(element, ids, by, angle);
+        else if ((start || end) && !element.points().isEmpty()) follow(element, start, known, by);
         else continue;
         stamp.touch(element);
         if (!isSelected) followed.insert(element.id(), {before, element});
