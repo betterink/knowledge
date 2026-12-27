@@ -28,7 +28,6 @@ Item {
     signal headingChosen(string heading)
     signal convertRequested()
     signal rotateRequested()
-    signal aboutRequested()
     signal exitRequested()
 
     // Paper side panel, ruled on the edge facing the page.
@@ -197,10 +196,6 @@ Item {
                     onTriggered: screen.rotateRequested()
                 }
                 T.Action {
-                    text: "About"
-                    onTriggered: screen.aboutRequested()
-                }
-                T.Action {
                     text: "Exit"
                     onTriggered: screen.exitRequested()
                 }
@@ -248,7 +243,6 @@ Item {
             }
             onToggled: path => screen.workspace.toggle(path)
             onRotateRequested: screen.rotateRequested()
-            onAboutRequested: screen.aboutRequested()
             onExitRequested: screen.exitRequested()
         }
         Rule {

@@ -19,9 +19,8 @@ export const AppShell: FC<Props> = async ({
 }) => (
   <div className="sheet mx-auto w-full max-w-[1440px]">
     <Nav
-      brand="Knowledge"
+      brand="Workspace"
       brandHref="/"
-      tagline="Workspace"
       items={[
         { index: "01", label: "Devices", href: "/devices", active: section === "devices" },
         ...((await listRuns()).length > 0
