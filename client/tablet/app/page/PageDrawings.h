@@ -39,7 +39,7 @@ public:
     // Sends the unsaved scene again, over theirs while Stale.
     Q_INVOKABLE void keepMine();
     // Shows the scene without the room that edits left around it.
-    Q_INVOKABLE void refit();
+    void refit();
     // Drops the unsaved scene for core's.
     Q_INVOKABLE void takeTheirs() { m_saves->discard(m_path); }
 signals:
@@ -76,6 +76,8 @@ public:
     explicit PageDrawings(QObject *parent = nullptr) : QObject(parent) {}
     // An empty path gives a drawing that never loads.
     Q_INVOKABLE PageDrawing *at(const QString &path);
+    // Fits the drawing's embeds, dropping zooms that only edits held.
+    Q_INVOKABLE void refit(PageDrawing *drawing);
     QVariantMap views() const { return m_views; }
     Q_INVOKABLE void setView(const QString &embed, const QVariantMap &view) {
         m_views[embed] = view;

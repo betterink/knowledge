@@ -119,3 +119,13 @@ PageDrawing *PageDrawings::at(const QString &path) {
     if (!drawing) drawing = new PageDrawing(m_client, m_saves, path, this);
     return drawing;
 }
+
+void PageDrawings::refit(PageDrawing *drawing) {
+    drawing->refit();
+    for (QVariant &each : m_views) {
+        const QVariantMap view = each.toMap();
+        if (view["held"].value<PageDrawing *>() != drawing) continue;
+        each = view["fill"].toBool() ? QVariantMap{{"fill", true}} : QVariantMap();
+    }
+    emit viewsChanged();
+}

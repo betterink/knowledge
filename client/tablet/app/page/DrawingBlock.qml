@@ -9,7 +9,7 @@ Item {
     required property PageDrawing drawing
     // The embed's alias: 300 and 300x200 ask for a width, other text for none.
     required property string size
-    // The writer's own size: {zoom, centre}, {fill: true} or null.
+    // The size of this embed: {zoom, centre}, {fill: true} or null.
     required property var view
     // Whether taps go to the drawing.
     required property bool tappable
@@ -37,6 +37,12 @@ Item {
     // Keeps the scene's x at centre in the middle, as far as the drawing reaches.
     function show(zoom: real, centre: real) {
         block.viewChosen({ zoom: zoom / Tokens.scale, centre: centre })
+    }
+    // Keeps a zoom the writer did not choose until refit().
+    function hold(zoom: real, centre: real) {
+        const chosen = block.view?.zoom && !block.view.held
+        if (chosen) block.show(zoom, centre)
+        else block.viewChosen({ zoom: zoom / Tokens.scale, centre: centre, fill: !!block.view?.fill, held: block.drawing })
     }
     // Whether a stroke from this point belongs to the drawing.
     function holds(at: point): bool {
@@ -67,7 +73,7 @@ Item {
         const zoom = block.zoom, centre = frame.centre, width = block.extent.width
         change()
         if (block.extent.width !== width)
-            block.show(zoom, centre)
+            block.hold(zoom, centre)
     }
     function pan() {
         const middle = ((block.view?.centre ?? 0) - block.extent.x) * block.zoom
@@ -96,7 +102,7 @@ Item {
         clip: true
         onContentWidthChanged: block.pan()
         onWidthChanged: block.pan()
-        onMovementEnded: block.show(block.zoom, frame.centre)
+        onMovementEnded: block.hold(block.zoom, frame.centre)
         SceneView {
             id: canvas
             width: Math.ceil(block.extent.width * block.zoom)

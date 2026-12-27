@@ -1568,6 +1568,17 @@ struct Desk {
         });
     }
     bool saved(int saves) const { return saved() && page.vault.saves == saves; }
+    QSizeF size() const { return blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>()->size(); }
+    // Draws past the right edge on the page, which widens the drawing.
+    void widen() const {
+        const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+        const QPointF from = view->mapToItem(ink, QPointF(size().width() - 20, 100));
+        const qreal before = size().width();
+        workarea->setTool(WorkareaState::Tool::Pen);
+        tabletStroke(window, ink, along(from, from + QPointF(60, 0)));
+        workarea->setTool(WorkareaState::Tool::Pointer);
+        check(waitUntil([&] { return size().width() > before; }) && saved(), "a page stroke widens the drawing");
+    }
     bool inking() const { return window.property("inking").toBool(); }
 };
 
@@ -1620,6 +1631,52 @@ void editsInWorkspace(const Desk &desk) {
     check(page.draws(1, {400, 200}) && desk.saved(), "a drawing made smaller shrinks on the page");
     check(qmlErrors == errors, "opening and closing leaves no QML errors");
     pass(before, "the page makes only the room a drawing needs");
+}
+
+void refitsAfterPageInk(const Desk &desk) {
+    int before = failures;
+    const DrawnPage &page = desk.page;
+    const auto finish = [&] {
+        desk.open();
+        desk.press("Done");
+        desk.window.grabWindow();
+    };
+    desk.widen();
+    check(page.draws(1, {450, 200}), "a page stroke keeps the zoom");
+    desk.open();
+    desk.draw({200, 200}, {640, 600});
+    desk.press("Done");
+    check(page.draws(1, {504, 468}) && desk.saved(), "Done fits the drawing to the column again");
+    pass(before, "a zoom that only a page stroke kept ends with Done");
+
+    before = failures;
+    const QByteArray scene = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
+    page.change(38, scene);
+    check(page.draws(1, {400, 200}), "the first drawing is back");
+    desk.press("Fit to width");
+    check(page.draws(1, {504, 252}), "the writer fits it to the column");
+    desk.widen();
+    const auto *view = blockAt(page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QQuickItem *frame = view->parentItem()->parentItem();
+    const QPointF middle = frame->mapToScene(QPointF(300, 150));
+    drag(desk.window, middle, middle - QPointF(100, 0));
+    check(waitUntil([&] { return frame->property("contentX").toReal() > 0 && !frame->property("moving").toBool(); }),
+          "a finger pans it");
+    finish();
+    // Its width in whole pixels can round up.
+    check(desk.size().width() >= 504 && desk.size().width() <= 505, "Done fits it to the column again");
+    page.change(39, scene);
+    check(page.draws(1, {504, 252}), "as the writer chose");
+    pass(before, "Done keeps the writer's fit to the column");
+
+    before = failures;
+    desk.press("Zoom out");
+    check(page.draws(1, {404, 202}), "the writer zooms out");
+    desk.widen();
+    const QSizeF zoomed = desk.size();
+    finish();
+    check(desk.size() == zoomed, "Done leaves that zoom");
+    pass(before, "Done keeps a zoom the writer chose");
 }
 
 void returnsWithTrouble(const Desk &desk) {
@@ -3196,6 +3253,7 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the note with the drawing opens");
         const Desk desk{{vault, deskSaves, *shell.findChild<PageDrawings *>(), page()}, shell};
         editsInWorkspace(desk);
+        refitsAfterPageInk(desk);
         returnsWithTrouble(desk);
     }
     {

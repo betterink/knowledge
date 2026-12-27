@@ -43,7 +43,7 @@ Window {
         drawingWorkspace.active = true
     }
     function closeDrawing() {
-        window.editing.refit()
+        pageDrawings.refit(window.editing)
         drawingWorkspace.active = false
     }
     Connections {
