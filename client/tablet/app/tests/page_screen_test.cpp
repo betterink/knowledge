@@ -1258,6 +1258,9 @@ void fadesUnderRubber(PenPage &page, QObject *tokens) {
         const int alpha = band.pixelColor(250, 500).alpha();
         check(std::abs(inked(band, {250, 400, 1, 200}) - width) <= 1 && alpha > 0 && alpha < 64,
               QString("a faint band shows a rubber %1 px wide").arg(width));
+        const QPoint middle = page.ink->mapToItem(page.screen, QPointF(250, 500)).toPoint();
+        check(pageImage(page.screen).image.pixelColor(middle) == tokens->property("wash").value<QColor>(),
+              "the band is Wash on paper");
         page.lift({300, 500});
     }
     page.workarea.setTool(WorkareaState::Tool::Pen);
@@ -1321,6 +1324,8 @@ void erasesInsideOutline(PenPage &page) {
     check(whole && line > 0 && line <= 4 && outlined.copy(210, 260, 80, 80) == uncut.copy(210, 260, 80, 80)
               && page.store->state().strokes == drawn,
           "a thin outline shows, and the ink inside it stays until the pen lifts");
+    check(outlined.pixelColor(250, 250) == page.canvas->property("lassoColor").value<QColor>(),
+          "the outline has the lasso's colour");
     page.workarea.setTool(WorkareaState::Tool::Pen);
     check(page.whole() && page.picture() == uncut, "a cancelled outline leaves no trace");
     page.workarea.setTool(WorkareaState::Tool::Eraser);

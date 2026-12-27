@@ -12,8 +12,10 @@ namespace {
 
 // Largest change in a placed segment that still joins it, in dp.
 constexpr qreal splitTolerance = 8;
-// How StrokeSurface::preview fades ink and tints blank paper, as alphas.
-constexpr int fadedInk = 85, rubberBand = 22;
+// Fades ink to this alpha, as StrokeSurface::preview does.
+constexpr int fadedInk = 85;
+// Black at this alpha turns paper to Wash.
+constexpr int rubberBand = 20;
 
 // A visible label, its content origin and its block's loader.
 struct Label {
@@ -409,7 +411,7 @@ void PageInkCanvas::begin(const QString &strokeId, const InkPen::Style &pen) {
 
 void PageInkCanvas::beginErasing(const InkPen::EraserStyle &eraser) {
     m_eraser = eraser;
-    m_pen = {InkPen::Type::Fineliner, 1, Qt::gray};
+    m_pen = {InkPen::Type::Fineliner, 1, m_lassoColor};
 }
 
 void PageInkCanvas::addSample(QPointF point, qreal pressure, qreal elapsedMs) {
