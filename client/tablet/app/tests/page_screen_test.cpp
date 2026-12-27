@@ -1787,7 +1787,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     FileInkStates fileInkStates(*inkDatabase);
-    DrawingStore saves(&http, queries, *inkDatabase, 1);
+    DrawingStore saves(&http, queries, *inkDatabase, store, 1);
     PageDrawings drawings;
     drawings.setProperty("client", QVariant::fromValue(&queries));
     drawings.setProperty("saves", QVariant::fromValue(&saves));
@@ -2064,7 +2064,7 @@ int main(int argc, char **argv) {
         const VaultEvents coreEvents(nullptr);
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         EpaperDisplayControl display;
-        DrawingStore drawingStore(&http, queries, *shellDatabase);
+        DrawingStore drawingStore(&http, queries, *shellDatabase, store);
         const auto main = openMain(shellInk, drawingStore, display);
         QQuickWindow &shell = *qobject_cast<QQuickWindow *>(main.get());
         QQuickItem *root = shell.contentItem();
@@ -3281,7 +3281,7 @@ int main(int argc, char **argv) {
         queries.invalidate({});
         const auto deskDatabase = openInkDatabase({}, {}, &error);
         FileInkStates deskInk(*deskDatabase);
-        DrawingStore deskSaves(&http, queries, *deskDatabase, 1);
+        DrawingStore deskSaves(&http, queries, *deskDatabase, store, 1);
         EpaperDisplayControl display;
         const auto main = openMain(deskInk, deskSaves, display);
         auto &shell = *qobject_cast<QQuickWindow *>(main.get());

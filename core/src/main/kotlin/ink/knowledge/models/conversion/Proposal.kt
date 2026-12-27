@@ -13,7 +13,7 @@ data class Proposal(
     val splices: List<Splice>,
     val resultHash: String,
     val hunks: List<PreviewHunk>,
-    /** Reading order among the edits of one recognition. */
+    /** Order among the edits of one recognition, footnotes last. */
     val position: Int = 0,
 ) : GroupOutcome,
     ReviewableEdit
