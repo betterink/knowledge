@@ -114,6 +114,14 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun asksAgainWhenTheHelperDies() {
+        Files.delete(drawing)
+        val script = Files.writeString(Files.createTempFile("helper", ".sh"), "#!/bin/sh\nkill -9 \$\$\n")
+        script.toFile().setExecutable(true)
+        assertFailsWith<ConflictException> { drawings(exchange(script.toString())).save(path, save.copy(baseHash = null)) }
+    }
+
+    @Test
     fun creatingNeverReplacesADrawing() {
         Files.writeString(drawing, external)
         val stale = assertFailsWith<StaleDrawingException> { drawings.save(path, save.copy(baseHash = null)) }

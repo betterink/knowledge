@@ -104,7 +104,7 @@ class PublicationService(
     fun create(
         path: String,
         content: ByteArray,
-    ): Boolean = files.newFile(path) != null && install(content, path, UUID.randomUUID().toString(), CREATE) !in setOf(NOT_STARTED, REFUSED)
+    ): Boolean = files.newFile(path) != null && install(content, path, UUID.randomUUID().toString(), CREATE) in setOf(INSTALLED, UNSYNCED)
 
     /** True once the companion of [path] exists; an existing file is never replaced. */
     fun createCompanion(
@@ -172,6 +172,7 @@ class PublicationService(
         const val CREATE = "--create"
         const val INSTALLED = 0
         const val REFUSED = 1
+        const val UNSYNCED = 2
         const val NOT_STARTED = -1
     }
 }
