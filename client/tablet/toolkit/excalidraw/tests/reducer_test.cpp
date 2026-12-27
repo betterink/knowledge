@@ -1,0 +1,600 @@
+#include "SceneState.h"
+#include "TestApplication.h"
+#include "TestSupport.h"
+#include <QtCore/QFile>
+#include <QtCore/QJsonArray>
+#include <algorithm>
+#include <cmath>
+
+using namespace excalidraw;
+
+namespace {
+
+constexpr qint64 now = 1767225600000;
+
+SceneState act(const SceneState &state, const Edit &edit, quint32 seed = 7) {
+    const SceneState next = reduce(state, {edit, now, seed});
+    check(next == reduce(state, {edit, now, seed}), "the same action gives the same scene");
+    return next;
+}
+
+SceneState fixture() {
+    QFile file(FIXTURE);
+    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
+    return {parseScene(QString::fromUtf8(file.readAll())).value(), {}, {}, {}};
+}
+
+Element find(const SceneState &state, const QString &id) {
+    const QList<Element> &elements = state.scene.elements;
+    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
+}
+
+SceneState with(SceneState state, const QString &id, const char *key, const QJsonValue &value) {
+    for (Element &element : state.scene.elements)
+        if (element.id() == id) element.json[key] = value;
+    return state;
+}
+
+QStringList deleted(const SceneState &before, const SceneState &after) {
+    QStringList ids;
+    for (const Element &element : after.scene.elements)
+        if (element.isDeleted() && !find(before, element.id()).isDeleted()) ids << element.id();
+    return ids;
+}
+
+// The visible elements without the keys that every edit renews.
+QList<QJsonObject> drawing(const SceneState &state) {
+    QList<QJsonObject> drawing;
+    for (Element element : state.scene.visible()) {
+        for (const char *key : {"version", "versionNonce", "updated"})
+            element.json.remove(key);
+        drawing << element.json;
+    }
+    return drawing;
+}
+
+int version(const SceneState &state, const QString &id) { return find(state, id).json["version"].toInt(); }
+
+// What Excalidraw expects of any element, but for its random numbers.
+QJsonObject expected(const char *type, QRectF box, QJsonObject more) {
+    const QJsonValue null = QJsonValue::Null;
+    QJsonObject json{{"type", type},
+                     {"x", box.x()},
+                     {"y", box.y()},
+                     {"width", box.width()},
+                     {"height", box.height()},
+                     {"angle", 0},
+                     {"strokeColor", "#e03131"},
+                     {"backgroundColor", "transparent"},
+                     {"fillStyle", "solid"},
+                     {"strokeWidth", 2},
+                     {"strokeStyle", "solid"},
+                     {"roughness", 0},
+                     {"opacity", 100},
+                     {"groupIds", QJsonArray()},
+                     {"frameId", null},
+                     {"index", null},
+                     {"roundness", null},
+                     {"version", 1},
+                     {"isDeleted", false},
+                     {"boundElements", null},
+                     {"updated", now},
+                     {"created", now},
+                     {"link", null},
+                     {"locked", false}};
+    for (auto each = more.begin(); each != more.end(); ++each)
+        json[each.key()] = each.value();
+    return json;
+}
+
+void adds(const Edit &edit, const QJsonObject &expected, const QString &what) {
+    const SceneState state = act(fixture(), edit);
+    QJsonObject json = state.scene.elements.last().json;
+    const QString id = json.take("id").toString();
+    check(id.size() == 8 && std::all_of(id.begin(), id.end(), [](QChar c) { return c.isLetterOrNumber(); }),
+          what + " has an id Obsidian keeps");
+    check(json.take("seed").toInt() > 0 && json.take("versionNonce").toInt() > 0, what + " has its random numbers");
+    check(state.scene.elements.size() == 12 && json == expected, what + " has every key of an Excalidraw element");
+    check(act(fixture(), edit, 8).scene.elements.last().id() != id, what + " gets another id by another chance");
+}
+
+void adding() {
+    Style red;
+    red.strokeColor = "#e03131";
+    const QJsonObject ink{{"simulatePressure", false},
+                          {"strokeOptions", QJsonObject{{"variability", "variable"}, {"streamline", 0.2}}}};
+    const auto inked = [&](const QJsonArray &points, const QJsonArray &pressures) {
+        QJsonObject json = ink;
+        json["points"] = points;
+        json["pressures"] = pressures;
+        return json;
+    };
+    adds(AddFreedraw{{{10, 20}, {5, 40}, {30, 25}}, {0.25, 0.5, 1}, red},
+         expected("freedraw", {10, 20, 25, 20},
+                  inked({QJsonArray{0, 0}, QJsonArray{-5, 20}, QJsonArray{20, 5}}, {0.25, 0.5, 1})),
+         "ink");
+    const QJsonObject box{{"roundness", QJsonObject{{"type", 3}}}}, bent{{"roundness", QJsonObject{{"type", 2}}}};
+    adds(AddShape{Shape::Rectangle, {60, 50}, {10, 20}, red}, expected("rectangle", {10, 20, 50, 30}, box),
+         "a rectangle drawn backwards");
+    adds(AddShape{Shape::Ellipse, {10, 20}, {60, 50}, red}, expected("ellipse", {10, 20, 50, 30}, {}), "an ellipse");
+    adds(AddShape{Shape::Diamond, {10, 20}, {60, 50}, red}, expected("diamond", {10, 20, 50, 30}, bent), "a diamond");
+    const QJsonValue null = QJsonValue::Null;
+    QJsonObject line = bent;
+    line["points"] = QJsonArray{QJsonArray{0, 0}, QJsonArray{-50, 30}};
+    for (const char *key : {"startBinding", "endBinding", "startArrowhead", "endArrowhead"})
+        line[key] = null;
+    QJsonObject arrow = line;
+    line["polygon"] = false;
+    arrow["elbowed"] = false;
+    arrow["endArrowhead"] = "arrow";
+    adds(AddShape{Shape::Line, {60, 20}, {10, 50}, red}, expected("line", {60, 20, 50, 30}, line), "a line");
+    adds(AddShape{Shape::Arrow, {60, 20}, {10, 50}, red}, expected("arrow", {60, 20, 50, 30}, arrow), "an arrow");
+
+    const Style hatched{"#e03131", "#b2f2bb", 4, "dotted", "cross-hatch"};
+    QJsonObject styled = box;
+    for (const auto &[key, value] : QList<std::pair<QString, QJsonValue>>{{"backgroundColor", "#b2f2bb"},
+                                                                          {"strokeWidth", 4},
+                                                                          {"strokeStyle", "dotted"},
+                                                                          {"fillStyle", "cross-hatch"}})
+        styled[key] = value;
+    adds(AddShape{Shape::Rectangle, {10, 20}, {60, 50}, hatched}, expected("rectangle", {10, 20, 50, 30}, styled),
+         "a hatched rectangle");
+
+    const Element dot = act(fixture(), AddFreedraw{{{10, 20}}, {0.5}}).scene.elements.last();
+    check(dot.points().size() == 2 && dot.pressures() == QList<qreal>{0.5, 0.5},
+          "a dot has the two points without which Excalidraw drops it");
+    check(act(fixture(), AddFreedraw{{{10, 20}, {30, 40}}, {}}).scene.elements.last().json["simulatePressure"].toBool(),
+          "ink without pressure asks Excalidraw to simulate it");
+    check(act(fixture(), AddShape{Shape::Rectangle, {5, 5}, {5, 5}}) == fixture()
+              && act(fixture(), AddFreedraw{{}, {}}) == fixture(),
+          "a shape or ink of nothing is not added");
+}
+
+void erasing() {
+    const SceneState before = fixture();
+    const auto erased = [&](const QList<QPointF> &path, qreal radius = 2) {
+        return deleted(before, act(before, Erase{path, radius})).join(' ');
+    };
+    const SceneState after = act(before, Erase{{{300, 10}, {300, 30}}, 2});
+    const Element gone = find(after, "Elps0001");
+    check(deleted(before, after) == QStringList{"Elps0001"} && after.scene.elements.size() == 11,
+          "an erased element stays in the file as deleted");
+    check(version(after, "Elps0001") == 13 && gone.json["updated"].toInteger() == now
+              && gone.json["versionNonce"] != find(before, "Elps0001").json["versionNonce"],
+          "an erased element has a newer version");
+    check(find(after, "Dmnd0001") == find(before, "Dmnd0001"), "an element that is not touched is not dated");
+    check(erased({{300, 60}}).isEmpty() && erased({{300, 60}}, 40) == "Elps0001", "a ring is erased by its line only");
+    check(erased({{480, 60}}) == "Dmnd0001", "a filled shape is erased anywhere on it");
+    check(erased({{210, 30}, {210, 90}}) == "Arrw0001", "a fast eraser hits lines between its points");
+    check(erased({{40, 270}}).isEmpty() && erased({{90, 225}}) == "Turn0001", "a turned shape is hit where it shows");
+    check(erased({{25, 60}}) == "Rect0001 Labl0001" && erased({{100, 60}}) == "Rect0001 Labl0001",
+          "a shape and its label are erased together");
+    check(erased({{480, 180}}) == "Imag0001", "an image is erased anywhere on it");
+    const SceneState unknown = with(before, "Imag0001", "type", "embeddable");
+    check(act(unknown, Erase{{{420, 180}}, 2}) == unknown, "an element that cannot be painted is not erased");
+    check(erased({{800, 800}}).isEmpty() && act(before, Erase{{{800, 800}}, 2}) == before, "a miss changes nothing");
+    const SceneState locked = with(before, "Elps0001", "locked", true);
+    check(act(locked, Erase{{{300, 20}}, 2}) == locked, "a locked element is not erased");
+    SceneState grouped = with(before, "Elps0001", "groupIds", QJsonArray{"inner", "outer"});
+    grouped = with(grouped, "Dmnd0001", "groupIds", QJsonArray{"outer"});
+    check(deleted(grouped, act(grouped, Erase{{{480, 60}}, 2})) == QStringList{"Elps0001", "Dmnd0001"},
+          "a group is erased together");
+    const QRectF diamond = find(before, "Dmnd0001").box();
+    const QPointF beside(diamond.left() - 15, diamond.center().y());
+    const QRectF shown(beside.x() - 50, 0, 55, 1000);
+    check(erased({beside}, 20) == "Dmnd0001" && act(before, Erase{{beside}, 20, shown}) == before,
+          "an element outside the part shown is not erased");
+    check(act(before, Erase{{beside}, 20, shown.adjusted(0, 0, 20, 0)}) == act(before, Erase{{beside}, 20}),
+          "one that shows in part is");
+}
+
+void travelling() {
+    const SceneState start = fixture();
+    const SceneState drawn = act(start, AddShape{Shape::Ellipse, {10, 20}, {60, 50}});
+    const QString added = drawn.scene.elements.last().id();
+    const SceneState erased = act(drawn, Erase{{{300, 20}}, 2}, 8);
+    const SceneState once = act(erased, Undo{}, 9), twice = act(once, Undo{}, 10);
+    check(drawing(once) == drawing(drawn) && drawing(twice) == drawing(start), "undo steps back through the drawings");
+    check(version(once, "Elps0001") == 14 && version(once, added) == 1, "undo dates only what it changes");
+    check(find(twice, added).isDeleted() && version(twice, added) == 2, "undoing an addition deletes it");
+    const SceneState again = act(act(twice, Redo{}, 11), Redo{}, 12);
+    check(drawing(again) == drawing(erased) && version(again, "Elps0001") == 15, "redo steps forward again");
+    check(again.redo.isEmpty() && act(again, Redo{}) == again && act(start, Undo{}) == start,
+          "there is nothing beyond either end");
+    check(act(once, AddShape{Shape::Line, {0, 0}, {9, 9}}, 13).redo.isEmpty(), "a new edit forgets what was undone");
+    SceneState many = start;
+    for (quint32 i = 1; i <= 150; ++i)
+        many = reduce(many, {AddShape{Shape::Line, {0, 0}, {qreal(i), 9}}, now, i});
+    check(many.undo.size() == 100, "undo goes back a hundred edits");
+}
+
+ElementIds selected(const SceneState &state, const Edit &edit) { return act(state, edit).selection; }
+
+void selecting() {
+    const SceneState start = fixture();
+    const auto at = [&](QPointF point) { return selected(start, Select{point, 2}); };
+    const auto inside = [&](QRectF loop) {
+        return selected(start, SelectInside{{loop.topLeft(), loop.topRight(), loop.bottomRight(), loop.bottomLeft()}});
+    };
+    check(at({300, 20}) == ElementIds{"Elps0001"} && at({300, 60}).empty(), "a tap selects the paint under it");
+    check(at({100, 60}) == ElementIds{"Labl0001", "Rect0001"}, "a label is selected with its shape");
+    const SceneState covered = with(start, "Dmnd0001", "x", 40);
+    check(selected(covered, Select{{100, 60}, 2}) == ElementIds{"Dmnd0001"}, "a tap selects the topmost element");
+    check(at({480, 180}) == ElementIds{"Imag0001"}, "a tap selects an image");
+    check(selected(with(start, "Imag0001", "type", "embeddable"), Select{{420, 180}, 2}).empty(),
+          "a tap does not select what is not painted");
+    check(inside({410, 10, 140, 100}) == ElementIds{"Dmnd0001"}, "a loop selects what it goes around");
+    check(inside({200, 40, 10, 40}) == ElementIds{"Arrw0001"}, "a loop selects what it crosses");
+    check(inside({30, 70, 20, 20}).empty(), "a loop within a shape does not select the shape");
+    const SceneState chosen = act(start, Select{{300, 20}, 2});
+    check(chosen.scene == start.scene && chosen.undo.isEmpty(), "selecting is not an edit");
+    check(chosen.selectionBounds() == QRectF(240, 20, 120, 80), "the selection has bounds");
+    check(selected(chosen, Select{{800, 800}, 2}).empty() && selected(chosen, ClearSelection{}).empty(),
+          "a tap on nothing clears the selection");
+}
+
+void toggling() {
+    const SceneState start = fixture();
+    const SceneState one = act(start, ToggleSelect{{300, 20}, 2});
+    check(one.selection == ElementIds{"Elps0001"}, "a toggle selects when nothing is selected");
+    const SceneState more = act(one, ToggleSelect{{100, 60}, 2});
+    check(more.selection == ElementIds{"Elps0001", "Labl0001", "Rect0001"}, "a toggle adds a shape and its label");
+    check(act(more, ToggleSelect{{25, 60}, 2}) == one, "a second toggle takes both out again");
+    check(act(more, ToggleSelect{{800, 800}, 2}) == more, "a toggle of nothing changes nothing");
+    check(more.scene == start.scene && more.undo.isEmpty(), "toggling is not an edit");
+}
+
+QStringList changedKeys(const Element &from, const Element &to) {
+    QStringList keys;
+    for (const QString &key : to.json.keys())
+        if (from.json[key] != to.json[key]) keys << key;
+    return keys;
+}
+
+void styling() {
+    const SceneState start = fixture();
+    // The rectangle with its label, the ring and the arrow between them.
+    const SceneState chosen = act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}});
+    const SceneState hatched = act(chosen, SetStyle{{{"backgroundColor", "#ffec99"}, {"fillStyle", "hachure"}}});
+    const auto changed = [&](const SceneState &after, const QString &id) {
+        return changedKeys(find(start, id), find(after, id)).join(' ');
+    };
+    check(changed(hatched, "Rect0001") == "backgroundColor fillStyle updated version versionNonce"
+              && changed(hatched, "Rect0001") == changed(hatched, "Elps0001"),
+          "a style changes the keys it names and dates the shape");
+    check(find(hatched, "Rect0001").json["fillStyle"] == "hachure" && version(hatched, "Rect0001") == 13
+              && find(hatched, "Rect0001").json["updated"].toInteger() == now,
+          "the shape has the new style and version");
+    check(changed(hatched, "Labl0001").isEmpty() && changed(hatched, "Arrw0001").isEmpty(),
+          "text and arrows have no fill to change");
+    check(changed(hatched, "Dmnd0001").isEmpty(), "what is not selected keeps its style");
+    check(hatched.selection == chosen.selection && hatched.undo.size() == 1
+              && drawing(act(hatched, Undo{})) == drawing(start),
+          "a style is one step to undo");
+    const SceneState wide = act(chosen, SetStyle{{{"strokeWidth", 4}, {"strokeStyle", "dotted"}, {"version", 99}}});
+    check(changed(wide, "Arrw0001") == "strokeStyle strokeWidth updated version versionNonce"
+              && version(wide, "Arrw0001") == 13 && changed(wide, "Labl0001").isEmpty(),
+          "an arrow takes a stroke, and nothing but a style is taken");
+    check(act(hatched, SetStyle{{{"fillStyle", "hachure"}}}) == hatched
+              && act(start, SetStyle{{{"strokeWidth", 4}}}) == start,
+          "a style that changes nothing is no edit");
+    const SceneState inked =
+        act(act(start, Select{{280, 170}, 2}), SetStyle{{{"strokeStyle", "dotted"}, {"strokeWidth", 2}}});
+    check(find(inked, "Free0001").json["strokeStyle"] == "solid" && find(inked, "Free0001").strokeWidth() == 2,
+          "ink has a width but no dashes");
+}
+
+void reading() {
+    const auto style = [](const QList<QPointF> &taps) {
+        SceneState state = fixture();
+        for (const QPointF tap : taps)
+            state = act(state, ToggleSelect{tap, 2});
+        return state.selectionStyle();
+    };
+    check(style({}).isEmpty(), "nothing selected has no style");
+    check(style({{300, 20}})
+              == QJsonObject{{"strokeColor", "#e03131"},
+                             {"backgroundColor", "transparent"},
+                             {"fillStyle", "solid"},
+                             {"strokeWidth", 2},
+                             {"strokeStyle", "solid"}},
+          "a shape shows its own style");
+    const QJsonValue mixed = QJsonValue::Null;
+    check(style({{300, 20}, {480, 60}, {100, 60}})
+              == QJsonObject{{"strokeColor", mixed},
+                             {"backgroundColor", mixed},
+                             {"fillStyle", "solid"},
+                             {"strokeWidth", 2},
+                             {"strokeStyle", mixed},
+                             {"fontSize", 20}},
+          "a selection shows what its shapes share");
+    check(style({{260, 250}}) == QJsonObject{{"strokeColor", "#1e1e1e"}, {"fontSize", 20}},
+          "text shows only its colour and size");
+}
+
+void moving() {
+    const SceneState start = fixture();
+    const SceneState shape = act(act(start, Select{{100, 60}, 2}), MoveSelection{10, 5});
+    check(find(shape, "Rect0001").box() == QRectF(30, 25, 160, 80) && find(shape, "Labl0001").box().x() == 80,
+          "a shape moves with its label");
+    check(find(shape, "Arrw0001").points() == QList<QPointF>{{190, 65}, {240, 60}}
+              && find(shape, "Arrw0001").json["height"].toDouble() == 5,
+          "an arrow stays bound to the shape that moved");
+    check(version(shape, "Rect0001") == 13 && version(shape, "Arrw0001") == 13
+              && find(shape, "Elps0001") == find(start, "Elps0001"),
+          "a move dates only what it changes");
+    const SceneState both =
+        act(act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}}), MoveSelection{7, 0});
+    check(find(both, "Arrw0001").points() == QList<QPointF>{{187, 60}, {247, 60}}, "an arrow moves with both its ends");
+    check(both.selection.size() == 4 && act(both, MoveSelection{0, 0}) == both, "a move by nothing changes nothing");
+    check(drawing(act(both, Undo{})) == drawing(start), "a move can be undone");
+    const SceneState loop = with(start, "Arrw0001", "endBinding", QJsonObject{{"elementId", "Rect0001"}});
+    check(find(act(act(loop, Select{{100, 60}, 2}), MoveSelection{10, 5}), "Arrw0001").points()
+              == QList<QPointF>{{190, 65}, {250, 65}},
+          "an arrow bound at both ends moves whole without being selected");
+}
+
+bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.01; }
+
+void movingTurnedArrows() {
+    const SceneState turned = with(fixture(), "Arrw0001", "angle", M_PI_2);
+    const auto shown = [&](QPointF shape) {
+        const Element arrow = find(act(act(turned, Select{shape, 2}), MoveSelection{0, 40}), "Arrw0001");
+        return arrow.rotation().map(QPolygonF(arrow.points()));
+    };
+    const QPolygonF start = shown({100, 60}), end = shown({300, 20});
+    check(isNear(start[0], {210, 70}) && isNear(start[1], {210, 90}), "a turned arrow's start follows its shape alone");
+    check(isNear(end[0], {210, 30}) && isNear(end[1], {210, 130}), "so does its end");
+}
+
+void movingArrowLabels() {
+    SceneState start = fixture();
+    QJsonObject label = find(start, "Labl0001").json;
+    for (const auto &[key, value] : {std::pair<const char *, QJsonValue>{"id", "Refs0001"},
+                                     {"containerId", "Arrw0001"},
+                                     {"labelPosition", 0.25},
+                                     {"x", 165},
+                                     {"y", 47.5}})
+        label[key] = value;
+    start.scene.elements.append({label});
+    const auto placed = [&](const ElementIds &ids) {
+        SceneState chosen = start;
+        chosen.selection = ids;
+        const SceneState moved = act(chosen, MoveSelection{0, 40});
+        check(version(moved, "Refs0001") == 13, "a label that follows its arrow is dated");
+        return find({{moved.scene.visible(), {}}, {}, {}, {}}, "Refs0001").box().topLeft();
+    };
+    check(isNear(placed({"Rect0001", "Labl0001", "Elps0001"}), {165, 87.5}),
+          "a label dragged along an arrow follows it when both its shapes move");
+    const QPointF followed = placed({"Rect0001", "Labl0001"});
+    check(followed.x() == 165 && followed.y() > 76 && followed.y() < 79, "it keeps its share of an arrow that bends");
+    check(isNear(placed({"Arrw0001", "Refs0001"}), {165, 87.5}), "a selected one moves once");
+}
+
+void resizing() {
+    const SceneState start = fixture();
+    const auto resized = [&](QPointF tap, const ResizeSelection &resize) {
+        return act(act(start, Select{tap, 2}), resize);
+    };
+    const SceneState ring = resized({300, 20}, {Qt::TopLeftCorner, 2, 0.5});
+    check(find(ring, "Elps0001").box() == QRectF(240, 20, 240, 40), "a shape resizes from its corner");
+    check(find(ring, "Arrw0001").points().last() == QPointF(240, 40), "an arrow stays bound to the shape that resized");
+    check(find(resized({300, 20}, {Qt::BottomRightCorner, 0.5, 0.5}), "Elps0001").box() == QRectF(300, 60, 60, 40),
+          "a shape resizes from the opposite corner");
+    const SceneState labelled = resized({100, 60}, {Qt::TopLeftCorner, 2, 1});
+    check(find(labelled, "Rect0001").box() == QRectF(20, 20, 320, 160) && find(labelled, "Labl0001").fontSize() == 40,
+          "a labelled shape resizes evenly with its text");
+    const SceneState ink = resized({280, 170}, {Qt::TopLeftCorner, 2, 3});
+    check(find(ink, "Free0001").points() == QList<QPointF>{{240, 200}, {320, 170}, {400, 230}, {480, 200}},
+          "ink resizes point by point");
+    const QRectF turned = resized({90, 270}, {Qt::TopLeftCorner, 1, 2}).selectionBounds();
+    check(std::abs(turned.width() - 80) < 0.01 && std::abs(turned.height() - 200) < 0.01
+              && std::abs(turned.x() - 70) < 0.01 && std::abs(turned.y() - 220) < 0.01,
+          "a turned shape resizes evenly where it shows");
+    check(find(resized({480, 180}, {Qt::TopLeftCorner, 2, 1}), "Imag0001").box() == QRectF(420, 140, 240, 160),
+          "an image keeps its proportions");
+    const SceneState chosen = act(start, Select{{300, 20}, 2});
+    check(act(chosen, ResizeSelection{Qt::TopLeftCorner, -1, 1}) == chosen, "a shape cannot be turned inside out");
+}
+
+void deleting() {
+    const SceneState start = fixture();
+    const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
+    check(deleted(start, gone) == QStringList{"Rect0001", "Labl0001"} && gone.selection.empty(),
+          "deleting takes the whole selection");
+    check(drawing(act(gone, Undo{})) == drawing(start), "a deletion can be undone");
+    const SceneState drawn = act(start, AddShape{Shape::Ellipse, {600, 20}, {660, 50}});
+    const SceneState chosen = act(drawn, Select{{630, 20}, 2});
+    check(chosen.selection.size() == 1 && act(chosen, Undo{}).selection.empty(), "what undo removes is not selected");
+}
+
+// A frame that holds a labelled box and an arrow to a disk beside it, and is under a dot.
+SceneState framed() {
+    return {parseScene(R"({"elements": [
+        {"id": "Boxx0001", "type": "rectangle", "x": 120, "y": 120, "width": 60, "height": 40, "frameId": "Fram0001"},
+        {"id": "Labl0001", "type": "text", "x": 130, "y": 130, "width": 40, "height": 20, "containerId": "Boxx0001"},
+        {"id": "Arrw0001", "type": "arrow", "x": 180, "y": 140, "points": [[0, 0], [140, 0]], "frameId": "Fram0001",
+         "startBinding": {"elementId": "Boxx0001"}, "endBinding": {"elementId": "Disk0001"}},
+        {"id": "Disk0001", "type": "ellipse", "x": 320, "y": 120, "width": 40, "height": 40, "frameId": null},
+        {"id": "Fram0001", "type": "frame", "x": 100, "y": 100, "width": 200, "height": 100, "strokeColor": "#bbb"},
+        {"id": "Dott0001", "type": "ellipse", "x": 250, "y": 170, "width": 10, "height": 10, "frameId": null}]})")
+                .value(),
+            {},
+            {},
+            {}};
+}
+
+QString frameOf(const SceneState &state, const QString &id) { return find(state, id).frameId(); }
+
+const Select frameEdge{{100, 150}, 2};
+
+void movingFrames() {
+    const SceneState start = framed();
+    check(selected(start, frameEdge) == ElementIds{"Fram0001"} && selected(start, Select{{220, 180}, 2}).empty(),
+          "a frame is selected by its edge only");
+    const SceneState moved = act(act(start, frameEdge), MoveSelection{0, 50});
+    check(find(moved, "Fram0001").box().top() == 150 && find(moved, "Boxx0001").box().top() == 170
+              && find(moved, "Labl0001").box().top() == 180,
+          "a frame takes its contents and their labels along");
+    check(find(moved, "Arrw0001").box().top() == 190 && find(moved, "Disk0001") == find(start, "Disk0001")
+              && find(moved, "Dott0001") == find(start, "Dott0001"),
+          "what it does not hold stays");
+    check(moved.undo.size() == 1 && drawing(act(moved, Undo{})) == drawing(start), "that is one step to undo");
+    check(moved.selection == ElementIds{"Fram0001"} && frameOf(moved, "Boxx0001") == "Fram0001",
+          "the contents stay in the frame without being selected");
+}
+
+void addingFrames() {
+    const QJsonValue null = QJsonValue::Null;
+    adds(AddFrame{{60, 50}, {10, 20}}, expected("frame", {10, 20, 50, 30}, {{"strokeColor", "#bbb"}, {"name", null}}),
+         "a frame");
+    check(act(fixture(), AddFrame{{10, 20}, {10, 20}}) == fixture(), "a tap adds no frame");
+    // Its label is wider than the box.
+    const SceneState start = act(act(with(framed(), "Labl0001", "width", 300), frameEdge), DeleteSelection{});
+    const SceneState state = act(start, AddFrame{{110, 110}, {330, 190}});
+    const QString frame = state.scene.elements.last().id();
+    check(frameOf(state, "Boxx0001") == frame && frameOf(state, "Labl0001") == frame
+              && frameOf(state, "Dott0001") == frame && version(state, "Boxx0001") == version(start, "Boxx0001") + 1,
+          "a frame takes in the shapes wholly inside, with their labels");
+    check(frameOf(state, "Arrw0001") == frame && frameOf(state, "Disk0001").isEmpty()
+              && version(state, "Disk0001") == version(start, "Disk0001"),
+          "and leaves one across its edge alone");
+    check(state.undo.size() == start.undo.size() + 1 && drawing(act(state, Undo{})) == drawing(start),
+          "that is one step to undo");
+    const SceneState second = act(framed(), AddFrame{{90, 90}, {400, 210}});
+    check(frameOf(second, "Boxx0001") == "Fram0001" && frameOf(second, "Disk0001") == second.scene.elements.last().id(),
+          "shapes in another frame stay there");
+    const SceneState beside = act(framed(), AddFrame{{500, 500}, {600, 600}});
+    check(frameOf(beside, "Dott0001").isEmpty(), "a frame elsewhere changes nothing");
+}
+
+void addingFramesAroundGroups() {
+    SceneState grouped = act(act(framed(), frameEdge), DeleteSelection{});
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"group"});
+    const SceneState half = act(grouped, AddFrame{{110, 110}, {330, 190}});
+    check(frameOf(half, "Boxx0001").isEmpty() && frameOf(half, "Labl0001").isEmpty()
+              && frameOf(half, "Disk0001").isEmpty() && frameOf(half, "Dott0001") == half.scene.elements.last().id(),
+          "a frame drawn around half a group leaves it out");
+    const SceneState whole = act(grouped, AddFrame{{110, 110}, {370, 190}});
+    const QString frame = whole.scene.elements.last().id();
+    check(frameOf(whole, "Boxx0001") == frame && frameOf(whole, "Labl0001") == frame
+              && frameOf(whole, "Disk0001") == frame,
+          "one drawn around all of it takes it in");
+}
+
+void namingFrames() {
+    const SceneState start = framed();
+    const auto name = [](const SceneState &state) -> QJsonValue { return find(state, "Fram0001").json["name"]; };
+    const SceneState named = act(start, SetText{"Fram0001", " Read\npath "});
+    check(name(named) == "Read path" && version(named, "Fram0001") == 1 && named.undo.size() == 1,
+          "a frame's name is kept on one line");
+    check(act(named, SetText{"Fram0001", "Read path"}) == named && act(start, SetText{"Fram0001", " "}) == start,
+          "the same name is no edit");
+    check(act(named, frameEdge).selectionBounds() == QRectF(100, 100, 200, 100), "a frame is held without its name");
+    // Its name spans 79.5 to 97 above the corner at (100, 100).
+    const Select onName{{115, 85}, 2};
+    check(act(start, onName).selection == ElementIds{"Fram0001"}, "a frame is picked by its name");
+    check(act(act(start, onName), ToggleSelect{onName.point, 2}).selection.empty(), "and let go by it");
+    check(act(start, Select{{280, 85}, 2}).selection.empty(), "but not beside the name");
+    const SceneState plain = act(named, SetText{"Fram0001", ""});
+    check(name(plain).isNull() && !find(plain, "Fram0001").isDeleted(), "a frame without a name stays");
+}
+
+void joiningFrames() {
+    const SceneState start = framed();
+    const SceneState box = act(start, Select{{120, 125}, 2});
+    const SceneState out = act(box, MoveSelection{0, 200});
+    check(frameOf(out, "Boxx0001").isEmpty() && find(out, "Boxx0001").json["frameId"].isNull()
+              && frameOf(out, "Labl0001").isEmpty(),
+          "a shape that leaves the frame is let go, or Excalidraw would hide it");
+    check(frameOf(act(box, MoveSelection{-40, 0}), "Boxx0001") == "Fram0001", "a shape across the edge stays");
+    const SceneState back = act(out, MoveSelection{0, -200});
+    check(frameOf(back, "Boxx0001") == "Fram0001" && frameOf(back, "Labl0001") == "Fram0001",
+          "a shape moved inside joins with its label");
+    check(frameOf(act(out, MoveSelection{-25, -200}), "Labl0001").isEmpty(), "a label does not join without its shape");
+    const SceneState disk = act(start, Select{{320, 140}, 2});
+    check(frameOf(act(disk, MoveSelection{-40, 0}), "Disk0001").isEmpty(), "a shape across the edge does not join");
+    const auto added = [&](const Edit &edit) { return act(start, edit).scene.elements.last().frameId(); };
+    check(added(AddShape{Shape::Line, {210, 180}, {230, 180}}) == "Fram0001"
+              && added(AddFreedraw{{{210, 180}, {230, 190}}, {}}) == "Fram0001"
+              && added(AddShape{Shape::Line, {210, 180}, {330, 180}}).isEmpty(),
+          "what is drawn inside a frame belongs to it");
+    check(act(disk, MoveSelection{0, 0}) == disk && frameOf(act(disk, MoveSelection{5, 0}), "Dott0001").isEmpty()
+              && frameOf(act(disk, ResizeSelection{Qt::TopLeftCorner, 2, 2}), "Dott0001").isEmpty(),
+          "a change of one shape leaves the frames of others alone");
+}
+
+void joiningFramesInGroups() {
+    SceneState grouped = framed();
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(with(grouped, id, "groupIds", QJsonArray{"group"}), id, "frameId", QJsonValue::Null);
+    const SceneState chosen = act(grouped, Select{{320, 140}, 2});
+    const auto frames = [](const SceneState &state) {
+        return QStringList{frameOf(state, "Boxx0001"), frameOf(state, "Labl0001"), frameOf(state, "Disk0001")};
+    };
+    const SceneState out = act(chosen, MoveSelection{0, 200});
+    const SceneState half = act(out, MoveSelection{0, -200});
+    check(frames(half) == QStringList{"", "", ""}, "half a group inside a frame does not join it");
+    const SceneState wide = act(act(half, frameEdge), ResizeSelection{Qt::TopLeftCorner, 1.5, 1});
+    check(frames(wide) == QStringList{"Fram0001", "Fram0001", "Fram0001"}, "a group wholly inside joins as one");
+    const SceneState across = act(act(wide, Select{{320, 140}, 2}), MoveSelection{200, 0});
+    check(frames(across) == QStringList{"Fram0001", "Fram0001", "Fram0001"}, "it stays while a part is inside");
+    check(frames(act(across, MoveSelection{200, 0})) == QStringList{"", "", ""}, "and leaves as one");
+}
+
+void resizingFrames() {
+    const SceneState start = framed();
+    const SceneState chosen = act(start, frameEdge);
+    const SceneState wide = act(chosen, ResizeSelection{Qt::TopLeftCorner, 1.5, 1});
+    check(find(wide, "Fram0001").box() == QRectF(100, 100, 300, 100)
+              && find(wide, "Boxx0001") == find(start, "Boxx0001"),
+          "a resized frame leaves its contents as they are");
+    check(frameOf(wide, "Disk0001") == "Fram0001" && frameOf(wide, "Dott0001") == "Fram0001",
+          "it takes in what now lies inside");
+    const SceneState narrow = act(chosen, ResizeSelection{Qt::TopRightCorner, 0.3, 1});
+    check(frameOf(narrow, "Boxx0001").isEmpty() && frameOf(narrow, "Labl0001").isEmpty()
+              && frameOf(narrow, "Arrw0001") == "Fram0001",
+          "it lets go of what now lies outside");
+}
+
+void deletingFrames() {
+    const SceneState start = framed();
+    const SceneState chosen = act(start, frameEdge);
+    const SceneState once = act(chosen, DeleteSelection{});
+    check(deleted(start, once) == QStringList{"Fram0001"} && frameOf(once, "Boxx0001").isEmpty()
+              && once.selection == ElementIds{"Arrw0001", "Boxx0001", "Labl0001"},
+          "a frame deleted alone leaves its contents selected");
+    check(deleted(once, act(once, DeleteSelection{})).size() == 3, "deleting again takes them too");
+    const QStringList all{"Boxx0001", "Labl0001", "Arrw0001", "Disk0001", "Fram0001"};
+    const SceneState both = act(chosen, ToggleSelect{{320, 140}, 2});
+    check(deleted(start, act(both, DeleteSelection{})) == all, "a frame deleted with a shape takes its contents");
+    check(deleted(start, act(start, Erase{{frameEdge.point}, 2})).size() == 4, "so does an erased frame");
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    TestApplication app(argc, argv);
+    adding();
+    erasing();
+    travelling();
+    selecting();
+    toggling();
+    styling();
+    reading();
+    moving();
+    movingTurnedArrows();
+    movingArrowLabels();
+    resizing();
+    deleting();
+    movingFrames();
+    addingFrames();
+    addingFramesAroundGroups();
+    namingFrames();
+    joiningFrames();
+    joiningFramesInGroups();
+    resizingFrames();
+    deletingFrames();
+    return failures ? 1 : 0;
+}
