@@ -72,7 +72,11 @@ Item {
             panel.text = target.text
             panel.open()
         }
-        onImageWanted: at => editor.imageWanted(at)
+        onImageWanted: at => {
+            // As in Excalidraw, whether or not an image follows.
+            editor.tool = SceneCanvas.Tool.Select
+            editor.imageWanted(at)
+        }
         onLockedChosen: (id, at) => {
             unlocking.element = id
             unlocking.x = at.x

@@ -229,6 +229,11 @@ void pasting() {
     check(page.last().box().center() == middle + QPointF(0, 50), "which it does");
     choose("Paste");
     check(page.last().box().center() == middle && page.store.state().undo.size() == 4, "it can be pasted again");
+    page.tap("Pen");
+    choose("Paste");
+    check(page.last().box().center() == middle + QPointF(10, 10) && page.isChecked("Select")
+              && page.store.state().selection == ElementIds{page.last().id()},
+          "and once more beside that, also after another tool");
 }
 
 void shaping() {

@@ -167,11 +167,15 @@ void placing() {
     check(page.isChecked("Image") && host.wanted.isEmpty(), "the tool alone asks for nothing");
     const QPointF start = page.at({100, 220});
     page.stroke({start, start + QPointF(3, 2)});
-    check(host.wanted == QList<QPointF>{{100, 220}} && !page.store.canUndo(),
-          "a tap asks once for an image where the pen landed");
+    check(host.wanted == QList<QPointF>{{100, 220}} && !page.store.canUndo() && page.isChecked("Select"),
+          "a tap asks once for an image where the pen landed, and ends the tool");
     page.store.addImage(fileId, host.wanted.value(0), {200, 50});
     const auto at = [&](QPointF point) { return page.pixel(page.at(point).toPoint()); };
     check(at({20, 230}) == Qt::red && at({180, 230}) == Qt::blue, "the image shows its picture there");
+    check(page.store.state().selection == ElementIds{page.last().id()}, "it is selected, and the pen can hold it");
+    page.stroke({page.at({60, 230}), page.at({60, 330})});
+    check(page.last().box().center() == QPointF(100, 320), "which moves it");
+    page.store.undo();
     page.takeBack("placing");
     page.store.redo();
     page.tap("Select");

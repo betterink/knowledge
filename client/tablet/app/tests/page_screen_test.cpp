@@ -1970,6 +1970,7 @@ void insertsImages(const Desk &desk) {
     check(!showing(desk.window.contentItem(), "Insert image") && desk.plan->scene().visible().size() == elements,
           "Cancel adds nothing");
 
+    desk.press("Image");
     desk.page.vault.files[picture] = "no picture";
     desk.draw({200, 160}, {200, 160});
     desk.press(picture);

@@ -212,7 +212,7 @@ struct Undo {};
 struct Redo {};
 // Obsidian's plugin adds images no longer than this.
 constexpr qreal longestImage = 500;
-// Shows a file around a point, at its own size or shrunk to longestImage.
+// Shows a file around a point, at its own size or shrunk to longestImage, and selects it.
 struct AddImage {
     // Ids the plugin cannot read back add nothing.
     QString fileId;
@@ -233,7 +233,7 @@ struct MovePoint {
     bool isNew = false;
     qreal reach = 0;
 };
-// Adds copies of these on top, with their middle there, and selects them.
+// Adds copies of these on top, with their middle there or beside those pasted before, and selects them.
 struct Paste {
     QList<Element> elements;
     QPointF middle;
