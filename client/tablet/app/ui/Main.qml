@@ -218,6 +218,12 @@ Window {
         duration: 0x7fffffff
         parent: toast.parent
     }
+    DeletedDrawings {
+        saves: window.drawingStore
+        parent: toast.parent
+        // Above the notice about ink.
+        y: parent.height - height - Tokens.space32 - (unsavedToast.visible ? unsavedToast.height + Tokens.space8 : 0)
+    }
     Connections {
         target: window.fileInkStates
         function onSavesSettled() {
