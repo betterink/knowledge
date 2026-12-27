@@ -120,6 +120,24 @@ void hatches() {
     check(lines(level, {120, 150}, {1, 0}) == 0 && lines(level, {150, 120}, {0, 1}) >= 7, "they turn with the shape");
 }
 
+void hatchedOutlines() {
+    const auto filled = [](const char *points, qreal angle = 0) {
+        return painted(drawn(QString(R"({"type": "line", "x": 100, "y": 100, "strokeWidth": 2, "angle": %1,
+            "strokeColor": "transparent", "backgroundColor": "#2f9e44", "fillStyle": "cross-hatch", "points": %2})")
+                                 .arg(angle)
+                                 .arg(points)));
+    };
+    const char *notched = "[[0, 0], [160, 0], [160, 160], [80, 40], [0, 160], [0, 0]]";
+    const QImage notch = filled(notched), turned = filled(notched, M_PI);
+    check(marked(notch, {160, 190, 40, 60}) == 0 && marked(notch, {104, 104, 40, 40}) > 400
+              && marked(notch, {216, 104, 40, 40}) > 400,
+          "hatches skip a notch and go on beyond it");
+    check(marked(turned, {160, 112, 40, 56}) == 0 && marked(turned, {104, 216, 40, 40}) > 400, "so do turned ones");
+    const QImage star = filled("[[80, 0], [140, 180], [-15, 70], [175, 70], [20, 180], [80, 0]]");
+    check(marked(star, {160, 180, 40, 40}) == 0 && marked(star, {165, 130, 30, 38}) > 200,
+          "a crossed outline has a hole, as in a solid fill");
+}
+
 void ink() {
     const QImage image = painted(read(FIXTURE));
     const int light = column(image, 244, 160, 40), heavy = column(image, 354, 160, 50);
@@ -273,6 +291,7 @@ int main(int argc, char **argv) {
     shapes();
     fills();
     hatches();
+    hatchedOutlines();
     ink();
     text();
     images();

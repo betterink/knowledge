@@ -144,6 +144,20 @@ void repaintingTogether(const std::function<void(SceneView &)> &whole, const QSt
     }
 }
 
+void relabelling() {
+    Scene scene = fixture();
+    const auto set = [&](const char *key, const QJsonValue &value) { find(scene, "Labl0001").json[key] = value; };
+    set("containerId", "Arrw0001");
+    set("width", 40);
+    Shown shown(scene);
+    set("width", 20);
+    shown.change(scene, {180, 35, 60, 50}, "narrowing an arrow's label");
+    set("width", 40);
+    shown.change(scene, {180, 35, 60, 50}, "widening an arrow's label");
+    set("isDeleted", true);
+    shown.change(scene, {180, 35, 60, 50}, "deleting an arrow's label");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -154,5 +168,6 @@ int main(int argc, char **argv) {
     repainting();
     repaintingTogether([](SceneView &view) { view.setZoom(0.5); }, "zooming");
     repaintingTogether([](SceneView &view) { view.setSize({500, 300}); }, "resizing");
+    relabelling();
     return failures ? 1 : 0;
 }
