@@ -66,6 +66,9 @@ public:
     Q_INVOKABLE QJsonObject strokePen() const { return InkPen::toJson(m_pen); }
     // The next samples erase and keep this eraser.
     Q_INVOKABLE void beginErasing(const InkPen::EraserStyle &eraser);
+    // Whether these samples erase what they encircle.
+    Q_INVOKABLE bool encircles() const { return m_eraser.type == InkPen::Eraser::Selection; }
+    Q_INVOKABLE qreal eraserRadius() const { return InkPen::eraserWidth(m_eraser.thickness) * m_unit / 2; }
     // Anchors the sample against the labels laid out now.
     Q_INVOKABLE void addSample(QPointF point, qreal pressure, qreal elapsedMs);
     Q_INVOKABLE void clearSamples();
@@ -118,7 +121,6 @@ private:
         std::vector<std::optional<Anchor>> anchors;
     };
     void readStrokes();
-    qreal eraserRadius() const { return InkPen::eraserWidth(m_eraser.thickness) * m_unit / 2; }
     // Moves what this eraser path takes from m_paths to m_faded.
     void fade(const QList<QPointF> &eraser);
     // The samples where they draw now.
