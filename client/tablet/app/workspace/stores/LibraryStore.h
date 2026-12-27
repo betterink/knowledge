@@ -9,32 +9,53 @@
 
 class WorkspaceStore;
 
-// Shows the vault's Excalidraw libraries as one.
+// Shows the vault's libraries as one and saves its edits.
 class LibraryStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
-    // An excalidrawLibrary; null without a readable file.
+    // An excalidrawLibrary with every edit; null without a readable file.
     Q_PROPERTY(QVariant library READ library NOTIFY libraryChanged)
 public:
-    LibraryStore(QueryClient &client, const WorkspaceStore &workspace, QObject *parent = nullptr);
+    LibraryStore(HttpClient *http, QueryClient &client, const WorkspaceStore &workspace, int retryDelayMs = 1000,
+                 QObject *parent = nullptr);
     QVariant library() const;
+    // Takes an edited library; the first file gets new items.
+    Q_INVOKABLE void save(const excalidraw::Library &library);
+    // Sends failed saves again, as once core is reachable.
+    Q_INVOKABLE void resume();
 signals:
     void libraryChanged();
+    // An edit is not saved, but kept until closing.
+    void failed(const QString &error);
 private:
     struct Version {
         QString hash;
         excalidraw::Library library;
     };
+    // What core is not known to have.
+    struct Edit {
+        excalidraw::Library base, mine;
+        bool sending = false;
+        int failures = 0;
+    };
     struct File {
         std::unique_ptr<Query> query;
         std::optional<Version> live;
+        std::optional<Edit> edit;
+        const excalidraw::Library &shown() const { return edit ? edit->mine : live->library; }
     };
+    static std::optional<Version> parse(const QByteArray &body, QString *error);
     // IDs of the files read, the plugin's local one first.
     QStringList readable() const;
+    QList<excalidraw::Library> shown() const;
     void follow(const WorkspaceStore &workspace);
     void take(const QString &fileId);
+    void send(const QString &fileId);
+    void receive(const QString &fileId, const excalidraw::Library &sent, const HttpResponse &response);
+    HttpClient *m_http;
     QueryClient &m_client;
-    // By file ID.
+    int m_retryDelayMs;
+    // By file ID, so edits follow renames.
     std::map<QString, File> m_files;
 };
