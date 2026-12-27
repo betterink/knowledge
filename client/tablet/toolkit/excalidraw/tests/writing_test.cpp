@@ -202,10 +202,13 @@ void framing() {
     page.type({"r", "e", "a", "d", "Done"});
     check(page.find(frame).json["name"] == "read", "Done names it");
     page.tap("Select");
-    page.stroke({page.at({434, 3})});
-    page.stroke({page.at({434, 3})});
+    // Near the middle of its name, then near the top.
+    page.stroke({page.at({430, -7})});
     page.window.grabWindow();
-    check(page.panel() && page.field() == "read", "a second tap by the name of the selected frame opens it");
+    check(!page.panel() && page.store.state().selection == ElementIds{frame}, "a tap on its name selects the frame");
+    page.stroke({page.at({430, -14})});
+    page.window.grabWindow();
+    check(page.panel() && page.field() == "read", "a second tap there opens the name");
     page.type({"Delete", "Delete", "Delete", "Delete", "Done"});
     check(page.find(frame).json["name"].isNull(), "without words it is a plain frame again");
 }
