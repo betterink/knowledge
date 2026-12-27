@@ -335,7 +335,8 @@ void moving() {
     check(find(shape, "Arrw0001").points() == QList<QPointF>{{190, 65}, {240, 60}}
               && find(shape, "Arrw0001").json["height"].toDouble() == 5,
           "an arrow stays bound to the shape that moved");
-    check(version(shape, "Rect0001") == 13 && version(shape, "Arrw0001") == 13 && version(shape, "Elps0001") == 12,
+    check(version(shape, "Rect0001") == 13 && version(shape, "Arrw0001") == 13
+              && find(shape, "Elps0001") == find(start, "Elps0001"),
           "a move dates only what it changes");
     const SceneState both =
         act(act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}}), MoveSelection{7, 0});
@@ -346,6 +347,43 @@ void moving() {
     check(find(act(act(loop, Select{{100, 60}, 2}), MoveSelection{10, 5}), "Arrw0001").points()
               == QList<QPointF>{{190, 65}, {250, 65}},
           "an arrow bound at both ends moves whole without being selected");
+}
+
+bool isNear(QPointF a, QPointF b) { return QLineF(a, b).length() < 0.01; }
+
+void movingTurnedArrows() {
+    const SceneState turned = with(fixture(), "Arrw0001", "angle", M_PI_2);
+    const auto shown = [&](QPointF shape) {
+        const Element arrow = find(act(act(turned, Select{shape, 2}), MoveSelection{0, 40}), "Arrw0001");
+        return arrow.rotation().map(QPolygonF(arrow.points()));
+    };
+    const QPolygonF start = shown({100, 60}), end = shown({300, 20});
+    check(isNear(start[0], {210, 70}) && isNear(start[1], {210, 90}), "a turned arrow's start follows its shape alone");
+    check(isNear(end[0], {210, 30}) && isNear(end[1], {210, 130}), "so does its end");
+}
+
+void movingArrowLabels() {
+    SceneState start = fixture();
+    QJsonObject label = find(start, "Labl0001").json;
+    for (const auto &[key, value] : {std::pair<const char *, QJsonValue>{"id", "Refs0001"},
+                                     {"containerId", "Arrw0001"},
+                                     {"labelPosition", 0.25},
+                                     {"x", 165},
+                                     {"y", 47.5}})
+        label[key] = value;
+    start.scene.elements.append({label});
+    const auto placed = [&](const ElementIds &ids) {
+        SceneState chosen = start;
+        chosen.selection = ids;
+        const SceneState moved = act(chosen, MoveSelection{0, 40});
+        check(version(moved, "Refs0001") == 13, "a label that follows its arrow is dated");
+        return find({{moved.scene.visible(), {}}, {}, {}, {}}, "Refs0001").box().topLeft();
+    };
+    check(isNear(placed({"Rect0001", "Labl0001", "Elps0001"}), {165, 87.5}),
+          "a label dragged along an arrow follows it when both its shapes move");
+    const QPointF followed = placed({"Rect0001", "Labl0001"});
+    check(followed.x() == 165 && followed.y() > 76 && followed.y() < 79, "it keeps its share of an arrow that bends");
+    check(isNear(placed({"Arrw0001", "Refs0001"}), {165, 87.5}), "a selected one moves once");
 }
 
 void resizing() {
@@ -447,6 +485,21 @@ void addingFrames() {
     check(frameOf(beside, "Dott0001").isEmpty(), "a frame elsewhere changes nothing");
 }
 
+void addingFramesAroundGroups() {
+    SceneState grouped = act(act(framed(), frameEdge), DeleteSelection{});
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"group"});
+    const SceneState half = act(grouped, AddFrame{{110, 110}, {330, 190}});
+    check(frameOf(half, "Boxx0001").isEmpty() && frameOf(half, "Labl0001").isEmpty()
+              && frameOf(half, "Disk0001").isEmpty() && frameOf(half, "Dott0001") == half.scene.elements.last().id(),
+          "a frame drawn around half a group leaves it out");
+    const SceneState whole = act(grouped, AddFrame{{110, 110}, {370, 190}});
+    const QString frame = whole.scene.elements.last().id();
+    check(frameOf(whole, "Boxx0001") == frame && frameOf(whole, "Labl0001") == frame
+              && frameOf(whole, "Disk0001") == frame,
+          "one drawn around all of it takes it in");
+}
+
 void namingFrames() {
     const SceneState start = framed();
     const auto name = [](const SceneState &state) -> QJsonValue { return find(state, "Fram0001").json["name"]; };
@@ -487,6 +540,24 @@ void joiningFrames() {
     check(act(disk, MoveSelection{0, 0}) == disk && frameOf(act(disk, MoveSelection{5, 0}), "Dott0001").isEmpty()
               && frameOf(act(disk, ResizeSelection{Qt::TopLeftCorner, 2, 2}), "Dott0001").isEmpty(),
           "a change of one shape leaves the frames of others alone");
+}
+
+void joiningFramesInGroups() {
+    SceneState grouped = framed();
+    for (const char *id : {"Boxx0001", "Labl0001", "Disk0001"})
+        grouped = with(with(grouped, id, "groupIds", QJsonArray{"group"}), id, "frameId", QJsonValue::Null);
+    const SceneState chosen = act(grouped, Select{{320, 140}, 2});
+    const auto frames = [](const SceneState &state) {
+        return QStringList{frameOf(state, "Boxx0001"), frameOf(state, "Labl0001"), frameOf(state, "Disk0001")};
+    };
+    const SceneState out = act(chosen, MoveSelection{0, 200});
+    const SceneState half = act(out, MoveSelection{0, -200});
+    check(frames(half) == QStringList{"", "", ""}, "half a group inside a frame does not join it");
+    const SceneState wide = act(act(half, frameEdge), ResizeSelection{Qt::TopLeftCorner, 1.5, 1});
+    check(frames(wide) == QStringList{"Fram0001", "Fram0001", "Fram0001"}, "a group wholly inside joins as one");
+    const SceneState across = act(act(wide, Select{{320, 140}, 2}), MoveSelection{200, 0});
+    check(frames(across) == QStringList{"Fram0001", "Fram0001", "Fram0001"}, "it stays while a part is inside");
+    check(frames(act(across, MoveSelection{200, 0})) == QStringList{"", "", ""}, "and leaves as one");
 }
 
 void resizingFrames() {
@@ -530,12 +601,16 @@ int main(int argc, char **argv) {
     styling();
     reading();
     moving();
+    movingTurnedArrows();
+    movingArrowLabels();
     resizing();
     deleting();
     movingFrames();
     addingFrames();
+    addingFramesAroundGroups();
     namingFrames();
     joiningFrames();
+    joiningFramesInGroups();
     resizingFrames();
     deletingFrames();
     return failures ? 1 : 0;

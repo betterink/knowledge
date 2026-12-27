@@ -103,7 +103,7 @@ What each operation does to the note:
 - insert_text adds the text inline at the gap.
 - replace_range puts the text in place of the target.
 - wrap_range highlights the target.
-- add_comment attaches the text as a comment below the target's block.
+- add_comment highlights the target and attaches the text to it as a footnote. A block target is not highlighted.
 - footnote adds a footnote reference after the target, with the text as its definition.
 - insert_block adds the text as a new block at the gap, such as a new paragraph or list item. Use it for new writing in empty space, however far below the note it is.
 - delete_range removes the target.

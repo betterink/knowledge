@@ -4,7 +4,9 @@ import ink.knowledge.models.conversion.AddComment
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
+import ink.knowledge.models.conversion.Footnote
 import ink.knowledge.models.conversion.InkGroup
+import ink.knowledge.models.conversion.InsertBlock
 import ink.knowledge.models.conversion.InsertText
 import ink.knowledge.models.conversion.Merged
 import ink.knowledge.models.conversion.Operation
@@ -28,6 +30,8 @@ import ink.knowledge.models.ink.PngImage
 import ink.knowledge.models.ink.Stroke
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.application.leaves
+import ink.knowledge.util.conversion.application.planApplication
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.conversion.proposal.editId
 import ink.knowledge.util.conversion.proposal.proposalId
@@ -45,6 +49,7 @@ class RecognitionVerifierTest {
             target("monday", TargetKind.WORD, "Monday"),
             target("tail", TargetKind.RANGE, "ship Monday"),
             TargetCandidate("gap", "block", TargetKind.GAP, note.indexOf("Monday"), note.indexOf("Monday"), "", emptyList()),
+            TargetCandidate("end", "block", TargetKind.GAP, note.length, note.length, "", emptyList()),
         )
     private val replace = ReplaceRange("monday", "Friday")
     private val highlight = WrapRange("thursday")
@@ -78,6 +83,32 @@ class RecognitionVerifierTest {
         )
         assertEquals(recognitionId("request", "a", 1), recognised.recognitionId)
         assertEquals(editId("request", "a", 1, 0), ambiguous.editId)
+    }
+
+    @Test
+    fun remarksOfOneRequestReferenceTheirOwnFootnotes() {
+        val either = edit(AddComment("monday", "or Friday?").by("s2"), Footnote("monday", "or Friday?").by("s2"))
+        val verified = verify(one, edit(AddComment("thursday", "ask Sam").by("s1")), either)
+        val (remark, choice) = assertIs<Recognised>(verified.outcomes.getValue("a")).edits
+        val definitions = "\n\n[^1]: ask Sam\n\n\n[^2]: or Friday?\n"
+        assertEquals(
+            listOf("==Monday==[^2]", "Monday[^2]").map { "Review ==Thursday==[^1], ship $it.$definitions" },
+            assertIs<Ambiguous>(choice).choices.map { (_, proposal) ->
+                applySplices(note, (assertIs<Proposal>(remark).splices + proposal.splices).sortedBy { it.start })
+            },
+        )
+    }
+
+    @Test
+    fun footnotesAreDefinedBelowLinesWrittenAfterTheNote() {
+        val remark = edit(AddComment("monday", "or Friday?").by("s1"))
+        val line = edit(InsertBlock("end", "Buy bread").by("s2"))
+        listOf(verify(one, remark, line), verify(one, line, remark)).forEach { verified ->
+            assertEquals(
+                "Review Thursday, ship ==Monday==[^1].\n\nBuy bread\n\n\n[^1]: or Friday?\n",
+                planApplication(note, emptyList(), verified.outcomes.getValue("a").leaves, note.encodeToByteArray()).source,
+            )
+        }
     }
 
     @Test

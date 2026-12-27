@@ -90,13 +90,18 @@ ElementIds withFrameContents(const QList<Element> &visible, ElementIds ids) {
     return withCompanions(visible, ids);
 }
 
-QString frameAround(const QList<Element> &frames, const Element &element) {
+QString frameAround(const QList<Element> &frames, const QList<Element> &together) {
+    QList<QRectF> bounds;
     // Level lines have no height, and such rectangles meet nothing.
-    const QRectF bounds = element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5);
+    for (const Element &element : together)
+        bounds << element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5);
     QString around;
     for (const Element &frame : frames) {
-        if (frame.id() == element.frameId() && frame.box().intersects(bounds)) return frame.id();
-        if (frame.box().contains(bounds)) around = frame.id();
+        const QRectF box = frame.box();
+        for (qsizetype i = 0; i < together.size(); ++i)
+            if (together[i].frameId() == frame.id() && box.intersects(bounds[i])) return frame.id();
+        if (std::all_of(bounds.begin(), bounds.end(), [&](const QRectF &each) { return box.contains(each); }))
+            around = frame.id();
     }
     return around;
 }
