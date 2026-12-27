@@ -37,10 +37,11 @@ private val tabs =
 /** This scene as the plugin lays out an uncompressed one. */
 internal fun JsonObject.indented(): String = tabs.encodeToString(this)
 
-/** This scene's elements of [type] that are not deleted. */
-internal fun JsonObject.shown(type: String): List<JsonObject> =
-    (get("elements") as JsonArray)
-        .filterIsInstance<JsonObject>()
-        .filter { it.string("type") == type && it["isDeleted"] != JsonPrimitive(true) }
+/** This scene's elements that are not deleted. */
+internal fun JsonObject.shown(): List<JsonObject> =
+    (get("elements") as JsonArray).filterIsInstance<JsonObject>().filter { it["isDeleted"] != JsonPrimitive(true) }
+
+/** Those of [type]. */
+internal fun JsonObject.shown(type: String): List<JsonObject> = shown().filter { it.string("type") == type }
 
 internal fun JsonObject.string(key: String): String = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
