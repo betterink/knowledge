@@ -299,6 +299,39 @@ void reopening() {
           "erasing the reopened sketch removes it from disk");
 }
 
+// Pen-downs after a relaunch, wherever its clock lands.
+void relaunching() {
+    const qint64 endMs = 60'200, gapMs = 60'000;
+    const StrokeId stroke{QUuid("0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69")};
+    const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const QJsonArray points{QJsonObject{{"elapsedMs", endMs - 100}}, QJsonObject{{"elapsedMs", endMs}}};
+    const InkState saved =
+        reduce(reduce({}, StartClock{100'000}), Draw{{stroke, group, "s1", {{"points", points}}, {}}});
+    bool full = false;
+    const SaveInk save = [&](const InkState &, const InkState &) { return !full; };
+    for (const qint64 landing : {-60'000, 0, 400, 3'600'000}) {
+        const QString landed = QString(", %1 ms from saved ink by the saved clock").arg(landing);
+        const qint64 penDown = 100'000 + endMs + landing, origin = penDown - endMs - gapMs;
+        InkStore store(saved, save);
+        store.startClock(penDown);
+        check(store.originMs() == origin, "a relaunch puts new ink a minute after saved ink" + landed);
+        check(store.state() == saved, "a pen-down alone saves nothing" + landed);
+        store.erase({stroke.uuid.toString(QUuid::WithoutBraces)});
+        store.startClock(penDown + 400);
+        check(store.strokeCount() == 0 && store.originMs() == origin, "later pen-downs keep the origin" + landed);
+    }
+    InkStore refused(saved, save);
+    full = true;
+    refused.startClock(2000);
+    check(refused.writable(), "a pen-down on a full disk keeps the pen on");
+    refused.draw({{"id", "5c2a9e41-7b3d-4f60-8e1a-2d4c6b8f0a13"}}, group.uuid.toString(QUuid::WithoutBraces));
+    check(!refused.writable() && refused.state() == saved, "its stroke is refused");
+    full = false;
+    refused.resave();
+    check(refused.strokeCount() == 2 && refused.state().originMs == 2000 - endMs - gapMs,
+          "a retry saves the stroke and its clock together");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -321,5 +354,6 @@ int main(int argc, char **argv) {
     decide();
     saving();
     reopening();
+    relaunching();
     return failures ? 1 : 0;
 }
