@@ -26,6 +26,20 @@ void VaultQueries::defineFiles(QueryClient &client) {
                    }});
 }
 
+QString VaultQueries::drawingUrl(const QString &path) { return "v1/drawings/" + encoded(path, "/"); }
+
+void VaultQueries::defineDrawings(QueryClient &client) {
+    client.define("drawing", {[](const QStringList &key) { return drawingUrl(key.value(1)); },
+                              [](const QByteArray &body, QString *error) {
+                                  const auto drawing = api::parse<api::DrawingScene>(body, error);
+                                  if (!drawing) return QVariant();
+                                  return QVariant(QVariantMap{
+                                      {"path", drawing->path}, {"hash", drawing->hash}, {"scene", drawing->scene}});
+                              },
+                              {},
+                              [](const QVariant &drawing) { return drawing.toMap()["hash"].toString(); }});
+}
+
 namespace {
 
 QStringList toList(const std::vector<QString> &values) { return {values.begin(), values.end()}; }
@@ -149,10 +163,12 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
                          if (!change) return everything();
                          for (const auto &[path, version] : change->upserted) {
                              client.setVersion({"file", path}, version.hash);
+                             client.setVersion({"drawing", path}, version.hash);
                              client.invalidate({"changes", path});
                          }
                          for (const QString &path : change->removed) {
                              client.invalidate({"file", path});
+                             client.invalidate({"drawing", path});
                              client.invalidate({"changes", path});
                          }
                          for (const auto &[id, hash] : change->views)

@@ -8,6 +8,7 @@
 #include <QtCore/QTimer>
 #include <QtCore/QDebug>
 #include <QtCore/QSysInfo>
+#include "InkDesign.h"
 #include "StrokeSurface.h"
 #include "Toolkit.h"
 #include "TabletNavigation.h"
@@ -24,6 +25,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTabletEvents, true);
     QGuiApplication app(argc, argv);
     app.setApplicationName("Ink standalone benchmark");
+    InkDesign::install(app);
     qInfo() << "Platform:" << QGuiApplication::platformName() << "Qt Quick backend:" << qgetenv("QT_QUICK_BACKEND");
     for (auto *screen : app.screens())
         qInfo() << "Screen:" << screen->name() << "geometry" << screen->geometry() << "DPR"
@@ -52,6 +54,17 @@ int main(int argc, char **argv) {
             window->showFullScreen();
         }
         qInfo() << "Window geometry:" << window->geometry() << "DPR" << window->devicePixelRatio();
+    }
+    // --page <index> opens a page; --grab <png> saves it and quits.
+    const auto option = [&](const QString &name) {
+        const qsizetype index = app.arguments().indexOf(name);
+        return index >= 0 ? app.arguments().value(index + 1) : QString();
+    };
+    window->setProperty("page", option("--page").toInt());
+    if (const QString path = option("--grab"); !path.isEmpty()) {
+        window->resize(1620, 2160);
+        QTimer::singleShot(500, &app,
+                           [window, path] { QCoreApplication::exit(window->grabWindow().save(path) ? 0 : 1); });
     }
     if (app.arguments().contains("--smoke-test")) QTimer::singleShot(500, &app, &QCoreApplication::quit);
     const int result = app.exec();

@@ -14,10 +14,10 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/network/` | HTTP(S) client over Qt Network (`rm::network`) |
 | `client/tablet/toolkit/discovery/` | Core instances on the LAN, found over multicast DNS (`rm::discovery`) |
 | `client/tablet/toolkit/storage/` | SQLite database with versioned migrations, statically linked (`rm::storage`) |
-| `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
+| `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag, pen and typing test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
 | `client/tablet/deploy/` | SDK container, SDK candidate and on-device launcher |
-| `client/workspace/` | Next.js workspace client for inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
+| `client/workspace/` | Next.js workspace client for managing paired devices and inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
 | `core/` | Kotlin + Ktor backend (Gradle) |
 | `docs/adr/` | Architecture decision records |
 | `tools/` | Host-side build, test and deploy scripts |
@@ -29,6 +29,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 3. JDK 21 (backend).
 4. SSH alias `rm` for the tablet.
 5. Node 20 or later and pnpm (workspace client).
+6. `uv` (`just dev`).
 
 ## Tablet
 
@@ -41,11 +42,13 @@ python3 tools/tablet.py run --pen-input evdevtablet
 python3 tools/tablet.py stop
 ```
 
+`just dev [vault]` runs the app with live QML through [theatre](https://github.com/betterink/theatre): on the tablet when it answers over ssh at `THEATRE_TABLET` (default: the USB address `root@10.11.99.1`), otherwise in a Mac window, with the viewer open in a browser. `theatre.toml` describes the project.
+
 `preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `knowledge`.
 
 `run` stops Xochitl for a 10-minute session and restores it on exit. See `client/tablet/toolkit/display/DISPLAY.md` for display-bridge limitations.
 
-The app connects to the default instance saved in its database, `/home/root/.local/share/knowledge/knowledge.db` on the tablet. A device cannot be paired until the pairing screen exists ([ENG-88](https://linear.app/dawad/issue/ENG-88)), so a deployed app has no instance to connect to.
+The app connects to the default instance saved in its database, `/home/root/.local/share/knowledge/knowledge.db` on the tablet. With no saved instance it opens the Pairing Screen, which lists the instances found on the network and accepts a typed address. Approve the tablet in the workspace or run `pair` on the server, compare the fingerprints, then enter the code.
 
 ## Recognition cases
 
@@ -110,7 +113,7 @@ The backend runs in Docker Compose and serves a vault folder that the host alrea
 
 On Linux, Compose starts discovery alongside Core. The discovery container uses host networking and advertises `DISPLAY_NAME` (default `Knowledge`) and the published port over mDNS on private IPv4 networks. The name and certificate fingerprint are visible to nearby devices. Every `/v1` route requires a paired device token.
 
-Core serves `/admin/*` without authentication on `ADMIN_PORT` (default 8081). The port listens on `ADMIN_HOST`, which is `127.0.0.1` outside Docker. The image listens on all container interfaces, and Compose does not publish the port. Run `docker compose exec backend pair` to issue a pairing code, `docker compose exec backend devices list` to list paired devices and `docker compose exec backend devices revoke <device_id>...` to revoke one or more.
+Core serves `/admin/*` without authentication on `ADMIN_PORT` (default 8081). The port listens on `ADMIN_HOST`, which is `127.0.0.1` outside Docker. The image listens on all container interfaces, and Compose does not publish the port. Run `docker compose exec backend pair` to issue a pairing code, `docker compose exec backend devices list` to list paired devices and `docker compose exec backend devices revoke <device_id>...` to revoke one or more. The Devices page of the workspace client approves or rejects tablets that ask to pair, shows the code and fingerprint of an approved one, and lists and revokes paired devices. Its server calls the admin port at `CORE_ADMIN_URL`, which defaults to `http://127.0.0.1:8081`.
 
 Compose serves the workspace client on `http://127.0.0.1:3000` of the host only. Set `WORKSPACE_PORT` to change the port. From another machine, run `ssh -L 3000:127.0.0.1:3000 <host>` and open `http://127.0.0.1:3000`.
 
@@ -122,7 +125,7 @@ The tablet accepts only the certificate of the instance it is paired with. `just
 
 ### Writing to the vault
 
-By default, applied conversions stay pending and the vault is never changed. To let them edit notes:
+By default, applied conversions stay pending, drawing saves answer 409 and the vault is never changed. To allow writes:
 
 1. Back up the vault and try a copy of it first. Publication needs a filesystem that can atomically exchange two files. Notes stay pending where it cannot.
 2. Set `CONTAINER_USER` to the vault owner's `UID:GID`, `VAULT_READ_ONLY=false` and `CONVERSION_PUBLICATION_HELPER=/usr/local/bin/vault-exchange` in `.env`.

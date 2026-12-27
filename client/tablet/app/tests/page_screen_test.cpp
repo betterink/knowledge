@@ -1,4 +1,5 @@
 #include "ConversionOutbox.h"
+#include "DrawingStore.h"
 #include "ConversionRequest.h"
 #include "EpaperDisplayControl.h"
 #include "FakeCore.h"
@@ -13,6 +14,8 @@
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
 #include "PagePicture.h"
+#include "PenStroke.h"
+#include "TabletNavigation.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
@@ -31,9 +34,11 @@
 #include <QtCore/QtMath>
 #include <QtCore/QUuid>
 #include <QtGui/QImage>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QPolygonF>
+#include <QtGui/QScreen>
 #include <QtGui/QTabletEvent>
 #include <QtCore/QUrlQuery>
 #include <QtNetwork/QTcpServer>
@@ -378,7 +383,17 @@ static bool toastOpen(QQuickItem *screen) {
     return false;
 }
 
+// Sends touches as a screen does, like Qt Test.
+Q_GUI_EXPORT bool qt_handleTouchEventv2(QWindow *window, const QPointingDevice *device,
+                                        const QList<QEventPoint> &points, Qt::KeyboardModifiers modifiers);
+
 namespace {
+void finger(QQuickWindow &window, QPointF point, QEventPoint::State state) {
+    static const QPointingDevice screen("screen", 1, QInputDevice::DeviceType::TouchScreen,
+                                        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 5, 0);
+    qt_handleTouchEventv2(&window, &screen, {QEventPoint(1, state, point, window.mapToGlobal(point))}, {});
+}
+
 // Pen samples 3 px apart from one point to another.
 QList<QPointF> along(QPointF from, QPointF to) {
     const int steps = std::max(1, qCeil(QLineF(from, to).length() / 3));
@@ -868,6 +883,69 @@ QJsonObject transformation(const QByteArray &from, const QByteArray &to, int sta
             {"appliedProposalIds", QJsonArray()}};
 }
 
+// Pen timestamps start over when the app relaunches.
+void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const auto *canvas = ink->findChild<PageInkCanvas *>();
+    const auto line = [&](qreal y, quint64 at) { return penStroke(window, ink, along({100, y}, {160, y}), at); };
+    const QVariantMap saved = line(400, 500000);
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    check(recorded(ink) == QVariantList{saved}, "a relaunched page shows its saved ink");
+    const QVariantMap beside = line(425, 2000);
+    const QVariantMap across = penStroke(window, ink, along({130, 405}, {130, 375}), 4000);
+    const QVariantMap next = line(350, 4400);
+    const QString group = saved["groupId"].toString(), another = beside["groupId"].toString();
+    check(!another.isEmpty() && another != group, "ink near saved ink is not one burst with it");
+    check(across["groupId"] == group && next["groupId"] == group, "a burst that starts on saved ink shares its group");
+    check(canvas->groupIds() == QStringList{group, another}, "new ink is drawn above saved ink");
+    QStringList sent;
+    if (const auto drawn = canvas->drawn(group))
+        for (const DrawnStroke &stroke : drawn->strokes)
+            sent << stroke.id;
+    check(sent == QStringList{saved["id"].toString(), across["id"].toString(), next["id"].toString()},
+          "core is sent a group's strokes in the order they were drawn");
+}
+
+// Converts a group and leaves its edit open to review.
+void openReview(InkStore &store, const GroupId &group, const StrokeId &stroke) {
+    const SubmissionId request{QUuid::createUuid()};
+    const int revision = store.state().groups.at(group).revision;
+    store.dispatch(Queue{request, "note.md", "s1", {{group, revision}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    const Recognised answer{{"r"}, {{{"e"}, {Proposal{{"p"}, {stroke}, {}, {}}}}}, {}};
+    store.dispatch(Deliver{request, {{group, revision, answer}}});
+}
+
+// The new clock starts moments after the ink under review.
+void drawnBesideAReview(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const QVariantMap reviewed = penStroke(window, ink, along({100, 300}, {160, 300}), 9000);
+    const QString group = reviewed["groupId"].toString();
+    openReview(*ink->property("inkStore").value<InkStore *>(), {QUuid::fromString(group)},
+               {QUuid::fromString(reviewed["id"].toString())});
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    const auto reviews = [&] { return list(ink->property("inkStore").value<InkStore *>()->property("edits")); };
+    check(reviews().size() == 1, "a relaunched page keeps its open review");
+    const QVariantMap beside = penStroke(window, ink, along({100, 275}, {160, 275}), 9400);
+    check(!beside.isEmpty() && beside["groupId"] != group, "ink near reviewed ink is not one burst with it");
+    check(reviews().size() == 1, "ink drawn after a relaunch leaves an open review alone");
+}
+
+// A disk refuses a launch's first stroke, then takes it.
+void firstStrokeRefused(QQuickWindow &window, QQuickItem *screen, FileInkStates &relaunched, Database &disk) {
+    auto *ink = screen->findChild<QQuickItem *>("pageInk");
+    const qsizetype kept = recorded(ink).size();
+    const QString page = QString(" on a page with %1 strokes").arg(kept);
+    screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
+    disk.exec("PRAGMA query_only=ON");
+    tabletStroke(window, ink, along({100, 500}, {160, 500}), 3000);
+    check(relaunched.unsaved() && recorded(ink).size() == kept, "a launch's first stroke is refused" + page);
+    disk.exec("PRAGMA query_only=OFF");
+    relaunched.resave();
+    check(!relaunched.unsaved() && recorded(ink).size() == kept + 1, "a retry brings the refused stroke back" + page);
+}
+
 // Ink on Notes/Moved.md while its source changes.
 struct MovedInk {
     static inline const QString path = "Notes/Moved.md";
@@ -1039,6 +1117,466 @@ void revertedSource(const MovedInk &moved) {
     check(!waitUntil([&] { return moved.vault.requests["changes " + MovedInk::path.toUtf8()] > requests + 1; }, 300),
           "a page whose ink is all placed asks for nothing");
     pass(before, "a change that was undone leaves ink in place");
+}
+
+using InkPen::Style, InkPen::EraserStyle, InkPen::Eraser, InkPen::Type;
+const Style marker{Type::Marker, 2, Qt::black}, highlighter{Type::Highlighter, 3, "#f7e851"};
+const QList<Style> widePens{
+    highlighter, {Type::Shader, 3, "#3366cc"}, {Type::Paintbrush, 3, "#b33e39"}, {Type::Calligraphy, 3, "#227744"}};
+
+// Points that turn a nib through many directions.
+QList<QPointF> wave(QPointF from) {
+    QList<QPointF> points;
+    for (int i = 0; i <= 20; ++i)
+        points.append(from + QPointF(6 * i, 14 * std::sin(i * M_PI / 5)));
+    return points;
+}
+
+int inked(const QImage &image, const QRect &area) {
+    int count = 0;
+    for (int y = area.top(); y <= area.bottom(); ++y)
+        for (int x = area.left(); x <= area.right(); ++x)
+            count += qAlpha(image.pixel(x, y)) > 0;
+    return count;
+}
+
+// Pixels whose fade is not two thirds of their loss.
+int misfaded(const QImage &uncut, const QImage &during, const QImage &after) {
+    int count = 0;
+    for (int y = 0; y < uncut.height(); ++y)
+        for (int x = 0; x < uncut.width(); ++x) {
+            const int ink = qAlpha(uncut.pixel(x, y));
+            const int fades = ink - qAlpha(during.pixel(x, y)), goes = ink - qAlpha(after.pixel(x, y));
+            count += ink > 0 && std::abs(fades - goes * 2 / 3) > 24;
+        }
+    return count;
+}
+
+struct PenPage {
+    static inline const QString path = "Notes/Pens.md";
+    static inline const QByteArray text = "Words under a highlight stay readable.\n";
+    QQuickWindow &window;
+    WorkareaState &workarea;
+    QQuickItem *screen;
+    QQuickItem *ink = screen->findChild<QQuickItem *>("pageInk");
+    PageInkCanvas *canvas = ink->findChild<PageInkCanvas *>();
+    InkStore *store = canvas->inkStore();
+    quint64 clock = 1000;
+    void pick(const Style &pen) const { ink->setProperty("pen", QVariant::fromValue(pen)); }
+    void pick(const EraserStyle &eraser) const { workarea.setProperty("eraser", QVariant::fromValue(eraser)); }
+    // Leaves the pen down; each runs after a sample.
+    void press(const QList<QPointF> &points, const std::function<void()> &each = [] {}) {
+        for (qsizetype i = 0; i < points.size(); ++i) {
+            tabletSample(window, ink, points[i], i == 0 ? QEvent::TabletPress : QEvent::TabletMove, clock += 5,
+                         0.5 + 0.4 * std::sin(double(i)));
+            each();
+        }
+    }
+    InkStroke lift(QPointF at) {
+        const StrokeId id{QUuid::fromString(ink->property("captureId").toString())};
+        tabletSample(window, ink, at, QEvent::TabletRelease, clock += 5, 0);
+        const auto stroke = store->state().strokes.find(id);
+        return stroke == store->state().strokes.end() ? InkStroke() : stroke->second;
+    }
+    InkStroke draw(const QList<QPointF> &points) {
+        press(points);
+        return lift(points.last());
+    }
+    QImage picture() const { return pageImage(ink).image; }
+    // Whether partial repaints left what a whole repaint draws.
+    bool whole() const {
+        const QImage partial = picture();
+        canvas->update();
+        return picture() == partial;
+    }
+    QRectF word(const char *wanted) const {
+        const auto at = text.indexOf(wanted);
+        return wordIn(labelAt(screen, 0), ink, at, at + qstrlen(wanted));
+    }
+    // Narrows the page until "stay" wraps; returns its old width.
+    qreal wrap() const {
+        const qreal width = screen->width();
+        for (qreal narrow = width; narrow > 200 && word("stay").top() == word("highlight").top();) {
+            screen->setWidth(narrow -= 20);
+            waitUntil([&] { return labelAt(screen, 0)->width() == screen->property("textWidth").toReal(); });
+        }
+        return width;
+    }
+};
+
+void savesPens(PenPage &page, Database &inkDatabase) {
+    const int before = failures;
+    InkStroke old = page.draw(along({60, 120}, {440, 560}));
+    const QImage standard = page.picture();
+    check(old.capture["pen"] == InkPen::toJson(Style()), "a page starts on the default pen");
+    old.capture.remove("pen");
+    page.store->erase(strokeIds(page.ink));
+    page.store->draw(old.capture, old.groupId.uuid.toString());
+    check(page.picture() == standard, "ink saved without a pen draws as the default");
+
+    QList<InkStroke> strokes;
+    int wrong = 0;
+    for (int type = 0; type <= int(Type::Shader); ++type) {
+        const Style pen{Type(type), 3 - type % 2, QColor::fromHsv(40 * type, 200, 150)};
+        const QPointF from(70 + 250 * (type % 2), 130 + 110 * (type / 2));
+        page.pick(pen);
+        page.press(wave(from), [&] { wrong += !page.whole(); });
+        page.pick(marker);
+        strokes.append(page.lift(from + QPointF(140, 0)));
+        check(strokes.last().capture["pen"] == InkPen::toJson(pen), "a stroke keeps the pen it started with");
+    }
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.press(wave({100, 300}), [&] { wrong += !page.whole(); });
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    check(wrong == 0, QString("%1 partial repaints are unlike a whole one").arg(wrong));
+
+    const QImage saved = page.picture();
+    FileInkStates reopened(inkDatabase);
+    const QVariant files = page.screen->property("fileInkStates");
+    page.screen->setProperty("fileInkStates", QVariant::fromValue(&reopened));
+    check(page.canvas->inkStore() != page.store && page.picture() == saved, "ink read back from disk looks the same");
+    page.screen->setProperty("fileInkStates", files);
+    for (const InkStroke &stroke : strokes) {
+        const QString id = stroke.capture["id"].toString();
+        page.store->erase({id});
+        // An eraser that was refused before its first sample.
+        page.canvas->beginErasing(EraserStyle());
+        page.canvas->begin(id, InkPen::toStyle(stroke.capture["pen"].toObject()));
+        for (const QJsonValue &point : stroke.capture["points"].toArray())
+            page.canvas->addSample({point["x"].toDouble(), point["y"].toDouble()}, point["pressure"].toDouble(),
+                                   point["elapsedMs"].toDouble());
+        check(page.whole() && page.picture() == saved, "ink looks the same while the pen is down");
+        page.canvas->clearSamples();
+        page.store->draw(stroke.capture, stroke.groupId.uuid.toString());
+    }
+    page.store->erase(strokeIds(page.ink));
+    pass(before, "every pen is saved with its stroke and looks the same live, saved and read back");
+}
+
+void easesWidths(PenPage &page, QObject *tokens) {
+    const int before = failures;
+    const Style brush = widePens[2];
+    const qreal light = InkPen::width(brush, 0.1, {}), heavy = InkPen::width(brush, 0.9, {});
+    page.pick(brush);
+    for (const qreal scale : {1.8, 1.0}) {
+        tokens->setProperty("scale", scale);
+        tabletSample(page.window, page.ink, {100, 300}, QEvent::TabletPress, 1, 0.1);
+        tabletSample(page.window, page.ink, {200, 300}, QEvent::TabletMove, 2, 0.9);
+        tabletSample(page.window, page.ink, {300, 300}, QEvent::TabletRelease, 3, 0.9);
+        const QImage image = page.picture();
+        const int first = inked(image, {150, 200, 1, 200}), second = inked(image, {250, 200, 1, 200});
+        check(page.whole() && std::abs(first - scale * (light + heavy) / 2) <= 2
+                  && std::abs(second - scale * (light + 3 * heavy) / 4) <= 2,
+              QString("a brush widens by half each sample: %1 then %2 at scale %3").arg(first).arg(second).arg(scale));
+        page.store->erase(strokeIds(page.ink));
+    }
+    pass(before, "a pen's width eases between samples and follows the page's scale");
+}
+
+void erasesWideInk(PenPage &page) {
+    const int before = failures;
+    page.pick(EraserStyle{Eraser::Rubber, 2});
+    for (const Style &pen : widePens) {
+        const QString name = QString("type %1: ").arg(int(pen.type));
+        page.pick(pen);
+        page.draw(along({100, 500}, {400, 500}));
+        page.draw(along({100, 300}, {400, 300}));
+        const auto drawn = page.store->state().strokes;
+        const QImage uncut = page.picture();
+        const auto across = along({250, 230}, {250, 370});
+        page.workarea.setTool(WorkareaState::Tool::Eraser);
+        bool whole = true;
+        page.press(across, [&] { whole = whole && page.whole(); });
+        const QImage faded = page.picture();
+        check(whole && inked(faded, {250, 290, 1, 20}) == 20 && page.store->state().strokes == drawn,
+              name + "ink stays until the eraser lifts");
+        page.workarea.setTool(WorkareaState::Tool::Pen);
+        check(page.whole() && page.picture() == uncut, name + "a cancelled eraser brings the ink back");
+        page.workarea.setTool(WorkareaState::Tool::Eraser);
+        page.draw(across);
+        for (const auto &[id, stroke] : page.store->state().strokes)
+            check(stroke.capture["pen"] == InkPen::toJson(pen), name + "every part keeps the pen");
+        const QImage cut = page.picture();
+        check(page.whole() && inked(cut, {241, 240, 18, 120}) == 0 && inked(cut, {100, 270, 100, 60}) > 0
+                  && inked(cut, {300, 270, 100, 60}) > 0,
+              name + "ink goes from under the eraser and nowhere else");
+        const QRect beside[]{{0, 0, 200, 800}, {300, 0, 300, 800}};
+        for (const QRect &area : beside)
+            check(faded.copy(area) == uncut.copy(area) && cut.copy(area) == uncut.copy(area),
+                  name + "ink beside the band never changes");
+        const int wrong = misfaded(uncut, faded, cut);
+        check(wrong == 0, name + QString("the ink that goes is the ink that faded, but for %1 pixels").arg(wrong));
+        page.store->erase(strokeIds(page.ink));
+        page.workarea.setTool(WorkareaState::Tool::Pen);
+    }
+    pass(before, "the eraser cuts wide ink where it passes, and the parts keep their pen, width and grain");
+}
+
+void fadesUnderRubber(PenPage &page, QObject *tokens) {
+    const int before = failures;
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    for (const auto &[scale, thickness, width] : {std::tuple(1.8, 1, 28.8), {1.0, 1, 16.0}, {1.0, 3, 64.0}}) {
+        tokens->setProperty("scale", scale);
+        page.pick(EraserStyle{Eraser::Rubber, thickness});
+        page.press({{200, 500}, {300, 500}});
+        const QImage band = page.picture();
+        const int alpha = band.pixelColor(250, 500).alpha();
+        check(std::abs(inked(band, {250, 400, 1, 200}) - width) <= 1 && alpha > 0 && alpha < 64,
+              QString("a faint band shows a rubber %1 px wide").arg(width));
+        const QPoint middle = page.ink->mapToItem(page.screen, QPointF(250, 500)).toPoint();
+        check(pageImage(page.screen).image.pixelColor(middle) == tokens->property("wash").value<QColor>(),
+              "the band is Wash on paper");
+        page.lift({300, 500});
+    }
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    const QRect place = page.ink->mapRectToItem(page.screen, page.ink->boundingRect()).toRect();
+    const QRectF words = wordIn(labelAt(page.screen, 0), page.ink, 0, PenPage::text.size() - 1);
+    const QImage bare = pageImage(page.screen).image.copy(place);
+    auto over = along({words.left(), words.center().y()}, {words.right(), words.center().y()});
+    const auto there = over.size();
+    page.pick(marker);
+    page.draw(over);
+    over += QList<QPointF>(over.rbegin(), over.rend());
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    QImage once;
+    page.press(over, [&] {
+        if (page.canvas->sampleCount() == there) once = page.picture();
+    });
+    check(!once.isNull() && page.picture() == once, "a second pass fades ink no further");
+    const QImage under = pageImage(page.screen).image.copy(place);
+    int letters = 0, faults = 0;
+    for (int y = int(words.center().y()) - 5; y < words.center().y() + 5; ++y)
+        for (int x = int(words.left()); x < words.right(); ++x) {
+            const int was = qGray(bare.pixel(x, y)), now = qGray(under.pixel(x, y));
+            letters += was < 64;
+            faults += was < 64 ? now > 64 : was == 255 && (now < 128 || now == 255);
+        }
+    check(letters > 100 && faults == 0, QString("%1 dark pixels of text show through faded ink").arg(letters));
+    page.pick(EraserStyle{Eraser::Selection, 1});
+    page.lift(over.last());
+    check(page.store->state().strokes.empty() && page.whole() && inked(page.picture(), page.picture().rect()) == 0,
+          "an eraser keeps the kind it started with");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    page.draw({{100, 300}, {160, 300}, {220, 300}, {280, 300}});
+    page.pick(EraserStyle{Eraser::Rubber, 1});
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.draw({{190, 280}, {190, 320}});
+    check(page.store->state().strokes.size() == 2 && inked(page.picture(), {180, 250, 20, 100}) == 0,
+          "an eraser between two samples takes the line that joins them");
+    page.press({{130, 200}, {130, 400}}, [&] { page.picture(); });
+    page.lift({130, 400});
+    check(page.store->state().strokes.size() == 1, "a fast rubber takes the ink it crosses between two frames");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "ink fades under a rubber once, and the text under it stays readable");
+}
+
+void erasesInsideOutline(PenPage &page) {
+    const int before = failures;
+    const Style blue{Type::Marker, 2, "#3366cc"};
+    const auto loop = along({200, 250}, {300, 250}) + along({300, 250}, {300, 350}) + along({300, 350}, {200, 350});
+    page.pick(blue);
+    page.draw(along({100, 300}, {400, 300}));
+    const auto drawn = page.store->state().strokes;
+    const QImage uncut = page.picture();
+    page.pick(EraserStyle{Eraser::Selection, 1});
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    bool whole = true;
+    // Several samples can share a frame.
+    page.press(loop, [&] { whole = whole && (page.canvas->sampleCount() % 40 || page.whole()); });
+    const QImage outlined = page.picture();
+    const int line = inked(outlined, {250, 240, 1, 20});
+    check(whole && line > 0 && line <= 4 && outlined.copy(210, 260, 80, 80) == uncut.copy(210, 260, 80, 80)
+              && page.store->state().strokes == drawn,
+          "a thin outline shows, and the ink inside it stays until the pen lifts");
+    check(outlined.pixelColor(250, 250) == page.canvas->property("lassoColor").value<QColor>(),
+          "the outline has the lasso's colour");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    check(page.whole() && page.picture() == uncut, "a cancelled outline leaves no trace");
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.draw({{250, 300}, {250, 300}});
+    page.draw({{250, 280}, {250, 320}, {250, 280}});
+    check(page.store->state().strokes == drawn && page.whole() && page.picture() == uncut,
+          "a tap and a line enclose nothing and erase nothing");
+    page.draw(loop + loop);
+    const QImage cut = page.picture();
+    const auto &parts = page.store->state().strokes;
+    check(page.whole() && inked(cut, {210, 250, 80, 100}) == 0 && cut.copy(0, 0, 190, 800) == uncut.copy(0, 0, 190, 800)
+              && cut.copy(310, 0, 290, 800) == uncut.copy(310, 0, 290, 800),
+          "only the ink inside goes, also when the outline runs around it twice");
+    check(parts.size() == 2
+              && std::all_of(parts.begin(), parts.end(),
+                             [&](const auto &each) { return each.second.capture["pen"] == InkPen::toJson(blue); }),
+          "a stroke that crosses the outline leaves a part on each side with its pen");
+    page.store->erase(strokeIds(page.ink));
+    page.pick(EraserStyle{Eraser::Rubber, 1});
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "the selection eraser takes the ink inside its outline");
+}
+
+void erasesWithTornPath(PenPage &page) {
+    const int before = failures;
+    page.pick(marker);
+    page.draw(along(page.word("Words").center(), page.word("a").center()));
+    const auto beside = page.store->state().strokes;
+    const auto over = along(page.word("highlight").center(), page.word("stay").center());
+    page.draw(over);
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.press(over);
+    const qreal width = page.wrap();
+    page.lift(page.word("stay").center());
+    check(page.word("stay").top() > page.word("highlight").top() && page.store->state().strokes == beside,
+          "a rubber torn between two lines takes the ink under each piece and none between them");
+    page.screen->setWidth(width);
+    waitUntil([&] { return page.word("stay").top() == page.word("highlight").top(); });
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "text that wraps during a pass costs no ink that the rubber never crossed");
+}
+
+void erasesTornInk(PenPage &page) {
+    const int before = failures;
+    const auto word = [&](const char *wanted) { return page.word(wanted); };
+    page.pick(marker);
+    InkStroke stroke = page.draw(along(word("highlight").center(), word("stay").center()));
+    page.store->erase(strokeIds(page.ink));
+    // The last samples' text is not laid out.
+    std::fill(stroke.anchors.end() - 3, stroke.anchors.end(), TextAnchor{9999, TextAnchor::Affinity::After, 0, 0});
+    page.store->dispatch(Draw{stroke});
+    const auto drawn = page.store->state().strokes;
+    const qreal width = page.wrap();
+    const QRectF upper = word("highlight"), lower = word("stay");
+    const QPointF gap(QPointF(upper.right() + lower.left(), upper.center().y() + lower.center().y()) / 2);
+    const QImage torn = page.picture();
+    check(upper.top() < lower.top() && inked(torn, torn.rect()) > 0 && alphaAt(page.ink, gap) == 0,
+          "a stroke is torn between two lines");
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    for (const Eraser type : {Eraser::Rubber, Eraser::Selection}) {
+        const QString name = QString("eraser %1: ").arg(int(type));
+        page.pick(EraserStyle{type, 1});
+        page.draw({gap + QPointF(-9, -9), gap + QPointF(9, -9), gap + QPointF(9, 9), gap + QPointF(-9, 9)});
+        check(page.store->state().strokes == drawn && page.picture() == torn,
+              name + "ink torn around the eraser stays whole");
+    }
+    page.pick(EraserStyle{Eraser::Rubber, 1});
+    page.draw({{upper.center().x(), upper.top()}, {upper.center().x(), upper.bottom()}});
+    const auto &parts = page.store->state().strokes;
+    check(parts.size() == 1, QString("%1 parts are left, not one that spans the tear").arg(parts.size()));
+    if (parts.size() == 1) {
+        const InkStroke part = parts.begin()->second;
+        const QJsonArray all = stroke.capture["points"].toArray(), kept = part.capture["points"].toArray();
+        const auto cut = all.size() - kept.size();
+        const QRect rest(QPointF(0, lower.top()).toPoint(), torn.rect().bottomRight());
+        check(cut > 0 && kept.first() == all[cut] && kept.last() == all.last()
+                  && std::equal(part.anchors.begin(), part.anchors.end(), stroke.anchors.begin() + cut,
+                                stroke.anchors.end())
+                  && part.capture["pen"] == stroke.capture["pen"] && part.capture.contains("startWidth"),
+              "the part keeps its samples, anchors and pen");
+        check(page.picture().copy(rest) == torn.copy(rest), "the ink after the tear draws as before");
+    }
+    page.screen->setWidth(width);
+    check(waitUntil([&] { return word("stay").top() == word("highlight").top(); })
+              && waitUntil([&] { return alphaAt(page.ink, {word("stay").left(), word("stay").center().y()}) > 0; }),
+          "the page is wide again");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "an eraser takes only drawn ink from a stroke that its text has torn");
+}
+
+template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
+
+void erasesEveryGroup() {
+    const int before = failures;
+    InkState ink;
+    const auto act = [&ink](const InkAction &action) { ink = reduce(ink, action); };
+    const auto stroke = [&](const char *name, const char *group, const QString &hash = "s1") {
+        act(Draw{{id<StrokeId>(name), id<GroupId>(group), hash, {}, {}}});
+    };
+    const auto send = [&](const char *request, const std::vector<Member> &members) {
+        act(Queue{id<SubmissionId>(request), "n.md", "s1", members, "body"});
+    };
+    const GroupId a = id<GroupId>("a"), b = id<GroupId>("b"), c = id<GroupId>("c"), d = id<GroupId>("d");
+    stroke("1", "a"), stroke("2", "a"), stroke("3", "b"), stroke("4", "c"), stroke("5", "d"), stroke("6", "e");
+    stroke("held", "f", "s2");
+    send("queued", {{a, 2}, {b, 1}});
+    send("sent", {{c, 1}});
+    act(Attempt{id<SubmissionId>("sent")});
+    send("answered", {{d, 1}});
+    act(Attempt{id<SubmissionId>("answered")});
+    act(Accept{id<SubmissionId>("answered"), {"job"}, "{}"});
+    const Recognised read{{"r"}, {{{"edit"}, {{{"proposal"}, {id<StrokeId>("5")}, {}, {}}}}}, {}};
+    act(Deliver{id<SubmissionId>("answered"), {{d, 1, read}}});
+    act(Apply{{"edit"}, {"proposal"}});
+    check(ink.outbox.size() == 2 && ink.edits.size() == 1, "groups are queued, sent and being applied");
+    int saves = 0;
+    InkStore all(ink, [&](const InkState &, const InkState &) { return ++saves; });
+    InkStore single(ink, [](const InkState &, const InkState &) { return true; });
+    PageInkCanvas canvas;
+    canvas.setSourceHash("s1");
+    canvas.setInkStore(&all);
+    canvas.eraseAll();
+    for (const char *name : {"1", "2", "3", "4", "5", "6"})
+        single.erase({id<StrokeId>(name).uuid.toString()});
+    check(all.state() == single.state() && saves == 1, "erasing all at once ends as erasing one by one, in one save");
+    check(all.strokeCount() == 1 && canvas.strokeCount() == 0 && all.state().outbox.empty()
+              && all.state().edits.size() == 1,
+          "ink of another revision and an edit being applied stay");
+    pass(before, "erasing all strokes takes the shown ink, whatever core is doing with it");
+}
+
+void highlightsText(PenPage &page) {
+    const int before = failures;
+    const QRect place = page.ink->mapRectToItem(page.screen, page.ink->boundingRect()).toRect();
+    const QRectF words = wordIn(labelAt(page.screen, 0), page.ink, 0, PenPage::text.size() - 1);
+    const QPointF middle = words.center();
+    const auto over = along({words.left(), middle.y()}, {words.right(), middle.y()});
+    const auto across = along(middle - QPointF(0, 30), middle + QPointF(0, 60));
+    const QImage bare = pageImage(page.screen).image.copy(place);
+    page.pick(highlighter);
+    page.draw(over);
+    const QImage lit = pageImage(page.screen).image.copy(place);
+    int letters = 0, faults = 0;
+    for (int y = int(middle.y()) - 8; y < middle.y() + 8; ++y)
+        for (int x = int(words.left()); x < words.right(); ++x) {
+            const int was = qGray(bare.pixel(x, y)), now = qGray(lit.pixel(x, y));
+            letters += was < 64;
+            faults += was < 64 ? now > 128 : was == 255 && (now < 200 || now == 255);
+        }
+    check(letters > 100 && faults == 0, QString("%1 dark pixels of text stay dark on a light band").arg(letters));
+
+    const auto crossed = [&] { return page.picture().pixelColor(middle.toPoint()) == QColor(Qt::black); };
+    page.pick(marker);
+    page.press(across);
+    check(crossed(), "live ink crosses over a highlight");
+    page.lift(across.last());
+    const QImage inkLast = page.picture();
+    page.store->erase(strokeIds(page.ink));
+    page.draw(across);
+    page.pick(highlighter);
+    page.press(over);
+    check(page.whole() && crossed(), "a live highlight stays under ink");
+    page.lift(over.last());
+    check(page.whole() && page.picture() == inkLast, "a highlight and ink across it look alike in either order");
+    page.store->erase(strokeIds(page.ink));
+    pass(before, "text stays readable under a highlight and ink stays over it");
+}
+
+void showsCoreTheSameInk(PenPage &page) {
+    const int before = failures;
+    const PageImage under = pageImage(markdownView(page.screen));
+    InkStroke stroke = page.draw(wave({100, 300}));
+    const auto sent = [&] {
+        const auto group = page.canvas->drawn(stroke.groupId.uuid.toString(QUuid::WithoutBraces));
+        return api::encode(api::ConversionRequest{{}, {}, {}, {*inkGroup(*group, under)}});
+    };
+    const QByteArray standard = sent();
+    for (const Style &pen : widePens) {
+        stroke.capture["pen"] = InkPen::toJson(pen);
+        page.store->erase(strokeIds(page.ink));
+        page.store->draw(stroke.capture, stroke.groupId.uuid.toString());
+        check(sent() == standard, QString("core gets the same bytes for ink of type %1").arg(int(pen.type)));
+    }
+    pass(before, "what core reads does not depend on the pen");
 }
 
 } // namespace
@@ -1333,17 +1871,21 @@ int main(int argc, char **argv) {
         ConversionOutbox::serve(shellInk, coreHttp, coreEvents);
         QQmlComponent component(&engine);
         EpaperDisplayControl display;
+        DrawingStore drawingStore(&http, queries, *shellDatabase, store);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
         const std::unique_ptr<QObject> main(
             component.createWithInitialProperties({{"workspaceStore", QVariant::fromValue(&store)},
                                                    {"queryClient", QVariant::fromValue(&queries)},
                                                    {"fileInkStates", QVariant::fromValue(&shellInk)},
                                                    {"conflictStore", QVariant::fromValue(&conflictStore)},
+                                                   {"drawingStore", QVariant::fromValue(&drawingStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false},
                                                    {"displayControl", QVariant::fromValue(&display)}}));
         if (!main) qFatal() << component.errors();
         QQuickWindow &shell = *qobject_cast<QQuickWindow *>(main.get());
+        // Pen taps reach buttons as mouse events, as in main.cpp.
+        const TabletNavigation navigation(&shell, nullptr);
         QQuickItem *root = shell.contentItem();
         // Taps visible text after a frame lays it out.
         bool drawn = false;
@@ -1407,6 +1949,8 @@ int main(int argc, char **argv) {
 
         before = failures;
         check(press("More") && press("Rotate") && treeOpen() && column() == 520, "rotation keeps the explorer docked");
+        check(shell.screen()->angleBetween(shell.screen()->primaryOrientation(), shell.contentOrientation()) == 90,
+              "the window declares its content a quarter turn clockwise");
         check(press("Context panel") && shows(root, "Close panel") && treeOpen(),
               "the landscape context panel opens over the page beside the explorer");
         QQuickItem *pane = page()->parentItem()->parentItem();
@@ -1523,7 +2067,8 @@ int main(int argc, char **argv) {
                       "the capture clock preserves ties, stroke duration and the pause between strokes");
             }
             tabletSample(shell, ink, point, QEvent::TabletPress, 1280, 0.5);
-            check(press("Select") && onlyChecked("Select"), "Select is the only checked tool");
+            page()->property("workarea").value<WorkareaState *>()->setTool(WorkareaState::Tool::Select);
+            check(onlyChecked("Select"), "Select is the only checked tool");
             tabletSample(shell, ink, point, QEvent::TabletRelease, 1281, 0.0);
             check(records().size() == 2, "a tool change cancels the pressed stroke");
             const QPointF topLeft = first->mapToItem(ink, QPointF());
@@ -1559,13 +2104,13 @@ int main(int argc, char **argv) {
             const QPointF strokePoint(ink->width() / 2, ink->height() / 2);
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "Pen resumes after More closes");
-            check(press("More") && press("About"), "About opens from More with the Pen selected");
+            check(press("More") && press("Exit"), "Exit opens from More with the Pen selected");
             drawn = false;
             shell.update();
-            check(waitUntil([&] { return drawn && shows(root, "OK"); }), "the dialog shows");
+            check(waitUntil([&] { return drawn && shows(root, "Cancel"); }), "the dialog shows");
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 1, "a dialog keeps the pen off the page under it");
-            check(press("OK"), "the dialog closes");
+            check(press("Cancel"), "the dialog closes");
             tabletStroke(shell, ink, {strokePoint, strokePoint + QPointF(10, 0)});
             check(recorded(ink).size() == beforePopup + 2, "Pen resumes after the dialog closes");
         }
@@ -1587,13 +2132,14 @@ int main(int argc, char **argv) {
                   && shows(root, "Couldn't save your ink, so the pen is off.") && shows(root, "PEN OFF"),
               "a failed save shows a toast with Retry");
         check(strokes() == kept, "a stroke that is not saved is not shown");
+        page()->property("workarea").value<WorkareaState *>()->eraseAllRequested();
         check(press("Retry") && waitUntil([&] { return shows(root, "Retry"); }), "a retry that fails keeps the toast");
         shellDatabase->exec("PRAGMA query_only=OFF");
         scribble();
         check(strokes() == kept, "the pen stays off until a save works");
         check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
               "a retry that works closes the toast");
-        check(strokes() == kept + 1, "the refused stroke comes back");
+        check(kept > 0 && strokes() == kept + 1, "only the refused stroke changes the page");
         scribble();
         check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
         pass(before, "a failed save turns the pen off until a retry works");
@@ -1868,6 +2414,272 @@ int main(int argc, char **argv) {
                   && !shows(root, "Close panel"),
               "tapping a linked page in the portrait overlay opens it and closes the panel");
         pass(before, "a chosen heading or page shows in the page; the overlay closes, the docked panel stays");
+
+        before = failures;
+        bool byPen = true;
+        const auto nextFrame = [&] {
+            drawn = false;
+            shell.update();
+            return waitUntil([&] { return drawn; });
+        };
+        const auto touch = [&](QPointF at) {
+            if (byPen) tabletStroke(shell, root, {at, at});
+            else tapAt(shell, at);
+            return nextFrame();
+        };
+        const auto touchItem = [&](QQuickItem *item) {
+            return item && touch(item->mapToScene(QPointF(item->width() / 2, item->height() / 2)));
+        };
+        const auto rail = [&](const QString &text) { return touchItem(showing(root, text)); };
+        const auto menuOf = [&](const char *property) -> QQuickItem * {
+            for (QQuickItem *item : descendants(root))
+                if (item->isVisible() && item->metaObject()->indexOfProperty(property) >= 0) return item;
+            return nullptr;
+        };
+        const auto penMenu = [&] { return menuOf("colors"); };
+        const auto eraserMenu = [&] { return menuOf("erasers"); };
+        const auto touchIn = [&](QQuickItem *menu, const QString &name) {
+            for (QQuickItem *item : menu ? descendants(menu) : QList<QQuickItem *>())
+                if (item->objectName() == name) return touchItem(item);
+            return false;
+        };
+        const auto choose = [&](const QString &name) { return touchIn(penMenu(), name) && penMenu(); };
+        const auto opens = [&](const QString &name, const QString &path) {
+            return press(name) && at(path) && waitUntil([&] { return status(page()) == "shown"; });
+        };
+        const auto inkCount = [&] { return recorded(overlay()).size(); };
+        check(opens("My Page", pagePath) && press("Files") && !treeOpen() && nextFrame(), "a page fills the screen");
+        pageStore()->erase(strokeIds(overlay()));
+        const QPointF blank(overlay()->width() / 2, overlay()->height() * 0.8);
+        const auto line = [&](qreal down) { return along(blank + QPointF(0, down), blank + QPointF(40, down)); };
+        for (const QString by : {"pen: ", "mouse: "}) {
+            byPen = by == "pen: ";
+            check(rail("Pointer") && rail("Pen") && onlyChecked("Pen") && !penMenu(), by + "a tap selects Pen");
+            check(rail("Pen") && penMenu() && onlyChecked("Pen"), by + "a tap on the selected Pen opens its menu");
+            check(rail("Pen") && !penMenu() && onlyChecked("Pen"), by + "Pen closes its own menu");
+            check(rail("Pen") && penMenu() && touch(penMenu()->mapToScene({4, 4})) && penMenu() && inkCount() == 0,
+                  by + "a tap between the choices does nothing");
+            if (byPen) tabletStroke(shell, overlay(), line(0));
+            else touch(overlay()->mapToScene(blank));
+            check(!penMenu() && inkCount() == 0, by + "a press outside closes the menu and leaves no ink");
+            tabletStroke(shell, overlay(), line(0));
+            check(inkCount() == 1 && recorded(overlay())[0].toMap()["points"].toList().size() == line(0).size(),
+                  by + "the next stroke draws whole");
+            pageStore()->erase(strokeIds(overlay()));
+            for (const QString &tool : QStringList{"Pointer", "Select", "Eraser"})
+                check(rail("Pen") && penMenu() && rail(tool) && !penMenu() && onlyChecked(tool) && rail("Pen")
+                          && !penMenu() && onlyChecked("Pen"),
+                      by + "one tap closes the menu and selects " + tool);
+            check(rail("Pen") && penMenu() && rail("More") && !penMenu() && shows(root, "Rotate"),
+                  by + "More closes the pen's menu and opens its own");
+            check(rail("Pen") && penMenu() && !shows(root, "Rotate") && rail("Pen"), by + "Pen closes More");
+        }
+        pass(before, "the rail's Pen button selects the pen, then opens and closes its menu");
+
+        before = failures;
+        byPen = false;
+        auto *tools = page()->property("workarea").value<WorkareaState *>();
+        // A finger taps the rail halfway through a pen stroke.
+        const auto tapDuring = [&](const QString &text) {
+            const QList<QPointF> points = line(0);
+            const qsizetype last = points.size() - 1;
+            tabletSample(shell, overlay(), points[0], QEvent::TabletPress, 1000, 0.5);
+            for (qsizetype i = 1; i < last; ++i) {
+                if (i == last / 2) check(rail(text), text + " is tapped while the pen is down");
+                tabletSample(shell, overlay(), points[i], QEvent::TabletMove, 1000 + i, 0.5);
+            }
+            tabletSample(shell, overlay(), points[last], QEvent::TabletRelease, 1000 + last, 0);
+        };
+        const auto write = [&](qreal down) { return penStroke(shell, overlay(), line(down))["id"].toString(); };
+        // A palm on the rail that overlaps a pen stroke.
+        const auto palmDuring = [&](const QString &text, bool before, bool after) {
+            const QPointF at = showing(root, text)->mapToScene({4, 4});
+            const QList<QPointF> points = line(0);
+            const qsizetype end = points.size() - 1, down = before ? 0 : end / 2, up = after ? end + 1 : end / 2;
+            for (qsizetype i = 0; i <= end + 1; ++i) {
+                if (i == down) finger(shell, at, QEventPoint::Pressed);
+                if (i == up) finger(shell, at, QEventPoint::Released);
+                if (i > end) break;
+                const auto type = i == 0 ? QEvent::TabletPress : i == end ? QEvent::TabletRelease : QEvent::TabletMove;
+                tabletSample(shell, overlay(), points[i], type, 1000 + i, i == end ? 0 : 0.5);
+            }
+        };
+        check(rail("Pen") && penMenu(), "the pen's menu is open");
+        tools->setTool(WorkareaState::Tool::Select);
+        check(!penMenu() && onlyChecked("Select"), "a tool changed without a tap closes the pen's menu");
+        tools->setTool(WorkareaState::Tool::Pen);
+        tabletStroke(shell, overlay(), line(0));
+        check(!penMenu() && inkCount() == 1, "the page takes ink once the pen is back");
+        pageStore()->erase(strokeIds(overlay()));
+        tapDuring("Pen");
+        check(!penMenu() && inkCount() == 1
+                  && recorded(overlay())[0].toMap()["points"].toList().size() == line(0).size(),
+              "a tap on Pen during a stroke leaves the stroke whole");
+        tabletStroke(shell, overlay(), line(30));
+        check(inkCount() == 2 && rail("Pen") && penMenu() && rail("Pen") && !penMenu(),
+              "the next stroke draws and the next tap opens the menu");
+        pageStore()->erase(strokeIds(overlay()));
+        pass(before, "the pen's menu closes with its tool and stays shut during a stroke");
+
+        before = failures;
+        for (const QString &text : QStringList{"Files", "Pointer", "Pen", "Select", "Eraser", "More"})
+            for (const int order : {0, 1, 2, 3}) {
+                const bool first = order & 1, last = order & 2;
+                const auto palm = QString("a palm on %1, down %2 the stroke and up %3 it, ")
+                                      .arg(text, first ? "before" : "during", last ? "after" : "during");
+                palmDuring(text, first, last);
+                check(nextFrame() && onlyChecked("Pen") && !penMenu() && !treeOpen() && !shows(root, "Rotate"),
+                      palm + "changes nothing");
+                tabletStroke(shell, overlay(), line(30));
+                qsizetype points = 0;
+                for (const QVariant &stroke : recorded(overlay()))
+                    points += stroke.toMap()["points"].toList().size();
+                check(inkCount() == 2 && points == 2 * line(0).size(), palm + "costs neither it nor the next stroke");
+                pageStore()->erase(strokeIds(overlay()));
+            }
+        check(!write(0).isEmpty() && waitUntil([&] { return enabled("Convert"); }), "Convert can send the ink");
+        const auto railImage = [&] {
+            const QImage image = shell.grabWindow();
+            return image.copy(0, 0, qRound(overlay()->mapToScene({}).x() * image.devicePixelRatio()), image.height());
+        };
+        const QImage idle = railImage();
+        tabletSample(shell, overlay(), blank, QEvent::TabletPress, 1000, 0.5);
+        check(railImage() == idle, "the rail looks the same during a stroke");
+        tabletSample(shell, overlay(), blank, QEvent::TabletRelease, 1001, 0);
+        pageStore()->erase(strokeIds(overlay()));
+        finger(shell, showing(root, "Pen")->mapToScene({4, 4}), QEventPoint::Pressed);
+        finger(shell, showing(root, "Pen")->mapToScene({4, 4}), QEventPoint::Released);
+        check(penMenu(), "a finger opens the menu between strokes");
+        showing(root, "More")->forceActiveFocus();
+        for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+            QKeyEvent space(type, Qt::Key_Space, Qt::NoModifier, " ");
+            QCoreApplication::sendEvent(&shell, &space);
+        }
+        check(shows(root, "Rotate") && !penMenu(), "More closes the pen's menu when a key opens it");
+        check(rail("Pointer") && rail("Pen") && !shows(root, "Rotate"), "a tap on the rail closes More");
+        pass(before, "a palm on the rail costs no ink");
+
+        before = failures;
+        byPen = true;
+        const auto penOf = [&](const QString &id) {
+            return QJsonObject::fromVariantMap(record(overlay(), id)["pen"].toMap());
+        };
+        const QJsonObject standard = InkPen::toJson(Style()), picked = InkPen::toJson({Type::Marker, 3, "#b33e39"});
+        const QString plain = write(0);
+        check(penOf(plain) == standard, "a page starts on the default pen");
+        check(rail("Pen") && choose("type2") && choose("thickness3") && choose("colorRed") && inkCount() == 1,
+              "picking keeps the menu open and leaves no ink");
+        check(rail("Pen") && !penMenu() && penOf(write(30)) == picked && penOf(plain) == standard,
+              "the next stroke saves the picked pen and the earlier one keeps its own");
+        check(press("Files") && opens("Long", longPath) && penOf(write(0)) == picked,
+              "the picked pen writes on another page");
+        pageStore()->erase(strokeIds(overlay()));
+        check(press("Notes") && opens("Other", "Notes/Other.md") && rail("Pen") && penMenu(),
+              "the menu is open on Other");
+        vault.otherRemoved = true;
+        vault.files.remove("Notes/Other.md");
+        vault.change(13, {}, {"Notes/Other.md"});
+        check(waitUntil([&] { return !page() && !penMenu(); }), "a page that is deleted takes the menu with it");
+        pass(before, "a picked pen writes from the next stroke on, on every page");
+
+        before = failures;
+        check(press("Files") && !treeOpen() && opens("My Page", pagePath) && nextFrame(), "My Page fills the screen");
+        pageStore()->erase(strokeIds(overlay()));
+        const auto rub = [&](qreal down) { tabletStroke(shell, overlay(), line(down)); };
+        for (const QString by : {"pen: ", "mouse: "}) {
+            byPen = by == "pen: ";
+            write(0);
+            check(rail("Pointer") && rail("Eraser") && onlyChecked("Eraser") && !eraserMenu(),
+                  by + "a tap selects Eraser");
+            check(rail("Eraser") && eraserMenu() && rail("Eraser") && !eraserMenu() && onlyChecked("Eraser"),
+                  by + "the next taps open and close its menu");
+            check(rail("Eraser") && eraserMenu() && !pane->isEnabled(), by + "the page is off under the menu");
+            if (byPen) rub(0);
+            else touch(overlay()->mapToScene(blank));
+            check(!eraserMenu() && inkCount() == 1, by + "a press outside closes the menu and erases nothing");
+            rub(0);
+            check(inkCount() == 0 && rail("Pen") && onlyChecked("Pen"), by + "the next pass erases");
+        }
+        write(0);
+        check(rail("Eraser") && rail("Eraser") && eraserMenu(), "the eraser's menu is open");
+        tools->setTool(WorkareaState::Tool::Pen);
+        check(!eraserMenu() && onlyChecked("Pen"), "a tool changed without a tap closes the eraser's menu");
+        tools->setTool(WorkareaState::Tool::Eraser);
+        tapDuring("Eraser");
+        check(!eraserMenu() && inkCount() == 0, "a tap on Eraser during a pass leaves the pass whole");
+        for (const int order : {0, 1, 2, 3}) {
+            tools->setTool(WorkareaState::Tool::Pen);
+            check(!write(0).isEmpty() && !write(30).isEmpty(), "two lines are written");
+            tools->setTool(WorkareaState::Tool::Eraser);
+            palmDuring("Eraser", order & 1, order & 2);
+            check(nextFrame() && !eraserMenu() && inkCount() == 1, "a palm on Eraser leaves the pass whole");
+            rub(30);
+            check(inkCount() == 0, "the next pass erases after a palm on Eraser");
+        }
+        byPen = true;
+        const auto writeTwo = [&] {
+            check(rail("Pointer") && rail("Pen") && !write(0).isEmpty() && !write(20).isEmpty() && rail("Eraser"),
+                  "two lines are written 20 px apart");
+        };
+        writeTwo();
+        rub(0);
+        check(inkCount() == 1, "the eraser starts too thin to reach the second line");
+        writeTwo();
+        check(rail("Eraser") && touchIn(eraserMenu(), "thickness3") && eraserMenu() && inkCount() == 3
+                  && rail("Eraser"),
+              "picking keeps the menu open and the ink whole");
+        rub(0);
+        check(inkCount() == 0, "a thick rubber takes both lines on its next pass");
+        writeTwo();
+        check(rail("Eraser") && touchIn(eraserMenu(), "eraser2") && eraserMenu() && rail("Eraser"),
+              "the selection eraser is picked");
+        rub(0);
+        check(inkCount() == 2, "a line of the selection eraser takes nothing");
+        tabletStroke(
+            shell, overlay(),
+            {blank + QPointF(-9, 12), blank + QPointF(50, 12), blank + QPointF(50, 30), blank + QPointF(-9, 30)});
+        check(inkCount() == 1, "an outline takes the line inside it");
+        pass(before, "the rail's Eraser menu picks the eraser of the next pass");
+
+        before = failures;
+        const QString other = store.file(longPath)["id"].toString();
+        shellInk.forFile(other)->draw(
+            {{"id", QUuid::createUuid().toString()}, {"sourceHash", sha256(vault.files[longPath])}},
+            QUuid::createUuid().toString());
+        int changes = 0;
+        QObject::connect(pageStore(), &InkStore::changed, &shell, [&] { ++changes; });
+        check(rail("Eraser") && touchIn(eraserMenu(), "eraseAll") && !eraserMenu() && inkCount() == 0 && changes == 1
+                  && waitUntil(
+                      [&] { return inked(pageImage(overlay()).image, overlay()->boundingRect().toRect()) == 0; }),
+              "Erase all strokes empties the page in one change and closes the menu");
+        FileInkStates reread(*shellDatabase);
+        check(reread.forFile(store.file(pagePath)["id"].toString())->strokeCount() == 0
+                  && reread.forFile(other)->strokeCount() == 1,
+              "the page is empty on disk and the hidden page keeps its ink");
+        pass(before, "Erase all strokes empties the shown page for good");
+
+        before = failures;
+        check(press("Files") && treeOpen() && rail("Pen"), "the explorer is back beside a page with the pen");
+        const QSize size = shell.size();
+        shell.resize(1620, 2160);
+        check(opens("My Page", pagePath) && treeOpen(), "a page opens beside the explorer");
+        const auto beside = [&](const QQuickItem *menu, const QString &name) {
+            const QQuickItem *button = showing(root, name);
+            return menu && QRectF(QPointF(), shell.size()).contains(menu->mapRectToScene(menu->boundingRect()))
+                   && menu->mapRectToItem(button, menu->boundingRect()).left() >= button->width();
+        };
+        const auto fits = [&] { return beside(penMenu(), "Pen") && penMenu()->height() > 1.8 * 570; };
+        for (int turn = 0; turn < 4; ++turn) {
+            check(rail("Pen") && fits(), QString("the menu opens on the screen after %1 turns").arg(turn));
+            area->parentItem()->setProperty("quarterTurns", (turn + 1) % 4);
+            check(nextFrame() && fits(), QString("the open menu stays on the screen in turn %1").arg(turn + 1));
+            check(rail("Pen") && !penMenu(), "Pen closes the menu after a turn");
+            check(rail("Eraser") && rail("Eraser") && beside(eraserMenu(), "Eraser") && rail("Pen"),
+                  QString("the eraser's menu opens on the screen in turn %1").arg(turn + 1));
+        }
+        shell.resize(size);
+        check(nextFrame() && column() == 504, "the page is back to its first size");
+        pass(before, "the pen's menu fits a tablet's screen each way up");
     }
     {
         const int before = failures;
@@ -2130,7 +2942,8 @@ int main(int argc, char **argv) {
             workarea.setTool(WorkareaState::Tool::Eraser);
             tabletSample(window, ink, erase - QPointF(0, 12), QEvent::TabletPress, 90000, 0.5);
             tabletSample(window, ink, erase + QPointF(0, 12), QEvent::TabletMove, 90010, 0.5);
-            check(cut() && recorded(ink) == before, "ink goes from the page while the eraser is still down");
+            const auto faded = [&] { return alphaAt(ink, erase) > 0 && alphaAt(ink, erase) < 128; };
+            check(waitUntil(faded) && recorded(ink) == before, "ink fades while the eraser is still down");
             workarea.setTool(WorkareaState::Tool::Pen);
             check(waitUntil([&] { return alphaAt(ink, erase) > 0; }) && recorded(ink) == before,
                   "leaving the eraser before it lifts brings the ink back");
@@ -2318,6 +3131,27 @@ int main(int argc, char **argv) {
         pass(before, "scrolling the page cancels a stroke in progress");
     }
     {
+        int before = failures;
+        const QString relaunchedPath = "Notes/Relaunched.md";
+        vault.files[relaunchedPath] = "Ink outlives the app.\n";
+        workarea.setTool(WorkareaState::Tool::Pen);
+        FileInkStates relaunched(*inkDatabase), again(*inkDatabase), full(*inkDatabase);
+        const auto screen = open(queries, relaunchedPath);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to relaunch is laid out");
+        drawnAfterARelaunch(window, screen.get(), relaunched);
+        drawnBesideAReview(window, screen.get(), again);
+        pass(before, "ink drawn after a relaunch follows the ink saved before it");
+
+        before = failures;
+        firstStrokeRefused(window, screen.get(), full, *inkDatabase);
+        const QString unwrittenPath = "Notes/Unwritten.md";
+        vault.files[unwrittenPath] = "No ink yet.\n";
+        const auto unwritten = open(queries, unwrittenPath);
+        check(waitUntil([&] { return labelAt(unwritten.get(), 0); }), "the page without ink is laid out");
+        firstStrokeRefused(window, unwritten.get(), full, *inkDatabase);
+        pass(before, "a launch's first stroke survives a failed save");
+    }
+    {
         const int before = failures;
         const QString heldPath = "Notes/Held.md";
         const QByteArray first = "Held paragraph.\n", later = first + "\nArrived while the pen was down.\n";
@@ -2370,6 +3204,23 @@ int main(int argc, char **argv) {
             unplaced(moved);
             revertedSource(moved);
         }
+    }
+    {
+        vault.files[PenPage::path] = PenPage::text;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, PenPage::path);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page for pens is laid out");
+        PenPage page{window, workarea, screen.get()};
+        savesPens(page, *inkDatabase);
+        easesWidths(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
+        erasesWideInk(page);
+        fadesUnderRubber(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
+        erasesInsideOutline(page);
+        erasesWithTornPath(page);
+        erasesTornInk(page);
+        erasesEveryGroup();
+        highlightsText(page);
+        showsCoreTheSameInk(page);
     }
     {
         const int before = failures;

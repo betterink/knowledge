@@ -4,7 +4,10 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
-    alias: { '@': resolve(import.meta.dirname, '.') },
+    alias: {
+      '@': resolve(import.meta.dirname, '.'),
+      'server-only': 'next/dist/compiled/server-only/empty.js',
+    },
   },
   test: {
     include: ['src/**/*.test.ts'],

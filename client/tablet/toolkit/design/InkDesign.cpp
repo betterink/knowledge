@@ -1,6 +1,7 @@
 #include "InkDesign.h"
 #include <QtGui/QFont>
 #include <QtGui/QFontDatabase>
+#include <QtGui/QStyleHints>
 #include <QtQml/QQmlExtensionPlugin>
 
 Q_IMPORT_QML_PLUGIN(Ink_DesignPlugin)
@@ -13,4 +14,5 @@ void InkDesign::install(QGuiApplication &app) {
             qFatal("Ink.Design: font %s did not register", qPrintable(path));
     }
     app.setFont(QFont("OpenMono"));
+    app.styleHints()->setCursorFlashTime(0);
 }

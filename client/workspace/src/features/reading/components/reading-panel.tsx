@@ -17,17 +17,15 @@ export const ReadingPanel: FC<Props> = ({ scenario }) => {
   const steps = [
     {
       title: "Model reading",
-      hint: "Edits the model proposed. Several readings in one edit are alternatives.",
+      hint: "Several readings in one edit are alternatives.",
       body: <ModelReading scenario={scenario} />,
     },
     {
       title: "Verification",
-      hint: "The deterministic check and compile of each reading.",
       body: <Verification scenario={scenario} />,
     },
     {
       title: "Writer receives",
-      hint: "Each proposal as a change to the note.",
       body: <WriterReceives scenario={scenario} />,
     },
     {
@@ -46,7 +44,9 @@ export const ReadingPanel: FC<Props> = ({ scenario }) => {
               <Label tone="ink">{step.title}</Label>
               <Label tone="accent">{String.fromCharCode(65 + at)}</Label>
             </div>
-            <p className="body text-[11px] text-ink-3">{step.hint}</p>
+            {step.hint && (
+              <p className="body text-[11px] text-ink-3">{step.hint}</p>
+            )}
             {step.body}
           </section>
         ))}

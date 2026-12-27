@@ -1,0 +1,23 @@
+name = "knowledge"
+args = ["--connection", "connection.json"]
+before = "tools/dev-core.sh"
+after = '[ -z "${VERIFY_RUN:-}" ] || .claude/skills/verify-core/verify.sh stop'
+
+[files]
+"connection.json" = "$CONNECTION"
+
+[modules]
+KnowledgeApp = "client/tablet/app"
+"Ink.Design" = "client/tablet/toolkit/design"
+"Ink.Markdown" = "client/tablet/toolkit/markdown"
+
+[build]
+source = "client/tablet"
+target = "knowledge"
+binary = "app/knowledge"
+options = ["-DKNOWLEDGE_BUILD_TESTS=OFF"]
+
+[tablet]
+command = "python3 tools/tablet.py build --theatre {theatre}"
+binary = "build/tablet-device/app/knowledge"
+args = ["--fullscreen"]

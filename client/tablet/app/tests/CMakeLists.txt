@@ -15,7 +15,7 @@ add_test(NAME vault-events COMMAND vault-events-test)
 
 add_executable(workarea-state-test workarea_state_test.cpp ../workarea/WorkareaState.cpp ../workarea/WorkareaState.h)
 target_include_directories(workarea-state-test PRIVATE ../workarea)
-target_link_libraries(workarea-state-test PRIVATE rm::testing Qt6::Qml)
+target_link_libraries(workarea-state-test PRIVATE rm::ink rm::testing Qt6::Qml)
 add_test(NAME workarea-state COMMAND workarea-state-test)
 
 add_executable(navigation-history-test navigation_history_test.cpp ../ui/NavigationHistory.cpp ../ui/NavigationHistory.h)
@@ -52,6 +52,10 @@ target_include_directories(conflict-store-test PRIVATE ../workspace/stores ../st
 target_link_libraries(conflict-store-test PRIVATE rm::query rm::api rm::testing Qt6::Qml)
 add_test(NAME conflict-store COMMAND conflict-store-test)
 
+add_executable(drawing-store-test drawing_store_test.cpp)
+target_link_libraries(drawing-store-test PRIVATE knowledge-app rm::testing)
+add_test(NAME drawing-store COMMAND drawing-store-test)
+
 add_executable(conflict-review-test conflict_review_test.cpp)
 target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
 add_test(NAME conflict-review COMMAND conflict-review-test)
@@ -59,6 +63,16 @@ add_test(NAME conflict-review COMMAND conflict-review-test)
 add_executable(connection-store-test connection_store_test.cpp)
 target_link_libraries(connection-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME connection-store COMMAND connection-store-test)
+
+add_executable(pairing-store-test pairing_store_test.cpp)
+target_link_libraries(pairing-store-test PRIVATE knowledge-app rm::testing)
+target_compile_definitions(pairing-store-test PRIVATE NETWORK_FIXTURES="${PROJECT_SOURCE_DIR}/toolkit/network/tests")
+add_test(NAME pairing-store COMMAND pairing-store-test)
+
+add_executable(pairing-screen-test pairing_screen_test.cpp)
+target_link_libraries(pairing-screen-test PRIVATE knowledge-app rm::testing)
+target_compile_definitions(pairing-screen-test PRIVATE NETWORK_FIXTURES="${PROJECT_SOURCE_DIR}/toolkit/network/tests")
+add_test(NAME pairing-screen COMMAND pairing-screen-test)
 
 add_executable(instance-cache-test instance_cache_test.cpp)
 target_link_libraries(instance-cache-test PRIVATE knowledge-app rm::testing)

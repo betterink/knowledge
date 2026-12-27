@@ -148,6 +148,9 @@ const QList<Case> cases{
     {"> one\n> two", 8, 11, "8-11", "", "5-5 8-8 10-10 11-11"},
     // Carets skip the inside of an atomic run.
     {"W[](iWWWWW)", 0, 1, "0-11", "", "0-0 1-1"},
+    // A footnote marker is a word of its own.
+    {"by ==pause==[^1] and\n\n[^1]: x", 5, 16, "5-10 12-16", "3-16 5-16!", "3-3 5-5 10-10 16-16"},
+    {"pre[^1]fix\n\n[^1]: x", 0, 10, "0-3 3-7 7-10", "0-7 0-10 3-10"},
     // A callout title's markup cuts its body.
     {"> [!note] **a b\n> c** d e", 18, 23, "18-19 22-23", "18-23!"},
 };
