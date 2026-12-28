@@ -308,6 +308,21 @@ void lettering() {
     page.takeBack("an alignment");
 }
 
+void stylingArrowLabels() {
+    WritingPage page("Select");
+    page.store.dispatch(AddText{{}, "to", {}, "Arrw0001"});
+    page.stroke({page.at({185, 60})});
+    page.window.grabWindow();
+    check(page.store.state().selection == ElementIds{"Arrw0001", page.store.scene().elements[5].id()},
+          "a tap selects an arrow with its label");
+    QQuickItem *all = page.window.contentItem();
+    check(WritingPage::find(all, "Large text") && !WritingPage::find(all, "Align left"),
+          "the label of an arrow has a size but no alignment");
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    check(page.isChecked("Align left"), "beside another text only that one's shows");
+}
+
 void framing() {
     WritingPage page("Frame");
     page.stroke({page.at({600, 5}), page.at({602, 6})});
@@ -355,6 +370,7 @@ int main(int argc, char **argv) {
     lifting();
     sizing();
     lettering();
+    stylingArrowLabels();
     framing();
     return failures ? 1 : 0;
 }
