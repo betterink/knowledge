@@ -492,6 +492,7 @@ Rectangle {
                 }
             }
             Row {
+                visible: !workspace.store.hasSelection || workspace.shownStyle.textAlign !== undefined
                 Repeater {
                     model: workspace.aligns
                     Choice {

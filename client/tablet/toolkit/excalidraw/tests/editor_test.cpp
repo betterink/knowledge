@@ -68,6 +68,27 @@ void fading() {
           "and is stored as it was shown");
 }
 
+void drawingInFrames() {
+    Style wide{"#000000", "transparent", 4};
+    const auto draw = [&](Tool tool, QPointF to) {
+        Editor page;
+        page.store.dispatch(AddFrame{{150, 750}, {450, 1150}, 40});
+        page.choose(tool);
+        page.root->setProperty("style", QVariant::fromValue(wide));
+        page.press({{200, 900}, {300, 950}, to});
+        const QImage during = page.window.grabWindow();
+        page.lift(to);
+        check(alike(page.window.grabWindow(), during),
+              QVariant::fromValue(tool).toString() + " is as faint beside a faint frame as once it is stored");
+        return page.store.scene().elements.last().frameId();
+    };
+    for (const Tool tool : {Tool::Pen, Tool::Rectangle, Tool::Line, Tool::Arrow})
+        check(!draw(tool, {400, 1000}).isEmpty() && draw(tool, {550, 1000}).isEmpty(),
+              "the frame takes only what lies inside");
+    wide.arrowType = "elbow";
+    check(!draw(Tool::Arrow, {400, 1000}).isEmpty(), "also an elbow arrow");
+}
+
 void erasing() {
     Editor page;
     page.choose(Tool::Eraser);
@@ -190,6 +211,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     inking();
     fading();
+    drawingInFrames();
     erasing();
     shaping();
     sketching();

@@ -670,6 +670,13 @@ bool isOnArrow(const Scene &scene, const Element &label) {
     return index >= 0 && scene.elements[index].type() == ElementType::Arrow;
 }
 
+// As in Excalidraw, a label stays centred on its arrow.
+QStringList styleKeysOf(const Scene &scene, const Element &element) {
+    QStringList keys = element.styleKeys();
+    if (!element.containerId().isEmpty() && isOnArrow(scene, element)) keys.removeOne("textAlign");
+    return keys;
+}
+
 // Arrows let go of the shapes that stay.
 void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     for (Element &arrow : scene.elements) {
@@ -874,10 +881,8 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
     for (Element &element : state.scene.elements) {
         if (!state.selection.count(element.id())) continue;
         const Element before = element;
-        // As in Excalidraw, a label stays centred on its arrow.
-        const QString kept = isOnArrow(state.scene, element) ? "textAlign" : "";
-        for (const QString &key : element.styleKeys())
-            if (set.style.contains(key) && key != kept) restyle(element, key, set.style[key]);
+        for (const QString &key : styleKeysOf(state.scene, element))
+            if (set.style.contains(key)) restyle(element, key, set.style[key]);
         const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
         if (isElbowed(element) != isElbowed(before)) {
             rebend(state.scene, element, stamp);
@@ -1438,7 +1443,7 @@ QJsonObject SceneState::selectionStyle() const {
     QJsonObject style;
     for (const Element &element : scene.elements) {
         if (!selection.count(element.id())) continue;
-        for (const QString &key : element.styleKeys()) {
+        for (const QString &key : styleKeysOf(scene, element)) {
             const bool differs = style.contains(key) && style[key] != element.style(key);
             style[key] = differs ? QJsonValue::Null : element.style(key);
         }
