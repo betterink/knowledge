@@ -249,6 +249,26 @@ void shaping() {
           "the toolbar has room for a shape with a label");
 }
 
+void lining() {
+    Workspace page;
+    page.tap("Select");
+    page.stroke({page.at({300, 260})});
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(!Workspace::find(page.window.contentItem(), "Left edges"), "words alone have nothing to line up with");
+    page.tap("Close");
+    page.stroke({page.at({480, 60})});
+    page.tap("Shape");
+    page.window.grabWindow();
+    check(!page.button("Even gaps across")->isEnabled(), "two shapes have but one gap");
+    page.tap("Left edges");
+    const auto left = [&](int index) { return page.store.scene().elements[index].box().x(); };
+    check(left(3) == 240 && left(9) == 240, "their left edges meet");
+    page.tap("Flip across");
+    check(page.store.state().undo.size() == 2 && page.store.state().selection.size() == 2,
+          "the panel stays open for the next move");
+}
+
 void groupingAndLocking() {
     Workspace page;
     const auto listed = [&] {
@@ -456,6 +476,7 @@ int main(int argc, char **argv) {
     deleting();
     arranging();
     shaping();
+    lining();
     groupingAndLocking();
     holding();
     zooming();
