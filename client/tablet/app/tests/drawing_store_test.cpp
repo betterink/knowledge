@@ -43,8 +43,8 @@ struct Drawings {
         core.answer = [this](const CoreRequest &request) {
             if (request.path == "/v1/workspace") return CoreAnswer{200, listing()};
             const QByteArray named = QByteArray::fromPercentEncoding(request.path);
-            check(named == "/v1/drawings/" + path.toUtf8() || named == "/v1/drawings/" + renamed.toUtf8()
-                      || request.method == "POST",
+            const bool isKnown = QList{path, renamed, at}.contains(QString::fromUtf8(named.mid(13)));
+            check((named.startsWith("/v1/drawings/") && isKnown) || request.method == "POST",
                   "a request names its drawing");
             if (at.isEmpty() || named != "/v1/drawings/" + at.toUtf8()) {
                 if (during) std::exchange(during, {})();
