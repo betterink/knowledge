@@ -178,34 +178,55 @@ QList<QList<QPointF>> guidesThrough(const QList<QPointF> &moved, const QList<QPo
     return guides.values();
 }
 
+// As in Excalidraw, also the arrows that only follow what moves.
+QList<Element> staying(const Scene &scene, const ElementIds &selection, const QRectF &shown) {
+    QList<Element> elements = scene.visible();
+    const ElementIds moving = withFrameContents(elements, selection);
+    elements.removeIf([&](const Element &element) {
+        if (moving.count(element.id()) || element.type() == ElementType::Unknown) return true;
+        // Level lines have no height, and such rectangles meet nothing.
+        return !shown.intersects(element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5));
+    });
+    return elements;
+}
+
+// Groups are one, and so are shapes with their labels.
+QList<QList<Element>> together(const QList<Element> &elements) {
+    QHash<QString, QList<Element>> all;
+    for (const Element &element : elements) {
+        const QString container = element.containerId(), group = element.groupId();
+        all[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
+    }
+    return all.values();
+}
+
 } // namespace
 
-Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &shown, qreal reach) {
-    ElementIds changing;
-    for (const Element &element : held.scene.elements)
-        changing.insert(element.id());
-    QList<Element> moved;
-    QHash<QString, QList<Element>> still;
-    for (const Element &element : scene.visible()) {
-        const QString container = element.containerId(), group = element.groupId();
-        if (held.selection.count(element.id()) && container.isEmpty()) moved.append(element);
-        // Level lines have no height, and such rectangles meet nothing.
-        const bool isShown = shown.intersects(element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5));
-        if (changing.count(element.id()) || changing.count(container)) continue;
-        if (!isShown || element.type() == ElementType::Unknown) continue;
-        still[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
-    }
+Snapping snappingOf(const Scene &scene, const ElementIds &selection, const QRectF &shown, qreal reach) {
+    QList<Element> moved = among(scene.visible(), selection);
+    moved.removeIf([](const Element &element) { return !element.containerId().isEmpty(); });
     if (moved.isEmpty()) return {};
     Snapping snapping{pointsOf(moved), {}, reach, boundsOf(moved)};
     QList<QRectF> boxes, turned;
-    for (const QList<Element> &together : std::as_const(still)) {
-        snapping.still += pointsOf(together);
-        boxes.append(boundsOf(together));
+    for (const QList<Element> &one : together(staying(scene, selection, shown))) {
+        snapping.still += pointsOf(one);
+        boxes.append(boundsOf(one));
         turned.append(swapped(boxes.last()));
     }
     snapping.across = gapsBetween(boxes);
     snapping.down = gapsBetween(turned);
     return snapping;
+}
+
+Beside besideOf(const Scene &scene, QPointF start, const QRectF &shown, qreal reach) {
+    const QList<Element> elements = staying(scene, {}, shown);
+    QList<QPointF> apart, still;
+    // As in Excalidraw, a start lines up with single members.
+    for (const Element &element : elements)
+        apart += pointsOf({element});
+    for (const QList<Element> &one : together(elements))
+        still += pointsOf(one);
+    return {align({{start}, apart, reach}, {}).shift, still, reach};
 }
 
 Alignment align(const Snapping &snapping, QPointF by) {
@@ -221,6 +242,10 @@ Alignment align(const Snapping &snapping, QPointF by) {
         gaps.append({gap.y1(), gap.x1(), gap.y2(), gap.x2()});
     return {shift, guidesThrough(moved, snapping.still, xOf, yOf) + guidesThrough(moved, snapping.still, yOf, xOf),
             gaps};
+}
+
+Alignment alignedAt(const QRectF &box, const QList<QPointF> &still) {
+    return align({{box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()}, still}, {});
 }
 
 Edit snapped(const SceneState &state, const Edit &edit) {

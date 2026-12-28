@@ -1,4 +1,5 @@
 #include "InkDesign.h"
+#include "SceneGeometry.h"
 #include "SceneSnap.h"
 #include "TestApplication.h"
 #include "WorkspacePage.h"
@@ -28,9 +29,8 @@ Element box(ElementType type, const QRectF &box, const QJsonObject &more = {}) {
 using Points = QList<QPointF>;
 
 // How the first of these lines up with the others.
-Snapping around(const QList<Element> &elements, const ElementIds &selection, QList<Element> held = {}) {
-    if (held.isEmpty()) held = {elements.first()};
-    return snappingOf({elements, {}}, {{held, {}}, {}, {}, selection}, {0, 0, 1000, 1000}, 8);
+Snapping around(const QList<Element> &elements, const ElementIds &selection) {
+    return snappingOf({elements, {}}, selection, {0, 0, 1000, 1000}, 8);
 }
 
 void collecting() {
@@ -48,19 +48,19 @@ void collecting() {
     check(around({square, one, two}, {square.id()}).still
               == Points{{100, 0}, {200, 0}, {200, 70}, {100, 70}, {150, 35}},
           "a group lines up as a whole");
-    check(around({one, two, square}, {one.id(), two.id()}, {one, two}).moved.last() == QPointF(150, 35),
-          "so does a selection");
+    check(around({one, two, square}, {one.id(), two.id()}).moved.last() == QPointF(150, 35), "so does a selection");
     const Element frame = box(ElementType::Frame, {200, 200, 100, 100});
     const Element inside = box(ElementType::Rectangle, {210, 210, 10, 10}, {{"frameId", frame.id()}});
-    const Snapping framed = around({inside, frame}, {frame.id()}, {inside, frame});
+    const Snapping framed = around({inside, frame}, {frame.id()});
     check(framed.moved.last() == QPointF(250, 250) && framed.still.isEmpty(),
           "what moves along is nothing to line up with");
     const Element follower = box(ElementType::Rectangle, {100, 0, 50, 50});
     const Element label = box(ElementType::Text, {110, 10, 30, 20}, {{"containerId", follower.id()}});
-    check(around({square, follower, label}, {square.id()}, {square, follower}).still.isEmpty(),
-          "nor is the label of what follows");
+    check(around({square, follower, label}, {square.id()}).still
+              == Points{{100, 0}, {150, 0}, {150, 50}, {100, 50}, {125, 25}},
+          "an arrow that only follows is, with its label, where both were");
     check(around({square, box(ElementType::Rectangle, {2000, 0, 9, 9})}, {square.id()}).still.isEmpty(),
-          "nor is what lies out of sight");
+          "what lies out of sight is not");
 }
 
 void aligning() {
@@ -194,6 +194,67 @@ void resizing() {
     check(free != QRectF(40, 250, 100, 40) && turn() == free, "as in Excalidraw, one of a turned shape does not");
 }
 
+// Excalidraw 0.18.1 stores the same boxes, 200 to the right.
+void drawing() {
+    Workspace page;
+    const auto put = [&](const QList<Element> &elements) {
+        page.tap("Select");
+        page.store.dispatch(SelectInside{{{-90, -90}, {900, -90}, {900, 900}, {-90, 900}}});
+        page.store.dispatch(DeleteSelection{});
+        page.store.dispatch(Paste{elements, boundsOf(elements).center()});
+        page.store.dispatch(ClearSelection{});
+    };
+    const auto draw = [&](const QString &tool, QPointF from, QPointF to) {
+        page.tap(tool);
+        page.stroke({page.at(from), page.at((from + to) / 2), page.at(to)});
+        return page.last().box();
+    };
+    const auto isInk = [&](QPointF at) { return page.pixel(page.at(at).toPoint()).lightness() < 128; };
+    put({box(ElementType::Rectangle, {200, 300, 100, 80}, {{"strokeColor", "#dddddd"}})});
+    check(draw("Rectangle", {397, 303}, {503, 384}) == QRectF(397, 303, 106, 81), "a new shape is free at first");
+    page.store.undo();
+    page.tap("Canvas");
+    page.tap("Objects");
+    page.tap("Close");
+    for (const char *tool : {"Rectangle", "Ellipse", "Diamond", "Frame"}) {
+        const qsizetype steps = page.store.state().undo.size();
+        check(draw(tool, {397, 303}, {503, 384}) == QRectF(397, 300, 106, 80),
+              QString("%1: both ends line up with another shape").arg(tool));
+        check(page.store.state().undo.size() == steps + 1, "that is one step");
+        page.store.undo();
+    }
+    check(draw("Rectangle", {503, 384}, {397, 303}) == QRectF(397, 300, 106, 80), "so they do the other way around");
+    page.store.undo();
+    check(draw("Rectangle", {303, 420}, {440, 520}) == QRectF(300, 420, 137, 100),
+          "the end moves as far as the start did");
+    page.store.undo();
+    check(draw("Rectangle", {391, 291}, {511, 400}) == QRectF(391, 291, 120, 109), "far away nothing does");
+    page.store.undo();
+    for (const char *tool : {"Line", "Arrow"}) {
+        draw(tool, {397, 303}, {503, 384});
+        check(page.last().points() == Points{{397, 303}, {503, 384}},
+              QString("%1: it goes where the pen does").arg(tool));
+        page.store.undo();
+    }
+    const SceneState before = page.store.state();
+    page.tap("Rectangle");
+    page.stroke({page.at({307, 387})});
+    check(page.store.state() == before, "a tap draws nothing");
+    const QList<QPointF> path{page.at({397, 303}), page.at({450, 340}), page.at({503, 384})};
+    page.press(path);
+    check(isInk({350, 300}) && isInk({350, 380}), "lines run through the corners in one line");
+    page.lift(path.last());
+    check(!isInk({350, 300}) && !isInk({350, 380}), "they go with the pen");
+
+    const QJsonObject group{{"groupIds", QJsonArray{"group"}}};
+    put({box(ElementType::Rectangle, {100, 300, 100, 80}, group),
+         box(ElementType::Rectangle, {250, 320, 100, 100}, group)});
+    check(draw("Rectangle", {500, 377}, {560, 499}) == QRectF(500, 380, 60, 122),
+          "a start lines up with one of a group");
+    page.store.undo();
+    check(draw("Rectangle", {500, 200}, {560, 377}) == QRectF(500, 200, 60, 177), "an end only with all of it");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -205,5 +266,6 @@ int main(int argc, char **argv) {
     showing();
     showingGaps();
     resizing();
+    drawing();
     return failures ? 1 : 0;
 }
