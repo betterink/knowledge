@@ -42,12 +42,14 @@ private:
     bool m_attempted = false;
     bool m_enabled = true;
     bool m_motion = false;
+    bool m_moved = false; // Since the last cleanup.
     bool m_dragPage = false;
     bool m_ink = false;
     bool m_canvas = false;
     bool m_canvasPenMode = true;
     bool m_pushed = false;
     EPScreenMode m_mode = EPScreenMode::UI;
+    bool isMoving() const { return !m_ink && (m_motion || (m_dragPage && !m_canvas)); }
     bool popMode();
     void applyMode();
     void fail(const QString &message);
