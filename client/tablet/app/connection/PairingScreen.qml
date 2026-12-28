@@ -106,7 +106,7 @@ Item {
             ListView {
                 id: list
                 anchors.top: choices.top
-                anchors.bottom: manual.top
+                anchors.bottom: hint.top
                 anchors.bottomMargin: Tokens.space16
                 width: choices.width
                 clip: true
@@ -144,6 +144,12 @@ Item {
                         }
                     }
                 }
+            }
+            Note {
+                id: hint
+                anchors.bottom: manual.top
+                anchors.bottomMargin: Tokens.space8
+                text: "Not listed? Enter the server's address."
             }
             KeyPad {
                 id: manual

@@ -26,7 +26,7 @@ struct Snapping {
     QList<Gap> across = {}, down = {};
 };
 // Of a selection as it was, and of all else that shows.
-Snapping snappingOf(const Scene &scene, const ElementIds &selection, const QRectF &shown, qreal reach);
+Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &shown, qreal reach);
 
 // What a new shape can line up with.
 struct Beside {

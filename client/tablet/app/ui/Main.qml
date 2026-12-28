@@ -23,6 +23,10 @@ Window {
     // The display holds its fast pen mode while a page or a drawing takes ink.
     readonly property bool inking: drawingWorkspace.active || (noteOpen && panels.tool !== WorkareaState.Tool.Pointer)
     onInkingChanged: displayControl.setCanvasActive(inking)
+    readonly property bool scrolling: (page?.scrolling ?? false) || workspaceScreen.scrolling || workareaScreen.scrolling
+    onScrollingChanged: displayControl.setMotionActive(scrolling)
+    readonly property bool drawing: page?.drawing ?? false
+    onDrawingChanged: displayControl.setInkActive(drawing)
     readonly property bool noteOpen: history.kind === NavigationHistory.Note
     readonly property string folderPath: noteOpen
         ? history.path.slice(0, Math.max(0, history.path.lastIndexOf("/"))) : history.path

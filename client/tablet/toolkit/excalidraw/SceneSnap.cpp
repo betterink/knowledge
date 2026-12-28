@@ -178,12 +178,15 @@ QList<QList<QPointF>> guidesThrough(const QList<QPointF> &moved, const QList<QPo
     return guides.values();
 }
 
-// As in Excalidraw, also the arrows that only follow what moves.
-QList<Element> staying(const Scene &scene, const ElementIds &selection, const QRectF &shown) {
+// What shows, without what changes and its labels.
+QList<Element> staying(const Scene &scene, const QList<Element> &changing, const QRectF &shown) {
+    ElementIds ids;
+    for (const Element &element : changing)
+        ids.insert(element.id());
     QList<Element> elements = scene.visible();
-    const ElementIds moving = withFrameContents(elements, selection);
     elements.removeIf([&](const Element &element) {
-        if (moving.count(element.id()) || element.type() == ElementType::Unknown) return true;
+        if (ids.count(element.id()) || ids.count(element.containerId()) || element.type() == ElementType::Unknown)
+            return true;
         // Level lines have no height, and such rectangles meet nothing.
         return !shown.intersects(element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5));
     });
@@ -202,13 +205,13 @@ QList<QList<Element>> together(const QList<Element> &elements) {
 
 } // namespace
 
-Snapping snappingOf(const Scene &scene, const ElementIds &selection, const QRectF &shown, qreal reach) {
-    QList<Element> moved = among(scene.visible(), selection);
+Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &shown, qreal reach) {
+    QList<Element> moved = among(scene.visible(), held.selection);
     moved.removeIf([](const Element &element) { return !element.containerId().isEmpty(); });
     if (moved.isEmpty()) return {};
     Snapping snapping{pointsOf(moved), {}, reach, boundsOf(moved)};
     QList<QRectF> boxes, turned;
-    for (const QList<Element> &one : together(staying(scene, selection, shown))) {
+    for (const QList<Element> &one : together(staying(scene, held.scene.elements, shown))) {
         snapping.still += pointsOf(one);
         boxes.append(boundsOf(one));
         turned.append(swapped(boxes.last()));

@@ -85,7 +85,7 @@ Snapping snappingFor(const Grab &grab, const Scene &scene, const QRectF &shown, 
     const auto *corner = std::get_if<Qt::Corner>(&grab.grip);
     const SelectionFrame frame = grab.held.selectionFrame();
     if (corner ? frame.angle != 0 : !std::holds_alternative<Middle>(grab.grip)) return {};
-    const Snapping whole = snappingOf(scene, grab.held.selection, shown, reach);
+    const Snapping whole = snappingOf(scene, moving(grab, grab.held), shown, reach);
     return corner ? Snapping{{cornerOf(frame.box, *corner)}, whole.still, reach} : whole;
 }
 

@@ -133,16 +133,15 @@ void liningUp() {
     Drawing page;
     page.snapTo("Objects");
     page.drags({360, 240}, {563, 33});
-    // The arrow starts 0.006 below the middle of its shape.
-    check(QLineF(page.top(ElementType::Ellipse).box().center(), {563, 30}).length() < 0.01,
+    check(page.top(ElementType::Ellipse).box().center() == QPointF(563, 30),
           "a shape lines up with the one that its elbow arrow comes from");
     check(page.isLed(), "and the arrow follows");
     page.store.undo();
     // The arrow spans 105 to 295, with its corners halfway.
     const QRectF arrow = page.top(ElementType::Arrow).box();
     page.drags({360, 240}, {arrow.center().x() + 3, 500});
-    check(page.top(ElementType::Ellipse).box().center() == QPointF(arrow.center().x(), 500),
-          "it also lines up with where that arrow was");
+    check(page.top(ElementType::Ellipse).box().center() == QPointF(arrow.center().x() + 3, 500),
+          "but nothing lines up with an arrow that follows it");
     page.store.undo();
     page.store.addShape(Shape::Diamond, {500, 400}, {560, 440}, {});
     page.store.dispatch(ClearSelection{});
