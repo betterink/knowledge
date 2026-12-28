@@ -147,6 +147,7 @@ QStringList Element::styleKeys() const {
 QJsonValue Element::style(const QString &key) const {
     if (key == "edges") return json["roundness"].isObject() ? "round" : "sharp";
     if (key == "startArrowhead" || key == "endArrowhead") return json[key].toString("none");
+    if (key == "opacity") return json[key].toDouble(100);
     return json[key];
 }
 
