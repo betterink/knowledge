@@ -7,7 +7,11 @@ import Ink.Design
 Rectangle {
     id: workspace
     required property SceneStore store
+    // Of the images in the drawing.
+    property alias pictures: editor.view.pictures
     signal closed
+    // The writer tapped where store.addImage should put one, as faint as nextStyle.
+    signal imageWanted(at: point)
 
     readonly property var tools: [
         { value: SceneCanvas.Tool.Select, icon: "mouse-pointer-2", text: "Select" },
@@ -20,7 +24,8 @@ Rectangle {
         { value: SceneCanvas.Tool.Arrow, icon: "move-up-right", text: "Arrow" },
         { value: SceneCanvas.Tool.Text, icon: "type", text: "Text" },
         { value: SceneCanvas.Tool.Frame, icon: "frame", text: "Frame" },
-        { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" }
+        { value: SceneCanvas.Tool.Hand, icon: "hand", text: "Hand" },
+        { value: SceneCanvas.Tool.Image, icon: "image", text: "Image" }
     ]
     // Excalidraw's own quick picks, as its files name them.
     readonly property var colors: [
@@ -578,6 +583,7 @@ Rectangle {
         height: workspace.height - y
         store: workspace.store
         style: workspace.nextStyle
+        onImageWanted: at => workspace.imageWanted(at)
         function fit() {
             view.center(Tokens.scale)
         }

@@ -13,13 +13,19 @@ import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.time.Duration
 
 class DrawingServiceTest : ApplicationFixture() {
     private val path = "Projects/Diagram.excalidraw.md"
@@ -72,6 +78,169 @@ class DrawingServiceTest : ApplicationFixture() {
         assertEquals(saved, drawings.read(path))
         listOf(save, save.copy(requestId = "other")).forEach { assertEquals(saved, drawings.save(path, it)) }
         assertContentEquals(listOf(DrawingFactory.compressed), displaced())
+    }
+
+    @Test
+    fun servesTheVaultPathOfEachImage() {
+        Files.writeString(root.resolve("A/image.png"), "other")
+        state.reconcile()
+        val list = "a1b2c3: [[image.png]]\n\na2: [[A/image.png|100%]]\n\na3: [[Missing.png]]\n\na4: [[Home]]\n\na5: https://x.org/y.png\n\n"
+        Files.writeString(drawing, DrawingFactory.plain(files = "## Embedded Files\n$list"))
+        assertEquals(mapOf("a1b2c3" to "Projects/image.png", "a2" to "A/image.png"), drawings.read(path).images)
+    }
+
+    @Test
+    fun savesTheVaultPathOfANewImage() {
+        Files.write(drawing, original)
+        val added = save.copy(scene = pictures("a1b2c3", "abc123"), images = mapOf("abc123" to "Projects/image.png"))
+        val saved = drawings.save(path, added)
+        assertEquals(mapOf("abc123" to "Projects/image.png", "a1b2c3" to "Projects/image.png"), saved.images)
+        assertContains(Files.readString(drawing), "## Embedded Files\nabc123: [[Projects/image.png]]\n\na1b2c3: [[image.png]]\n\n%%")
+        assertEquals(saved, drawings.save(path, added))
+        val deleted = drawings.save(path, save.copy(baseHash = saved.hash, scene = pictures("a1b2c3"), images = saved.images))
+        assertEquals(mapOf("a1b2c3" to "Projects/image.png"), deleted.images)
+    }
+
+    @Test
+    fun linksOnlyImagesThatFilesServes() {
+        Files.write(drawing, original)
+        Files.writeString(Files.createDirectory(root.resolve(".trash")).resolve("Old.png"), "png")
+        Files.writeString(root.resolve("Projects/a#b.png"), "png")
+        Files.createSymbolicLink(root.resolve("Leak.png"), Files.createTempFile("outside", ".png"))
+        state.reconcile()
+        val refused = listOf("../image.png", "/etc/x.png", ".trash/Old.png", "Leak.png", "A/Same.md", "Projects/a#b.png")
+        refused.forEach { assertFailsWith<IllegalArgumentException>(it) { saveImage("abc123", it) } }
+        listOf("Projects/Missing.png", "notes.txt", "Projects", "Projects/./image.png", "Projects//image.png").forEach {
+            assertFailsWith<NotFoundException>(it) { saveImage("abc123", it) }
+        }
+        listOf("", "a-1", "a]\nb").forEach { id -> assertFailsWith<IllegalArgumentException>(id) { saveImage(id, "Projects/image.png") } }
+        assertContentEquals(original, Files.readAllBytes(drawing))
+        assertFailsWith<StaleDrawingException> {
+            drawings.save(path, save.copy(baseHash = "old", scene = pictures("abc123"), images = mapOf("abc123" to "../image.png")))
+        }
+    }
+
+    @Test
+    fun createsAMissingDrawingOnce() {
+        Files.delete(drawing)
+        val create = save.copy(baseHash = null, scene = DrawingFactory.SCENE)
+        val nested = "Gone/Deep/Diagram.excalidraw.md"
+        listOf(path, nested).forEach {
+            val created = drawings.save(it, create)
+            assertEquals(drawings.read(it), created)
+            assertEquals(parseScene(DrawingFactory.SCENE), parseScene(created.scene))
+            assertEquals(
+                created.hash,
+                state.snapshot.value.index.files[it]
+                    ?.hash,
+            )
+            assertEquals(created, drawings.save(it, create.copy(requestId = "resent")))
+        }
+        val text = Files.readString(drawing)
+        assertTrue(text.startsWith(DrawingFactory.HEADER + DrawingFactory.TEXTS), text)
+        assertEquals(emptyList(), displaced())
+        drawings.save(path, save.copy(baseHash = sha256(Files.readAllBytes(drawing))))
+    }
+
+    @Test
+    fun aCreatedDrawingListsItsImages() {
+        Files.delete(drawing)
+        val images = mapOf("abc123" to "Projects/image.png", "h1dden" to "Projects/Missing.png")
+        val create = save.copy(baseHash = null, scene = pictures("abc123"), images = images)
+        val created = drawings.save(path, create)
+        assertEquals(mapOf("abc123" to "Projects/image.png"), created.images)
+        assertContains(Files.readString(drawing), "## Embedded Files\nabc123: [[Projects/image.png]]\n\n%%\n## Drawing\n")
+        assertEquals(created, drawings.save(path, create.copy(requestId = "resent")))
+    }
+
+    @Test
+    fun createsNothingWithAnImageItCannotLink() {
+        Files.delete(drawing)
+        val create = save.copy(baseHash = null, scene = pictures("abc123"))
+        listOf("../image.png", "A/Same.md").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.save(path, create.copy(images = mapOf("abc123" to it))) }
+        }
+        assertFailsWith<NotFoundException> { drawings.save(path, create.copy(images = mapOf("abc123" to "Projects/Missing.png"))) }
+        assertEquals(false, Files.exists(drawing))
+    }
+
+    @Test
+    fun createsNothingThroughASwappedFolder() {
+        val outside = Files.createTempDirectory("outside")
+        val folder = root.resolve("Swapped")
+        val script =
+            Files.writeString(
+                Files.createTempFile("helper", ".sh"),
+                "#!/bin/sh\nln -s $outside $folder\nexec \"$helper\" \"$@\"\n",
+            )
+        script.toFile().setExecutable(true)
+        assertFailsWith<IllegalArgumentException> {
+            drawings(exchange(script.toString())).save("Swapped/New.excalidraw.md", save.copy(baseHash = null))
+        }
+        assertEquals(emptyList(), Files.list(outside).use { it.toList() })
+    }
+
+    @Test
+    fun asksAgainWhenTheHelperDies() {
+        Files.delete(drawing)
+        val script = Files.writeString(Files.createTempFile("helper", ".sh"), "#!/bin/sh\nkill -9 \$\$\n")
+        script.toFile().setExecutable(true)
+        assertFailsWith<ConflictException> { drawings(exchange(script.toString())).save(path, save.copy(baseHash = null)) }
+    }
+
+    @Test
+    fun creatingNeverReplacesADrawing() {
+        Files.writeString(drawing, external)
+        val stale = assertFailsWith<StaleDrawingException> { drawings.save(path, save.copy(baseHash = null)) }
+        assertEquals(drawings.read(path), stale.current)
+        assertEquals(external, Files.readString(drawing))
+    }
+
+    @Test
+    fun createsOnlyWhereItMay() {
+        Files.delete(drawing)
+        val create = save.copy(baseHash = null)
+        Files.createSymbolicLink(root.resolve("Linked"), Files.createTempDirectory("outside"))
+        Files.createSymbolicLink(root.resolve("Dangling.excalidraw.md"), root.resolve("Nowhere.excalidraw.md"))
+        listOf("New.md", ".trash/New.excalidraw.md", "../New.excalidraw.md", "Linked/New.excalidraw.md", "A//New.excalidraw.md").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.save(it, create) }
+        }
+        assertFailsWith<NotFoundException> { drawings.save("Dangling.excalidraw.md", create) }
+        assertFailsWith<IllegalArgumentException> { drawings.save("Tasks.md/New.excalidraw.md", create) }
+        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, create) }
+        assertFailsWith<NotFoundException> { drawings.save(path, save) }
+        assertEquals(false, Files.exists(drawing))
+    }
+
+    @Test
+    fun copiesOfItsOwnVersionsExpire() {
+        Files.write(drawing, original)
+        saves(3)
+        Files.writeString(drawing, external)
+        saves(3)
+        assertEquals(6, displaced().size)
+        publisher.sweep(Duration.ZERO)
+        assertEquals(setOf(DrawingFactory.compressed, external), displaced().toSet())
+    }
+
+    @Test
+    fun savesWhenOldCopiesCannotBeSwept() {
+        Files.write(drawing, original)
+        saves(1)
+        Files.createSymbolicLink(root.resolve(".write-recovery/slot.0.hash"), root.resolve("Tasks.md"))
+        saves(2)
+    }
+
+    @Test
+    fun keepsACopyAnotherProgramWroteTo() {
+        Files.write(drawing, original)
+        saves(2)
+        Files.newOutputStream(drawing, StandardOpenOption.WRITE).use { open ->
+            saves(3)
+            open.write(external.encodeToByteArray())
+        }
+        publisher.sweep(Duration.ZERO)
+        assertTrue(displaced().any { it.startsWith(external) })
     }
 
     @Test
@@ -162,6 +331,17 @@ class DrawingServiceTest : ApplicationFixture() {
         drawings.save(path, save)
     }
 
+    private fun saveImage(
+        id: String,
+        image: String,
+    ) = drawings.save(path, save.copy(scene = pictures(id), images = mapOf(id to image)))
+
+    private fun pictures(vararg ids: String) =
+        ids.joinToString(
+            prefix = """{"elements":[""",
+            postfix = "]}",
+        ) { """{"type":"image","fileId":${JsonPrimitive(it)},"isDeleted":false}""" }
+
     /** The desktop writes [desktop] during the first exchange; [later] runs any other. */
     private fun racing(
         later: String,
@@ -184,5 +364,14 @@ class DrawingServiceTest : ApplicationFixture() {
         database: Database = this.database,
     ) = DrawingService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
 
-    private fun displaced() = Files.list(root.resolve(".write-recovery")).use { slots -> slots.map(Files::readString).toList() }
+    /** Saves [count] scenes in a row. */
+    private fun saves(count: Int) =
+        repeat(count) {
+            val scene = """{"elements":[],"from":"${UUID.randomUUID()}"}"""
+            drawings.save(path, DrawingSave("request $it", sha256(Files.readAllBytes(drawing)), scene))
+        }
+
+    private fun displaced() = slots().map(Files::readString)
+
+    private fun slots() = Files.list(root.resolve(".write-recovery")).use { it.toList() }
 }

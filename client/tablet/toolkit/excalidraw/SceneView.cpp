@@ -36,15 +36,31 @@ SceneView::SceneView(QQuickItem *parent) : QQuickPaintedItem(parent) {
 
 void SceneView::setScene(const Scene &scene) {
     if (m_scene == scene) return;
-    const QRectF changed = toItem().mapRect(changedBounds(m_scene, scene));
+    const QRectF changed = changedBounds(m_scene, scene);
     m_scene = scene;
     updateHeight();
     if (fillColor() != m_scene.background()) {
         setFillColor(m_scene.background());
         repaint();
     }
-    if (!changed.isNull()) update(changed.toAlignedRect().adjusted(-1, -1, 1, 1));
+    repaint(changed);
     emit sceneChanged();
+}
+
+void SceneView::setPictures(const Pictures &pictures) {
+    const auto of = [](const Pictures &pictures, const Element &image) {
+        return pictures.files.value(image.fileId()).cacheKey();
+    };
+    QRectF changed;
+    for (const Element &element : m_scene.visible())
+        if (of(pictures, element) != of(m_pictures, element)) changed |= paintedBounds(element);
+    m_pictures = pictures;
+    repaint(changed);
+    emit picturesChanged();
+}
+
+void SceneView::repaint(const QRectF &part) {
+    if (!part.isNull()) update(toItem().mapRect(part).toAlignedRect().adjusted(-1, -1, 1, 1));
 }
 
 void SceneView::fit(qreal most) {
@@ -84,6 +100,6 @@ void SceneView::geometryChange(const QRectF &next, const QRectF &old) {
     if (next.size() != old.size()) repaint();
 }
 
-void SceneView::paint(QPainter *painter) { paintScene(*painter, m_scene, toItem()); }
+void SceneView::paint(QPainter *painter) { paintScene(*painter, m_scene, toItem(), m_pictures); }
 
 } // namespace excalidraw

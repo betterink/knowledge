@@ -14,7 +14,8 @@ class WorkspaceStore : public QObject {
     QML_UNCREATABLE("Created in main.cpp")
     Q_PROPERTY(QString name READ name NOTIFY changed)
     // Node: {kind, path, name, label, format}. Files add id (core's, kept through renames), modified (ms since
-    // epoch) and size (bytes); folders add children and, when they have one, note (the folder note's node).
+    // epoch) and size (bytes); images add picture (see VaultMedia); folders add children and, when they have one, note
+    // (the folder note's node).
     Q_PROPERTY(QVariantMap root READ root NOTIFY changed)
     Q_PROPERTY(QVariantMap folders READ folders NOTIFY changed)
     Q_PROPERTY(SyncState syncState READ syncState NOTIFY syncChanged)
@@ -39,6 +40,8 @@ public:
     Q_INVOKABLE QVariantMap file(const QString &path) const;
     // Other files path's wikilinks reach, once each, in order.
     Q_INVOKABLE QVariantList outgoing(const QString &path) const;
+    // The image files that a drawing can link to, newest first.
+    Q_INVOKABLE QVariantList images() const;
     QSet<QString> fileIds() const;
     // Each file's path by ID.
     QHash<QString, QString> filePaths() const;
