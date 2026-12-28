@@ -89,6 +89,7 @@ public:
     }
     Q_INVOKABLE void setStyle(const QJsonObject &style) { dispatch(SetStyle{style}); }
     Q_INVOKABLE void deleteSelection() { dispatch(DeleteSelection{}); }
+    Q_INVOKABLE void duplicateSelection() { dispatch(DuplicateSelection{}); }
     Q_INVOKABLE void undo() { dispatch(Undo{}); }
     Q_INVOKABLE void redo() { dispatch(Redo{}); }
     // size: of the picture, in pixels.

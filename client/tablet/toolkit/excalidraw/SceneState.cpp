@@ -95,6 +95,19 @@ void setPoints(QJsonObject &json, const QList<QPointF> &points) {
     json["points"] = relative;
 }
 
+QHash<QString, Element> byId(const QList<Element> &elements) {
+    QHash<QString, Element> known;
+    for (const Element &element : elements)
+        known.insert(element.id(), element);
+    return known;
+}
+
+// A label goes with its shape, and a shape with its group.
+QString unitOf(const Element &element, const QHash<QString, Element> &known) {
+    const Element shape = known.value(element.containerId(), element);
+    return shape.groupId().isEmpty() ? shape.id() : shape.groupId();
+}
+
 // Frames take in what lies inside and let go of what left.
 void reframe(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     const QList<Element> visible = scene.visible();
@@ -102,26 +115,19 @@ void reframe(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     std::copy_if(visible.begin(), visible.end(), std::back_inserter(frames),
                  [](const Element &element) { return element.type() == ElementType::Frame; });
     if (frames.isEmpty()) return;
-    QHash<QString, Element> containers;
-    for (const Element &element : visible)
-        containers.insert(element.id(), element);
-    // A label goes with its shape, and a shape with its group.
-    const auto unitOf = [&](const Element &element) {
-        const Element shape = containers.value(element.containerId(), element);
-        return shape.groupId().isEmpty() ? shape.id() : shape.groupId();
-    };
+    const QHash<QString, Element> containers = byId(visible);
     const ElementIds whole = withCompanions(visible, ids);
     QHash<QString, QList<Element>> units;
     for (const Element &element : visible)
         if (whole.count(element.id()) && element.type() != ElementType::Frame
             && !containers.contains(element.containerId()))
-            units[unitOf(element)].append(element);
+            units[unitOf(element, containers)].append(element);
     QHash<QString, QString> around;
     for (auto unit = units.cbegin(); unit != units.cend(); ++unit)
         around.insert(unit.key(), frameAround(frames, unit.value()));
     for (Element &element : scene.elements) {
         if (!whole.count(element.id()) || element.isDeleted() || element.type() == ElementType::Frame) continue;
-        const QString frame = around.value(unitOf(element));
+        const QString frame = around.value(unitOf(element, containers));
         if (frame == element.frameId()) continue;
         element.json["frameId"] = frame.isEmpty() ? QJsonValue() : frame;
         stamp.touch(element);
@@ -497,6 +503,82 @@ void apply(SceneState &state, const DeleteSelection &, Stamp &stamp) {
         element.json["frameId"] = QJsonValue::Null;
         stamp.touch(element);
     }
+}
+
+// How far right and down of what they copy Excalidraw puts copies.
+constexpr qreal copyShift = 10;
+
+// Under new ids and without ties to what is not copied.
+Element copyOf(Element element, const QHash<QString, QString> &renamed, Stamp &stamp) {
+    place(element, QTransform::fromTranslate(copyShift, copyShift));
+    QJsonObject &json = element.json;
+    const auto follow = [&](const QJsonValue &id) {
+        const QString name = renamed.value(id.toString());
+        return name.isEmpty() ? QJsonValue() : name;
+    };
+    QJsonArray groups, bound;
+    for (const QJsonValue &group : json.value("groupIds").toArray())
+        groups.append(follow(group));
+    for (const QJsonValue &each : json.value("boundElements").toArray()) {
+        QJsonObject binding = each.toObject();
+        binding["id"] = follow(binding["id"]);
+        if (!binding["id"].isNull()) bound.append(binding);
+    }
+    for (const char *end : {"startBinding", "endBinding"}) {
+        QJsonObject binding = json.value(end).toObject();
+        if (binding.isEmpty()) continue;
+        binding["elementId"] = follow(binding["elementId"]);
+        json[end] = binding["elementId"].isNull() ? QJsonValue() : binding;
+    }
+    if (json.contains("containerId")) json["containerId"] = follow(json["containerId"]);
+    if (renamed.contains(element.frameId())) json["frameId"] = follow(json["frameId"]);
+    json["id"] = follow(json["id"]);
+    json["groupIds"] = groups;
+    if (json.value("boundElements").isArray()) json["boundElements"] = bound;
+    // Excalidraw numbers it by its place in the file.
+    json["index"] = QJsonValue::Null;
+    json["seed"] = stamp.number();
+    json["created"] = stamp.epochMs;
+    stamp.touch(element);
+    return element;
+}
+
+void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
+    Scene &scene = state.scene;
+    const QList<Element> visible = scene.visible();
+    const QHash<QString, Element> known = byId(visible);
+    const ElementIds chosen = withFrameContents(visible, state.selection);
+    QHash<QString, QString> renamed;
+    const auto rename = [&](const QString &id) {
+        if (!renamed.contains(id)) renamed.insert(id, stamp.id(scene));
+        return renamed[id];
+    };
+    ElementIds copied, selection;
+    for (const QString &id : chosen) {
+        copied.insert(rename(id));
+        for (const QJsonValue &group : known[id].json["groupIds"].toArray())
+            rename(group.toString());
+    }
+    for (const QString &id : state.selection)
+        selection.insert(renamed[id]);
+    // The copies of a whole group, frame or labelled shape lie together right above it.
+    QHash<QString, QList<Element>> copies, copiesOver;
+    QHash<QString, QString> tops;
+    for (const Element &element : std::as_const(scene.elements)) {
+        if (!chosen.count(element.id())) continue;
+        const Element shape = known.value(element.containerId(), element);
+        const QString unit = unitOf(known.value(chosen.count(shape.frameId()) ? shape.frameId() : shape.id()), known);
+        copies[unit].append(copyOf(element, renamed, stamp));
+        tops[unit] = element.id();
+    }
+    for (auto top = tops.cbegin(); top != tops.cend(); ++top)
+        copiesOver.insert(top.value(), copies[top.key()]);
+    QList<Element> stack;
+    for (const Element &element : std::as_const(scene.elements))
+        stack << element << copiesOver.value(element.id());
+    scene.elements = stack;
+    reframe(scene, copied, stamp);
+    state.selection = selection;
 }
 
 // The element without what every edit changes.

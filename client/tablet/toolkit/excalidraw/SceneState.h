@@ -142,6 +142,8 @@ struct SetStyle {
 };
 // Frames deleted alone leave their contents, which are then selected.
 struct DeleteSelection {};
+// Selects copies, which lie right above what they copy.
+struct DuplicateSelection {};
 struct Undo {};
 struct Redo {};
 // Obsidian's plugin adds images no longer than this.
@@ -160,8 +162,8 @@ struct RotateSelection {
     qreal angle;
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
-                          RotateSelection, AddImage>;
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                          Undo, Redo, RotateSelection, AddImage>;
 
 struct SceneAction {
     Edit edit;

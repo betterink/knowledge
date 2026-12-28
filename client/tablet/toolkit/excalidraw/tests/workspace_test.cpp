@@ -169,11 +169,25 @@ void deleting() {
     page.takeBack("deleting");
 }
 
+void arranging() {
+    Workspace page;
+    check(!page.button("Arrange")->isEnabled(), "there is nothing to arrange at first");
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    page.tap("Arrange");
+    page.tap("Duplicate");
+    page.window.grabWindow();
+    check(!Workspace::find(page.window.contentItem(), "Duplicate"), "a choice closes the menu");
+    const ElementIds &selection = page.store.state().selection;
+    check(page.store.scene().visible().size() == 11 && selection.size() == 1 && !selection.count("Dmnd0001"),
+          "a copy of the shape is selected");
+}
+
 void holding() {
     Workspace page;
     const auto enabled = [&] {
         QStringList enabled;
-        for (const char *text : {"Undo", "Redo", "Delete"})
+        for (const char *text : {"Undo", "Redo", "Delete", "Arrange"})
             if (page.button(text)->isEnabled()) enabled << text;
         return enabled.join(' ');
     };
@@ -182,11 +196,11 @@ void holding() {
     page.stroke({at({480, 60}), at({480, 160})});
     page.stroke({at({480, 160}), at({480, 260})});
     page.tap("Undo");
-    check(enabled() == "Undo Redo Delete", "a moved shape can be moved back, again, and deleted");
+    check(enabled() == "Undo Redo Delete Arrange", "a moved shape can be moved back, again, and deleted");
     page.press({at({480, 160}), at({480, 200})});
     check(enabled().isEmpty(), "nothing else changes the drawing while the pen holds a shape");
     page.lift(at({480, 200}));
-    check(enabled() == "Undo Delete", "it can once the pen lets go");
+    check(enabled() == "Undo Delete Arrange", "it can once the pen lets go");
 }
 
 void zooming() {
@@ -341,6 +355,7 @@ int main(int argc, char **argv) {
     fading();
     undoing();
     deleting();
+    arranging();
     holding();
     zooming();
     panning();

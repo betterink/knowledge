@@ -700,6 +700,82 @@ void deletingFrames() {
     check(deleted(start, act(start, Erase{{frameEdge.point}, 2})).size() == 4, "so does an erased frame");
 }
 
+Element copyOf(const SceneState &state, const QString &id) {
+    const QList<Element> &elements = state.scene.elements;
+    const Element original = find(state, id);
+    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) {
+        return state.selection.count(each.id()) && each.type() == original.type();
+    });
+}
+
+void duplicating() {
+    const SceneState start = fixture();
+    const SceneState both = act(act(start, Select{{100, 60}, 2}), DuplicateSelection{});
+    const Element rectangle = copyOf(both, "Rect0001"), label = copyOf(both, "Labl0001");
+    const QStringList dated{"created", "id", "seed", "updated", "version", "versionNonce", "x", "y"};
+    check(changedKeys(find(start, "Rect0001"), rectangle) == QStringList{"boundElements"} + dated
+              && changedKeys(find(start, "Labl0001"), label) == QStringList{"containerId"} + dated,
+          "a copy is like what it copies in every other key");
+    check(rectangle.box() == QRectF(30, 30, 160, 80) && label.box().topLeft() == QPointF(80, 57.5)
+              && rectangle.id().size() == 8 && rectangle.json["seed"] != find(start, "Rect0001").json["seed"],
+          "it lies a little aside under an id Obsidian keeps");
+    check(label.containerId() == rectangle.id()
+              && rectangle.json["boundElements"] == QJsonArray{QJsonObject{{"id", label.id()}, {"type", "text"}}},
+          "a copied label belongs to the copied shape, which has no arrow");
+    check(both.selection == ElementIds{rectangle.id(), label.id()} && both.scene.elements[2] == rectangle
+              && both.scene.elements[3] == label,
+          "the copies are selected and lie right above");
+    check(drawing(act(both, Undo{})) == drawing(start) && both.undo.size() == 1, "that is one step to undo");
+    check(act(start, DuplicateSelection{}) == start, "without a selection there is nothing to copy");
+
+    const SceneState alone = act(act(start, Select{{210, 60}, 2}), DuplicateSelection{});
+    const Element free = copyOf(alone, "Arrw0001");
+    check(free.json["startBinding"].isNull() && free.json["endBinding"].isNull() && free.points().size() == 2,
+          "an arrow copied alone is bound to nothing");
+    SceneState all = start;
+    all.selection = {"Arrw0001", "Elps0001", "Labl0001", "Rect0001"};
+    const SceneState twice = act(with(all, "Elps0001", "index", "a3"), DuplicateSelection{});
+    const Element arrow = copyOf(twice, "Arrw0001"), ellipse = copyOf(twice, "Elps0001");
+    check(arrow.json["startBinding"]["elementId"] == copyOf(twice, "Rect0001").id()
+              && arrow.json["endBinding"]["elementId"] == ellipse.id()
+              && arrow.json["endBinding"]["fixedPoint"] == QJsonArray{0, 0.5}
+              && ellipse.json["boundElements"][0]["id"] == arrow.id(),
+          "an arrow copied with its shapes is bound to the copies");
+    check(ellipse.json["index"].isNull(), "Excalidraw numbers a copy by its place");
+}
+
+void duplicatingTogether() {
+    SceneState grouped = fixture();
+    for (const char *id : {"Elps0001", "Dmnd0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"inner", "outer"});
+    grouped = with(grouped, "Imag0001", "groupIds", QJsonArray{"outer"});
+    const SceneState copied = act(act(grouped, Select{{300, 20}, 2}), DuplicateSelection{});
+    const auto groups = [&](const QString &id) { return copyOf(copied, id).json["groupIds"].toArray(); };
+    const QJsonArray inner = groups("Elps0001");
+    check(copied.selection.size() == 3 && inner == groups("Dmnd0001") && groups("Imag0001") == QJsonArray{inner[1]},
+          "copies of a group are grouped alike");
+    check(inner[0] != inner[1] && inner[0] != "inner" && inner[1] != "outer", "but in groups of their own");
+    const QList<Element> &elements = copied.scene.elements;
+    check(elements[7].id() == "Imag0001" && copied.selection.count(elements[8].id())
+              && copied.selection.count(elements[10].id()) && elements[11].id() == "Turn0001",
+          "they lie together above the whole group");
+
+    const SceneState start = framed();
+    const SceneState frame = act(act(start, frameEdge), DuplicateSelection{});
+    const QString id = copyOf(frame, "Fram0001").id();
+    // What each element from the original frame up is.
+    QStringList held;
+    for (const Element &element : frame.scene.elements.mid(4))
+        held << element.json["type"].toString() + (element.frameId() == id ? " in the copy" : "");
+    check(frame.selection == ElementIds{id}
+              && held
+                     == QStringList{"frame", "rectangle in the copy", "text in the copy", "arrow in the copy", "frame",
+                                    "ellipse"},
+          "a frame is copied with what it holds");
+    const SceneState box = act(act(start, Select{{120, 125}, 2}), DuplicateSelection{});
+    check(copyOf(box, "Boxx0001").frameId() == "Fram0001", "a copy of what it holds stays in it");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -726,5 +802,7 @@ int main(int argc, char **argv) {
     joiningFramesInGroups();
     resizingFrames();
     deletingFrames();
+    duplicating();
+    duplicatingTogether();
     return failures ? 1 : 0;
 }
