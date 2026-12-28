@@ -12,11 +12,11 @@ data class DrawingScene(
     val images: Map<String, String> = emptyMap(),
 )
 
-/** Replaces the scene of the drawing whose file still hashes to [baseHash]. */
+/** Replaces the scene of the drawing hashing to [baseHash], or creates the drawing when null. */
 @Serializable
 data class DrawingSave(
     val requestId: String,
-    val baseHash: String,
+    val baseHash: String?,
     val scene: String,
     /** The vault path of each image the client knows, by file ID. */
     val images: Map<String, String> = emptyMap(),

@@ -326,6 +326,39 @@ void pasting(const QString &directory) {
                      == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
           "a save names the file of an image that is pasted after that");
     check(page.shows(200, Qt::red) && vault.asked(redRequest) == 1, "which shows the picture that was fetched once");
+
+    vault.scene = sceneOf({image("blue", 100)});
+    vault.images.remove("red");
+    ++vault.hash;
+    page.client.invalidate({"drawing", planPath});
+    check(waitUntil([&] { return page.plan()->scene().visible().size() == 1; }), "another program removes it");
+    page.plan()->store()->pasteScene(copied, {250, 50});
+    check(page.ends(vault, 3, State::Saved)
+              && vault.saves.last().images
+                     == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
+          "pasted into that program's drawing it still names its file");
+    check(page.shows(200, Qt::red), "and shows its picture");
+}
+
+void cropping(const QString &directory) {
+    Vault vault;
+    vault.files["/v1/files/Blue.png"] = png(Qt::blue, {2000, 1000});
+    Page page(vault, directory);
+    check(page.shows(100, Qt::blue), "the picture is here");
+    const auto *view = page.block->findChild<excalidraw::SceneView *>();
+    excalidraw::SceneStore &store = *page.plan()->store();
+    store.select({150, 50}, 1);
+    store.startCrop(store.originalSize(view->pictures()));
+    store.dispatch(excalidraw::CropImage{Qt::RightEdge, {-50, 0}});
+    check(waitUntil([&] { return !vault.saves.isEmpty(); })
+              && excalidraw::parseScene(vault.saves.last().scene)->elements[1].json["crop"]
+                     == QJsonObject{{"x", 0},
+                                    {"y", 0},
+                                    {"width", 1000},
+                                    {"height", 1000},
+                                    {"naturalWidth", 2000},
+                                    {"naturalHeight", 1000}},
+          "a crop counts the pixels of the file, not those of the copy shown");
 }
 
 } // namespace
@@ -342,5 +375,6 @@ int main(int argc, char **argv) {
     naming(directory.filePath("naming"));
     duplicating(directory.filePath("duplicating"));
     pasting(directory.filePath("pasting"));
+    cropping(directory.filePath("cropping"));
     return failures ? 1 : 0;
 }

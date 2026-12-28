@@ -1,4 +1,5 @@
 #include "ScenePainter.h"
+#include "SceneCrop.h"
 #include "SceneText.h"
 #include <QtCore/QCache>
 #include <QtCore/QLineF>
@@ -283,20 +284,6 @@ QImage embeddedPicture(const Scene &scene, const QString &fileId) {
     return picture;
 }
 
-// The part of a picture an image shows.
-QRectF shownPart(const Element &image, const QImage &picture) {
-    const QJsonValue crop = image.json["crop"];
-    if (!crop.isObject()) return picture.rect();
-    // Crops count the original's pixels.
-    const auto scale = [](qreal size, const QJsonValue &original) {
-        return size / std::max(1., original.toDouble(size));
-    };
-    return QTransform::fromScale(scale(picture.width(), crop["naturalWidth"]),
-                                 scale(picture.height(), crop["naturalHeight"]))
-        .mapRect(
-            QRectF(crop["x"].toDouble(), crop["y"].toDouble(), crop["width"].toDouble(), crop["height"].toDouble()));
-}
-
 void paintImage(QPainter &painter, const Element &image, const QImage &picture) {
     // Excalidraw's placeholder.
     if (picture.isNull()) return painter.fillPath(image.outline(), QColor("#e7e7e7"));
@@ -307,7 +294,7 @@ void paintImage(QPainter &painter, const Element &image, const QImage &picture) 
     painter.setTransform(image.rotation(), true);
     painter.translate(box.center());
     painter.scale(flip[0].toDouble(1), flip[1].toDouble(1));
-    painter.drawImage(box.translated(-box.center()), picture, shownPart(image, picture));
+    painter.drawImage(box.translated(-box.center()), picture, shownPart(image, picture.size()));
 }
 
 void paintElement(QPainter &painter, const Element &element, const Scene &scene, const QList<Element> &visible,

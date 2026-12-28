@@ -15,6 +15,7 @@ static QString formatName(api::FileFormat format) {
     case api::FileFormat::FOLDER: return "FOLDER";
     case api::FileFormat::MARKDOWN: return "MARKDOWN";
     case api::FileFormat::EXCALIDRAW: return "EXCALIDRAW";
+    case api::FileFormat::EXCALIDRAW_LIBRARY: return "EXCALIDRAW_LIBRARY";
     case api::FileFormat::CANVAS: return "CANVAS";
     case api::FileFormat::BASE: return "BASE";
     case api::FileFormat::PDF: return "PDF";
@@ -98,6 +99,11 @@ static void indexLinks(const api::Folder &folder, QVariantMap &links, QVariantMa
             }
             links.insert(page->path, targets);
             outgoing.insert(page->path, linked);
+        } else if (const auto *diagram = std::get_if<api::Diagram>(&child)) {
+            QVariantMap targets;
+            for (const api::Link &link : diagram->links)
+                targets.insert(link.raw, link.target.value_or(QString()));
+            links.insert(diagram->path, targets);
         } else if (const auto *subfolder = std::get_if<api::Folder>(&child)) {
             indexLinks(*subfolder, links, outgoing, backlinks);
         }

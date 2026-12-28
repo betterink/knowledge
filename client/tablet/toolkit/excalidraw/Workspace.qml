@@ -9,9 +9,15 @@ Rectangle {
     required property SceneStore store
     // Of the images in the drawing.
     property alias pictures: editor.view.pictures
+    // An excalidrawLibrary, or null where none is kept.
+    property var library: null
     signal closed
+    // The host stores this library, then sets it.
+    signal libraryEdited(library: excalidrawLibrary)
     // The writer tapped where store.addImage should put one, as faint as nextStyle.
     signal imageWanted(at: point)
+    // The writer chose to open what a shape leads to.
+    signal linkWanted(link: string)
 
     readonly property var tools: [
         { value: SceneCanvas.Tool.Select, icon: "mouse-pointer-2", text: "Select" },
@@ -78,7 +84,8 @@ Rectangle {
     ]
     readonly property var arrowTypes: [
         { value: "sharp", text: "Sharp arrow", path: "M4 20 V10 L20 6 M14 3 L20 6 L16 12" },
-        { value: "round", text: "Curved arrow", path: "M4 20 C4 11 10 7 20 7 M15 2 L20 7 L15 12" }
+        { value: "round", text: "Curved arrow", path: "M4 20 C4 11 10 7 20 7 M15 2 L20 7 L15 12" },
+        { value: "elbow", text: "Elbow arrow", path: "M4 19 H11 V7 H20 M15 2 L20 7 L15 12" }
     ]
     readonly property var sloppiness: [
         { value: 0, text: "Architect", path: "M3 12 H21" },
@@ -145,10 +152,10 @@ Rectangle {
         if (store.hasSelection) store.setStyle({ [key]: value })
     }
 
-    function paste() {
+    function paste(scene: excalidrawScene) {
         // Another tool shows no selection.
         editor.tool = SceneCanvas.Tool.Select
-        store.pasteScene(clipboard, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
+        store.pasteScene(scene, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
     }
 
     // An edit under a held selection would misplace it.
@@ -168,6 +175,14 @@ Rectangle {
         text: modelData.text
         checked: workspace.shownStyle[key] === modelData.value
         onClicked: workspace.choose(key, modelData.value)
+    }
+
+    // Offers any colour for one key of the style.
+    component Colors: MoreColors {
+        required property string key
+        current: workspace.shownStyle[key] ?? ""
+        color: workspace.store.colorOf(current)
+        onChosen: color => workspace.choose(key, color)
     }
 
     // A titled row of choices, for shapes that have the key.
@@ -296,11 +311,24 @@ Rectangle {
                     T.Action {
                         text: "Paste"
                         enabled: workspace.clipboard !== null
-                        onTriggered: workspace.paste()
+                        onTriggered: workspace.paste(workspace.clipboard)
                     },
                     Arrangement {
                         text: "Duplicate"
                         onTriggered: workspace.store.duplicateSelection()
+                    },
+                    T.Action {
+                        // In pixels; the pictures here may be smaller copies.
+                        readonly property size original: workspace.store.canCrop
+                                                         ? workspace.store.originalSize(workspace.pictures) : Qt.size(0, 0)
+                        text: "Crop"
+                        enabled: original.width > 0
+                        onTriggered: workspace.store.startCrop(original)
+                    },
+                    T.Action {
+                        text: "Add to library"
+                        enabled: workspace.library !== null && workspace.store.canCollect
+                        onTriggered: workspace.libraryEdited(workspace.store.collectSelection(workspace.library))
                     },
                     T.Action {
                         text: "Group"
@@ -328,6 +356,19 @@ Rectangle {
                         text: "Send to back"
                         to: Excalidraw.ToBack
                     },
+                    T.Action {
+                        text: "Link"
+                        enabled: workspace.store.canLink
+                        onTriggered: {
+                            linking.text = workspace.store.selectionLink
+                            linking.open()
+                        }
+                    },
+                    T.Action {
+                        text: "Remove link"
+                        enabled: workspace.store.selectionLink !== ""
+                        onTriggered: workspace.store.setLink("")
+                    },
                     Arrangement {
                         text: "Lock"
                         onTriggered: workspace.store.lockSelection()
@@ -349,19 +390,9 @@ Rectangle {
                 color: outline.icon.color
             }
             onClicked: shaping.open()
-            T.Popup {
+            Panel {
                 id: shaping
                 y: outline.height
-                implicitWidth: contentItem.implicitWidth + 2 * padding
-                implicitHeight: contentItem.implicitHeight + 2 * padding
-                padding: Tokens.space8
-                // Keeps the pen off the drawing behind it.
-                modal: true
-                background: Rectangle {
-                    color: Tokens.paper
-                    border.width: Tokens.hairline
-                    border.color: Tokens.ink
-                }
                 contentItem: Row {
                     Column {
                         spacing: Tokens.space8
@@ -511,7 +542,11 @@ Rectangle {
     Row {
         x: Tokens.space8
         y: Tokens.headerHeight
-        spacing: Tokens.space16
+        // The buttons take almost all of an upright screen.
+        spacing: {
+            const buttons = Array.from(children).reduce((width, each) => width + each.width, 0)
+            return Math.min(Tokens.space16, Math.floor((workspace.width - x - buttons) / (children.length - 1)))
+        }
         enabled: workspace.store.writable
         Row {
             Repeater {
@@ -523,6 +558,11 @@ Rectangle {
                         color: swatch.modelData.value
                     }
                 }
+            }
+            Colors {
+                key: "strokeColor"
+                text: "More colours"
+                picks: workspace.colors
             }
         }
         Row {
@@ -571,20 +611,13 @@ Rectangle {
                 Choice {
                     id: fill
                     key: "backgroundColor"
-                    contentItem: Rectangle {
-                        color: fill.modelData.value
-                        border.width: Tokens.hairline
-                        border.color: Tokens.ink3
-                        Rectangle {
-                            visible: fill.modelData.value === "transparent"
-                            anchors.centerIn: parent
-                            width: parent.width * 1.4
-                            height: Tokens.hairline
-                            rotation: -45
-                            color: Tokens.ink3
-                        }
-                    }
+                    contentItem: Swatch { color: fill.modelData.value }
                 }
+            }
+            Colors {
+                key: "backgroundColor"
+                text: "More fills"
+                picks: workspace.fills
             }
         }
         Row {
@@ -655,6 +688,40 @@ Rectangle {
                 onClicked: editor.tool = modelData.value
             }
         }
+        Command {
+            id: shelf
+            text: "Library"
+            visible: workspace.library !== null
+            enabled: workspace.canEdit
+            contentItem: VectorPath {
+                path: "M4 4 V20 H9 V4 Z M9 4 V20 H14 V4 M15.5 5 L19.5 4 L22 19 L18 20 Z"
+                color: shelf.icon.color
+            }
+            onClicked: items.open()
+            LibraryPanel {
+                id: items
+                x: shelf.width + Tokens.space8
+                y: shelf.height - height
+                library: workspace.library
+                onPicked: item => workspace.paste(item)
+                onEdited: library => workspace.libraryEdited(library)
+            }
+        }
+    }
+    TextEntry {
+        id: linking
+        // Keeps the pen and fingers off everything behind it.
+        modal: true
+        placeholder: "Link"
+        onAccepted: text => workspace.store.setLink(text)
+    }
+    CanvasMenu {
+        id: canvasMenu
+        x: Tokens.space8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Tokens.space12
+        enabled: workspace.canEdit
+        store: workspace.store
     }
     SceneEditor {
         id: editor
@@ -664,7 +731,9 @@ Rectangle {
         height: workspace.height - y
         store: workspace.store
         style: workspace.nextStyle
+        snapsToObjects: canvasMenu.snapsToObjects
         onImageWanted: at => workspace.imageWanted(at)
+        onLinkWanted: link => workspace.linkWanted(link)
         function fit() {
             view.center(Tokens.scale)
         }

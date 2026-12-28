@@ -78,6 +78,21 @@ void adding() {
     page.takeBack("moving another shape");
 }
 
+void replacing() {
+    Editor page;
+    page.store.addShape(Shape::Line, {600, 500}, {800, 500}, {});
+    Scene changed = page.store.scene();
+    page.stroke({{640, 500}});
+    page.stroke({{700, 500}, {700, 560}});
+    check(page.store.scene().elements.last().points().size() == 3, "the line has a point between");
+    page.press({{800, 500}, {800, 560}});
+    SceneStore other(changed, [](const Scene &) { return true; });
+    page.root->setProperty("store", QVariant::fromValue(&other));
+    page.lift({800, 560});
+    check(other.scene() == changed && !other.canUndo(), "a point that is held when the drawing is replaced is let go");
+    page.root->setProperty("store", QVariant::fromValue(&page.store));
+}
+
 void moving() {
     Editor page;
     page.press({diamond, {500, 460}, {480, 560}});
@@ -367,6 +382,102 @@ void thinning() {
           "a point that goes takes its handle along");
 }
 
+void elbowing() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    const Scene scene = parseScene(R"({"elements": [
+        {"id": "Boxx", "type": "rectangle", "x": 600, "y": 500, "width": 100, "height": 100},
+        {"id": "Next", "type": "rectangle", "x": 800, "y": 700, "width": 60, "height": 60},
+        {"id": "Elbo", "type": "arrow", "x": 705, "y": 550, "width": 90, "height": 180, "elbowed": true,
+         "points": [[0, 0], [45, 0], [45, 180], [90, 180]],
+         "startBinding": {"elementId": "Boxx", "fixedPoint": [1.05, 0.5]},
+         "endBinding": {"elementId": "Next", "fixedPoint": [-0.0833333, 0.5]}}]})")
+                            .value();
+    page.store.dispatch(Paste{scene.elements, scene.bounds().center()});
+    page.store.dispatch(ClearSelection{});
+    const auto points = [&] { return page.store.scene().elements.last().points(); };
+    page.stroke({{750, 640}});
+    check(page.pixel({705, 550}) == Qt::red && page.pixel({795, 730}) == Qt::red && page.pixel({746, 554}) == Qt::black
+              && page.pixel({750, 640}) == Qt::red,
+          "an elbow arrow has handles at its ends and in the middle of its parts, but none at its turns");
+    check(page.pixel({700, 545}) != Qt::red && page.pixel({690, 535}) == Qt::white, "and no frame");
+    page.stroke({{750, 600}, {750, 620}, {780, 640}});
+    check(points().first().toPoint() == QPoint(705, 550) && points().last().toPoint() == QPoint(795, 730),
+          "it stays between its shapes when it is dragged");
+
+    page.press({{795, 730}, {830, 900}, {850, 1000}});
+    check(page.pixel({850, 800}) == Qt::black && page.pixel({750, 640}) == Qt::white
+              && points().last().toPoint() == QPoint(795, 730),
+          "its way changes with the pen that drags an end, and nothing is stored yet");
+    page.send(QEvent::TabletMove, {650, 604});
+    check(page.pixel({600, 550}) == Qt::black && page.pixel({800, 730}) == Qt::black, "both shapes still show");
+    page.send(QEvent::TabletMove, {830, 764});
+    check(page.pixel({830, 780}) == Qt::black, "it already goes around a shape that it would bind to");
+    page.lift({830, 764});
+    check(points().last().toPoint() == QPoint(830, 765), "and binds there");
+    page.store.undo();
+
+    page.store.dispatch(ClearSelection{});
+    page.stroke({{800, 720}});
+    page.press({{830, 730}, {830, 800}, {830, 930}});
+    check(page.pixel({750, 850}) == Qt::black && page.pixel({600, 550}) == Qt::black,
+          "it is led anew while a shape at its end moves");
+    page.lift({830, 930});
+    check(points().last().toPoint() == QPoint(795, 930) && points().size() == 4, "and stays so");
+}
+
+void partingElbows() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    Style style;
+    style.arrowType = "elbow";
+    page.store.addShape(Shape::Arrow, {600, 500}, {800, 660}, style);
+    page.store.dispatch(SetStyle{});
+    const auto points = [&] { return page.store.scene().elements.last().points(); };
+    const QList<QPointF> before = points();
+    page.stroke({{700, 540}});
+    check(before == QList<QPointF>{{600, 500}, {700, 500}, {700, 660}, {800, 660}} && page.pixel({700, 580}) == Qt::red
+              && page.pixel({650, 500}) == Qt::red && page.pixel({750, 660}) == Qt::red
+              && page.pixel({704, 580}) == Qt::white,
+          "each part of a selected elbow arrow has a small handle in its middle");
+    page.press({{703, 584}, {720, 620}, {743, 640}});
+    check(page.pixel({740, 540}) == QColor(style.strokeColor) && page.pixel({700, 540}) == Qt::white
+              && points() == before,
+          "a part follows the pen sideways, and nothing is stored yet");
+    page.lift({743, 640});
+    check(points() == QList<QPointF>{{600, 500}, {740, 500}, {740, 660}, {800, 660}}
+              && page.pixel({740, 580}) == Qt::black && page.pixel({670, 500}) == Qt::red,
+          "it stays there, and its handle is filled");
+    page.store.undo();
+    check(points() == before && page.pixel({700, 580}) == Qt::red, "until that is undone");
+    page.stroke({{700, 580}});
+    check(points() == before && page.store.hasSelection(), "a tap on a handle moves nothing");
+    page.view()->setZoom(0.3);
+    page.stroke({page.view()->toItem().map(QPointF(700, 540))});
+    page.window.grabWindow();
+    check(page.store.hasSelection() && page.pixel(page.view()->toItem().map(QPointF(650, 500)).toPoint()) != Qt::red
+              && page.pixel(page.view()->toItem().map(QPointF(700, 580)).toPoint()) == Qt::red,
+          "a part too short to tell from its ends has none");
+}
+
+void drawingElbows() {
+    Editor page;
+    Style style;
+    style.arrowType = "elbow";
+    page.root->setProperty("style", QVariant::fromValue(style));
+    page.choose(Tool::Arrow);
+    const auto isDrawn = [&](QPoint at) { return page.pixel(at) == QColor(style.strokeColor); };
+    // From below the ring to below the image.
+    page.press({{300, 110}, {400, 200}, {480, 230}});
+    check(isDrawn({300, 200}) && isDrawn({450, 260}) && page.store.scene() == PenPage::fixture(),
+          "a new elbow arrow shows the way that it will take around its shapes");
+    page.send(QEvent::TabletMove, {480, 600});
+    check(page.pixel({450, 260}) == Qt::white, "nothing is left of it when the pen goes elsewhere");
+    page.lift({480, 230});
+    check(isDrawn({450, 260}) && page.store.scene().elements.last().json["endBinding"]["elementId"] == "Imag0001",
+          "it is stored that way");
+}
+
 void naming() {
     Editor page;
     page.store.addShape(Shape::Arrow, {600, 500}, {800, 500}, {});
@@ -397,6 +508,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     selecting();
     adding();
+    replacing();
     moving();
     resizing();
     turning();
@@ -407,6 +519,9 @@ int main(int argc, char **argv) {
     outliningNothing();
     bending();
     thinning();
+    elbowing();
+    partingElbows();
+    drawingElbows();
     naming();
     small();
     return failures ? 1 : 0;

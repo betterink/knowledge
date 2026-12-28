@@ -14,8 +14,9 @@ void DrawingPictures::setImages(const QVariantMap &images) {
     const QVariantMap before = std::exchange(m_images, images);
     for (const auto &[fileId, picture] : images.asKeyValueRange())
         if (picture != before.value(fileId)) load(fileId);
-    if (m_pictures.files.removeIf([&](const auto &held) { return !images.contains(held.key()); }))
-        emit picturesChanged();
+    const auto hasLeft = [&](const auto &held) { return !images.contains(held.key()); };
+    m_pictures.sizes.removeIf(hasLeft);
+    if (m_pictures.files.removeIf(hasLeft)) emit picturesChanged();
 }
 
 void DrawingPictures::load(const QString &fileId) {
@@ -29,6 +30,7 @@ void DrawingPictures::load(const QString &fileId) {
         if (m_images.value(fileId) != picture) return;
         if (const std::unique_ptr<QQuickTextureFactory> loaded(response->textureFactory()); loaded) {
             m_pictures.files[fileId] = loaded->image();
+            m_pictures.sizes[fileId] = media->sizeOf(id);
             emit picturesChanged();
         } else if (media->failureOf(id) == MediaFailure::Offline) {
             QTimer::singleShot(retryDelayMs, this, [this, fileId, picture] {
