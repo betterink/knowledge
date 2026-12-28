@@ -131,7 +131,7 @@ By default, applied conversions stay pending, drawing saves answer 409 and the v
 2. Set `CONTAINER_USER` to the vault owner's `UID:GID`, `VAULT_READ_ONLY=false` and `CONVERSION_PUBLICATION_HELPER=/usr/local/bin/vault-exchange` in `.env`.
 3. Run `docker compose up -d --build --wait`.
 
-The backend keeps each replaced version in `.write-recovery` inside the vault, except that copies of drawing versions it wrote itself go after 10 minutes. It writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
+The backend keeps each replaced version in `.write-recovery` inside the vault, except that copies of drawing and library versions it wrote itself go after 10 minutes. It writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
 
 To return to read-only:
 
