@@ -1,8 +1,6 @@
 package ink.knowledge.util.drawing
 
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 private const val ID_LENGTH = 8
 private const val DATA = "\n# Excalidraw Data\n"
@@ -69,12 +67,7 @@ private data class SceneText(
 }
 
 private fun JsonObject.texts(): Map<String, SceneText> =
-    (get("elements") as JsonArray)
-        .filterIsInstance<JsonObject>()
-        .filter { it.string("type") == "text" && it["isDeleted"] != JsonPrimitive(true) }
-        .associate { it.string("id") to SceneText(it.string("rawText"), it.string("originalText").ifEmpty { it.string("text") }) }
-
-private fun JsonObject.string(key: String): String = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+    shown("text").associate { it.string("id") to SceneText(it.string("rawText"), it.string("originalText").ifEmpty { it.string("text") }) }
 
 private fun String.titleEnd(): Int? {
     val data = indexOf(DATA).coerceAtLeast(0)
@@ -84,7 +77,6 @@ private fun String.titleEnd(): Int? {
 /** Adds the heading that some plugin versions cannot load without. */
 private fun String.withTitle(): String {
     val data = indexOf(DATA).takeIf { it >= 0 }?.plus(DATA.length)
-    val drawing = drawingStart()
-    val at = data ?: if (startsWith("%%\n", drawing - 3)) drawing - 3 else drawing
+    val at = data ?: dataEnd()
     return substring(0, at) + (if (data == null) DATA.drop(1) else "") + TITLE + substring(at)
 }

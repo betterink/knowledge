@@ -23,6 +23,8 @@
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
+#include "VaultMedia.h"
+#include "MediaProvider.h"
 #include "VaultQueries.h"
 #include "WorkareaState.h"
 #include "WorkspaceStore.h"
@@ -152,6 +154,8 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
                             const QHash<QString, QByteArray> &drawings) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
+    image["version"] = QJsonObject{
+        {"id", "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}, {"hash", sha256("png")}, {"size", 3}, {"modified", 0}};
     QJsonArray children{
         markdownPage(pagePath, page,
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
@@ -188,6 +192,7 @@ struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
     QHash<QString, QByteArray> drawings; // Each scene; its hash stands in for the file's.
+    QJsonObject images;                  // The files that every drawing lists.
     QHash<QString, QJsonObject> views;
     QHash<QString, QJsonArray> steps; // Each note's transformations, oldest first.
     QStringList origins;              // The revisions the last changes request named.
@@ -281,6 +286,7 @@ struct FakeVault {
         ++saves;
         if (saveError.isEmpty() && !stale)
             drawings[path] = QJsonDocument::fromJson(sent["scene"].toString().toUtf8()).toJson(QJsonDocument::Indented);
+        if (saveError.isEmpty() && !stale) images = sent["images"].toObject();
         const QByteArray status = stale ? "412 Precondition Failed" : "200 OK";
         const QByteArray body = saveError.isEmpty() ? drawingScene(path) : R"({"message":"Saving is off"})";
         socket->readAll();
@@ -290,7 +296,10 @@ struct FakeVault {
     }
     QByteArray drawingScene(const QString &path) const {
         const QByteArray scene = drawings[path];
-        return QJsonDocument(QJsonObject{{"path", path}, {"hash", sha256(scene)}, {"scene", QString::fromUtf8(scene)}})
+        return QJsonDocument(QJsonObject{{"path", path},
+                                         {"hash", sha256(scene)},
+                                         {"scene", QString::fromUtf8(scene)},
+                                         {"images", images}})
             .toJson(QJsonDocument::Compact);
     }
     void release() {
@@ -1930,6 +1939,83 @@ void staysWithRenamedFile(const Desk &desk) {
     pass(before, "the workspace stays open when its file is renamed");
 }
 
+QByteArray redPicture() {
+    QImage image(60, 30, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+void insertsImages(const Desk &desk) {
+    int before = failures;
+    const int errors = qmlErrors;
+    const QString picture = "Notes/image.png";
+    const auto picks = [&](const QString &text) {
+        return waitUntil([&] {
+            desk.window.grabWindow();
+            return showing(desk.window.contentItem(), text) != nullptr;
+        });
+    };
+    desk.open();
+    const qsizetype elements = desk.plan->scene().visible().size();
+    desk.press("Opacity");
+    desk.press("40%");
+    desk.press("Image");
+    desk.draw({200, 160}, {200, 160});
+    check(picks("Insert image") && picks("Newest first") && picks(picture), "a tap lists the vault's images");
+    desk.press("Cancel");
+    check(!showing(desk.window.contentItem(), "Insert image") && desk.plan->scene().visible().size() == elements,
+          "Cancel adds nothing");
+
+    desk.page.vault.files[picture] = "no picture";
+    desk.draw({200, 160}, {200, 160});
+    desk.press(picture);
+    check(picks("Couldn't load image") && desk.plan->scene().visible().size() == elements,
+          "a file that is no picture adds nothing");
+    desk.page.vault.files[picture] = redPicture();
+    desk.press(picture);
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == elements + 1; }) && desk.saved()
+              && !showing(desk.window.contentItem(), "Insert image"),
+          "a picture that loads is added");
+    const QJsonObject image = desk.sent("type", "image");
+    const QString fileId = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+    check(image["fileId"] == fileId && image["x"] == 170 && image["y"] == 145 && image["width"] == 60
+              && image["height"] == 30,
+          "it has its own size around the tapped point");
+    check(image["opacity"] == 40, "and the opacity chosen for what comes next");
+    check(desk.page.vault.images == QJsonObject{{fileId, picture}}, "core is told which file it is");
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    check(waitUntil([&] { return view->property("pictures").value<excalidraw::Pictures>().files.contains(fileId); }),
+          "the workspace shows it");
+    desk.press("Undo");
+    check(desk.saved() && desk.plan->scene().visible().size() == elements, "one undo takes it back");
+    desk.press("Done");
+    check(qmlErrors == errors + 2, "Qt reports only the thumbnail and the picture that it could not read");
+    pass(before, "the Image tool inserts a picture from the vault");
+}
+
+void showsPictures(const Desk &desk) {
+    int before = failures;
+    const QJsonObject image{{"id", "Image001"}, {"type", "image"}, {"fileId", "f1"}, {"x", 100},
+                            {"y", 100},         {"width", 180},    {"height", 180}};
+    desk.page.vault.files["Notes/image.png"] = redPicture();
+    desk.page.vault.images = {{"f1", "Notes/image.png"}};
+    desk.page.change(45, QJsonDocument(QJsonObject{{"elements", QJsonArray{image}}}).toJson(QJsonDocument::Compact));
+    check(waitUntil([&] { return desk.plan->images().size() == 1; }), "the drawing has an image");
+    desk.open();
+    const auto shows = [&] {
+        const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+        const QPointF middle = desk.canvas()->mapToScene(view->toItem().map(QPointF(190, 190)));
+        return desk.window.grabWindow().pixelColor(middle.toPoint()) == Qt::red;
+    };
+    check(waitUntil(shows), "the workspace shows its picture");
+    desk.press("Done");
+    pass(before, "the workspace shows the pictures of a drawing");
+}
+
 void returnsWithTrouble(const Desk &desk) {
     int before = failures;
     const DrawnPage &page = desk.page;
@@ -2557,9 +2643,11 @@ int main(int argc, char **argv) {
     }
     FileInkStates fileInkStates(*inkDatabase);
     DrawingStore saves(&http, queries, *inkDatabase, store, 1);
+    engine.addImageProvider(VaultMedia::provider, VaultMedia::create(&http, store, directory.filePath("media")));
     PageDrawings drawings;
     drawings.setProperty("client", QVariant::fromValue(&queries));
     drawings.setProperty("saves", QVariant::fromValue(&saves));
+    drawings.setProperty("workspace", QVariant::fromValue(&store));
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -3297,11 +3385,11 @@ int main(int argc, char **argv) {
         const QByteArray longRequest = "/v1/files/Notes/Long.md";
         const int longFetches = vault.requests[longRequest];
         check(press("Long") && at(longPath) && press("Files") && press("Context panel")
-                  && shows(root, "No comments on this page."),
-              "the context panel opens docked on Comments with its empty text");
-        check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
+                  && shows(root, "No pages link here."),
+              "the context panel opens docked on Backlinks with its empty text");
+        check(!shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
                   && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
-              "the tabs count no comments, backlinks or changes, one linked page and two headings");
+              "the tabs count no backlinks or changes, one linked page and two headings");
         check(vault.requests[longRequest] == longFetches, "the panel does not refetch the page");
         vault.files[longPath] = longPage + "\n## Added\n";
         vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
@@ -3316,7 +3404,7 @@ int main(int argc, char **argv) {
         check(press("Backlinks, 0") && shows(root, "No pages link here.") && press("Changes, 0")
                   && shows(root, "No changes on this page."),
               "Backlinks and Changes say they have nothing");
-        pass(before, "the context panel counts the page under five tabs; an empty tab says so");
+        pass(before, "the context panel counts the page under four tabs; an empty tab says so");
 
         before = failures;
         check(press("Outgoing links, 1") && press("Other", panel()) && at("Notes/Other.md")
@@ -4382,6 +4470,8 @@ int main(int argc, char **argv) {
         check(desk.page.draws(1, {400, 200}), "the first drawing is back");
         refitsAfterPageInk(desk);
         staysWithRenamedFile(desk);
+        insertsImages(desk);
+        showsPictures(desk);
         returnsWithTrouble(desk);
     }
     {
