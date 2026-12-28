@@ -125,7 +125,7 @@ QStringList Element::styleKeys() const {
     case ElementType::Unknown: return {};
     case ElementType::Image:
     case ElementType::Frame: return {"opacity"};
-    case ElementType::Text: return {"opacity", "strokeColor", "fontSize"};
+    case ElementType::Text: return {"opacity", "strokeColor", "fontSize", "fontFamily", "textAlign"};
     case ElementType::Arrow: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle"};
     case ElementType::Freedraw: return {"opacity", "strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
     default: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle"};

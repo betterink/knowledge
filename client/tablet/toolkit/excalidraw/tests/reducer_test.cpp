@@ -330,10 +330,17 @@ void reading() {
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
                              {"strokeStyle", mixed},
-                             {"fontSize", 20}},
+                             {"fontSize", 20},
+                             {"fontFamily", 5},
+                             {"textAlign", "center"}},
           "a selection shows what its shapes share");
-    check(style({{260, 250}}) == QJsonObject{{"opacity", 100}, {"strokeColor", "#1e1e1e"}, {"fontSize", 20}},
-          "text shows only its opacity, colour and size");
+    check(style({{260, 250}})
+              == QJsonObject{{"opacity", 100},
+                             {"strokeColor", "#1e1e1e"},
+                             {"fontSize", 20},
+                             {"fontFamily", 3},
+                             {"textAlign", "left"}},
+          "text shows only its opacity, colour, size, font and alignment");
     // The turned rectangle is half as opaque as the rest.
     check(style({{90, 270}})["opacity"] == 50 && style({{90, 270}, {480, 180}})["opacity"].isNull()
               && style({{480, 180}}) == QJsonObject{{"opacity", 100}},

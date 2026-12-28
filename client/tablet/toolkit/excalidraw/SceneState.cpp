@@ -409,11 +409,12 @@ void apply(SceneState &state, const AddText &added, Stamp &stamp) {
     if (added.text.trimmed().isEmpty()) return;
     Scene &scene = state.scene;
     // Measured below; a box without a size has no place.
-    Element text{created("text", {added.position, QSizeF(1, 1)}, added.style, scene, stamp)};
+    const QPointF corner = added.position - QPointF(anchorOf(added.style.textAlign), 0);
+    Element text{created("text", {corner, QSizeF(1, 1)}, added.style, scene, stamp)};
     const QJsonObject own{{"fontSize", added.style.fontSize},
-                          {"fontFamily", added.fontFamily},
-                          {"lineHeight", lineHeightOf(added.fontFamily)},
-                          {"textAlign", "left"},
+                          {"fontFamily", added.style.fontFamily},
+                          {"lineHeight", lineHeightOf(added.style.fontFamily)},
+                          {"textAlign", added.style.textAlign},
                           {"verticalAlign", "top"},
                           {"containerId", QJsonValue::Null},
                           {"autoResize", true},
@@ -472,9 +473,13 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
     for (Element &element : state.scene.elements) {
         if (!state.selection.count(element.id())) continue;
         const Element before = element;
+        // As in Excalidraw, a label stays centred on its arrow.
+        const QString kept = isOnArrow(state.scene, element) ? "textAlign" : "";
         for (const QString &key : element.styleKeys())
-            if (set.style.contains(key)) element.json[key] = set.style[key];
-        if (element.fontSize() != before.fontSize()) layOut(state.scene, element, stamp);
+            if (set.style.contains(key) && key != kept) element.json[key] = set.style[key];
+        const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
+        if (isNew("fontFamily")) element.json["lineHeight"] = lineHeightOf(element.fontFamily());
+        if (isNew("fontSize") || isNew("fontFamily") || isNew("textAlign")) layOut(state.scene, element, stamp);
         if (element != before) stamp.touch(element);
     }
 }

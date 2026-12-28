@@ -163,6 +163,10 @@ void drafting() {
     const TextDraft again = store.draft(old, "Again, and longer than it was before", {});
     check(again.box == (old.box | again.scene.elements.last().box()) && again.box.width() > old.box.width(),
           "but as a new one once it is changed");
+    Style right;
+    right.textAlign = "right";
+    check(std::abs(store.draft(old, "Again", right).scene.elements.last().box().right() - old.box.right()) < 0.01,
+          "on the side it is aligned to");
     store.dispatch(AddFrame{{600, 0}, {900, 100}});
     const TextTarget name = textAt(store.scene(), {605, -5}, 5);
     const TextDraft named = store.draft(name, "A longer name", {});

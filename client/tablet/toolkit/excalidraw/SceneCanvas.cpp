@@ -291,7 +291,7 @@ void SceneCanvas::finish() {
     } else if (const auto *write = std::get_if<Write>(&done)) {
         TextTarget target = textAt(m_store->scene(), write->at, tapRadius * m_unit / m_view->zoom());
         // Excalidraw centres the first line on the pointer.
-        const qreal line = m_style.fontSize * lineHeightOf(excalifont);
+        const qreal line = m_style.fontSize * lineHeightOf(m_style.fontFamily);
         if (target.box.isNull()) target.box = QRectF(write->at - QPointF(0, line / 2), QSizeF(0, line));
         emit textChosen(target);
     } else if (const auto *place = std::get_if<Place>(&done)) emit imageWanted(place->at);
