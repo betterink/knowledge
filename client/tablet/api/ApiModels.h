@@ -331,6 +331,7 @@ struct DrawingScene {
     QString path{};
     QString hash{};
     QString scene{};
+    std::map<QString, QString> images{};
 };
 
 struct VaultIndex {
@@ -494,6 +495,7 @@ struct DrawingSave {
     QString requestId{};
     std::optional<QString> baseHash{};
     QString scene{};
+    std::map<QString, QString> images{};
 };
 
 struct PairingDevice {

@@ -95,6 +95,10 @@ internal val CONTAINERS =
         r.path.removeLast();
         return true;
     }
+    // Absent from a sender older than the field, as in a cached body.
+    template <typename T> bool collection(Reader &r, const QJsonObject &object, const char *name, T &out) {
+        return !object.contains(QLatin1String(name)) || field(r, object, name, out);
+    }
     template <typename Subtype, typename Sealed> bool readAs(Reader &r, const QJsonValue &json, Sealed &out) {
         Subtype value;
         if (!read(r, json, value)) return false;
