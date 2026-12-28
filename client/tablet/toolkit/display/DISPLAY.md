@@ -38,7 +38,8 @@ waveform file. A changed library or different thread/interface disables the brid
 - List movement: **Animation** until movement ends.
 - Drag page: prepare **Animation** while visible to avoid a mode transition on
   the initial press; real contact still suppresses cleanup until release.
-- Canvas page: hold **Pen** mode for the whole session by default. The canvas
+- Canvas page: hold **Pen** mode for the whole session by default, except that a
+  scroll without a stroke uses **Animation** until it ends. The canvas
   comparison button releases this override to compare the default backend policy.
   Neither choice changes modes per stroke or automatically cleans between strokes.
   The button refuses policy changes while a stroke is active.
@@ -52,7 +53,8 @@ Every policy change pops the mode owned by the bridge before pushing its
 replacement. Shutdown also restores that stack entry. The timer restarts at the
 end of non-canvas input. Manual Clean display remains available when no stroke or
 drag is active; this is the explicit way to clear artifacts while staying in the
-canvas. No automatic cleanup is scheduled between strokes.
+canvas. Strokes alone schedule no cleanup. A scroll on the canvas schedules one,
+which waits until no stroke has been active for 700 ms.
 
 ## Evidence and limits
 
