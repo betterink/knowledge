@@ -1,8 +1,10 @@
 #include "SceneState.h"
 #include "SceneBinding.h"
 #include "SceneCrop.h"
+#include "SceneElbow.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
+#include "SceneSnap.h"
 #include "SceneText.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
@@ -44,7 +46,7 @@ struct Stamp {
 // Takes a value in the words of Style.
 void restyle(Element &element, const QString &key, const QJsonValue &value) {
     if (element.style(key) == value) return;
-    if (key == "arrowType") element.json["elbowed"] = false;
+    if (key == "arrowType") element.json["elbowed"] = value == "elbow";
     if (key == "edges" || key == "arrowType") {
         // Excalidraw's numbers for corners of a fixed and of a relative size.
         const bool isFixed = element.type() == ElementType::Rectangle || element.type() == ElementType::Image;
@@ -197,8 +199,9 @@ void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Elem
     const QString left = boundTo(arrow, isStart);
     QPolygonF points = shownPoints(arrow);
     if (isStart) std::reverse(points.begin(), points.end());
-    arrow.json[bindingKey(isStart)] =
-        shape ? bindingTo(*shape, points[points.size() - 2], points.last()) : QJsonValue();
+    arrow.json[bindingKey(isStart)] = !shape             ? QJsonValue()
+                                      : isElbowed(arrow) ? elbowBindingTo(*shape, points.last())
+                                                         : bindingTo(*shape, points[points.size() - 2], points.last());
     const bool isKept = left == boundTo(arrow, isStart) || left == boundTo(arrow, !isStart);
     if (!isKept) unbind(scene, left, arrow.id(), stamp);
     if (!shape) return;
@@ -214,20 +217,70 @@ void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Elem
 // Binds an arrow's end to the shape it lies on, or to none.
 void land(Scene &scene, Element &arrow, bool isStart, qreal reach, Stamp &stamp) {
     const QPolygonF points = shownPoints(arrow);
-    std::optional<Element> shape = bindableAt(scene.visible(), isStart ? points.first() : points.last(), reach);
+    const auto find = isElbowed(arrow) ? elbowBindableAt : bindableAt;
+    std::optional<Element> shape = find(scene.visible(), isStart ? points.first() : points.last(), reach);
     // As in Excalidraw, an arrow of two points never goes from a shape to itself.
     if (shape && points.size() == 2 && shape->id() == boundTo(arrow, !isStart)) shape.reset();
     attach(scene, arrow, isStart, shape, stamp);
 }
 
-// As in Excalidraw, what was an elbow arrow keeps only its ends.
-void straighten(Scene &scene, Element &arrow, Stamp &stamp) {
-    const QList<QPointF> points = arrow.points();
+// Leads an elbow arrow anew around the shapes it is bound to, some of them just resized.
+void reroute(const Scene &scene, Element &arrow, const ElementIds &resized = {}) {
+    QJsonObject &json = arrow.json;
+    const QPolygonF points = shownPoints(arrow);
+    const auto endAt = [&](bool isStart) {
+        ElbowEnd end{
+            isStart ? points.first() : points.last(), {}, json[isStart ? "startArrowhead" : "endArrowhead"].isString()};
+        const qsizetype shape = indexOf(scene, boundTo(arrow, isStart));
+        if (shape < 0) return end;
+        end.shape = scene.elements[shape];
+        const QJsonValue binding = json.value(bindingKey(isStart));
+        // Older drawings lack the point, and Excalidraw then drops the binding.
+        const bool hasPoint = binding["fixedPoint"].isArray();
+        if (hasPoint) end.at = boundPoint(*end.shape, binding);
+        // The gap does not grow with the shape.
+        if (hasPoint && !resized.count(end.shape->id())) return end;
+        QJsonObject own = binding.toObject();
+        own["fixedPoint"] = elbowBindingTo(*end.shape, end.at)["fixedPoint"];
+        json[bindingKey(isStart)] = own;
+        end.at = boundPoint(*end.shape, own);
+        return end;
+    };
+    const ElbowEnd start = endAt(true), end = endAt(false);
+    json["angle"] = 0;
+    const bool wasSpecial = json["startIsSpecial"].toBool();
+    const auto way = elbowRouteAlong({points, wasSpecial, json["endIsSpecial"].toBool()}, start, end);
+    QJsonArray fixed = json["fixedSegments"].toArray();
+    if (fixed.isEmpty() || !way) {
+        setPoints(json, elbowRoute(start, end));
+        for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
+            json[key] = QJsonValue::Null;
+        return;
+    }
+    setPoints(json, way->points);
+    // Excalidraw counts them by their last point.
+    for (QJsonValueRef each : fixed) {
+        const int index = each.toObject()["index"].toInt() + way->isStartSpecial - wasSpecial;
+        each = QJsonObject{{"index", index}, {"start", json["points"][index - 1]}, {"end", json["points"][index]}};
+    }
+    json["fixedSegments"] = fixed;
+    json["startIsSpecial"] = way->isStartSpecial;
+    json["endIsSpecial"] = way->isEndSpecial;
+}
+
+// As in Excalidraw, what becomes or was an elbow arrow keeps only its ends.
+void rebend(Scene &scene, Element &arrow, Stamp &stamp) {
+    const QPolygonF points = shownPoints(arrow);
     if (points.size() < 2) return;
+    arrow.json["angle"] = 0;
     setPoints(arrow.json, {points.first(), points.last()});
     for (const bool isStart : {true, false})
         if (const qsizetype shape = indexOf(scene, boundTo(arrow, isStart)); shape >= 0)
             attach(scene, arrow, isStart, scene.elements[shape], stamp);
+        else if (isElbowed(arrow)) land(scene, arrow, isStart, 0, stamp);
+    if (isElbowed(arrow)) return reroute(scene, arrow);
+    for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
+        arrow.json.remove(key);
 }
 
 void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
@@ -250,8 +303,12 @@ void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
     add(state.scene, json, stamp);
 }
 
+// As in Excalidraw, a box without a width or height is nothing.
+bool isFlat(QPointF from, QPointF to) { return QRectF(from, to).normalized().isEmpty(); }
+
 void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
-    if (added.from == added.to) return;
+    const bool isLinear = added.shape == Shape::Line || added.shape == Shape::Arrow;
+    if (isLinear ? added.from == added.to : isFlat(added.from, added.to)) return;
     static const QHash<Shape, const char *> types{{Shape::Rectangle, "rectangle"},
                                                   {Shape::Ellipse, "ellipse"},
                                                   {Shape::Diamond, "diamond"},
@@ -260,7 +317,8 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     Element element{
         created(types[added.shape], QRectF(added.from, added.to).normalized(), added.style, state.scene, stamp)};
     QJsonObject &json = element.json;
-    if (added.shape == Shape::Line || added.shape == Shape::Arrow) {
+    if (added.seed) json["seed"] = *added.seed;
+    if (isLinear) {
         setPoints(json, {added.from, added.to});
         for (const char *key : {"startBinding", "endBinding", "startArrowhead", "endArrowhead"})
             json[key] = QJsonValue::Null;
@@ -273,12 +331,13 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
         restyle(element, "arrowType", added.style.arrowType);
         for (const bool isStart : {true, false})
             land(state.scene, element, isStart, added.reach, stamp);
+        if (isElbowed(element)) reroute(state.scene, element);
     } else if (added.shape != Shape::Ellipse) restyle(element, "edges", added.style.edges);
     add(state.scene, json, stamp);
 }
 
 void apply(SceneState &state, const AddFrame &added, Stamp &stamp) {
-    if (added.from == added.to) return;
+    if (isFlat(added.from, added.to)) return;
     // Every frame of Excalidraw's looks like this.
     Style style{"#bbb", "transparent", 2};
     style.opacity = added.opacity;
@@ -455,8 +514,11 @@ void move(Element &element, const ElementIds &ids, const QTransform &by, const P
         if (ids.count(element.json.value(end)["elementId"].toString())) mirrorBinding(element, end, by);
 }
 
+// By id, as they were and as they are.
+using Changed = QHash<QString, std::pair<Element, Element>>;
+
 // Labels dragged along these arrows stay at the same share of them.
-void carryLabels(Scene &scene, const QHash<QString, std::pair<Element, Element>> &changed, Stamp &stamp) {
+void carryLabels(Scene &scene, const Changed &changed, Stamp &stamp) {
     for (Element &label : scene.elements) {
         const QJsonValue share = label.json.value("labelPosition");
         const auto arrow = changed.constFind(label.containerId());
@@ -464,6 +526,26 @@ void carryLabels(Scene &scene, const QHash<QString, std::pair<Element, Element>>
         const QPointF shift = pointAlong(arrow->second, share.toDouble()) - pointAlong(arrow->first, share.toDouble());
         place(label, QTransform::fromTranslate(shift.x(), shift.y()));
         stamp.touch(label);
+    }
+}
+
+// Leads elbow arrows, given as they were, around shapes as these lie now.
+void rerouteAll(Scene &scene, const QHash<QString, Element> &arrows, const ElementIds &ids, const QTransform &by,
+                Changed &followed, Stamp &stamp) {
+    const bool isResize =
+        by.determinant() > 0 && (by.type() == QTransform::TxScale || by.type() == QTransform::TxShear);
+    for (Element &arrow : scene.elements) {
+        if (!arrows.contains(arrow.id())) continue;
+        // The label of a selected arrow has moved along already.
+        const Element before = arrows[arrow.id()], led = ids.count(arrow.id()) ? arrow : before;
+        const auto isCarried = [&](bool isStart) {
+            const QString shape = boundTo(arrow, isStart);
+            return ids.count(shape.isEmpty() ? arrow.id() : shape) > 0;
+        };
+        if (by.type() > QTransform::TxTranslate || !isCarried(true) || !isCarried(false))
+            reroute(scene, arrow, isResize ? ids : ElementIds());
+        if (arrow != led) followed.insert(arrow.id(), {led, arrow});
+        if (arrow != before) stamp.touch(arrow);
     }
 }
 
@@ -475,7 +557,8 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
     };
     const QHash<QString, Element> known = by.determinant() < 0 ? byId(scene.visible()) : QHash<QString, Element>();
-    QHash<QString, std::pair<Element, Element>> followed;
+    Changed followed;
+    QHash<QString, Element> bent;
     for (Element &element : scene.elements) {
         if (element.isDeleted()) continue;
         const Element before = element;
@@ -484,9 +567,14 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         if (isSelected || (start && end)) move(element, ids, by, put);
         else if ((start || end) && !element.points().isEmpty()) follow(element, start, known, by);
         else continue;
+        if (isElbowed(element) && element.points().size() > 1) {
+            bent.insert(element.id(), before);
+            continue;
+        }
         stamp.touch(element);
         if (!isSelected) followed.insert(element.id(), {before, element});
     }
+    rerouteAll(scene, bent, ids, by, followed, stamp);
     carryLabels(scene, followed, stamp);
     reframe(scene, reframed, stamp);
 }
@@ -508,9 +596,23 @@ void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp 
     }
 }
 
+// As in Excalidraw, elbow arrows between shapes that do not both move stay, with their labels.
+ElementIds withoutHeldElbows(const QList<Element> &visible, ElementIds ids) {
+    ElementIds held;
+    for (const Element &arrow : visible) {
+        const QString start = boundTo(arrow, true), end = boundTo(arrow, false);
+        if (isElbowed(arrow) && !start.isEmpty() && !end.isEmpty() && !(ids.count(start) && ids.count(end)))
+            held.insert(arrow.id());
+    }
+    for (const Element &element : visible)
+        if (held.count(element.id()) || held.count(element.containerId())) ids.erase(element.id());
+    return ids;
+}
+
 void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
     if (move.dx == 0 && move.dy == 0) return;
-    const ElementIds moved = withFrameContents(state.scene.visible(), state.selection);
+    const QList<Element> visible = state.scene.visible();
+    const ElementIds moved = withoutHeldElbows(visible, withFrameContents(visible, state.selection));
     transform(state.scene, moved, QTransform::fromTranslate(move.dx, move.dy), moved, stamp);
     letGoBeside(state, moved, move.reach, stamp);
 }
@@ -569,14 +671,14 @@ bool isOnArrow(const Scene &scene, const Element &label) {
 }
 
 // Arrows let go of the shapes that stay.
-void letGo(SceneState &state, Stamp &stamp) {
-    for (Element &arrow : state.scene.elements) {
-        if (!state.selection.count(arrow.id())) continue;
+void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
+    for (Element &arrow : scene.elements) {
+        if (!ids.count(arrow.id()) || isElbowed(arrow)) continue;
         for (const char *end : {"startBinding", "endBinding"}) {
             const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
-            if (shape.isEmpty() || state.selection.count(shape)) continue;
+            if (shape.isEmpty() || ids.count(shape)) continue;
             arrow.json[end] = QJsonValue::Null;
-            unbind(state.scene, shape, arrow.id(), stamp);
+            unbind(scene, shape, arrow.id(), stamp);
         }
     }
 }
@@ -584,7 +686,7 @@ void letGo(SceneState &state, Stamp &stamp) {
 void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
     const std::optional<Pivot> pivot = state.pivot();
     if (!pivot || rotate.angle == 0) return;
-    letGo(state, stamp);
+    letGo(state.scene, state.selection, stamp);
     transform(state.scene, state.selection, turnAbout(pivot->centre, rotate.angle), state.selection, stamp,
               [&](Element &element, const QTransform &by) { turn(element, by, rotate.angle); });
     // Labels stay level on their arrows.
@@ -611,22 +713,27 @@ void layOut(Scene &scene, Element &text, Stamp &stamp) {
               {container->id()}, stamp);
 }
 
-// What is tied to a line follows its new points.
-void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
-    for (const bool isStart : {true, false}) {
-        if (line.type() != ElementType::Arrow) break;
-        const qsizetype shape = indexOf(scene, boundTo(line, isStart));
-        // Its arrow may now come from another side.
-        if (shape >= 0 && line.json.value(bindingKey(isStart))["focus"].isDouble())
-            attach(scene, line, isStart, scene.elements[shape], stamp);
-    }
-    stamp.touch(line);
+void settleLabels(Scene &scene, const Element &before, const Element &line, Stamp &stamp) {
     carryLabels(scene, {{line.id(), {before, line}}}, stamp);
     for (Element &label : scene.elements)
         if (label.containerId() == line.id() && !label.isDeleted()) {
             layOut(scene, label, stamp);
             stamp.touch(label);
         }
+}
+
+// What is tied to a line follows its new points.
+void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
+    if (isElbowed(line)) reroute(scene, line);
+    for (const bool isStart : {true, false}) {
+        if (line.type() != ElementType::Arrow || isElbowed(line)) break;
+        const qsizetype shape = indexOf(scene, boundTo(line, isStart));
+        // Its arrow may now come from another side.
+        if (shape >= 0 && line.json.value(bindingKey(isStart))["focus"].isDouble())
+            attach(scene, line, isStart, scene.elements[shape], stamp);
+    }
+    stamp.touch(line);
+    settleLabels(scene, before, line, stamp);
     reframe(scene, {line.id()}, stamp);
 }
 
@@ -635,13 +742,15 @@ void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
     if (!before) return;
     Scene &scene = state.scene;
     QPolygonF points = shownPoints(*before);
+    const bool isElbow = isElbowed(*before), isInner = move.index > 0 && move.index < points.size() - 1;
+    if (isElbow && (isInner || move.isNew)) return;
     if (move.isNew) points.insert(move.index, move.to);
     QPointF &point = points[move.index], &first = points.first(), &last = points.last();
     const bool isStart = move.index == 0, isEnd = move.index == points.size() - 1;
     point = move.to;
     if ((isStart || isEnd) && before->json["polygon"].toBool()) first = last = move.to;
     // Excalidraw closes a line whose ends come close.
-    else if ((isStart || isEnd) && points.size() > 2 && QLineF(first, last).length() <= move.reach)
+    else if ((isStart || isEnd) && !isElbow && points.size() > 2 && QLineF(first, last).length() <= move.reach)
         point = isStart ? last : first;
     Element &line = scene.elements[indexOf(scene, before->id())];
     showPoints(line, points);
@@ -750,7 +859,10 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
         for (const QString &key : element.styleKeys())
             if (set.style.contains(key) && key != kept) restyle(element, key, set.style[key]);
         const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
-        if (before.style("arrowType") == "elbow" && isNew("elbowed")) straighten(state.scene, element, stamp);
+        if (isElbowed(element) != isElbowed(before)) {
+            rebend(state.scene, element, stamp);
+            settleLabels(state.scene, before, element, stamp);
+        }
         // As in Excalidraw, another sloppiness is drawn anew.
         if (isNew("roughness")) element.json["seed"] = stamp.number();
         if (isNew("fontFamily")) element.json["lineHeight"] = lineHeightOf(element.fontFamily());
@@ -869,8 +981,11 @@ void apply(SceneState &state, const Paste &paste, Stamp &stamp) {
         return std::any_of(visible.begin(), visible.end(),
                            [&](const Element &each) { return each.type() == copy.type() && each.box() == copy.box(); });
     };
+    // By whole cells, so that it stays on the grid.
+    const std::optional<Grid> grid = state.scene.grid();
+    const qreal step = grid ? std::ceil(copyShift / grid->size) * grid->size : copyShift;
     while (isCovering())
-        by += {copyShift, copyShift};
+        by += {step, step};
     ElementIds copied;
     state.selection.clear();
     for (const Element &element : paste.elements) {
@@ -1140,7 +1255,7 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
     const ElementIds flipped = withFrameContents(scene.visible(), state.selection);
     const QPointF centre = state.selectionBounds().center();
     const bool isAcross = flip.along == Qt::Horizontal;
-    letGo(state, stamp);
+    letGo(scene, flipped, stamp);
     const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
                               .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
                               .translate(-centre.x(), -centre.y());
@@ -1152,6 +1267,27 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
         const QPointF shift = sameSpot(shape, by).map(before[label.id()].box().center()) - label.box().center();
         place(label, QTransform::fromTranslate(shift.x(), shift.y()));
     }
+}
+
+void paintCanvas(Scene &scene, const QString &color) {
+    if (color == scene.canvasColor()) return;
+    QJsonObject appState = scene.rest["appState"].toObject();
+    appState["viewBackgroundColor"] = color;
+    scene.rest["appState"] = appState;
+}
+
+void apply(SceneState &state, const SetCanvasColor &set, Stamp &) { paintCanvas(state.scene, set.color); }
+
+void apply(SceneState &state, const SetGrid &set, Stamp &) {
+    if (set.isOn == state.scene.grid().has_value()) return;
+    const Grid grid = state.scene.storedGrid();
+    QJsonObject appState = state.scene.rest["appState"].toObject();
+    appState["gridModeEnabled"] = set.isOn;
+    appState["gridSize"] = grid.size;
+    appState["gridStep"] = grid.step;
+    // Obsidian's plugin would turn the grid on for this older key.
+    appState.remove("previousGridSize");
+    state.scene.rest["appState"] = appState;
 }
 
 // The element without what every edit changes.
@@ -1175,7 +1311,9 @@ QHash<QString, QString> underEach(const QList<Element> &elements, const QHash<QS
 void travel(SceneState &state, QList<Scene> &from, QList<Scene> &to, Stamp &stamp) {
     if (from.isEmpty()) return;
     to.append(state.scene);
-    const QList<Element> wanted = from.takeLast().elements;
+    const Scene last = from.takeLast();
+    paintCanvas(state.scene, last.canvasColor());
+    const QList<Element> &wanted = last.elements;
     const QHash<QString, Element> kept = byId(wanted), known = byId(state.scene.elements);
     const QHash<QString, QString> under = underEach(state.scene.elements, kept), underWanted = underEach(wanted, kept);
     auto next = wanted.begin();
@@ -1238,6 +1376,17 @@ QList<Element> unlabelled(const SceneState &state) {
     return chosen;
 }
 
+void apply(SceneState &state, const SetLink &set, Stamp &stamp) {
+    const std::optional<Element> linked = state.linkable();
+    const QString link = QString(set.link).remove('\n').trimmed();
+    if (!linked || linked->link() == link) return;
+    for (Element &element : state.scene.elements) {
+        if (element.id() != linked->id()) continue;
+        element.json["link"] = link.isEmpty() ? QJsonValue() : QJsonValue(link);
+        stamp.touch(element);
+    }
+}
+
 // Any edit can delete what is selected.
 void deselectDeleted(SceneState &state) {
     for (const Element &element : std::as_const(state.scene.elements))
@@ -1248,7 +1397,7 @@ void deselectDeleted(SceneState &state) {
 void deselectPoint(SceneState &state, const ElementIds &before) {
     if (!state.point) return;
     const std::optional<Element> line = state.selection == before ? state.line() : std::nullopt;
-    const qsizetype count = line ? line->points().size() : 0;
+    const qsizetype count = line && !isElbowed(*line) ? line->points().size() : 0;
     if (count <= 2 || *state.point >= count) state.point.reset();
 }
 
@@ -1289,9 +1438,14 @@ std::optional<Pivot> SceneState::pivot() const {
 
 std::optional<Element> SceneState::line() const {
     const QList<Element> chosen = unlabelled(*this);
-    if (chosen.size() != 1 || isElbowed(chosen.first()) || chosen.first().points().size() < 2) return std::nullopt;
+    if (chosen.size() != 1 || chosen.first().points().size() < 2) return std::nullopt;
     const ElementType type = chosen.first().type();
     return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
+}
+
+std::optional<Element> SceneState::linkable() const {
+    const QList<Element> chosen = unlabelled(*this);
+    return chosen.size() == 1 ? std::optional(chosen.first()) : std::nullopt;
 }
 
 std::optional<Element> SceneState::image() const {
@@ -1337,11 +1491,12 @@ SceneState reduce(SceneState state, const SceneAction &action) {
     Stamp stamp{action.epochMs, QRandomGenerator(action.seed)};
     if (!std::holds_alternative<CropImage>(action.edit)) state.cropping.reset();
     const bool goesOn = state.cropping && state.cropping->isChanged;
-    std::visit([&](const auto &edit) { apply(state, edit, stamp); }, action.edit);
+    std::visit([&](const auto &edit) { apply(state, edit, stamp); }, snapped(state, action.edit));
     deselectDeleted(state);
     deselectPoint(state, selected);
     const bool travelled = std::holds_alternative<Undo>(action.edit) || std::holds_alternative<Redo>(action.edit);
-    if (travelled || state.scene == before) return state;
+    const bool isSame = state.scene.elements == before.elements && state.scene.canvasColor() == before.canvasColor();
+    if (travelled || isSame) return state;
     state.redo.clear();
     if (goesOn) return state;
     if (state.cropping) state.cropping->isChanged = true;

@@ -313,6 +313,12 @@ void shaping() {
     check(page.isChecked("Start none") && page.isChecked("End arrow") && page.isChecked("Curved arrow")
               && !offers("Sharp corners"),
           "an arrow has heads and bends but no corners");
+    page.tap("Elbow arrow");
+    close();
+    page.stroke({{400, 700}, {520, 800}});
+    check(page.last().style("arrowType") == "elbow" && page.last().points().size() == 4, "the next arrow has elbows");
+    page.store.undo();
+    page.tap("Shape");
     page.tap("Sharp arrow");
     page.tap("Start dot");
     page.tap("End bar");
@@ -400,6 +406,12 @@ void fitting(const QSize &screen) {
     page.tap("Group");
     page.tap("Shape");
     fits("the Shape panel", true);
+    page.tap("Close");
+    page.tap("More fills");
+    fits("the palette", true);
+    page.tap("Transparent");
+    page.tap("Canvas");
+    fits("the Canvas panel", true);
 }
 
 void groupingAndLocking() {

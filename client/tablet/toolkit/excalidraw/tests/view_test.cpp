@@ -112,7 +112,7 @@ void repainting() {
     Scene scene = fixture();
     Shown shown(scene);
     find(scene, "Elps0001").json["y"] = 40;
-    shown.change(scene, {235, 15, 130, 115}, "moving a shape");
+    shown.change(scene, {232, 12, 136, 116}, "moving a shape");
     find(scene, "Line0001").json["isDeleted"] = true;
     shown.change(scene, {10, 150, 180, 60}, "deleting a line");
     find(scene, "Line0001").json["isDeleted"] = false;
