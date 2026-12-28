@@ -1,0 +1,9 @@
+# Read by the release-tablet skill, which builds, signs and installs main on the tablet.
+name = "knowledge"
+title = "Knowledge"
+description = "Obsidian-backed knowledge base"
+build = "python3 tools/tablet.py build"
+test = "python3 tools/tablet.py test"
+binary = "build/tablet-device/app/knowledge"
+check = "--probe"
+args = ["--fullscreen", "-platform", "epaper"]

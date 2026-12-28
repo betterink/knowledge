@@ -54,10 +54,7 @@ Element uncropped(const Element &image, QSizeF original) {
     // It turns about its own centre.
     box.moveCenter(image.rotation().map(box.center()));
     Element whole = image;
-    whole.json["x"] = box.x();
-    whole.json["y"] = box.y();
-    whole.json["width"] = box.width();
-    whole.json["height"] = box.height();
+    whole.setBox(box);
     whole.json["crop"] = QJsonValue::Null;
     return whole;
 }

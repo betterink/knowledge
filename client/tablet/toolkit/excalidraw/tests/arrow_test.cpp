@@ -1,6 +1,6 @@
+#include "SceneFixtures.h"
 #include "SceneState.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
 #include <QtCore/QJsonArray>
 #include <QtCore/QtMath>
 #include <algorithm>
@@ -9,8 +9,6 @@
 using namespace excalidraw;
 
 namespace {
-
-constexpr qint64 now = 1767225600000;
 
 // A box, a filled ring, a diamond, a box on its side and a locked box, each 200 by 100.
 SceneState shapes() {
@@ -27,16 +25,9 @@ SceneState shapes() {
     return {scene, {}, {}, {}};
 }
 
-SceneState act(const SceneState &state, const Edit &edit, quint32 seed = 7) { return reduce(state, {edit, now, seed}); }
-
 SceneState selecting(SceneState state, const ElementIds &ids) {
     state.selection = ids;
     return state;
-}
-
-Element find(const SceneState &state, const QString &id) {
-    const QList<Element> &elements = state.scene.elements;
-    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
 }
 
 SceneState draw(QPointF from, QPointF to, qreal reach = 0) {
