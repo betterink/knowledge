@@ -24,6 +24,7 @@ Item {
     // Pages fill the pane between the rail and docked panels.
     default property alias content: pane.data
     readonly property alias pane: pane
+    readonly property bool scrolling: sidebar.scrolling || contextPanel.scrolling
     signal fileOpened(var node)
     signal headingChosen(string heading)
     signal convertRequested()
@@ -229,6 +230,7 @@ Item {
         mode: screen.workarea.treeMode
         width: screen.workspace.treeWidth
         VaultSidebar {
+            id: sidebar
             width: tree.width
             height: tree.height
             store: screen.workspace.store
@@ -257,6 +259,7 @@ Item {
         x: screen.width - width
         width: mode === WorkareaState.PanelMode.Overlay ? Tokens.contextOverlayWidth : Tokens.contextDockedWidth
         ContextPanel {
+            id: contextPanel
             width: context.width
             height: context.height
             store: screen.workspace.store

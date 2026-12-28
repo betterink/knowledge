@@ -45,6 +45,32 @@ int main(int argc, char **argv) {
     QTimer::singleShot(1000, &wait, &QEventLoop::quit);
     wait.exec();
     if (backend.pushes != pushes || backend.pops != pops || backend.cleanups != 1 || statusChanges != 0) return 11;
+    // A scroll on the canvas is cleaned once, after the strokes that follow it.
+    control.setMotionActive(true);
+    if (backend.stack != QVector<EPScreenMode>{EPScreenMode::Animation}) return 24;
+    control.setMotionActive(false);
+    if (backend.stack != QVector<EPScreenMode>{EPScreenMode::Pen}) return 25;
+    control.setInkActive(true);
+    QTimer::singleShot(1000, &wait, &QEventLoop::quit);
+    wait.exec();
+    if (backend.cleanups != 1) return 26;
+    control.setInkActive(false);
+    QTimer::singleShot(1000, &wait, &QEventLoop::quit);
+    wait.exec();
+    if (backend.cleanups != 2) return 27;
+    control.setInkActive(true);
+    control.setInkActive(false);
+    QTimer::singleShot(1000, &wait, &QEventLoop::quit);
+    wait.exec();
+    if (backend.cleanups != 2) return 28;
+    // Taking up the pen keeps the cleanup of a scroll just before it.
+    control.setCanvasActive(false);
+    control.setMotionActive(true);
+    control.setMotionActive(false);
+    control.setCanvasActive(true);
+    QTimer::singleShot(1000, &wait, &QEventLoop::quit);
+    wait.exec();
+    if (backend.cleanups != 3) return 29;
     // Switching between sustained Pen and default must balance the owned stack.
     control.setInkActive(true);
     control.setCanvasPenMode(false); // Refuse a policy change during a stroke.
@@ -74,7 +100,7 @@ int main(int argc, char **argv) {
         control.cleanNow();
         control.setMotionActive(false);
     }
-    if (backend.pushes != readyPushes || backend.pops != readyPops || backend.cleanups != 1) return 20;
+    if (backend.pushes != readyPushes || backend.pops != readyPops || backend.cleanups != 3) return 20;
     // The Pen canvas must retain priority even if a drag view remains prepared.
     control.setCanvasActive(true);
     if (backend.stack != QVector<EPScreenMode>{EPScreenMode::Pen}) return 21;
