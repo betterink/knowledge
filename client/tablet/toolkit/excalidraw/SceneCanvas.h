@@ -74,6 +74,8 @@ class SceneCanvas : public QQuickPaintedItem {
     // Taken up by the next gesture, like the style.
     Q_PROPERTY(Tool tool MEMBER m_tool NOTIFY toolChanged)
     Q_PROPERTY(excalidraw::Style style MEMBER m_style NOTIFY changed)
+    // The keys of style that show on what the tool draws.
+    Q_PROPERTY(QStringList styleKeys READ styleKeys NOTIFY toolChanged)
     // Moves the selection in line with the shapes around it.
     Q_PROPERTY(bool snapsToObjects MEMBER m_snapsToObjects NOTIFY changed)
     // Item pixels per dp.
@@ -90,6 +92,7 @@ public:
     SceneStore *store() const { return m_store; }
     void setStore(SceneStore *store);
     Scene scene() const;
+    QStringList styleKeys() const;
     // Starts a gesture or carries it on, in item coordinates.
     Q_INVOKABLE void addSample(QPointF position, qreal pressure);
     // Hands the gesture to the store.

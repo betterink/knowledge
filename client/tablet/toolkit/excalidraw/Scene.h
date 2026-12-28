@@ -20,6 +20,9 @@ enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Tex
 enum class StrokeStyle { Solid, Dashed, Dotted };
 enum class FillStyle { Solid, Hachure, CrossHatch };
 
+// The keys of Style that show on a type.
+QStringList styleKeysOf(ElementType type);
+
 // Excalidraw's key for what an end of an arrow is bound to.
 constexpr const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
 
@@ -46,8 +49,7 @@ struct Element {
     qreal strokeWidth() const { return json["strokeWidth"].toDouble(2); }
     StrokeStyle strokeStyle() const;
     FillStyle fillStyle() const;
-    // The keys of Style that show on its type.
-    QStringList styleKeys() const;
+    QStringList styleKeys() const { return styleKeysOf(type()); }
     // What it has for a key of Style, in the words of Style.
     QJsonValue style(const QString &key) const;
     // From 0 to 1.
