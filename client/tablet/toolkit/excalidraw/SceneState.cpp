@@ -2,6 +2,7 @@
 #include "SceneBinding.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
+#include "SceneSnap.h"
 #include "SceneText.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
@@ -249,8 +250,12 @@ void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
     add(state.scene, json, stamp);
 }
 
+// As in Excalidraw, a box without a width or height is nothing.
+bool isFlat(QPointF from, QPointF to) { return QRectF(from, to).normalized().isEmpty(); }
+
 void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
-    if (added.from == added.to) return;
+    const bool isLinear = added.shape == Shape::Line || added.shape == Shape::Arrow;
+    if (isLinear ? added.from == added.to : isFlat(added.from, added.to)) return;
     static const QHash<Shape, const char *> types{{Shape::Rectangle, "rectangle"},
                                                   {Shape::Ellipse, "ellipse"},
                                                   {Shape::Diamond, "diamond"},
@@ -259,7 +264,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     Element element{
         created(types[added.shape], QRectF(added.from, added.to).normalized(), added.style, state.scene, stamp)};
     QJsonObject &json = element.json;
-    if (added.shape == Shape::Line || added.shape == Shape::Arrow) {
+    if (isLinear) {
         setPoints(json, {added.from, added.to});
         for (const char *key : {"startBinding", "endBinding", "startArrowhead", "endArrowhead"})
             json[key] = QJsonValue::Null;
@@ -277,7 +282,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
 }
 
 void apply(SceneState &state, const AddFrame &added, Stamp &stamp) {
-    if (added.from == added.to) return;
+    if (isFlat(added.from, added.to)) return;
     // Every frame of Excalidraw's looks like this.
     Style style{"#bbb", "transparent", 2};
     style.opacity = added.opacity;
@@ -545,14 +550,14 @@ bool isOnArrow(const Scene &scene, const Element &label) {
 }
 
 // Arrows let go of the shapes that stay.
-void letGo(SceneState &state, Stamp &stamp) {
-    for (Element &arrow : state.scene.elements) {
-        if (!state.selection.count(arrow.id())) continue;
+void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
+    for (Element &arrow : scene.elements) {
+        if (!ids.count(arrow.id())) continue;
         for (const char *end : {"startBinding", "endBinding"}) {
             const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
-            if (shape.isEmpty() || state.selection.count(shape)) continue;
+            if (shape.isEmpty() || ids.count(shape)) continue;
             arrow.json[end] = QJsonValue::Null;
-            unbind(state.scene, shape, arrow.id(), stamp);
+            unbind(scene, shape, arrow.id(), stamp);
         }
     }
 }
@@ -560,7 +565,7 @@ void letGo(SceneState &state, Stamp &stamp) {
 void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
     const std::optional<Pivot> pivot = state.pivot();
     if (!pivot || rotate.angle == 0) return;
-    letGo(state, stamp);
+    letGo(state.scene, state.selection, stamp);
     transform(state.scene, state.selection, turnAbout(pivot->centre, rotate.angle), state.selection, stamp,
               [&](Element &element, const QTransform &by) { turn(element, by, rotate.angle); });
     // Labels stay level on their arrows.
@@ -845,8 +850,11 @@ void apply(SceneState &state, const Paste &paste, Stamp &stamp) {
         return std::any_of(visible.begin(), visible.end(),
                            [&](const Element &each) { return each.type() == copy.type() && each.box() == copy.box(); });
     };
+    // By whole cells, so that it stays on the grid.
+    const std::optional<Grid> grid = state.scene.grid();
+    const qreal step = grid ? std::ceil(copyShift / grid->size) * grid->size : copyShift;
     while (isCovering())
-        by += {copyShift, copyShift};
+        by += {step, step};
     ElementIds copied;
     state.selection.clear();
     for (const Element &element : paste.elements) {
@@ -1116,7 +1124,7 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
     const ElementIds flipped = withFrameContents(scene.visible(), state.selection);
     const QPointF centre = state.selectionBounds().center();
     const bool isAcross = flip.along == Qt::Horizontal;
-    letGo(state, stamp);
+    letGo(scene, flipped, stamp);
     const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
                               .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
                               .translate(-centre.x(), -centre.y());
@@ -1128,6 +1136,27 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
         const QPointF shift = sameSpot(shape, by).map(before[label.id()].box().center()) - label.box().center();
         place(label, QTransform::fromTranslate(shift.x(), shift.y()));
     }
+}
+
+void paintCanvas(Scene &scene, const QString &color) {
+    if (color == scene.canvasColor()) return;
+    QJsonObject appState = scene.rest["appState"].toObject();
+    appState["viewBackgroundColor"] = color;
+    scene.rest["appState"] = appState;
+}
+
+void apply(SceneState &state, const SetCanvasColor &set, Stamp &) { paintCanvas(state.scene, set.color); }
+
+void apply(SceneState &state, const SetGrid &set, Stamp &) {
+    if (set.isOn == state.scene.grid().has_value()) return;
+    const Grid grid = state.scene.storedGrid();
+    QJsonObject appState = state.scene.rest["appState"].toObject();
+    appState["gridModeEnabled"] = set.isOn;
+    appState["gridSize"] = grid.size;
+    appState["gridStep"] = grid.step;
+    // Obsidian's plugin would turn the grid on for this older key.
+    appState.remove("previousGridSize");
+    state.scene.rest["appState"] = appState;
 }
 
 // The element without what every edit changes.
@@ -1151,7 +1180,9 @@ QHash<QString, QString> underEach(const QList<Element> &elements, const QHash<QS
 void travel(SceneState &state, QList<Scene> &from, QList<Scene> &to, Stamp &stamp) {
     if (from.isEmpty()) return;
     to.append(state.scene);
-    const QList<Element> wanted = from.takeLast().elements;
+    const Scene last = from.takeLast();
+    paintCanvas(state.scene, last.canvasColor());
+    const QList<Element> &wanted = last.elements;
     const QHash<QString, Element> kept = byId(wanted), known = byId(state.scene.elements);
     const QHash<QString, QString> under = underEach(state.scene.elements, kept), underWanted = underEach(wanted, kept);
     auto next = wanted.begin();
@@ -1214,6 +1245,17 @@ QList<Element> unlabelled(const SceneState &state) {
     return chosen;
 }
 
+void apply(SceneState &state, const SetLink &set, Stamp &stamp) {
+    const std::optional<Element> linked = state.linkable();
+    const QString link = QString(set.link).remove('\n').trimmed();
+    if (!linked || linked->link() == link) return;
+    for (Element &element : state.scene.elements) {
+        if (element.id() != linked->id()) continue;
+        element.json["link"] = link.isEmpty() ? QJsonValue() : QJsonValue(link);
+        stamp.touch(element);
+    }
+}
+
 // Any edit can delete what is selected.
 void deselectDeleted(SceneState &state) {
     for (const Element &element : std::as_const(state.scene.elements))
@@ -1270,6 +1312,11 @@ std::optional<Element> SceneState::line() const {
     return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
 }
 
+std::optional<Element> SceneState::linkable() const {
+    const QList<Element> chosen = unlabelled(*this);
+    return chosen.size() == 1 ? std::optional(chosen.first()) : std::nullopt;
+}
+
 QList<Element> SceneState::copied() const {
     QList<Element> visible = scene.visible();
     const ElementIds chosen = withFrameContents(visible, selection);
@@ -1305,11 +1352,12 @@ SceneState reduce(SceneState state, const SceneAction &action) {
     const Scene before = state.scene;
     const ElementIds selected = state.selection;
     Stamp stamp{action.epochMs, QRandomGenerator(action.seed)};
-    std::visit([&](const auto &edit) { apply(state, edit, stamp); }, action.edit);
+    std::visit([&](const auto &edit) { apply(state, edit, stamp); }, snapped(state, action.edit));
     deselectDeleted(state);
     deselectPoint(state, selected);
     const bool travelled = std::holds_alternative<Undo>(action.edit) || std::holds_alternative<Redo>(action.edit);
-    if (travelled || state.scene == before) return state;
+    const bool isSame = state.scene.elements == before.elements && state.scene.canvasColor() == before.canvasColor();
+    if (travelled || isSame) return state;
     state.redo.clear();
     state.undo.append(before);
     if (state.undo.size() > undoLimit) state.undo.removeFirst();

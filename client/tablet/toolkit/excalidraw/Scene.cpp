@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "SceneGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -6,7 +7,6 @@
 #include <algorithm>
 
 namespace excalidraw {
-namespace {
 
 // CSS puts the alpha of a hex colour last, Qt first.
 QColor toColor(const QString &css, const QColor &fallback) {
@@ -14,6 +14,8 @@ QColor toColor(const QString &css, const QColor &fallback) {
     const QColor color = QColor::fromString(alphaLast ? '#' + css.right(2) + css.mid(1, 6) : css);
     return color.isValid() ? color : fallback;
 }
+
+namespace {
 
 QPainterPath rectangle(const QRectF &box, const QJsonValue &roundness) {
     qreal radius = roundness.isObject() ? std::min(box.width(), box.height()) / 4 : 0;
@@ -176,8 +178,7 @@ QRectF Element::box() const { return sharpened(*this).boundingRect(); }
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};
-    const QPointF center = box().center();
-    return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
+    return turnAbout(box().center(), angle());
 }
 
 QPointF Element::middleBefore(qsizetype index) const {
@@ -200,7 +201,21 @@ QPainterPath Element::outline() const { return rotation().map(unrotated(*this));
 
 QRectF Element::bounds() const { return rotation().map(sharpened(*this)).boundingRect(); }
 
-QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
+QColor Scene::background() const { return toColor(canvasColor(), Qt::white); }
+
+Grid Scene::storedGrid() const {
+    const QJsonValue appState = rest["appState"];
+    // Excalidraw's own limits.
+    const auto read = [&](const char *key, int fallback) {
+        const QJsonValue value = appState[key];
+        return value.isDouble() ? std::clamp(qRound(value.toDouble()), 1, 100) : fallback;
+    };
+    return {read("gridSize", Grid().size), read("gridStep", Grid().step)};
+}
+
+std::optional<Grid> Scene::grid() const {
+    return rest["appState"]["gridModeEnabled"].toBool() ? std::optional(storedGrid()) : std::nullopt;
+}
 
 QList<Element> Scene::visible() const {
     QList<Element> visible;

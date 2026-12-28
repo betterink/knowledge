@@ -153,6 +153,11 @@ void drafting() {
               && find(gone.scene, "Text0001").id().isEmpty() && gone.box == old.box,
           "a text that shrinks keeps its frame");
     check(store.state() == start && saves == 0, "a draft stores and saves nothing");
+    store.select({480, 60}, 1);
+    store.deleteSelection();
+    const TextDraft freed = store.draft(shape, "A label that is far too long for it", {});
+    check(freed.box.contains(freed.scene.elements.last().box()),
+          "a label whose shape is gone meanwhile is framed as a text of its own");
     store.dispatch(SetText{"Text0001", ""});
     check(store.draft(old, old.text, {}).scene == store.scene(), "a text deleted meanwhile is not drafted as it was");
     const TextDraft again = store.draft(old, "Again, and longer than it was before", {});
