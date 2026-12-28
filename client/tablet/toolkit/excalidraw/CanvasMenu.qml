@@ -17,7 +17,6 @@ IconButton {
         { value: "#fffce8", text: "Yellow paper" },
         { value: "#fdf8f6", text: "Bronze paper" }
     ]
-    component Title: InkText { leftPadding: Tokens.space8; variant: "small" }
 
     text: "Canvas"
     contentItem: VectorPath {

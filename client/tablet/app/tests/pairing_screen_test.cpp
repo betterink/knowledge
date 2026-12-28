@@ -92,12 +92,14 @@ struct Screen {
 
 void list(Screen &screen) {
     check(screen.shows("Searching this network") && !screen.labelled("Back"), "an empty list says it searches");
+    check(screen.shows("Not listed?"), "an empty list says that an address can be typed");
     check(screen.type("127x") && screen.tap("Delete") && screen.type(".0.0.1:1") && screen.shows("127.0.0.1:1")
               && screen.tap("Connect") && screen.shows("Couldn't connect to 127.0.0.1.\n127.0.0.1:1: "),
           "a typed address that cannot be reached is shown with its error");
     advertise(screen.instances, "Desk", screen.core.instanceId, screen.core.server.serverPort());
     check(screen.shows(screen.core.address()) && !screen.showing("Searching this network"),
           "a discovered instance is listed with its address");
+    check(screen.showing("Not listed?"), "a list of other instances still says that an address can be typed");
 }
 
 void approval(Screen &screen) {
