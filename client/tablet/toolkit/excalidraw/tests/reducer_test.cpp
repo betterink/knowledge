@@ -859,6 +859,7 @@ void shaping() {
     Style style;
     style.edges = "sharp";
     style.roughness = 2;
+    style.arrowType = "sharp";
     style.startArrowhead = "bar";
     style.endArrowhead = "none";
     const auto added = [&](Shape shape) {
@@ -868,8 +869,9 @@ void shaping() {
               && added(Shape::Line)["roundness"].isNull() && added(Shape::Ellipse)["roughness"] == 2,
           "a new shape has the corners and the sloppiness chosen");
     const QJsonObject relative{{"type", 2}}, fixed{{"type", 3}}, arrow = added(Shape::Arrow);
-    check(arrow["startArrowhead"] == "bar" && arrow["endArrowhead"].isNull() && arrow["roundness"] == relative,
-          "a new arrow has the heads chosen and bends as before");
+    check(arrow["startArrowhead"] == "bar" && arrow["endArrowhead"].isNull() && arrow["roundness"].isNull()
+              && arrow["elbowed"] == false,
+          "a new arrow has the heads and the bends chosen");
     check(added(Shape::Line)["startArrowhead"].isNull(), "a line has none");
 
     SceneState all = start;
@@ -903,16 +905,19 @@ void shaping() {
           "another sloppiness is drawn anew");
     check(find(rough, "Text0001") == find(start, "Text0001") && act(rough, SetStyle{{{"roughness", 2}}}) == rough,
           "a text has none, and the same choice changes nothing");
+}
 
+void readingShapes() {
+    const SceneState round = act(selecting(fixture(), {"Rect0001", "Turn0001"}), SetStyle{{{"edges", "round"}}});
     const auto shown = [&](const ElementIds &ids, const QString &key) {
-        SceneState state = round;
-        state.selection = ids;
-        return state.selectionStyle().value(key);
+        return selecting(round, ids).selectionStyle().value(key);
     };
     check(shown({"Rect0001"}, "edges") == "round" && shown({"Rect0001", "Turn0001"}, "edges") == "round"
-              && shown({"Arrw0001"}, "startArrowhead") == "none" && shown({"Arrw0001"}, "endArrowhead") == "triangle",
-          "the selection tells its corners and heads");
-    check(shown({"Arrw0001"}, "edges").isUndefined() && shown({"Rect0001"}, "endArrowhead").isUndefined(),
+              && shown({"Arrw0001"}, "startArrowhead") == "none" && shown({"Arrw0001"}, "endArrowhead") == "triangle"
+              && shown({"Arrw0001"}, "arrowType") == "round",
+          "the selection tells its corners, bends and heads");
+    check(shown({"Arrw0001"}, "edges").isUndefined() && shown({"Rect0001"}, "endArrowhead").isUndefined()
+              && shown({"Line0001"}, "arrowType").isUndefined(),
           "but not those it cannot have");
 }
 
@@ -1136,6 +1141,7 @@ int main(int argc, char **argv) {
     ordering();
     orderingAgain();
     shaping();
+    readingShapes();
     aligning();
     flipping();
     grouping();

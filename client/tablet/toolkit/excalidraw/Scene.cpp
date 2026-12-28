@@ -134,7 +134,8 @@ QStringList Element::styleKeys() const {
     case ElementType::Frame: return {"opacity"};
     case ElementType::Text: return {"opacity", "strokeColor", "fontSize", "fontFamily", "textAlign"};
     case ElementType::Arrow:
-        return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "roughness", "startArrowhead", "endArrowhead"};
+        return {"opacity",   "strokeColor", "strokeWidth",    "strokeStyle",
+                "roughness", "arrowType",   "startArrowhead", "endArrowhead"};
     case ElementType::Freedraw: return {"opacity", "strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
     case ElementType::Ellipse:
         return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle", "roughness"};
@@ -145,7 +146,8 @@ QStringList Element::styleKeys() const {
 }
 
 QJsonValue Element::style(const QString &key) const {
-    if (key == "edges") return json["roundness"].isObject() ? "round" : "sharp";
+    if (key == "arrowType" && json["elbowed"].toBool()) return "elbow";
+    if (key == "edges" || key == "arrowType") return json["roundness"].isObject() ? "round" : "sharp";
     if (key == "startArrowhead" || key == "endArrowhead") return json[key].toString("none");
     if (key == "opacity") return json[key].toDouble(100);
     return json[key];

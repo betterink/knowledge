@@ -156,6 +156,38 @@ void following() {
     check(find(framed, "Bent").frameId().isEmpty(), "a line whose points all leave a frame leaves it");
 }
 
+void restyling() {
+    const auto choose = [](const SceneState &state, const char *type) {
+        return act(state, SetStyle{{{"arrowType", type}}});
+    };
+    const auto type = [](const SceneState &state) { return state.selectionStyle().value("arrowType"); };
+    const SceneState bent = act(selecting({"Arrw", "Word"}), MovePoint{1, {650, 300}, true});
+    const SceneState round = choose(bent, "round"), sharp = choose(round, "sharp");
+    check(type(bent) == "sharp" && type(round) == "round" && type(sharp) == "sharp"
+              && find(round, "Arrw").json["roundness"] == QJsonObject{{"type", 2}}
+              && find(sharp, "Arrw").json["roundness"].isNull(),
+          "an arrow is curved or sharp, as Excalidraw stores it");
+    check(shown(round, "Arrw") == shown(bent, "Arrw")
+              && find(round, "Arrw").json["startBinding"] == find(bent, "Arrw").json["startBinding"],
+          "its points and ends stay");
+
+    SceneState elbow = selecting({"Elbo"});
+    const QJsonObject fixed{{"elementId", "Boxx"}, {"focus", 0}, {"gap", 0}, {"fixedPoint", QJsonArray{1, 0.5}}};
+    elbow.scene.elements.last().json["y"] = 150;
+    elbow.scene.elements.last().json["startBinding"] = fixed;
+    for (const char *other : {"sharp", "round"}) {
+        const SceneState straight = choose(elbow, other);
+        const QJsonObject binding = find(straight, "Elbo").json["startBinding"].toObject();
+        check(type(elbow) == "elbow" && type(straight) == other && find(straight, "Elbo").json["elbowed"] == false
+                  && shown(straight, "Elbo") == QList<QPointF>{{505, 150}, {605, 200}},
+              "an elbow arrow that is no longer one runs straight between its ends");
+        check(binding.keys() == QStringList{"elementId", "focus", "gap"} && binding["gap"] == 5,
+              "and is bound like any other arrow");
+    }
+    check(choose(elbow, "sharp").undo.size() == 1 && find(choose(elbow, "sharp"), "Bent") == find(elbow, "Bent"),
+          "in one step that changes no line");
+}
+
 void offered() {
     check(selecting({"Bent"}).line()->id() == "Bent" && selecting({"Arrw", "Word"}).line()->id() == "Arrw",
           "the points of one line can move, also when it has a label");
@@ -172,6 +204,7 @@ int main(int argc, char **argv) {
     closing();
     binding();
     following();
+    restyling();
     offered();
     return failures ? 1 : 0;
 }

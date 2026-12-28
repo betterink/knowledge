@@ -43,7 +43,8 @@ struct Stamp {
 // Takes a value in the words of Style.
 void restyle(Element &element, const QString &key, const QJsonValue &value) {
     if (element.style(key) == value) return;
-    if (key == "edges") {
+    if (key == "arrowType") element.json["elbowed"] = false;
+    if (key == "edges" || key == "arrowType") {
         // Excalidraw's numbers for corners of a fixed and of a relative size.
         const bool isFixed = element.type() == ElementType::Rectangle || element.type() == ElementType::Image;
         element.json["roundness"] = value == "round" ? QJsonObject{{"type", isFixed ? 3 : 2}} : QJsonValue();
@@ -211,6 +212,16 @@ void land(Scene &scene, Element &arrow, bool isStart, qreal reach, Stamp &stamp)
     attach(scene, arrow, isStart, shape, stamp);
 }
 
+// As in Excalidraw, what was an elbow arrow keeps only its ends.
+void straighten(Scene &scene, Element &arrow, Stamp &stamp) {
+    const QList<QPointF> points = arrow.points();
+    if (points.size() < 2) return;
+    setPoints(arrow.json, {points.first(), points.last()});
+    for (const bool isStart : {true, false})
+        if (const qsizetype shape = indexOf(scene, boundTo(arrow, isStart)); shape >= 0)
+            attach(scene, arrow, isStart, scene.elements[shape], stamp);
+}
+
 void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
     if (ink.points.isEmpty()) return;
     QList<QPointF> points = ink.points;
@@ -251,12 +262,10 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
         restyle(element, "startArrowhead", added.style.startArrowhead);
         restyle(element, "endArrowhead", added.style.endArrowhead);
         json["elbowed"] = false;
-    }
-    if (added.shape != Shape::Ellipse)
-        restyle(element, "edges", added.shape == Shape::Arrow ? "round" : added.style.edges);
-    if (added.shape == Shape::Arrow)
+        restyle(element, "arrowType", added.style.arrowType);
         for (const bool isStart : {true, false})
             land(state.scene, element, isStart, added.reach, stamp);
+    } else if (added.shape != Shape::Ellipse) restyle(element, "edges", added.style.edges);
     add(state.scene, json, stamp);
 }
 
@@ -664,6 +673,7 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
         for (const QString &key : element.styleKeys())
             if (set.style.contains(key) && key != kept) restyle(element, key, set.style[key]);
         const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
+        if (before.style("arrowType") == "elbow" && isNew("elbowed")) straighten(state.scene, element, stamp);
         // As in Excalidraw, another sloppiness is drawn anew.
         if (isNew("roughness")) element.json["seed"] = stamp.number();
         if (isNew("fontFamily")) element.json["lineHeight"] = lineHeightOf(element.fontFamily());

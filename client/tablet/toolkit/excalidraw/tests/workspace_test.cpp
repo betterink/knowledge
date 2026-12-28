@@ -228,17 +228,22 @@ void shaping() {
     page.tap("Arrow");
     page.tap("Shape");
     page.window.grabWindow();
-    check(page.isChecked("Start none") && page.isChecked("End arrow") && !offers("Sharp corners"),
-          "an arrow has heads and no corners");
+    check(page.isChecked("Start none") && page.isChecked("End arrow") && page.isChecked("Curved arrow")
+              && !offers("Sharp corners"),
+          "an arrow has heads and bends but no corners");
+    page.tap("Sharp arrow");
     page.tap("Start dot");
     page.tap("End bar");
     close();
     page.stroke({{400, 900}, {500, 1000}});
-    check(page.last().startArrowhead() == "circle" && page.last().endArrowhead() == "bar", "the next arrow has both");
+    check(page.last().startArrowhead() == "circle" && page.last().endArrowhead() == "bar"
+              && page.last().json["roundness"].isNull(),
+          "the next arrow has all three");
     page.tap("Select");
     page.stroke({page.at({200, 60})});
     page.tap("Shape");
-    check(page.isChecked("End triangle"), "it shows the heads of the selected arrow");
+    check(page.isChecked("End triangle") && page.isChecked("Curved arrow"),
+          "it shows the heads and bends of the selected arrow");
     page.tap("End none");
     check(page.store.scene().elements[4].json["endArrowhead"].isNull() && page.store.state().undo.size() == 3,
           "a choice changes them in one step");

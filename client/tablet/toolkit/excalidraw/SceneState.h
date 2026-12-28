@@ -39,6 +39,8 @@ struct Style {
     Q_PROPERTY(QString edges MEMBER edges)
     // Excalidraw's sloppiness from 0 to 2, which the painter does not show.
     Q_PROPERTY(int roughness MEMBER roughness)
+    // Only of arrows; sharp or round. Those of older drawings may be elbow.
+    Q_PROPERTY(QString arrowType MEMBER arrowType)
     // Only of arrows; Excalidraw's name or none.
     Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)
     Q_PROPERTY(QString endArrowhead MEMBER endArrowhead)
@@ -54,6 +56,7 @@ public:
     QString textAlign = "left";
     QString edges = "round";
     int roughness = 0;
+    QString arrowType = "round";
     QString startArrowhead = "none";
     QString endArrowhead = "arrow";
     friend bool operator==(const Style &a, const Style &b) {
@@ -61,7 +64,8 @@ public:
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
                && a.fontSize == b.fontSize && a.opacity == b.opacity && a.fontFamily == b.fontFamily
                && a.textAlign == b.textAlign && a.edges == b.edges && a.roughness == b.roughness
-               && a.startArrowhead == b.startArrowhead && a.endArrowhead == b.endArrowhead;
+               && a.arrowType == b.arrowType && a.startArrowhead == b.startArrowhead
+               && a.endArrowhead == b.endArrowhead;
     }
 };
 
