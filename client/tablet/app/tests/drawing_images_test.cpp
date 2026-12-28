@@ -1,18 +1,46 @@
 #include "FakeCore.h"
 #include "InkDatabase.h"
+#include "InkDesign.h"
+#include "InkMarkdown.h"
 #include "InstanceCache.h"
+#include "MediaProvider.h"
 #include "PageDrawings.h"
+#include "DrawingPictures.h"
+#include "SceneView.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
+#include "VaultMedia.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
+#include <QtCore/QBuffer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExtensionPlugin>
+#include <QtQuick/QQuickWindow>
+
+Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_QueryPlugin)
+Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
+Q_IMPORT_QML_PLUGIN(KnowledgeAppPlugin)
 
 namespace {
 
 const QString planPath = "Plan.excalidraw.md";
+const QByteArray redRequest = "/v1/files/Media/Red%20square.png";
+const QColor grey("#e7e7e7");
+
+QByteArray png(const QColor &color, const QSize &size = {40, 40}) {
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(color);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
 
 QJsonObject image(const QString &fileId, qreal x) {
     return {{"id", "Image" + fileId}, {"type", "image"}, {"x", x},          {"y", 0},
@@ -30,11 +58,19 @@ struct Vault {
     int hash = 0;
     QString scene = sceneOf({image("red", 0), image("blue", 100)});
     QJsonObject images{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}};
+    QHash<QByteArray, QByteArray> files{{redRequest, png(Qt::red)}, {"/v1/files/Blue.png", png(Qt::blue)}};
+    int modified = 1;
+    QStringList pictures{"Media/Red square.png", "Blue.png", "Gone.png"};
+    // The request that gets no answer.
+    QByteArray down;
     // What core was asked to save.
     QList<api::DrawingSave> saves;
     Vault() {
         core.answer = [this](const CoreRequest &request) {
             if (request.path == "/v1/workspace") return CoreAnswer{200, listing()};
+            if (request.path == down) return CoreAnswer{};
+            if (!request.path.startsWith("/v1/drawings/"))
+                return files.contains(request.path) ? CoreAnswer{200, files[request.path]} : CoreAnswer{404, "{}"};
             if (request.body.isEmpty()) return CoreAnswer{200, drawing()};
             saves << api::parse<api::DrawingSave>(request.body).value_or(api::DrawingSave{});
             if (saves.last().baseHash != "h" + QString::number(hash)) return CoreAnswer{412, drawing()};
@@ -49,17 +85,31 @@ struct Vault {
                        {"path", planPath}, {"hash", QString("h%1").arg(hash)}, {"scene", scene}, {"images", images}})
             .toJson(QJsonDocument::Compact);
     }
-    static QByteArray listing() {
-        const QJsonObject version{{"id", "plan-id"}, {"hash", ""}, {"size", 1}, {"modified", 1}};
-        const QJsonObject plan{{"kind", "diagram"},      {"path", planPath},      {"name", planPath},  {"parent", ""},
-                               {"format", "EXCALIDRAW"}, {"links", QJsonArray()}, {"version", version}};
+    QByteArray listing() const {
+        QJsonObject plan = file(planPath, "diagram", "EXCALIDRAW");
+        plan["links"] = QJsonArray();
+        QJsonArray children{plan};
+        for (const QString &path : pictures) {
+            QJsonObject picture = file(path, "attachment", "IMAGE_PNG");
+            picture["metadata"] = QJsonObject{{"kind", "unreadable"}};
+            children.append(picture);
+        }
         const QJsonObject root{{"path", ""},       {"name", "vault"},    {"parent", {}},
-                               {"folderNote", {}}, {"format", "FOLDER"}, {"children", QJsonArray{plan}}};
+                               {"folderNote", {}}, {"format", "FOLDER"}, {"children", children}};
         return QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson(QJsonDocument::Compact);
+    }
+    QJsonObject file(const QString &path, const QString &kind, const QString &format) const {
+        const QJsonObject version{{"id", "id-" + path.left(3)}, {"hash", ""}, {"size", 1}, {"modified", modified}};
+        return {{"kind", kind}, {"path", path},     {"name", path},
+                {"parent", ""}, {"format", format}, {"version", version}};
+    }
+    qsizetype asked(const QByteArray &path) const {
+        return std::count_if(core.requests.begin(), core.requests.end(),
+                             [&](const CoreRequest &request) { return request.path == path; });
     }
 };
 
-// The app's stores with the drawing shown.
+// The app's stores and one embed of the drawing.
 struct Page {
     QString error;
     std::unique_ptr<Database> cache, ink;
@@ -67,12 +117,20 @@ struct Page {
     WorkspaceStore workspace;
     DrawingStore saves;
     PageDrawings drawings;
+    QQmlEngine engine;
+    QQuickWindow window;
+    std::unique_ptr<QQuickItem> block;
     Page(Vault &vault, const QString &directory)
         : cache(openInstanceCache(directory, "aa11", &error)), ink(openInkDatabase(directory, "aa11", &error)),
           client(&vault.http, *cache, 1 << 20, 5), workspace(client), saves(&vault.http, client, *ink, workspace, 5) {
         VaultQueries::defineDrawings(client);
         drawings.setProperty("client", QVariant::fromValue(&client));
         drawings.setProperty("saves", QVariant::fromValue(&saves));
+        drawings.setProperty("workspace", QVariant::fromValue(&workspace));
+        engine.addImageProvider(VaultMedia::provider, VaultMedia::create(&vault.http, workspace, directory + "/media"));
+        window.resize(400, 200);
+        window.show();
+        show();
         check(waitUntil([this] {
                   return plan()->status() == PageDrawing::Status::Shown
                          && workspace.syncState() == WorkspaceStore::SyncState::Synced;
@@ -80,6 +138,29 @@ struct Page {
               "the drawing is shown");
     }
     PageDrawing *plan() { return drawings.at(planPath); }
+    void show() {
+        QQmlComponent component(&engine);
+        component.loadFromModule("KnowledgeApp", "DrawingBlock");
+        block.reset(
+            qobject_cast<QQuickItem *>(component.createWithInitialProperties({{"drawing", QVariant::fromValue(plan())},
+                                                                              {"size", ""},
+                                                                              {"view", {}},
+                                                                              {"tappable", false},
+                                                                              {"selected", false},
+                                                                              {"width", 400}})));
+        if (!block) qFatal("%s", qPrintable(component.errorString()));
+        block->setParentItem(window.contentItem());
+    }
+    // Whether the image that starts at x has this colour in its middle.
+    bool shows(qreal x, const QColor &color, int ms = 5000) {
+        return waitUntil(
+            [&] {
+                const auto *view = block->findChild<excalidraw::SceneView *>();
+                const QPointF middle = view->mapToScene(view->toItem().map(QPointF(x + 50, 50)));
+                return window.grabWindow().pixelColor(middle.toPoint()) == color;
+            },
+            ms);
+    }
     void deleteAt(QPointF at) {
         plan()->store()->select(at, 1);
         plan()->store()->deleteSelection();
@@ -93,6 +174,65 @@ struct Page {
     }
 };
 
+void showing(const QString &directory) {
+    Vault vault;
+    vault.scene = sceneOf({image("red", 0), image("blue", 100), image("gone", 200)});
+    vault.images["gone"] = "Gone.png";
+    Page page(vault, directory);
+    check(page.shows(0, grey, 0), "an image is grey until its file is here");
+    check(page.shows(0, Qt::red) && page.shows(100, Qt::blue), "each image shows its own file");
+    check(waitUntil([&] { return vault.asked("/v1/files/Gone.png") == 1; }) && page.shows(200, grey),
+          "an image whose file core cannot find stays grey");
+    page.block.reset();
+    page.show();
+    check(page.shows(0, Qt::red) && vault.asked(redRequest) == 1, "a file is fetched once");
+
+    vault.files[redRequest] = png(Qt::green);
+    ++vault.modified;
+    page.workspace.refresh();
+    check(page.shows(0, Qt::green) && page.shows(100, Qt::blue), "an edited file shows as it is now");
+    vault.images["gone"] = "Media/Red square.png";
+    ++vault.hash;
+    page.client.invalidate({"drawing", planPath});
+    check(page.shows(200, Qt::green), "an image that another program gave a new file shows it");
+    vault.pictures.removeOne("Blue.png");
+    page.workspace.refresh();
+    check(page.shows(100, grey) && page.shows(0, Qt::green), "a deleted file no longer shows");
+}
+
+void reconnecting(const QString &directory) {
+    Vault vault;
+    vault.scene = sceneOf({image("red", 0), image("gone", 100)});
+    vault.images["gone"] = "Gone.png";
+    vault.down = redRequest;
+    Page page(vault, directory);
+    const auto *media = static_cast<MediaProvider *>(page.engine.imageProvider(VaultMedia::provider));
+    // Qt resends a request itself before it fails.
+    check(waitUntil([&] { return media->failureOf("1/id-Med") == MediaFailure::Offline; }), "core cannot be reached");
+    vault.down.clear();
+    check(page.shows(0, Qt::red, 8000), "an image shows once core can be reached again");
+    check(vault.asked("/v1/files/Gone.png") == 1, "a file core does not have is not asked for again");
+}
+
+void loading(const QString &directory) {
+    Vault vault;
+    vault.files["/v1/files/Blue.png"] = png(Qt::blue, {2000, 1000});
+    Page page(vault, directory);
+    QQmlComponent component(&page.engine);
+    component.setData("import KnowledgeApp\nDrawingPictures { images: ({}) }", {});
+    const std::unique_ptr<QObject> object(component.create());
+    const auto &loader = *qobject_cast<DrawingPictures *>(object.get());
+    const auto url = [&](const QString &path) { return page.workspace.file(path)["picture"]; };
+    check(waitUntil([&] { return url("Blue.png").isValid(); }), "the vault is listed");
+    object->setProperty("images", QVariantMap{{"red", url("Media/Red square.png")}});
+    object->setProperty("images", QVariantMap{{"blue", url("Blue.png")}});
+    check(waitUntil([&] { return loader.pictures().files.contains("blue"); })
+              && loader.pictures().files["blue"].size() == QSize(1024, 512),
+          "a large picture is held no larger than a page shows it");
+    check(!waitUntil([&] { return loader.pictures().files.contains("red"); }, 300),
+          "an image that left while it loaded is not held");
+}
+
 void naming(const QString &directory) {
     using State = DrawingStore::State;
     using Images = std::map<QString, QString>;
@@ -104,6 +244,7 @@ void naming(const QString &directory) {
     check(page.ends(vault, 1, State::Saved) && vault.saves[0].images == both, "a save names the image it deletes");
     page.plan()->store()->undo();
     check(page.ends(vault, 2, State::Saved) && vault.saves[1].images == both, "undoing that names its file again");
+    check(page.shows(0, Qt::red), "and shows its picture");
 
     // Another program replaces every image.
     vault.scene = sceneOf({image("green", 0)});
@@ -132,7 +273,12 @@ void naming(const QString &directory) {
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
+    InkDesign::install(app);
+    InkMarkdown::install();
     const QTemporaryDir directory;
-    naming(directory.path());
+    showing(directory.filePath("showing"));
+    reconnecting(directory.filePath("reconnecting"));
+    loading(directory.filePath("loading"));
+    naming(directory.filePath("naming"));
     return failures ? 1 : 0;
 }

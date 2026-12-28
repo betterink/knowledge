@@ -28,8 +28,9 @@ QRectF fitted(const excalidraw::Scene &scene) {
 
 } // namespace
 
-PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const QString &path, QObject *parent)
-    : QObject(parent), m_saves(saves), m_path(path),
+PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const WorkspaceStore *workspace, const QString &path,
+                         QObject *parent)
+    : QObject(parent), m_saves(saves), m_workspace(workspace), m_path(path),
       m_query(client, path.isEmpty() ? QStringList() : QStringList{"drawing", path}) {
     connect(&m_query, &Query::stateChanged, this, &PageDrawing::read);
     connect(m_saves, &DrawingStore::savesChanged, this, &PageDrawing::read);
@@ -38,6 +39,7 @@ PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const QString
         m_path = paths[m_path];
         m_query.setKey({"drawing", m_path});
     });
+    connect(m_workspace, &WorkspaceStore::changed, this, &PageDrawing::changed);
     read();
 }
 
@@ -53,6 +55,16 @@ excalidraw::SceneStore *PageDrawing::store() const {
 }
 
 excalidraw::Scene PageDrawing::scene() const { return store() ? store()->scene() : excalidraw::Scene(); }
+
+QVariantMap PageDrawing::images() const {
+    QVariantMap images;
+    const auto *shown = std::get_if<Shown>(&m_state);
+    const QVariantMap paths = shown ? shown->images : QVariantMap();
+    for (const auto &[fileId, path] : paths.asKeyValueRange())
+        if (const QVariant picture = m_workspace->file(path.toString()).value("picture"); picture.isValid())
+            images.insert(fileId, picture);
+    return images;
+}
 
 QRectF PageDrawing::extent() const {
     const auto *shown = std::get_if<Shown>(&m_state);
@@ -87,8 +99,9 @@ void PageDrawing::read() {
     if (ours) {
         shown->hash = hash;
         shown->json = json;
+        const QVariantMap known = shown->images;
         shown->images.insert(drawing["images"].toMap());
-        if (save != before) emit changed();
+        if (save != before || shown->images != known) emit changed();
         return;
     }
     const auto scene = excalidraw::parseScene(json);
@@ -128,7 +141,7 @@ void PageDrawing::refit() {
 PageDrawing *PageDrawings::at(const QString &path) {
     for (auto *drawing : findChildren<PageDrawing *>())
         if (drawing->path() == path) return drawing;
-    return new PageDrawing(m_client, m_saves, path, this);
+    return new PageDrawing(m_client, m_saves, m_workspace, path, this);
 }
 
 void PageDrawings::refit(PageDrawing *drawing) {

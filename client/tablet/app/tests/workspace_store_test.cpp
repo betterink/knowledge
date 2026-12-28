@@ -179,6 +179,10 @@ int main(int argc, char **argv) {
             qWarning() << syncState(store) << syncedAt(store);
             return 11;
         }
+        if (child(projects, "Projects/image.png").value("picture")
+                != "image://vault/1795755965023/2958fd07-5917-5ad8-9c5f-8a6a98a6e65a"
+            || child(projects, "Projects/Diagram.excalidraw.md").contains("picture"))
+            return 23;
     }
     qInfo() << "PASS: cached workspace surfaces as root, folder index, titled labels, server order, file versions,"
                " folder notes, cached sync time";
