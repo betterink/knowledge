@@ -11,6 +11,9 @@ import org.commonmark.parser.Parser
 
 /** Any other source makes the plugin migrate the drawing as legacy. */
 private const val SOURCE = "https://github.com/zsviczian/obsidian-excalidraw-plugin/releases/tag/2.30.1"
+private const val EMPTY =
+    "---\n\nexcalidraw-plugin: parsed\ntags: [excalidraw]\n\n---\n==⚠  Switch to EXCALIDRAW VIEW ⚠==\n\n\n" +
+        "# Excalidraw Data\n\n## Text Elements\n%%\n## Drawing\n```json\n{\"elements\":[]}\n```\n%%"
 private val headings = listOf("\n## Drawing\n", "\n# Drawing\n")
 private val parser = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS).build()
 
@@ -52,6 +55,9 @@ internal class DrawingFile private constructor(
     }
 
     companion object {
+        /** A new note with an empty scene, laid out as the plugin does. */
+        fun empty(): DrawingFile = checkNotNull(parse(EMPTY))
+
         /** Null when [text] holds no readable scene. */
         fun parse(text: String): DrawingFile? {
             val lines = "\n" + text.replace("\r\n", "\n")
