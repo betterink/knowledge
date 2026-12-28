@@ -19,6 +19,7 @@
 #include "InkMarkdown.h"
 #include "InstanceBrowser.h"
 #include "InstanceCache.h"
+#include "MediaProvider.h"
 #include "PairingStore.h"
 #include "TabletNavigation.h"
 #include "Toolkit.h"
@@ -26,6 +27,7 @@
 #include "ConflictStore.h"
 #include "DrawingStore.h"
 #include "VaultEvents.h"
+#include "VaultMedia.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #ifdef KNOWLEDGE_THEATRE
@@ -175,6 +177,8 @@ int main(int argc, char **argv) {
     QObject::connect(&vaultEvents, &VaultEvents::ready, &drawingStore, &DrawingStore::resume);
     Ink::registerTypes();
     QQmlApplicationEngine engine;
+    engine.addImageProvider(VaultMedia::provider,
+                            VaultMedia::create(&http, workspaceStore, dataPath + "/media/" + instanceId));
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
         {"queryClient", QVariant::fromValue(&queryClient)},

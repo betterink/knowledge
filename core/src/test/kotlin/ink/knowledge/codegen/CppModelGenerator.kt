@@ -193,6 +193,11 @@ class CppModelGenerator(
         val variants = requestTypes.values.filter { it.kind == PolymorphicKind.SEALED }.flatMap(::subtypes)
         requestTypes.keys.forEach { appendLine("QJsonValue write(const $it &);") }
         appendLine("QJsonValue write(const QString &value) { return value; }")
+        appendLine("QJsonObject write(const std::map<QString, QString> &values) {")
+        appendLine("    QJsonObject object;")
+        appendLine("    for (const auto &[key, value] : values) object.insert(key, value);")
+        appendLine("    return object;")
+        appendLine("}")
         appendLine("template <typename T> QJsonValue write(const std::optional<T> &value) {")
         appendLine("    return value ? write(*value) : QJsonValue(QJsonValue::Null);")
         appendLine("}")
@@ -282,9 +287,9 @@ class CppModelGenerator(
         appendLine("    const QJsonObject object = json.toObject();")
         val fields =
             (0 until struct.elementsCount).map {
-                "field(r, object, \"${struct.getElementName(
-                    it,
-                )}\", out.${struct.getElementName(it)})"
+                val container = struct.getElementDescriptor(it).kind in setOf(StructureKind.LIST, StructureKind.MAP)
+                val reader = if (container && struct.isElementOptional(it)) "collection" else "field"
+                "$reader(r, object, \"${struct.getElementName(it)}\", out.${struct.getElementName(it)})"
             }
         appendLine("    return ${fields.joinToString("\n        && ").ifEmpty { "true" }};")
         appendLine("}")

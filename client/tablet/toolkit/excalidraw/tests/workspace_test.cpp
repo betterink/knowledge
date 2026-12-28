@@ -4,6 +4,7 @@
 #include <QtCore/QTimer>
 #include <QtQml/QQmlExtensionPlugin>
 #include <algorithm>
+#include <functional>
 #include <iterator>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
@@ -304,6 +305,51 @@ void lining() {
           "the panel stays open for the next move");
 }
 
+// Nothing on the tablet's screen covers a button or cuts it off.
+void fitting(const QSize &screen) {
+    Workspace page;
+    // As the app scales a screen whose shorter side is 1620.
+    page.engine.singletonInstance<QObject *>("Ink.Design", "Tokens")->setProperty("scale", 1.8);
+    page.window.resize(screen);
+    check(waitUntil([&] { return page.root->size() == screen; }), "the workspace fills the screen");
+    const auto fits = [&](const QString &what, bool isPopup = false) {
+        page.window.grabWindow();
+        QList<QQuickItem *> buttons;
+        const std::function<void(QQuickItem *)> collect = [&](QQuickItem *item) {
+            if (!item->isVisible()) return;
+            if (item->property("checked").isValid()) buttons << item;
+            for (QQuickItem *child : item->childItems())
+                collect(child);
+        };
+        for (QQuickItem *layer : page.window.contentItem()->childItems())
+            if (layer->inherits("QQuickOverlay") == isPopup) collect(layer);
+        const auto place = [](const QQuickItem *button) { return button->mapRectToScene(button->boundingRect()); };
+        check(buttons.size() > 1, what + " shows");
+        for (const QQuickItem *button : std::as_const(buttons)) {
+            const QRectF box = place(button);
+            const auto covering = std::count_if(buttons.begin(), buttons.end(),
+                                                [&](const QQuickItem *each) { return place(each).intersects(box); });
+            check(covering == 1 && QRectF({}, screen).contains(box),
+                  what + " has room for " + button->property("text").toString());
+        }
+    };
+    page.tap("Image");
+    fits("the Image tool");
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    page.tap("Arrange");
+    page.tap("Lock");
+    page.stroke({page.at({10, 10}), page.at({410, 10}), page.at({410, 120}), page.at({560, 120}), page.at({560, 310}),
+                 page.at({10, 310})});
+    check(page.store.state().selection.size() == 9, "all but the locked shape is selected");
+    fits("such a selection");
+    page.tap("Arrange");
+    fits("the Arrange menu", true);
+    page.tap("Group");
+    page.tap("Shape");
+    fits("the Shape panel", true);
+}
+
 void groupingAndLocking() {
     Workspace page;
     const auto listed = [&] {
@@ -514,6 +560,8 @@ int main(int argc, char **argv) {
     pasting();
     shaping();
     lining();
+    fitting({1620, 2160});
+    fitting({2160, 1620});
     groupingAndLocking();
     holding();
     zooming();
