@@ -74,8 +74,8 @@ public:
     bool canCollect() const { return isCollectable(m_state.copied()); }
     bool hasLocked() const { return m_state.hasLocked(); }
     int alignable() const { return m_state.alignable(); }
-    bool canLink() const { return m_state.linkable().has_value(); }
-    QString selectionLink() const { return m_state.linkable().value_or(Element{}).link(); }
+    bool canLink() const { return m_state.alone().has_value(); }
+    QString selectionLink() const { return m_state.alone().value_or(Element{}).link(); }
     QString canvasColor() const { return m_state.scene.canvasColor(); }
     bool hasGrid() const { return m_state.scene.grid().has_value(); }
     void setGrid(bool isOn) { dispatch(SetGrid{isOn}); }
