@@ -43,7 +43,7 @@ DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, 
         QString error;
         const auto request = api::parse<api::DrawingSave>(row[1].toByteArray(), &error);
         const auto newer = row[2].isNull() ? std::nullopt : std::optional(row[2].toString());
-        if (request) m_saves[fileId] = Draft{*request, newer, Failed{"Not saved yet"}};
+        if (request) m_saves.insert_or_assign(fileId, Draft{*request, newer, Failed{"Not saved yet"}});
         else qCritical().noquote() << "Unsaved drawing of file" << fileId << "left as it is:" << error;
     }
 }
@@ -163,7 +163,7 @@ void DrawingStore::keep(const QString &fileId, Draft draft) {
                    {fileId, api::encode(draft.request), draft.newer ? QVariant(*draft.newer) : QVariant(),
                     m_paths.value(fileId)}))
         qCritical().noquote() << "Unsaved drawing of file" << fileId << "not kept:" << m_db.lastError();
-    m_saves[fileId] = std::move(draft);
+    m_saves.insert_or_assign(fileId, std::move(draft));
 }
 
 void DrawingStore::keepPath(const QString &fileId) {
@@ -312,7 +312,7 @@ void DrawingStore::accept(const QString &fileId, const api::DrawingScene &live) 
     const auto fetched = [this, fileId] { release(fileId); };
     connect(query.get(), &Query::stateChanged, this, fetched, Qt::QueuedConnection);
     QMetaObject::invokeMethod(this, fetched, Qt::QueuedConnection);
-    m_saves[fileId] = Saved{live, std::move(query)};
+    m_saves.insert_or_assign(fileId, Saved{live, std::move(query)});
 }
 
 // The query now has the save or a later version.
