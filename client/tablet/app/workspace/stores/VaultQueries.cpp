@@ -12,6 +12,18 @@ QString encoded(const QString &text, const QByteArray &kept = {}) {
     return QString::fromLatin1(QUrl::toPercentEncoding(text, kept));
 }
 
+QVariantMap queriesOf(const std::map<QString, api::PdfPage> &pages) {
+    QVariantMap values;
+    for (const auto &[fileId, page] : pages) {
+        QStringList sides;
+        for (const int side : page.rect)
+            sides << QString::number(side);
+        const QString rect = sides.isEmpty() ? QString() : "&rect=" + sides.join(',');
+        values.insert(fileId, QVariantMap{{"path", page.path}, {"query", QString("page=%1").arg(page.page) + rect}});
+    }
+    return values;
+}
+
 } // namespace
 
 QString VaultQueries::fileUrl(const QString &path) { return "v1/files/" + encoded(path, "/"); }
@@ -40,18 +52,6 @@ QVariantMap VaultQueries::toVariantMap(const std::map<QString, QString> &map) {
     return values;
 }
 
-static QVariantMap toVariantMap(const std::map<QString, api::PdfPage> &pages) {
-    QVariantMap values;
-    for (const auto &[fileId, page] : pages) {
-        QStringList sides;
-        for (const int side : page.rect)
-            sides << QString::number(side);
-        const QString rect = sides.isEmpty() ? QString() : "&rect=" + sides.join(',');
-        values.insert(fileId, QVariantMap{{"path", page.path}, {"query", QString("page=%1").arg(page.page) + rect}});
-    }
-    return values;
-}
-
 QString VaultQueries::drawingUrl(const QString &path) { return "v1/drawings/" + encoded(path, "/"); }
 
 void VaultQueries::defineDrawings(QueryClient &client) {
@@ -64,7 +64,7 @@ void VaultQueries::defineDrawings(QueryClient &client) {
                                                               {"scene", drawing->scene},
                                                               {"images", toVariantMap(drawing->images)},
                                                               {"entries", toVariantMap(drawing->entries)},
-                                                              {"pdfPages", ::toVariantMap(drawing->pdfPages)}});
+                                                              {"pdfPages", queriesOf(drawing->pdfPages)}});
                               },
                               {},
                               [](const QVariant &drawing) { return drawing.toMap()["hash"].toString(); }});

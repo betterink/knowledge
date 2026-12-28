@@ -171,7 +171,8 @@ void saves(const QString &directory) {
                                     {"hash", "h1"},
                                     {"scene", "mine"},
                                     {"images", QVariantMap()},
-                                    {"entries", QVariantMap()}},
+                                    {"entries", QVariantMap()},
+                                    {"pdfPages", QVariantMap()}},
           "a saved scene becomes the query's data");
     check(run.shown == QStringList{"old", "mine"}, "the preview never goes back to the old scene");
     check(drawings.saves.size() == 1 && drawings.saves[0].baseHash == "h0" && drawings.saves[0].scene == "mine"
