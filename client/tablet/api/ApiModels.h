@@ -501,7 +501,7 @@ struct ConflictResolution {
 
 struct DrawingSave {
     QString requestId{};
-    QString baseHash{};
+    std::optional<QString> baseHash{};
     QString scene{};
     std::map<QString, QString> images{};
 };

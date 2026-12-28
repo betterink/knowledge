@@ -462,6 +462,7 @@ Scene SceneCanvas::scene() const {
 }
 
 Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
+    m_link = linkAt(at);
     switch (m_tool) {
     case Tool::Select: return beginSelect(at);
     case Tool::Pen: return AddFreedraw{{at}, {pressure}, m_style};
@@ -539,8 +540,7 @@ void SceneCanvas::updatePolish() {
 void SceneCanvas::finish() {
     const Gesture done = drop();
     const std::optional<QPointF> tapped = tapOf(done, slip() / m_view->zoom());
-    if (const QString link = tapped ? linkAt(*tapped) : QString(); tapped && !link.isEmpty())
-        emit linkChosen(link, m_view->toItem().map(*tapped));
+    if (tapped && !m_link.isEmpty()) emit linkChosen(m_link, m_view->toItem().map(*tapped));
     else if (const auto *grab = std::get_if<Grab>(&done)) {
         const Select select{grab->from, tapRadius * m_unit / m_view->zoom()};
         if (grab->isMoved()) {
