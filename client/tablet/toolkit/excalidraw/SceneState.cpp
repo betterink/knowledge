@@ -39,6 +39,18 @@ struct Stamp {
     }
 };
 
+// Takes a value in the words of Style.
+void restyle(Element &element, const QString &key, const QJsonValue &value) {
+    if (element.style(key) == value) return;
+    if (key == "edges") {
+        // Excalidraw's numbers for corners of a fixed and of a relative size.
+        const bool isFixed = element.type() == ElementType::Rectangle || element.type() == ElementType::Image;
+        element.json["roundness"] = value == "round" ? QJsonObject{{"type", isFixed ? 3 : 2}} : QJsonValue();
+    } else {
+        element.json[key] = value == "none" ? QJsonValue() : value;
+    }
+}
+
 bool isElbowed(const Element &arrow) { return arrow.json["elbowed"].toBool(); }
 
 // A merge keeps elements that are missing, so deleted ones stay.
@@ -66,7 +78,7 @@ QJsonObject created(const char *type, const QRectF &box, const Style &style, con
             {"fillStyle", style.fillStyle},
             {"strokeWidth", style.strokeWidth},
             {"strokeStyle", style.strokeStyle},
-            {"roughness", 0},
+            {"roughness", style.roughness},
             {"opacity", style.opacity},
             {"groupIds", QJsonArray()},
             {"frameId", QJsonValue::Null},
@@ -168,10 +180,9 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
                                                   {Shape::Diamond, "diamond"},
                                                   {Shape::Line, "line"},
                                                   {Shape::Arrow, "arrow"}};
-    QJsonObject json =
-        created(types[added.shape], QRectF(added.from, added.to).normalized(), added.style, state.scene, stamp);
-    if (added.shape != Shape::Ellipse)
-        json["roundness"] = QJsonObject{{"type", added.shape == Shape::Rectangle ? 3 : 2}};
+    Element element{
+        created(types[added.shape], QRectF(added.from, added.to).normalized(), added.style, state.scene, stamp)};
+    QJsonObject &json = element.json;
     if (added.shape == Shape::Line || added.shape == Shape::Arrow) {
         setPoints(json, {added.from, added.to});
         for (const char *key : {"startBinding", "endBinding", "startArrowhead", "endArrowhead"})
@@ -179,9 +190,12 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
     }
     if (added.shape == Shape::Line) json["polygon"] = false;
     if (added.shape == Shape::Arrow) {
-        json["endArrowhead"] = "arrow";
+        restyle(element, "startArrowhead", added.style.startArrowhead);
+        restyle(element, "endArrowhead", added.style.endArrowhead);
         json["elbowed"] = false;
     }
+    if (added.shape != Shape::Ellipse)
+        restyle(element, "edges", added.shape == Shape::Arrow ? "round" : added.style.edges);
     add(state.scene, json, stamp);
 }
 
@@ -484,8 +498,10 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
         // As in Excalidraw, a label stays centred on its arrow.
         const QString kept = isOnArrow(state.scene, element) ? "textAlign" : "";
         for (const QString &key : element.styleKeys())
-            if (set.style.contains(key) && key != kept) element.json[key] = set.style[key];
+            if (set.style.contains(key) && key != kept) restyle(element, key, set.style[key]);
         const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
+        // As in Excalidraw, another sloppiness is drawn anew.
+        if (isNew("roughness")) element.json["seed"] = stamp.number();
         if (isNew("fontFamily")) element.json["lineHeight"] = lineHeightOf(element.fontFamily());
         if (isNew("fontSize") || isNew("fontFamily") || isNew("textAlign")) layOut(state.scene, element, stamp);
         if (element != before) stamp.touch(element);
