@@ -10,6 +10,8 @@ Item {
     readonly property alias view: shown
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
+    // A tap with the image tool, in scene coordinates.
+    signal imageWanted(at: point)
     // What the text panel changes while it is open.
     property excalidrawTextTarget target
     // The drawing with what was typed so far, while the text panel is open.
@@ -32,6 +34,8 @@ Item {
         store.clearSelection()
     }
     Component.onCompleted: store.clearSelection()
+    // What the pen holds belongs to the store before.
+    onStoreChanged: if (isSelecting) input.cancelCapture()
 
     SceneView {
         id: shown
@@ -67,6 +71,7 @@ Item {
             panel.text = target.text
             panel.open()
         }
+        onImageWanted: at => editor.imageWanted(at)
     }
     SceneStrokeSurface {
         id: input

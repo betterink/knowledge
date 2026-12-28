@@ -1034,6 +1034,9 @@ void aligning() {
               && corners(aligned(Qt::Vertical, 0.5)) == QList<QPointF>{{0, 20}, {50, 5}, {80, 35}, {200, 25}},
           "so do right edges, and centres from top to bottom");
     check(left.undo.size() == 1 && act(left, AlignSelection{Qt::Horizontal, 0}) == left, "that is one step, once");
+    const SceneState round = with(with(start, "A", "type", "diamond"), "A", "roundness", QJsonObject{{"type", 2}});
+    check(corners(act(round, AlignSelection{Qt::Horizontal, 0})) == corners(left),
+          "round corners line up where sharp ones would");
     check(start.alignable() == 3 && selecting(framed(), {"Disk0001", "Dott0001", "Fram0001"}).alignable() == 0,
           "a frame cannot be aligned");
 
@@ -1094,6 +1097,11 @@ void flipping() {
     const SceneState frame = flipped(framed(), {"Fram0001"});
     check(find(frame, "Boxx0001").box().x() == 220 && find(frame, "Fram0001").box().x() == 100,
           "a frame flips what it holds");
+    check(find(frame, "Arrw0001").json["startBinding"].isObject()
+              && find(frame, "Arrw0001").json["endBinding"].isNull(),
+          "an arrow in it lets go of a shape outside only");
+    const SceneState beside = flipped(with(framed(), "Arrw0001", "frameId", {}), {"Arrw0001", "Fram0001"});
+    check(find(beside, "Arrw0001").json["startBinding"].isObject(), "one beside it keeps a shape inside");
 }
 
 } // namespace
