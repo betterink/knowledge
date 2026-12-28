@@ -67,7 +67,8 @@ Rectangle {
         strokeStyle: "solid",
         backgroundColor: "transparent",
         fillStyle: "solid",
-        fontSize: 20
+        fontSize: 20,
+        opacity: 100
     })
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
@@ -96,6 +97,12 @@ Rectangle {
         text: modelData.text
         checked: workspace.shownStyle[key] === modelData.value
         onClicked: workspace.choose(key, modelData.value)
+    }
+
+    component OpacityStep: T.Action {
+        required property int value
+        text: value + "%"
+        onTriggered: workspace.choose("opacity", value)
     }
 
     // Keeps touches from what lies under the workspace.
@@ -274,6 +281,32 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+        IconButton {
+            id: fade
+            text: "Opacity"
+            padding: 0
+            contentItem: InkText {
+                variant: "small"
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideNone
+                // A mixed selection shows no number.
+                text: (workspace.shownStyle.opacity ?? "") + "%"
+            }
+            onClicked: opacities.open()
+            Menu {
+                id: opacities
+                x: fade.width - width
+                y: fade.height
+                // Keeps the pen off the drawing behind it.
+                modal: true
+                OpacityStep { value: 20 }
+                OpacityStep { value: 40 }
+                OpacityStep { value: 60 }
+                OpacityStep { value: 80 }
+                OpacityStep { value: 100 }
             }
         }
     }

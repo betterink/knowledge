@@ -286,12 +286,63 @@ void arrowLabels() {
           "an arrow leaves room for its label");
 }
 
+void opacities() {
+    const auto isNear = [](const QColor &a, const QColor &b) {
+        return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2
+               && std::abs(a.blue() - b.blue()) <= 2;
+    };
+    // Over white paper.
+    const auto isBlack = [&](const QColor &color, int percent) {
+        const int grey = 255 - 255 * percent / 100;
+        return isNear(color, {grey, grey, grey});
+    };
+    const auto at = [](const QString &keys, QPoint point, const QTransform &toPainter = {}) {
+        return painted(
+                   drawn(
+                       QString(R"({"id": "Fade0001", "x": 100, "y": 100, "width": 100, "height": 100, "strokeWidth": 20,
+            "strokeColor": "#000000", "backgroundColor": "#b2f2bb", %1})")
+                           .arg(keys)),
+                   toPainter)
+            .pixelColor(point);
+    };
+    const QString box = R"("type": "rectangle", "opacity": 40)";
+    // Its line covers 90 to 110, half of it over the fill.
+    check(isBlack(at(box, {95, 150}), 40) && isBlack(at(box, {105, 150}), 40), "a fill does not show through its line");
+    check(isNear(at(box, {150, 150}), {224, 250, 228}), "a fill fades");
+    check(isBlack(at(box, {210, 300}, QTransform::fromScale(2, 2)), 40), "at any zoom");
+    const QString arrow = R"("type": "arrow", "opacity": 40, "endArrowhead": "bar", "points": [[0, 0], [100, 0]])";
+    check(isBlack(at(arrow, {150, 100}), 40) && isBlack(at(arrow, {198, 100}), 40)
+              && isBlack(at(arrow, {198, 104}), 40),
+          "an arrow is even where its head crosses its line");
+    const Scene image = pictured("quarters", R"(, "opacity": 20)");
+    check(isBlack(painted(image).pixelColor(165, 165), 20), "an image fades");
+    const QString text = R"({"type": "text", "x": 100, "y": 100, "width": 200, "height": 125, "fontSize": 100,
+        "strokeColor": "#000000", "text": "III", "opacity": %1})";
+    const auto darkest = [&](int opacity) {
+        const QImage image = painted(drawn(text.arg(opacity)));
+        QColor darkest = Qt::white;
+        for (int x = 100; x < 300; ++x)
+            if (image.pixelColor(x, 160).red() < darkest.red()) darkest = image.pixelColor(x, 160);
+        return darkest;
+    };
+    check(isBlack(darkest(100), 100) && isBlack(darkest(60), 60), "a text fades");
+    const QImage framed = painted(drawn(R"(
+        {"type": "rectangle", "x": 120, "y": 120, "width": 80, "height": 40, "frameId": "Fram0001", "opacity": 50,
+         "strokeColor": "#000000", "backgroundColor": "#000000"},
+        {"id": "Fram0001", "type": "frame", "x": 100, "y": 100, "width": 200, "height": 120, "opacity": 40})"));
+    check(isBlack(framed.pixelColor(150, 140), 20), "a faint frame fades its contents too");
+}
+
 void bounds() {
     Scene scene = read(FIXTURE);
+    scene.elements[0].json["opacity"] = 60;
     scene.elements +=
         drawn(R"({"id": "Fram0001", "type": "frame", "x": 200, "y": 80, "width": 90, "height": 60})").elements;
     for (const Element &element : scene.visible()) {
-        const QImage image = painted({{element}, {}});
+        // Fading cuts the paint to these bounds.
+        Element opaque = element;
+        opaque.json["opacity"] = 100;
+        const QImage image = painted({{opaque}, {}});
         const QRect inside = paintedBounds(element).toAlignedRect();
         check(marked(image, image.rect()) == marked(image, inside & image.rect()),
               element.id() + " paints inside its painted bounds");
@@ -323,6 +374,7 @@ int main(int argc, char **argv) {
     frameNames();
     arrowheads();
     arrowLabels();
+    opacities();
     bounds();
     return failures ? 1 : 0;
 }

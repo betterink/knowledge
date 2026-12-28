@@ -63,7 +63,7 @@ QJsonObject created(const char *type, const QRectF &box, const Style &style, con
             {"strokeWidth", style.strokeWidth},
             {"strokeStyle", style.strokeStyle},
             {"roughness", 0},
-            {"opacity", 100},
+            {"opacity", style.opacity},
             {"groupIds", QJsonArray()},
             {"frameId", QJsonValue::Null},
             {"index", QJsonValue::Null},
@@ -178,7 +178,8 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
 void apply(SceneState &state, const AddFrame &added, Stamp &stamp) {
     if (added.from == added.to) return;
     // Every frame of Excalidraw's looks like this.
-    const Style style{"#bbb", "transparent", 2};
+    Style style{"#bbb", "transparent", 2};
+    style.opacity = added.opacity;
     QJsonObject json = created("frame", QRectF(added.from, added.to).normalized(), style, state.scene, stamp);
     json["name"] = QJsonValue::Null;
     const QList<Element> visible = state.scene.visible();
@@ -521,8 +522,8 @@ QJsonObject SceneState::selectionStyle() const {
     for (const Element &element : scene.elements) {
         if (!selection.count(element.id())) continue;
         for (const QString &key : element.styleKeys()) {
-            const bool differs = style.contains(key) && style[key] != element.json[key];
-            style[key] = differs ? QJsonValue::Null : element.json[key];
+            const bool differs = style.contains(key) && style[key] != element.style(key);
+            style[key] = differs ? QJsonValue::Null : element.style(key);
         }
     }
     return style;

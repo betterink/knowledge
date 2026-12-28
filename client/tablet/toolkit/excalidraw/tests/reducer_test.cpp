@@ -140,6 +140,13 @@ void adding() {
     adds(AddShape{Shape::Rectangle, {10, 20}, {60, 50}, hatched}, expected("rectangle", {10, 20, 50, 30}, styled),
          "a hatched rectangle");
 
+    Style faint = red;
+    faint.opacity = 40;
+    QJsonObject faded = box;
+    faded["opacity"] = 40;
+    adds(AddShape{Shape::Rectangle, {10, 20}, {60, 50}, faint}, expected("rectangle", {10, 20, 50, 30}, faded),
+         "a faint rectangle");
+
     const Element dot = act(fixture(), AddFreedraw{{{10, 20}}, {0.5}}).scene.elements.last();
     check(dot.points().size() == 2 && dot.pressures() == QList<qreal>{0.5, 0.5},
           "a dot has the two points without which Excalidraw drops it");
@@ -278,10 +285,23 @@ void styling() {
     check(act(hatched, SetStyle{{{"fillStyle", "hachure"}}}) == hatched
               && act(start, SetStyle{{{"strokeWidth", 4}}}) == start,
           "a style that changes nothing is no edit");
-    const SceneState inked =
-        act(act(start, Select{{280, 170}, 2}), SetStyle{{{"strokeStyle", "dotted"}, {"strokeWidth", 2}}});
-    check(find(inked, "Free0001").json["strokeStyle"] == "solid" && find(inked, "Free0001").strokeWidth() == 2,
-          "ink has a width but no dashes");
+    const SceneState faint = act(chosen, SetStyle{{{"opacity", 40}}});
+    for (const char *id : {"Rect0001", "Labl0001", "Elps0001", "Arrw0001"})
+        check(changed(faint, id) == "opacity updated version versionNonce" && find(faint, id).json["opacity"] == 40,
+              QString("%1 takes an opacity and nothing else").arg(id));
+    check(parseScene(toJson(faint.scene)) == faint.scene && drawing(act(faint, Undo{})) == drawing(start)
+              && drawing(act(act(faint, Undo{}), Redo{})) == drawing(faint),
+          "an opacity survives a save, and undo and redo");
+    SceneState plain = chosen;
+    for (Element &element : plain.scene.elements)
+        element.json.remove("opacity");
+    check(plain.selectionStyle()["opacity"] == 100, "elements without an opacity show the full one");
+    const SceneState image = act(act(start, Select{{480, 180}, 2}), SetStyle{{{"opacity", 20}, {"strokeWidth", 4}}});
+    check(changed(image, "Imag0001") == "opacity updated version versionNonce", "an image takes only an opacity");
+    const SceneState inked = act(act(start, Select{{280, 170}, 2}),
+                                 SetStyle{{{"strokeStyle", "dotted"}, {"strokeWidth", 2}, {"opacity", 60}}});
+    check(changed(inked, "Free0001") == "opacity strokeWidth updated version versionNonce",
+          "ink has a width and an opacity but no dashes");
 }
 
 void reading() {
@@ -293,7 +313,8 @@ void reading() {
     };
     check(style({}).isEmpty(), "nothing selected has no style");
     check(style({{300, 20}})
-              == QJsonObject{{"strokeColor", "#e03131"},
+              == QJsonObject{{"opacity", 100},
+                             {"strokeColor", "#e03131"},
                              {"backgroundColor", "transparent"},
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
@@ -301,15 +322,20 @@ void reading() {
           "a shape shows its own style");
     const QJsonValue mixed = QJsonValue::Null;
     check(style({{300, 20}, {480, 60}, {100, 60}})
-              == QJsonObject{{"strokeColor", mixed},
+              == QJsonObject{{"opacity", 100},
+                             {"strokeColor", mixed},
                              {"backgroundColor", mixed},
                              {"fillStyle", "solid"},
                              {"strokeWidth", 2},
                              {"strokeStyle", mixed},
                              {"fontSize", 20}},
           "a selection shows what its shapes share");
-    check(style({{260, 250}}) == QJsonObject{{"strokeColor", "#1e1e1e"}, {"fontSize", 20}},
-          "text shows only its colour and size");
+    check(style({{260, 250}}) == QJsonObject{{"opacity", 100}, {"strokeColor", "#1e1e1e"}, {"fontSize", 20}},
+          "text shows only its opacity, colour and size");
+    // The turned rectangle is half as opaque as the rest.
+    check(style({{90, 270}})["opacity"] == 50 && style({{90, 270}, {480, 180}})["opacity"].isNull()
+              && style({{480, 180}}) == QJsonObject{{"opacity", 100}},
+          "a mixed opacity is none, and an image shows nothing else");
 }
 
 void moving() {
@@ -448,6 +474,8 @@ void addingFrames() {
     const QJsonValue null = QJsonValue::Null;
     adds(AddFrame{{60, 50}, {10, 20}}, expected("frame", {10, 20, 50, 30}, {{"strokeColor", "#bbb"}, {"name", null}}),
          "a frame");
+    check(act(fixture(), AddFrame{{60, 50}, {10, 20}, 60}).scene.elements.last().json["opacity"] == 60,
+          "a frame takes the opacity chosen");
     check(act(fixture(), AddFrame{{10, 20}, {10, 20}}) == fixture(), "a tap adds no frame");
     // Its label is wider than the box.
     const SceneState start = act(act(with(framed(), "Labl0001", "width", 300), frameEdge), DeleteSelection{});
