@@ -1,7 +1,7 @@
+#include "SceneFixtures.h"
 #include "SceneGeometry.h"
 #include "SceneState.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
 #include <QtCore/QJsonArray>
 #include <QtGui/QPolygonF>
 #include <algorithm>
@@ -10,8 +10,6 @@
 using namespace excalidraw;
 
 namespace {
-
-constexpr qint64 now = 1767225600000;
 
 // A bent line, the same on its side, a closed one, and an arrow with a label from a box to a ring.
 const char *const lines = R"({"elements": [
@@ -35,13 +33,6 @@ const char *const lines = R"({"elements": [
      "points": [[0, 0], [50, 0], [50, 50], [100, 50]]}]})";
 
 SceneState selecting(const ElementIds &ids) { return {parseScene(lines).value(), {}, {}, ids}; }
-
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, now, 7}); }
-
-Element find(const SceneState &state, const QString &id) {
-    const QList<Element> &elements = state.scene.elements;
-    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
-}
 
 // Rounded, where the points show.
 QList<QPointF> shown(const SceneState &state, const QString &id) {

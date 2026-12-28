@@ -18,14 +18,6 @@ using namespace excalidraw;
 
 namespace {
 
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, 5, 7}); }
-
-Element find(const Scene &scene, const QString &id) {
-    for (const Element &element : scene.elements)
-        if (element.id() == id) return element;
-    return {};
-}
-
 // The topmost one of a type.
 Element topmost(const Scene &scene, ElementType type) {
     Element top;
@@ -66,14 +58,6 @@ bool isLed(const Scene &scene, const Element &arrow) {
                && QLineF(boundPoint(shape, binding), at).length() < 0.01;
     };
     return points.size() > 1 && isAt("startBinding", points.first()) && isAt("endBinding", points.last());
-}
-
-// Ignores the rounding of blended edges.
-bool alike(const QImage &a, const QImage &b) {
-    for (int y = 0; y < a.height(); ++y)
-        for (int x = 0; x < a.width(); ++x)
-            if (std::abs(qGray(a.pixel(x, y)) - qGray(b.pixel(x, y))) > 8) return false;
-    return a.size() == b.size();
 }
 
 struct Drawing : Workspace {

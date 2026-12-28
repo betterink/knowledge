@@ -45,13 +45,9 @@ MovePart snap(const SceneState &, MovePart move, qreal size) {
     return move;
 }
 
-// The upper left corner of all of these, without the names of frames.
-QPointF firstCorner(const Scene &scene, const ElementIds &ids) {
-    return SceneState{scene, {}, {}, ids}.selectionBounds().topLeft();
-}
-
 MoveSelection snap(const SceneState &state, MoveSelection move, qreal size) {
-    const QPointF corner = firstCorner(state.scene, withFrameContents(state.scene.visible(), state.selection));
+    const QList<Element> visible = state.scene.visible();
+    const QPointF corner = boundsOf(among(visible, withFrameContents(visible, state.selection))).topLeft();
     const QPointF by = onGrid(corner + QPointF(move.dx, move.dy), size) - corner;
     move.dx = by.x();
     move.dy = by.y();
@@ -59,11 +55,8 @@ MoveSelection snap(const SceneState &state, MoveSelection move, qreal size) {
 }
 
 Paste snap(const SceneState &, Paste paste, qreal size) {
-    ElementIds all;
-    for (const Element &element : std::as_const(paste.elements))
-        all.insert(element.id());
     const Scene copied{paste.elements, {}};
-    const QPointF fromMiddle = firstCorner(copied, all) - copied.bounds().center();
+    const QPointF fromMiddle = boundsOf(copied.visible()).topLeft() - copied.bounds().center();
     paste.middle = onGrid(paste.middle + fromMiddle, size) - fromMiddle;
     return paste;
 }
@@ -75,10 +68,8 @@ ResizeSelection snap(const SceneState &state, ResizeSelection resize, qreal size
     const QTransform turned = turnAbout(box.center(), angle);
     const QPointF pulled = turned.map(anchor + QPointF(side.x() * resize.scaleX, side.y() * resize.scaleY));
     const QPointF to = turned.inverted().map(onGrid(pulled, size)) - anchor;
-    // A corner stops one unit before the anchor.
-    const auto scale = [](qreal side, qreal to) { return side == 0 ? 1 : std::max(to / side, 1 / std::abs(side)); };
-    resize.scaleX = scale(side.x(), to.x());
-    resize.scaleY = scale(side.y(), to.y());
+    resize.scaleX = clampedScale(side.x(), to.x() / side.x());
+    resize.scaleY = clampedScale(side.y(), to.y() / side.y());
     return resize;
 }
 
@@ -89,14 +80,6 @@ CropImage snap(const SceneState &state, CropImage crop, qreal size) {
     const QPointF pulled = image->rotation().map(placeOf(image->box(), crop.edges));
     crop.by = onGrid(pulled + crop.by, size) - pulled;
     return crop;
-}
-
-// Around all of these as they show.
-QRectF boundsOf(const QList<Element> &together) {
-    QPolygonF corners;
-    for (const Element &element : together)
-        corners << element.bounds().topLeft() << element.bounds().bottomRight();
-    return corners.boundingRect();
 }
 
 // As in Excalidraw, a diamond or an ellipse on its own has no corners.

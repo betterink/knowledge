@@ -14,8 +14,6 @@ using namespace excalidraw;
 
 namespace {
 
-constexpr qint64 now = 1767225600000;
-
 // The second has a deleted element, the third only one.
 Library shapes() {
     return parseLibrary(R"({"type": "excalidrawlib", "version": 2, "source": "https://excalidraw.com", "kept": 1,

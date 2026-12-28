@@ -20,6 +20,12 @@ enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Tex
 enum class StrokeStyle { Solid, Dashed, Dotted };
 enum class FillStyle { Solid, Hachure, CrossHatch };
 
+// The keys of Style that show on a type.
+QStringList styleKeysOf(ElementType type);
+
+// Excalidraw's key for what an end of an arrow is bound to.
+constexpr const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
+
 // An element as read, so keys unknown here survive a save.
 struct Element {
     QJsonObject json;
@@ -43,8 +49,7 @@ struct Element {
     qreal strokeWidth() const { return json["strokeWidth"].toDouble(2); }
     StrokeStyle strokeStyle() const;
     FillStyle fillStyle() const;
-    // The keys of Style that show on its type.
-    QStringList styleKeys() const;
+    QStringList styleKeys() const { return styleKeysOf(type()); }
     // What it has for a key of Style, in the words of Style.
     QJsonValue style(const QString &key) const;
     // From 0 to 1.
@@ -57,6 +62,11 @@ struct Element {
     // Excalidraw's name for the arrowhead, or empty.
     QString startArrowhead() const { return json["startArrowhead"].toString(); }
     QString endArrowhead() const { return json["endArrowhead"].toString(); }
+
+    // Of an arrow that Excalidraw leads level and upright.
+    bool isElbowed() const { return json["elbowed"].toBool(); }
+    // The shape an arrow's end is bound to, or empty.
+    QString boundTo(bool isStart) const { return json[bindingKey(isStart)]["elementId"].toString(); }
 
     // Text as wrapped by Excalidraw.
     QString text() const { return json["text"].toString(); }
@@ -77,6 +87,7 @@ struct Element {
 
     // The extent before rotation.
     QRectF box() const;
+    void setBox(const QRectF &box);
     // Turns the unrotated element into place.
     QTransform rotation() const;
     // Halfway along a line to this point from the one before.
@@ -138,6 +149,9 @@ public:
     // How large each known file is, in pixels.
     QHash<QString, QSizeF> sizes;
 };
+
+// Clockwise by radians; exactly nothing for 0.
+QTransform turnAbout(QPointF centre, qreal angle);
 
 // A colour as Excalidraw's files name it.
 QColor toColor(const QString &css, const QColor &fallback);
