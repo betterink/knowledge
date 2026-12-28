@@ -9,6 +9,7 @@ Item {
     property alias tool: canvas.tool
     property alias style: canvas.style
     readonly property alias view: shown
+    property alias pictures: shown.pictures
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
     // A tap with the image tool, in scene coordinates.
