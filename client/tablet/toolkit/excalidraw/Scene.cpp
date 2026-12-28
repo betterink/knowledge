@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "SceneGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -6,7 +7,6 @@
 #include <algorithm>
 
 namespace excalidraw {
-namespace {
 
 // CSS puts the alpha of a hex colour last, Qt first.
 QColor toColor(const QString &css, const QColor &fallback) {
@@ -14,6 +14,8 @@ QColor toColor(const QString &css, const QColor &fallback) {
     const QColor color = QColor::fromString(alphaLast ? '#' + css.right(2) + css.mid(1, 6) : css);
     return color.isValid() ? color : fallback;
 }
+
+namespace {
 
 QPainterPath rectangle(const QRectF &box, const QJsonValue &roundness) {
     qreal radius = roundness.isObject() ? std::min(box.width(), box.height()) / 4 : 0;
@@ -57,6 +59,22 @@ QPainterPath polyline(const QList<QPointF> &points, bool rounded) {
     return path;
 }
 
+// Excalidraw's elbow arrows have corners of this radius, or less without room.
+QPainterPath elbow(const QList<QPointF> &points) {
+    constexpr qreal radius = 16;
+    QPainterPath path(points.first());
+    for (qsizetype i = 1; i + 1 < points.size(); ++i) {
+        QLineF back(points[i], points[i - 1]), on(points[i], points[i + 1]);
+        const qreal room = std::min({radius, back.length() / 2, on.length() / 2});
+        back.setLength(room);
+        on.setLength(room);
+        path.lineTo(back.p2());
+        path.quadTo(points[i], on.p2());
+    }
+    path.lineTo(points.last());
+    return path;
+}
+
 QPainterPath unrotated(const Element &element) {
     const QJsonObject &json = element.json;
     const QRectF box =
@@ -69,8 +87,10 @@ QPainterPath unrotated(const Element &element) {
     case ElementType::Rectangle:
     case ElementType::Image: return rectangle(box, roundness);
     case ElementType::Diamond: return diamond(box, rounded);
-    case ElementType::Line:
-    case ElementType::Arrow: return polyline(element.points(), rounded);
+    case ElementType::Arrow:
+        if (json["elbowed"].toBool() && element.points().size() > 2) return elbow(element.points());
+        [[fallthrough]];
+    case ElementType::Line: return polyline(element.points(), rounded);
     case ElementType::Freedraw: return polyline(element.points(), false);
     case ElementType::Ellipse: path.addEllipse(box); break;
     case ElementType::Frame: path.addRoundedRect(box, 8, 8); break;
@@ -176,8 +196,7 @@ QRectF Element::box() const { return sharpened(*this).boundingRect(); }
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};
-    const QPointF center = box().center();
-    return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
+    return turnAbout(box().center(), angle());
 }
 
 QPointF Element::middleBefore(qsizetype index) const {
@@ -200,7 +219,21 @@ QPainterPath Element::outline() const { return rotation().map(unrotated(*this));
 
 QRectF Element::bounds() const { return rotation().map(sharpened(*this)).boundingRect(); }
 
-QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
+QColor Scene::background() const { return toColor(canvasColor(), Qt::white); }
+
+Grid Scene::storedGrid() const {
+    const QJsonValue appState = rest["appState"];
+    // Excalidraw's own limits.
+    const auto read = [&](const char *key, int fallback) {
+        const QJsonValue value = appState[key];
+        return value.isDouble() ? std::clamp(qRound(value.toDouble()), 1, 100) : fallback;
+    };
+    return {read("gridSize", Grid().size), read("gridStep", Grid().step)};
+}
+
+std::optional<Grid> Scene::grid() const {
+    return rest["appState"]["gridModeEnabled"].toBool() ? std::optional(storedGrid()) : std::nullopt;
+}
 
 QList<Element> Scene::visible() const {
     QList<Element> visible;

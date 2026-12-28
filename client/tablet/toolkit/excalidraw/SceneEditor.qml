@@ -8,11 +8,14 @@ Item {
     required property SceneStore store
     property alias tool: canvas.tool
     property alias style: canvas.style
+    property alias snapsToObjects: canvas.snapsToObjects
     readonly property alias view: shown
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
     // A tap with the image tool, in scene coordinates.
     signal imageWanted(at: point)
+    // The writer chose to open what a shape leads to.
+    signal linkWanted(link: string)
     // What the text panel changes while it is open.
     property excalidrawTextTarget target
     // The drawing with what was typed so far, while the text panel is open.
@@ -37,12 +40,15 @@ Item {
         canvas.update()
     }
     Component.onCompleted: store.clearSelection()
+    // What the pen holds belongs to the store before.
+    onStoreChanged: if (isSelecting) input.cancelCapture()
 
     SceneView {
         id: shown
         anchors.fill: parent
         anchors.topMargin: -editor.lift
         scene: editor.draft?.scene ?? canvas.scene
+        gridColor: Tokens.rule
         onViewportChanged: canvas.update()
         Rectangle {
             readonly property rect box: editor.draft?.box ?? Qt.rect(0, 0, 0, 0)
@@ -82,6 +88,32 @@ Item {
             unlocking.x = at.x
             unlocking.y = at.y
             unlocking.open()
+        }
+        onLinkChosen: (link, at) => {
+            leading.link = link
+            leading.x = at.x
+            leading.y = at.y
+            leading.open()
+        }
+    }
+    Panel {
+        id: leading
+        property string link
+        contentItem: T.AbstractButton {
+            text: leading.link
+            implicitWidth: Math.min(address.implicitWidth, Tokens.dp(320)) + 2 * padding
+            implicitHeight: Math.max(Tokens.target, address.implicitHeight + 2 * padding)
+            padding: Tokens.space8
+            contentItem: InkText {
+                id: address
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WrapAnywhere
+                text: leading.link
+            }
+            onClicked: {
+                leading.close()
+                editor.linkWanted(leading.link)
+            }
         }
     }
     Menu {
