@@ -1,4 +1,5 @@
 #pragma once
+#include "SceneLibrary.h"
 #include "SceneState.h"
 #include "SceneText.h"
 #include <QtCore/QObject>
@@ -43,6 +44,8 @@ class SceneStore : public QObject {
     Q_PROPERTY(bool canUngroup READ canUngroup NOTIFY changed)
     // Whether an image is selected alone, not yet being cropped.
     Q_PROPERTY(bool canCrop READ canCrop NOTIFY changed)
+    // Whether a library takes the selection.
+    Q_PROPERTY(bool canCollect READ canCollect NOTIFY changed)
     // Whether anything in the scene is locked.
     Q_PROPERTY(bool hasLocked READ hasLocked NOTIFY changed)
     Q_PROPERTY(int alignable READ alignable NOTIFY changed)
@@ -68,6 +71,7 @@ public:
     bool canGroup() const { return m_state.canGroup(); }
     bool canUngroup() const { return m_state.canUngroup(); }
     bool canCrop() const { return m_state.image() && !m_state.cropping; }
+    bool canCollect() const { return isCollectable(m_state.copied()); }
     bool hasLocked() const { return m_state.hasLocked(); }
     int alignable() const { return m_state.alignable(); }
     bool canLink() const { return m_state.linkable().has_value(); }
@@ -145,6 +149,8 @@ public:
     // Of the selected image; empty when it is not known.
     Q_INVOKABLE QSizeF originalSize(const excalidraw::Pictures &pictures) const;
     Q_INVOKABLE void startCrop(QSizeF original) { dispatch(StartCrop{original}); }
+    // The library with the selection added; the caller keeps it.
+    Q_INVOKABLE excalidraw::Library collectSelection(const excalidraw::Library &library) const;
 signals:
     void changed();
     // A save failed, or succeeded after one that did.

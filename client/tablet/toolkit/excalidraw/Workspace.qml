@@ -9,7 +9,11 @@ Rectangle {
     required property SceneStore store
     // Of the images in the drawing.
     property alias pictures: editor.pictures
+    // An excalidrawLibrary, or null where none is kept.
+    property var library: null
     signal closed
+    // The host stores this library, then sets it.
+    signal libraryEdited(library: excalidrawLibrary)
     // The writer tapped where store.addImage should put one, as faint as nextStyle.
     signal imageWanted(at: point)
     // The writer chose to open what a shape leads to.
@@ -148,10 +152,10 @@ Rectangle {
         if (store.hasSelection) store.setStyle({ [key]: value })
     }
 
-    function paste() {
+    function paste(scene: excalidrawScene) {
         // Another tool shows no selection.
         editor.tool = SceneCanvas.Tool.Select
-        store.pasteScene(clipboard, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
+        store.pasteScene(scene, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
     }
 
     // An edit under a held selection would misplace it.
@@ -307,7 +311,7 @@ Rectangle {
                     T.Action {
                         text: "Paste"
                         enabled: workspace.clipboard !== null
-                        onTriggered: workspace.paste()
+                        onTriggered: workspace.paste(workspace.clipboard)
                     },
                     Arrangement {
                         text: "Duplicate"
@@ -320,6 +324,11 @@ Rectangle {
                         text: "Crop"
                         enabled: original.width > 0
                         onTriggered: workspace.store.startCrop(original)
+                    },
+                    T.Action {
+                        text: "Add to library"
+                        enabled: workspace.library !== null && workspace.store.canCollect
+                        onTriggered: workspace.libraryEdited(workspace.store.collectSelection(workspace.library))
                     },
                     T.Action {
                         text: "Group"
@@ -677,6 +686,24 @@ Rectangle {
                 icon.name: modelData.icon
                 checked: editor.tool === modelData.value
                 onClicked: editor.tool = modelData.value
+            }
+        }
+        Command {
+            id: shelf
+            text: "Library"
+            visible: workspace.library !== null
+            enabled: workspace.canEdit
+            contentItem: VectorPath {
+                path: "M4 4 V20 H9 V4 Z M9 4 V20 H14 V4 M15.5 5 L19.5 4 L22 19 L18 20 Z"
+                color: shelf.icon.color
+            }
+            onClicked: items.open()
+            LibraryPanel {
+                id: items
+                x: shelf.width + Tokens.space8
+                y: shelf.height - height
+                items: workspace.library?.items ?? []
+                onPicked: item => workspace.paste(item)
             }
         }
     }
