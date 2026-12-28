@@ -12,6 +12,7 @@
 #include "InkStore.h"
 #include "InlineLayout.h"
 #include "InstanceCache.h"
+#include "LibraryStore.h"
 #include "PageDrawings.h"
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
@@ -2757,6 +2758,7 @@ int main(int argc, char **argv) {
         return screen;
     };
 
+    LibraryStore libraryStore(nullptr, queries, store);
     const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
@@ -2766,6 +2768,7 @@ int main(int argc, char **argv) {
                                                    {"fileInkStates", QVariant::fromValue(&ink)},
                                                    {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"drawingStore", QVariant::fromValue(&drawingStore)},
+                                                   {"libraryStore", QVariant::fromValue(&libraryStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false},
                                                    {"displayControl", QVariant::fromValue(&display)}}));
