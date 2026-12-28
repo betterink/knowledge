@@ -6,7 +6,7 @@ import Ink.Strokes
 import Ink.Query
 import "../page/blocks.js" as Blocks
 
-// Comments, links, outline and changes of the shown page.
+// Links, outline and changes of the shown page.
 Item {
     id: panel
     required property WorkspaceStore store
@@ -17,8 +17,8 @@ Item {
     required property var blocks
     // The shown page's ink; null with no page.
     required property InkStore inkStore
-    enum Tab { Comments, Backlinks, Outgoing, Outline, Changes }
-    property int tab: ContextPanel.Tab.Comments
+    enum Tab { Backlinks, Outgoing, Outline, Changes }
+    property int tab: ContextPanel.Tab.Backlinks
     readonly property real inset: Tokens.dp(20)
     readonly property var headings: panel.blocks.filter(block => block.kind === "heading")
     readonly property var conflicts: changes.data?.conflicts ?? []
@@ -29,8 +29,6 @@ Item {
     readonly property int undecided: panel.inkStore?.edits.filter(edit => edit.state === "open").length ?? 0
     // Header order; a zero count shows the empty text, except in Changes.
     readonly property var tabs: [
-        { tab: ContextPanel.Tab.Comments, name: "Comments", icon: "message-square", count: 0, body: null,
-          empty: "No comments on this page." },
         { tab: ContextPanel.Tab.Backlinks, name: "Backlinks", icon: "link-2", count: 0, body: null,
           empty: "No pages link here." },
         { tab: ContextPanel.Tab.Outgoing, name: "Outgoing links", icon: "arrow-up-right", count: panel.outgoing.length,

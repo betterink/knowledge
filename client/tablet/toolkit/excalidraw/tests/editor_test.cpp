@@ -109,6 +109,25 @@ void shaping() {
     }
 }
 
+void sketching() {
+    Style sloppy;
+    sloppy.roughness = 2;
+    const auto drawn = [&](Tool tool) {
+        Editor page;
+        page.choose(tool);
+        page.root->setProperty("style", QVariant::fromValue(sloppy));
+        page.press({{300, 900}, {250, 850}, {100, 700}});
+        const QImage during = page.window.grabWindow();
+        page.lift({100, 700});
+        check(alike(page.window.grabWindow(), during),
+              "a sloppy " + QVariant::fromValue(tool).toString() + " keeps its strokes when the pen lifts");
+        return during;
+    };
+    for (const Tool tool : {Tool::Ellipse, Tool::Diamond, Tool::Line, Tool::Arrow})
+        drawn(tool);
+    check(!alike(drawn(Tool::Rectangle), drawn(Tool::Rectangle)), "no two shapes have the same strokes");
+}
+
 void switching() {
     Editor page;
     page.press({{200, 900}, {300, 900}});
@@ -173,6 +192,7 @@ int main(int argc, char **argv) {
     fading();
     erasing();
     shaping();
+    sketching();
     switching();
     refusing();
     repainting();

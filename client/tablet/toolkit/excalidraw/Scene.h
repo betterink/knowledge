@@ -70,6 +70,8 @@ struct Element {
     Qt::Alignment textAlign() const;
     // The shape or arrow a text labels, or empty.
     QString containerId() const { return json["containerId"].toString(); }
+    // Where it leads, or empty.
+    QString link() const { return json["link"].toString(); }
     // Names the file of an image.
     QString fileId() const { return json["fileId"].toString(); }
 
@@ -93,6 +95,13 @@ using ElementIds = std::set<QString>;
 // How far a frame's name reaches above it.
 constexpr qreal frameNameHeight = 20.5;
 
+struct Grid {
+    int size = 20;
+    // Every such line is bolder.
+    int step = 5;
+    friend bool operator==(const Grid &a, const Grid &b) { return a.size == b.size && a.step == b.step; }
+};
+
 struct Scene {
     Q_GADGET
     QML_VALUE_TYPE(excalidrawScene)
@@ -102,7 +111,13 @@ public:
     // Every other key of the file, such as appState and files.
     QJsonObject rest;
 
+    // Of the canvas, as the file names it.
+    QString canvasColor() const { return rest["appState"]["viewBackgroundColor"].toString("#ffffff"); }
     QColor background() const;
+    // As the file has it, on or off.
+    Grid storedGrid() const;
+    // Nothing while it is off.
+    std::optional<Grid> grid() const;
     // Arrow labels are placed on their arrow, as Excalidraw does.
     QList<Element> visible() const;
     // Of the visible elements and the names of frames; null when there are none.
@@ -119,6 +134,9 @@ public:
     // By file ID; any may be a smaller copy.
     QHash<QString, QImage> files;
 };
+
+// A colour as Excalidraw's files name it.
+QColor toColor(const QString &css, const QColor &fallback);
 
 // Nothing when the text is not an Excalidraw scene.
 std::optional<Scene> parseScene(const QString &json);
