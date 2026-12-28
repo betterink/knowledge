@@ -179,7 +179,8 @@ QByteArray drawing(const QString &hash, const QString &scene, const QString &ima
     return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"},
                                      {"hash", hash},
                                      {"scene", scene},
-                                     {"images", QJsonObject{{"f1", image}}}})
+                                     {"images", QJsonObject{{"f1", image}}},
+                                     {"entries", QJsonObject{{"f2", "https://x.org/b.png"}}}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -193,8 +194,9 @@ void drawings(const QString &path) {
                      == QVariantMap{{"path", file},
                                     {"hash", "h1"},
                                     {"scene", "{}"},
-                                    {"images", QVariantMap{{"f1", "N/a.png"}}}},
-          "a drawing holds its path, file hash, scene and images");
+                                    {"images", QVariantMap{{"f1", "N/a.png"}}},
+                                    {"entries", QVariantMap{{"f2", "https://x.org/b.png"}}}},
+          "a drawing holds its path, file hash, scene, images and other files");
 
     fixture.server.change(file, "h1");
     fixture.server.answers[file] = drawing("h2", "[]");
