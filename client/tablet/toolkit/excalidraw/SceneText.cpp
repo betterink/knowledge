@@ -6,6 +6,7 @@
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QTextLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace excalidraw {
 namespace {
@@ -41,9 +42,15 @@ qreal inscribed(const Element &shape) {
 } // namespace
 
 QFont textFont(int fontFamily) {
-    // Excalidraw numbers its code fonts 3 and 8.
-    QFont font(fontFamily == 3 || fontFamily == 8 ? "OpenMono" : "Geist");
+    // Excalidraw's own numbers.
+    const bool isHandwriting = fontFamily == 1 || fontFamily == 5, isCode = fontFamily == 3 || fontFamily == 8;
+    // Excalifont lacks arrows and signs such as those for at least and about.
+    QFont font(isHandwriting ? QStringList{"Excalifont", "Geist"} : QStringList{isCode ? "OpenMono" : "Geist"});
+    // Bold stands in for its headings.
+    font.setBold(fontFamily == 7);
     font.setPixelSize(textEm);
+    // Hinting rounds the letters' widths, which Excalidraw does not.
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
@@ -51,6 +58,8 @@ qreal lineHeightOf(int fontFamily) {
     static const QHash<int, qreal> lower{{2, 1.15}, {3, 1.2}, {7, 1.15}, {9, 1.15}};
     return lower.value(fontFamily, 1.25);
 }
+
+qreal anchorOf(const QString &textAlign) { return textAlign == "center" ? 0.5 : textAlign == "right" ? 1 : 0; }
 
 qreal textWidth(const QString &text, const QFont &font) {
     const QFontMetricsF metrics(font);
@@ -68,7 +77,8 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     const QRectF shape = container ? container->box() : text.box();
     const qreal share = container ? inscribed(*container) : 1, edge = container ? 2 * padding : 0;
     // Excalidraw's shares of an arrow's width and of the letters' size.
-    const qreal room = isOnArrow ? std::max(0.7 * shape.width(), 11 * size) : shape.width() * share - edge;
+    const auto roomIn = [&](qreal side) { return share == 1 ? side : std::round(side * share); };
+    const qreal room = isOnArrow ? std::max(0.7 * shape.width(), 11 * size) : roomIn(shape.width()) - edge;
     TextLayout laid{text.json["originalText"].toString(text.text()), {}, shape.size()};
     if (container || isFixed) laid.text = wrapped(laid.text, font, room / scale);
     laid.box.setSize({isFixed ? shape.width() : textWidth(laid.text, font) * scale,
@@ -79,7 +89,10 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
         laid.box.moveCenter(isDragged ? text.box().center() : container->labelPoint());
         return laid;
     }
-    if (container) laid.container = laid.container.expandedTo((laid.box.size() + QSizeF(edge, edge)) / share);
+    const auto grown = [&](qreal side, qreal filled) { return filled <= roomIn(side) ? side : filled / share; };
+    if (container)
+        laid.container = {grown(shape.width(), laid.box.width() + edge),
+                          grown(shape.height(), laid.box.height() + edge)};
     const QPointF centre = QRectF(shape.topLeft(), laid.container).center();
     QRectF inside({}, laid.container * share - QSizeF(edge, edge));
     inside.moveCenter(centre);
@@ -89,9 +102,9 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     const QString vertical = text.json["verticalAlign"].toString();
     if (vertical == "top") laid.box.moveTop(inside.top());
     if (vertical == "bottom") laid.box.moveBottom(inside.bottom());
-    // A label turns with its shape, and so about the shape's centre.
-    if (container)
-        laid.box.moveCenter(centre + QTransform().rotateRadians(container->angle()).map(laid.box.center() - centre));
+    // About the shape's centre, or that of the text before; so its first line stays.
+    if (const qreal angle = (container ? *container : text).angle(); angle != 0)
+        laid.box.moveCenter(centre + QTransform().rotateRadians(angle).map(laid.box.center() - centre));
     return laid;
 }
 

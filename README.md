@@ -10,7 +10,7 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/toolkit/` | Reusable tablet modules; `rm::toolkit` links all of them |
 | `client/tablet/toolkit/interaction/` | Ink, pen navigation, pinch gesture and QML components (`rm::interaction`) |
 | `client/tablet/toolkit/display/` | Panel drawing modes and ghost cleanup, tied to a verified vendor library (`rm::display`) |
-| `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist and OpenMono fonts, Lucide icons and controls; `InkDesign::install` registers it |
+| `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist, OpenMono and Excalifont fonts, Lucide icons and controls; `InkDesign::install` registers it |
 | `client/tablet/toolkit/network/` | HTTP(S) client over Qt Network (`rm::network`) |
 | `client/tablet/toolkit/discovery/` | Core instances on the LAN, found over multicast DNS (`rm::discovery`) |
 | `client/tablet/toolkit/storage/` | SQLite database with versioned migrations, statically linked (`rm::storage`) |
@@ -105,6 +105,15 @@ A class built per call is a util, not a service. `models/`, `util/` and `enums/`
 
 The backend runs in Docker Compose and serves a vault folder that the host already syncs. The vault is mounted read-only by default.
 
+You need:
+
+1. Docker with Compose. A Linux host is recommended, because automatic discovery needs one.
+2. A host that stays on and keeps its LAN address, such as through a DHCP reservation in the router.
+3. The published HTTPS port (default 8080) open to the local network, and UDP 5353 for discovery.
+4. For AI features, an OpenRouter or Anthropic API key, or a self-hosted model.
+
+To set it up:
+
 1. `cp .env.example .env`
 2. Set `VAULT_PATH` in `.env` to the vault folder. If the vault is not world-readable, also set `CONTAINER_USER` to its owner's `UID:GID`. Set `AI_MULTIMODAL_MODEL`, and optionally `AI_MULTIMODAL_PROVIDER` (`openrouter` by default, or `anthropic`). Set `OPENROUTER_API_KEY` and/or `ANTHROPIC_API_KEY` for every provider a role uses. The backend starts without them, logs which are missing, and AI calls for an unconfigured role fail with 503.
 3. Choose the network binding. The default `BIND_ADDRESS=0.0.0.0` publishes HTTPS on **all IPv4 interfaces**, including public interfaces. Restrict access to trusted networks or set `BIND_ADDRESS` to a specific LAN address. Use `127.0.0.1` for local-only operation without discovery. Existing explicit bindings remain in effect.
@@ -117,7 +126,9 @@ Core serves `/admin/*` without authentication on `ADMIN_PORT` (default 8081). Th
 
 Compose serves the workspace client on `http://127.0.0.1:3000` of the host only. Set `WORKSPACE_PORT` to change the port. From another machine, run `ssh -L 3000:127.0.0.1:3000 <host>` and open `http://127.0.0.1:3000`.
 
-Check `docker compose logs discovery` and run `avahi-browse -r _knowledge._tcp` from another host on the same LAN. Allow multicast UDP 5353 and the published HTTPS port on the trusted network. Discovery checks Core every five seconds and withdraws the record if Core becomes unavailable. Docker Desktop runs containers in a VM, so LAN discovery can differ from native Linux.
+Check `docker compose logs discovery` and run `avahi-browse -r _knowledge._tcp` from another host on the same LAN. Allow multicast UDP 5353 and the published HTTPS port on the trusted network. Discovery checks Core every five seconds and withdraws the record if Core becomes unavailable.
+
+Docker Desktop on macOS and Windows runs containers in a VM, so tablets usually do not find the server. Enter the host's LAN address and port on the tablet's pairing screen instead. Pairing then works the same way and is needed once per tablet.
 
 Compose keeps the TLS key, certificate and SQLite database in the `backend-identity` volume, which survives `docker compose down`. Keep the same Compose project name across redeployments. Use a separate project name for each deployment on a shared Docker host. The `CONTAINER_USER` must stay consistent so it can read the private keystore.
 
@@ -131,7 +142,7 @@ By default, applied conversions stay pending, drawing saves answer 409 and the v
 2. Set `CONTAINER_USER` to the vault owner's `UID:GID`, `VAULT_READ_ONLY=false` and `CONVERSION_PUBLICATION_HELPER=/usr/local/bin/vault-exchange` in `.env`.
 3. Run `docker compose up -d --build --wait`.
 
-The backend keeps each replaced version in `.write-recovery` inside the vault, except that copies of drawing versions it wrote itself go after 10 minutes. It writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
+The backend keeps each replaced version in `.write-recovery` inside the vault, except that copies of drawing and library versions it wrote itself go after 10 minutes. It writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
 
 To return to read-only:
 

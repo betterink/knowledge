@@ -102,6 +102,56 @@ void changing() {
     page.takeBack("emptying a label");
 }
 
+void showing() {
+    WritingPage page;
+    const auto shown = [&](const QRectF &box) {
+        return page.window.grabWindow().copy(page.view()->mapRectToScene(page.view()->toItem().mapRect(box)).toRect());
+    };
+    const QRectF paper(175, 230, 100, 80);
+    const QImage blank = shown(paper);
+    page.tap("Red");
+    page.tap("Large text");
+    page.open({180, 250});
+    page.type({"Shift", "H", "i"});
+    const QImage first = shown(paper);
+    page.type({"Return", "y"});
+    const QImage typed = shown(paper);
+    check(first != blank && typed != first, "each key shows on the drawing");
+    check(page.store.scene() == page.start && !page.store.canUndo(), "which stays as it was");
+    page.type({"Cancel"});
+    check(shown(paper) == blank && page.store.scene() == page.start, "Cancel takes it off again");
+    page.open({180, 250});
+    page.type({"Shift", "H", "i", "Return", "y"});
+    const QImage before = page.window.grabWindow();
+    page.type({"Done"});
+    const QRect place = page.view()->mapRectToScene(page.view()->toItem().mapRect(page.last().box())).toRect();
+    check(page.last().box().topLeft() == QPointF(180, 250 - 17.5)
+              && page.window.grabWindow().copy(place) == before.copy(place),
+          "Done leaves what was shown");
+    page.takeBack("a text shown while it was typed");
+}
+
+void showingOthers() {
+    WritingPage page("Select");
+    const auto colour = [&](QPointF point) { return page.pixel(page.at(point).toPoint()); };
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    const QPointF line = page.at(page.store.selectionBounds().bottomRight()) + QPointF(-20, 5);
+    check(page.pixel(line.toPoint()) == Qt::black, "a selected text is framed with handles");
+    page.open({300, 250});
+    check(page.pixel(line.toPoint()) == Qt::white, "but not while it is changed");
+    page.type({"Return", "a", "Cancel"});
+    page.tap("Text");
+    const Element shape = page.find("Rect0001");
+    const QPointF below(shape.box().center().x(), shape.box().bottom() + 20);
+    const QColor paper = colour(below);
+    page.open({100, 60});
+    page.type({"Return", "a", "Return", "a", "Return", "a", "Return", "a"});
+    check(colour(below) != paper && page.find("Rect0001") == shape, "a shape grows with its label while it is typed");
+    page.type({"Cancel"});
+    check(colour(below) == paper, "and shrinks back on Cancel");
+}
+
 void losing() {
     WritingPage page;
     const auto lose = [&](QPointF point) {
@@ -109,7 +159,12 @@ void losing() {
         page.store.select(point, 2);
         page.store.deleteSelection();
     };
+    const QRect place = QRectF(page.at({240, 240}), QSizeF(200, 50)).toRect();
+    const QImage words = page.window.grabWindow().copy(place);
     lose({300, 250});
+    const QImage gone = page.window.grabWindow().copy(place);
+    check(gone != words && gone == page.window.grabWindow().copy(place.translated(210, 0)),
+          "a text that is deleted meanwhile no longer shows");
     page.type({"s", "Done"});
     const Element text = page.last();
     check(!page.panel() && text.typedText() == "Two lines of texts" && text.box().topLeft() == QPointF(240, 240)
@@ -175,6 +230,17 @@ void lifting() {
     page.open({180, 250});
     check(page.at(low) == before, "a text with room moves nothing");
     page.type({"Cancel"});
+    page.open(low);
+    for (int line = 0; line < 6; ++line)
+        page.type({"Return", "a"});
+    const QPointF end = page.at(low + QPointF(5, 6 * 25));
+    // The field itself scrolls.
+    const qreal panelTop = WritingPage::find(page.panel(), "Cancel")->mapToScene({0, 0}).y();
+    check(end.y() < panelTop && end.y() > panelTop - 60, "and so does each line that is added");
+    for (int line = 0; line < 40; ++line)
+        page.press(Qt::Key_Return, "\n");
+    check(page.at(low + QPointF(5, 46 * 25)).y() == end.y(), "even once the first line has left the screen");
+    page.type({"Cancel"});
     page.store.addShape(Shape::Rectangle, {0, -100}, {200, 1300}, {});
     page.open({100, 600});
     check(page.at({100, 600}).y() < top() && page.at({100, 600}).y() > 300,
@@ -201,6 +267,60 @@ void sizing() {
     page.window.grabWindow();
     check(page.store.hasSelection() && !page.panel() && !WritingPage::find(page.window.contentItem(), "Large text"),
           "a shape without a label has neither");
+}
+
+void lettering() {
+    WritingPage page;
+    const QQuickItem *last = page.button("Align right"), *next = page.button("Zoom out");
+    check(last->mapToScene({last->width(), 0}).x() < next->mapToScene({0, 0}).x(), "the text styles fit on the screen");
+    check(page.isChecked("Hand-drawn text") && page.isChecked("Align left"), "texts start as Excalidraw's do");
+    page.tap("Code text");
+    page.tap("Align right");
+    page.open({200, 250});
+    page.type({"i", "i", "i", "Return", "i"});
+    const QImage before = page.window.grabWindow();
+    page.type({"Done"});
+    const Element text = page.last();
+    const QRect place = page.view()->mapRectToScene(page.view()->toItem().mapRect(text.box())).toRect();
+    check(text.fontFamily() == 8 && text.json["textAlign"] == "right"
+              && QLineF(text.box().topRight(), {200, 237.5}).length() < 0.01,
+          "the next text has the font and alignment chosen, and ends at the tap");
+    check(page.window.grabWindow().copy(place) == before.copy(place), "it was shown so while it was typed");
+    page.takeBack("a text in another font");
+    page.tap("Normal text");
+    page.open({200, 250});
+    page.type({"i", "Done"});
+    check(page.last().fontFamily() == 6 && page.last().json["textAlign"] == "right",
+          "a font alone changes the next text");
+    page.takeBack("a text in a third font");
+
+    page.tap("Select");
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    check(page.isChecked("Align left") && !page.isChecked("Code text") && !page.isChecked("Hand-drawn text"),
+          "a selected text shows its own, and none of the three when it has another font");
+    page.tap("Normal text");
+    check(page.find("Text0001").fontFamily() == 6 && page.isChecked("Normal text"), "a font changes it");
+    page.takeBack("a font");
+    page.tap("Align centre");
+    check(page.find("Text0001").json["textAlign"] == "center" && page.isChecked("Align centre"),
+          "so does an alignment");
+    page.takeBack("an alignment");
+}
+
+void stylingArrowLabels() {
+    WritingPage page("Select");
+    page.store.dispatch(AddText{{}, "to", {}, "Arrw0001"});
+    page.stroke({page.at({185, 60})});
+    page.window.grabWindow();
+    check(page.store.state().selection == ElementIds{"Arrw0001", page.store.scene().elements[5].id()},
+          "a tap selects an arrow with its label");
+    QQuickItem *all = page.window.contentItem();
+    check(WritingPage::find(all, "Large text") && !WritingPage::find(all, "Align left"),
+          "the label of an arrow has a size but no alignment");
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    check(page.isChecked("Align left"), "beside another text only that one's shows");
 }
 
 void framing() {
@@ -242,11 +362,15 @@ int main(int argc, char **argv) {
     adding();
     leaving();
     changing();
+    showing();
+    showingOthers();
     losing();
     labelling();
     shielding();
     lifting();
     sizing();
+    lettering();
+    stylingArrowLabels();
     framing();
     return failures ? 1 : 0;
 }

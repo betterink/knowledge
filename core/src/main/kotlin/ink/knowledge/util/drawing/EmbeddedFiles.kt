@@ -48,6 +48,9 @@ internal fun updateEmbeddedFiles(
     return head.substring(0, start) + title + added + kept.joinToString("\n")
 }
 
+/** Offset of the list's heading after [from], or null without one. */
+internal fun String.filesHeading(from: Int): Int? = heading(titles, from)
+
 /** Whether the plugin reads this ID back from the list. */
 internal fun String.isFileId(): Boolean = isNotEmpty() && all { it == '_' || it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }
 
@@ -62,7 +65,7 @@ private fun entry(
 private fun String.fileEntries(): List<FileEntry> =
     filesStart()?.let { start -> substring(start).lines().map(::FileEntry).filter { it.id.isFileId() } }.orEmpty()
 
-/** After the last heading, since a text above may hold the same line. */
-private fun String.filesStart(): Int? = titles.firstNotNullOfOrNull { title -> lastIndexOf(title).takeIf { it >= 0 }?.plus(title.length) }
+/** After the heading below the texts, which may hold the same line. */
+private fun String.filesStart(): Int? = filesHeading(textsEnd())?.let { indexOf('\n', it) + 1 }
 
 private fun JsonObject.imageFiles(): Set<String> = shown("image").map { it.string("fileId") }.toSet()

@@ -83,6 +83,13 @@ void bounds() {
     check(drawn({box}).bounds() == QRectF(10, 20, 100, 50), "a shape spans its box");
     check(near(drawn({box + QString(R"(, "angle": %1)").arg(M_PI / 2)}).bounds(), {35, -5, 50, 100}),
           "a quarter turn swaps a shape's sides about its centre");
+    const QString turned = R"(, "x": 10, "y": 20, "width": 100, "height": 50, "angle": 0.5)";
+    for (const char *type : {"rectangle", "image", "diamond"}) {
+        const QString sharp = QString(R"("type": "%1")").arg(type) + turned;
+        const Element round = drawn({sharp + R"(, "roundness": {"type": 2})"}).elements.first();
+        check(round.box() == QRectF(10, 20, 100, 50) && near(round.bounds(), drawn({sharp}).bounds()),
+              QString("%1: round corners span as much as sharp ones").arg(type));
+    }
     check(near(drawn({R"("type": "ellipse", "x": 0, "y": 0, "width": 40, "height": 40, "angle": 0.7853981633974483)"})
                    .bounds(),
                {0, 0, 40, 40}),

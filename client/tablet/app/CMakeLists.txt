@@ -16,9 +16,13 @@ qt_add_qml_module(knowledge-app
         workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workspace/stores/ConflictStore.cpp workspace/stores/ConflictStore.h
         workspace/stores/DrawingStore.cpp workspace/stores/DrawingStore.h
+        workspace/stores/LibraryStore.cpp workspace/stores/LibraryStore.h
+        workspace/stores/SaveError.h
+        workspace/stores/VaultMedia.cpp workspace/stores/VaultMedia.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         ui/PageOrientation.h ui/PageDisplay.h
         page/PagePicture.cpp page/PagePicture.h page/PageDrawings.cpp page/PageDrawings.h
+        page/DrawingPictures.cpp page/DrawingPictures.h
         page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h
         page/InkGeometry.cpp page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h
         page/PageInkCanvas.cpp page/PageInkCanvas.h page/PageEvidence.cpp page/PageEvidence.h
@@ -33,7 +37,7 @@ qt_add_qml_module(knowledge-app
         ui/Main.qml workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml
         workspace/screens/FolderTree.qml workspace/screens/FolderView.qml
         workspace/screens/DeletedDrawings.qml page/PageScreen.qml page/BaseBlock.qml
-        page/PageEmbed.qml page/DrawingBlock.qml page/PageInk.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
+        page/PageEmbed.qml page/DrawingBlock.qml page/ImagePicker.qml page/PageInk.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
         workarea/ConflictReview.qml ui/PairingWindow.qml connection/PairingScreen.qml connection/KeyPad.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files

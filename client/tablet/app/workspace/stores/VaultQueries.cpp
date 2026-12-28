@@ -4,6 +4,7 @@
 #include <QtCore/QLocale>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <algorithm>
 
 namespace {
 
@@ -13,9 +14,11 @@ QString encoded(const QString &text, const QByteArray &kept = {}) {
 
 } // namespace
 
+QString VaultQueries::fileUrl(const QString &path) { return "v1/files/" + encoded(path, "/"); }
+
 void VaultQueries::defineFiles(QueryClient &client) {
     client.define("file",
-                  {[](const QStringList &key) { return "v1/files/" + encoded(key.value(1), "/"); },
+                  {[](const QStringList &key) { return fileUrl(key.value(1)); },
                    [](const QByteArray &body, QString *) {
                        const QString source = QString::fromUtf8(body);
                        return QVariantMap{
@@ -26,6 +29,13 @@ void VaultQueries::defineFiles(QueryClient &client) {
                    }});
 }
 
+QVariantMap VaultQueries::toVariantMap(const std::map<QString, QString> &map) {
+    QVariantMap values;
+    for (const auto &[key, value] : map)
+        values.insert(key, value);
+    return values;
+}
+
 QString VaultQueries::drawingUrl(const QString &path) { return "v1/drawings/" + encoded(path, "/"); }
 
 void VaultQueries::defineDrawings(QueryClient &client) {
@@ -33,11 +43,26 @@ void VaultQueries::defineDrawings(QueryClient &client) {
                               [](const QByteArray &body, QString *error) {
                                   const auto drawing = api::parse<api::DrawingScene>(body, error);
                                   if (!drawing) return QVariant();
-                                  return QVariant(QVariantMap{
-                                      {"path", drawing->path}, {"hash", drawing->hash}, {"scene", drawing->scene}});
+                                  return QVariant(QVariantMap{{"path", drawing->path},
+                                                              {"hash", drawing->hash},
+                                                              {"scene", drawing->scene},
+                                                              {"images", toVariantMap(drawing->images)}});
                               },
                               {},
                               [](const QVariant &drawing) { return drawing.toMap()["hash"].toString(); }});
+}
+
+QString VaultQueries::libraryUrl(const QString &path) { return "v1/libraries/" + encoded(path, "/"); }
+
+void VaultQueries::defineLibraries(QueryClient &client) {
+    client.define("library", {[](const QStringList &key) { return libraryUrl(key.value(1)); },
+                              [](const QByteArray &body, QString *error) {
+                                  const auto file = api::parse<api::LibraryFile>(body, error);
+                                  if (!file) return QVariant();
+                                  return QVariant(QVariantMap{{"hash", file->hash}, {"library", file->library}});
+                              },
+                              {},
+                              [](const QVariant &library) { return library.toMap()["hash"].toString(); }});
 }
 
 namespace {
@@ -161,14 +186,22 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
     QObject::connect(&events, &VaultEvents::changed, &client,
                      [&client, workspaceDelay, everything](const std::optional<api::VaultChange> &change) {
                          if (!change) return everything();
+                         // Drawings hold the paths of other files.
+                         const auto linked = [](const QString &path) { return !path.endsWith(".md"); };
+                         if (std::any_of(change->upserted.begin(), change->upserted.end(),
+                                         [&](const auto &file) { return linked(file.first); })
+                             || std::any_of(change->removed.begin(), change->removed.end(), linked))
+                             client.invalidate({"drawing"});
                          for (const auto &[path, version] : change->upserted) {
                              client.setVersion({"file", path}, version.hash);
                              client.setVersion({"drawing", path}, version.hash);
+                             client.setVersion({"library", path}, version.hash);
                              client.invalidate({"changes", path});
                          }
                          for (const QString &path : change->removed) {
                              client.invalidate({"file", path});
                              client.invalidate({"drawing", path});
+                             client.invalidate({"library", path});
                              client.invalidate({"changes", path});
                          }
                          for (const auto &[id, hash] : change->views)

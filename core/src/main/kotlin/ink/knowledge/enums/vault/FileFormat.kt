@@ -7,6 +7,7 @@ enum class FileFormat(
     FOLDER(emptyList(), ""),
     MARKDOWN(listOf(".md"), "text/markdown"),
     EXCALIDRAW(listOf(".excalidraw.md"), "text/markdown"),
+    EXCALIDRAW_LIBRARY(listOf(".excalidrawlib"), "application/json"),
     CANVAS(listOf(".canvas"), "application/json"),
     BASE(listOf(".base"), "application/yaml"),
     PDF(listOf(".pdf"), "application/pdf"),
