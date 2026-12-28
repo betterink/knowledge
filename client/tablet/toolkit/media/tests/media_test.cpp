@@ -59,6 +59,29 @@ static QByteArray png(int width, int height) {
     return bytes;
 }
 
+namespace {
+
+// Stored 400 by 200, red left of blue, with an EXIF note to turn it right: upright, red is above blue.
+QByteArray turnedPhoto() {
+    QImage stored(400, 200, QImage::Format_RGB32);
+    stored.fill(Qt::blue);
+    for (int y = 0; y < stored.height(); ++y)
+        for (int x = 0; x < stored.width() / 2; ++x)
+            stored.setPixelColor(x, y, Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    stored.save(&buffer, "JPEG");
+    const QByteArray exif = QByteArray::fromHex("ffe10022457869660000"
+                                                "4d4d002a00000008"
+                                                "0001"
+                                                "011200030000000100060000"
+                                                "00000000");
+    return bytes.insert(2, exif);
+}
+
+} // namespace
+
 struct Loaded {
     QImage image;
     QString error;
@@ -149,6 +172,25 @@ int main(int argc, char **argv) {
         if (server.requests["/media/a"] != 1) return 5;
     }
     qInfo() << "PASS: decodes fit the requested size with aspect kept, never enlarge, and share one fetch";
+
+    {
+        FakeServer server;
+        server.bodies["/media/a"] = turnedPhoto();
+        HttpClient http(server.url());
+        MediaProvider provider(&http, source, directory.filePath("turned"), plenty, plenty);
+        const QList<std::pair<QSize, QSize>> sizes{
+            {{}, {200, 400}}, {{100, 100}, {50, 100}}, {{100, 0}, {100, 200}}, {{0, 100}, {50, 100}}};
+        for (const auto &[requested, expected] : sizes) {
+            const QImage image = load(provider, "a", requested).image;
+            const QPoint top(image.width() / 2, image.height() / 8), bottom(top.x(), image.height() - top.y());
+            if (image.size() != expected || image.pixelColor(top).red() < 200
+                || image.pixelColor(bottom).blue() < 200) {
+                qWarning() << requested << image.size() << image.pixelColor(top) << image.pixelColor(bottom);
+                return 23;
+            }
+        }
+    }
+    qInfo() << "PASS: a photo taken with the camera turned stands upright at every requested size";
 
     {
         const QString cache = directory.filePath("evict");

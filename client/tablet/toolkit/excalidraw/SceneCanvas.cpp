@@ -95,6 +95,7 @@ void extend(SelectInside &select, QPointF at, qreal, qreal) { select.loop.append
 void extend(Grab &grab, QPointF at, qreal, qreal slip) { drag(grab.from, grab.to, at, slip); }
 
 void extend(Write &, QPointF, qreal, qreal) {}
+void extend(Place &, QPointF, qreal, qreal) {}
 
 AddFreedraw part(const AddFreedraw &ink, qsizetype from, qsizetype count) {
     return {ink.points.mid(from, count), ink.pressures.mid(from, count), ink.style};
@@ -108,6 +109,7 @@ AddFrame latest(const AddFrame &frame) { return frame; }
 // What is held moves as a whole, once a frame.
 std::monostate latest(const Grab &) { return {}; }
 std::monostate latest(const Write &) { return {}; }
+std::monostate latest(const Place &) { return {}; }
 Erase latest(const Erase &erase) {
     return {erase.path.mid(std::max<qsizetype>(0, erase.path.size() - 2)), erase.radius};
 }
@@ -117,6 +119,7 @@ SelectInside latest(const SelectInside &select) {
 
 QRectF bounds(std::monostate) { return {}; }
 QRectF bounds(const Write &) { return {}; }
+QRectF bounds(const Place &) { return {}; }
 QRectF bounds(const Erase &erase) {
     return QPolygonF(erase.path).boundingRect().adjusted(-erase.radius, -erase.radius, erase.radius, erase.radius);
 }
@@ -155,6 +158,7 @@ struct Guides {
     QTransform toItem;
     qreal unit;
     QColor trail, line, handle;
+    Pictures pictures;
 };
 
 void paintPath(QPainter &painter, const QList<QPointF> &path, const QPen &pen) {
@@ -166,6 +170,7 @@ void paintPath(QPainter &painter, const QList<QPointF> &path, const QPen &pen) {
 
 void paint(QPainter &, std::monostate, const Guides &) {}
 void paint(QPainter &, const Write &, const Guides &) {}
+void paint(QPainter &, const Place &, const Guides &) {}
 void paint(QPainter &painter, const AddFreedraw &ink, const Guides &guides) {
     const QRectF clip = guides.toItem.inverted().mapRect(painter.clipBoundingRect());
     // The runs meet, so they fade together.
@@ -187,7 +192,7 @@ void paint(QPainter &painter, const SelectInside &select, const Guides &guides) 
     paintPath(painter, guides.toItem.map(QPolygonF(select.loop)), QPen(guides.line, guides.unit));
 }
 void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
-    if (grab.isMoved()) paintScene(painter, grab.now.scene, guides.toItem);
+    if (grab.isMoved()) paintScene(painter, grab.now.scene, guides.toItem, guides.pictures);
 }
 
 bool isNewPoint(const Grip &grip) {
@@ -274,6 +279,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
     case Tool::Text: return Write{at};
     case Tool::Frame: return AddFrame{at, at, m_style.opacity};
     case Tool::Hand: break;
+    case Tool::Image: return Place{at};
     }
     return {};
 }
@@ -339,7 +345,8 @@ void SceneCanvas::finish() {
         const qreal line = m_style.fontSize * lineHeightOf(m_style.fontFamily);
         if (target.box.isNull()) target.box = QRectF(write->at - QPointF(0, line / 2), QSizeF(0, line));
         emit textChosen(target);
-    } else if (const QString locked = tappedLock(done); !locked.isEmpty())
+    } else if (const auto *place = std::get_if<Place>(&done)) emit imageWanted(place->at);
+    else if (const QString locked = tappedLock(done); !locked.isEmpty())
         emit lockedChosen(locked, m_view->toItem().map(std::get<SelectInside>(done).loop.first()));
     else
         std::visit(
@@ -439,7 +446,7 @@ void SceneCanvas::repaint(const QRectF &area) {
 }
 
 void SceneCanvas::paint(QPainter *painter) {
-    const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor};
+    const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor, m_view->pictures()};
     std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
         paintLock(*painter, guides.toItem.map(at), guides);
