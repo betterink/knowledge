@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,19 +40,36 @@ static int install(int dir, const char *slot, int parent, const char *name, int 
 #endif
 }
 
-// Arguments: note, slot, size and optional companion name.
+// Never replaces a note that appears first.
+static int create(int parent, const char *name, size_t size) {
+    int dir = stage();
+    char partial[] = "partial-XXXXXX";
+    int file = dir < 0 || fchdir(dir) ? -1 : mkstemp(partial);
+    if (file < 0) return 1;
+    mode_t mask = umask(0);
+    if (fchmod(file, 0666 & ~mask) || write_source(file, size) || close(file) || install(dir, partial, parent, name, 0)) {
+        unlinkat(dir, partial, 0);
+        return 1;
+    }
+    return fsync(parent) || fsync(dir) ? 2 : 0;
+}
+
+// Arguments: note, slot, size and optional companion name, or --create for a missing note.
 // Exits 1 when nothing was installed, 2 when durability is unknown.
 int main(int argc, char **argv) {
     if (argc < 4 || argc > 5 || strchr(argv[2], '/') || (argc == 5 && strchr(argv[4], '/'))) return 1;
     char *path = argv[1], *slot = argv[2], *part;
+    int creates = argc == 5 && !strcmp(argv[4], "--create");
     int parent = open(".", DIR_FLAGS);
     while ((part = strsep(&path, "/")) && path) {
         if (!*part || !strcmp(part, "..") || !strcmp(part, ".")) return 1;
+        if (creates && mkdirat(parent, part, 0777) && errno != EEXIST) return 1;
         int child = openat(parent, part, DIR_FLAGS);
         if (child < 0) return 1;
         close(parent);
         parent = child;
     }
+    if (creates) return create(parent, part, strtoul(argv[3], NULL, 10));
     int note = openat(parent, part, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
     struct stat original, latest;
     if (note < 0 || fstat(note, &original) || !S_ISREG(original.st_mode) || original.st_nlink != 1) return 1;
