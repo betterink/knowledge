@@ -8,7 +8,7 @@ Rectangle {
     id: workspace
     required property SceneStore store
     // Of the images in the drawing.
-    property alias pictures: editor.view.pictures
+    property alias pictures: editor.pictures
     // An excalidrawLibrary, or null where none is kept.
     property var library: null
     signal closed
