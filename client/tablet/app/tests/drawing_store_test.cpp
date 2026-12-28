@@ -31,6 +31,8 @@ struct Drawings {
     // Another drawing's path.
     QString other = "Other.excalidraw.md";
     QString hash = "h0", scene = "old";
+    // The image files that the drawing lists; a core without any omits the key.
+    std::map<QString, QString> images;
     QList<CoreAnswer> script;
     QList<api::DrawingSave> saves;
     // Replies to lose after the scene is saved.
@@ -47,18 +49,18 @@ struct Drawings {
             if (at.isEmpty() || named != "/v1/drawings/" + at.toUtf8()) {
                 if (during) std::exchange(during, {})();
                 const auto save = api::parse<api::DrawingSave>(request.body);
-                if (at.isEmpty() && save && !save->baseHash)
-                    return create(QString::fromUtf8(named.mid(13)), save->scene);
+                if (at.isEmpty() && save && !save->baseHash) return create(QString::fromUtf8(named.mid(13)), *save);
                 return CoreAnswer{404, R"({"status":404,"message":"No such file"})"};
             }
             return request.method == "GET" ? CoreAnswer{200, live()} : answer(request.body);
         };
     }
-    CoreAnswer create(const QString &path, const QString &next) {
+    CoreAnswer create(const QString &path, const api::DrawingSave &save) {
         if (!script.isEmpty()) return script.takeFirst();
         at = path;
         id = "new-id";
-        write(next);
+        write(save.scene);
+        images = save.images;
         return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, live()};
     }
     CoreAnswer answer(const QByteArray &body) {
@@ -67,7 +69,10 @@ struct Drawings {
         if (during) std::exchange(during, {})();
         if (!script.isEmpty()) return script.takeFirst();
         if (save.scene != scene && save.baseHash != hash) return {412, live()};
-        if (save.scene != scene) write(save.scene);
+        if (save.scene != scene) {
+            write(save.scene);
+            images = save.images;
+        }
         return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, live()};
     }
     // Whether saves i and j are one request repeated.
@@ -77,8 +82,9 @@ struct Drawings {
         hash = "h" + QString::number(hash.mid(1).toInt() + 1);
     }
     QByteArray live() const {
-        return QJsonDocument(QJsonObject{{"path", at}, {"hash", hash}, {"scene", scene}})
-            .toJson(QJsonDocument::Compact);
+        QJsonObject drawing{{"path", at}, {"hash", hash}, {"scene", scene}};
+        if (!images.empty()) drawing["images"] = QJsonObject::fromVariantMap(VaultQueries::toVariantMap(images));
+        return QJsonDocument(drawing).toJson(QJsonDocument::Compact);
     }
     // The drawing beside a file that stays.
     QByteArray listing() const {
@@ -137,7 +143,9 @@ struct Run {
     QVariantMap preview() const { return entry().contains("scene") ? entry() : query.data().toMap(); }
     State state() const { return State(entry()["state"].toInt()); }
     // Saves an edit of the version shown.
-    void save(const QString &scene) { store.save(path, preview()["hash"].toString(), scene); }
+    void save(const QString &scene, const QVariantMap &images = {}) {
+        store.save(path, preview()["hash"].toString(), scene, images);
+    }
     bool reaches(State state) const {
         return waitUntil([&] { return this->state() == state; });
     }
@@ -153,7 +161,9 @@ void saves(const QString &directory) {
     check(run.state() == State::Idle && run.preview()["scene"] == "old", "an unedited drawing is idle");
     run.save("mine");
     check(run.state() == State::Saving && run.preview()["scene"] == "mine", "a scene shows while it is being saved");
-    check(run.settles() && run.query.data() == QVariantMap{{"path", path}, {"hash", "h1"}, {"scene", "mine"}},
+    check(run.settles()
+              && run.query.data()
+                     == QVariantMap{{"path", path}, {"hash", "h1"}, {"scene", "mine"}, {"images", QVariantMap()}},
           "a saved scene becomes the query's data");
     check(run.shown == QStringList{"old", "mine"}, "the preview never goes back to the old scene");
     check(drawings.saves.size() == 1 && drawings.saves[0].baseHash == "h0" && drawings.saves[0].scene == "mine"
@@ -170,7 +180,7 @@ void stale(const QString &directory) {
     drawings.write("theirs");
     run.save("mine");
     check(run.reaches(State::Stale) && run.preview()["scene"] == "mine"
-              && run.entry()["theirs"] == QVariantMap{{"hash", "h1"}, {"scene", "theirs"}}
+              && run.entry()["theirs"] == QVariantMap{{"hash", "h1"}, {"scene", "theirs"}, {"images", QVariantMap()}}
               && drawings.scene == "theirs",
           "a save on an old version keeps both scenes");
     run.store.save(path, run.entry()["theirs"].toMap()["hash"].toString(), run.entry()["scene"].toString());
@@ -323,6 +333,56 @@ void refusedLaterEdits(const QString &directory) {
           "a retry does not conflict with the writer's own save");
 }
 
+void images(const QString &directory) {
+    const QVariantMap one{{"f1", "N/a.png"}}, two{{"f1", "N/a.png"}, {"f2", "N/b.png"}};
+    const QVariantMap three{{"f1", "N/a.png"}, {"f2", "N/b.png"}, {"f3", "c.png"}};
+    const std::map<QString, QString> all{{"f1", "N/a.png"}, {"f2", "N/b.png"}, {"f3", "c.png"}};
+    Drawings drawings;
+    drawings.images = {{"f1", "N/a.png"}};
+    {
+        Run run(drawings, directory);
+        check(run.preview()["images"] == one, "a drawing has its images");
+        QObject::connect(&run.store, &DrawingStore::savesChanged, &run.store,
+                         [&] { check(run.preview().contains("images"), "every scene shown comes with its images"); });
+        run.save("mine", two);
+        check(run.preview()["images"] == two, "a new image shows while it is being saved");
+        check(run.settles() && drawings.images.size() == 2 && run.preview()["images"] == two,
+              "a save tells core which file each image is");
+        drawings.script = {{400, "{}"}};
+        drawings.during = [&] { run.save("readable", three); };
+        run.save("unreadable", two);
+        check(run.settles() && drawings.images == all, "an edit after a refused one keeps its images");
+        drawings.lost = 4;
+        run.save("again", two);
+        check(run.reaches(State::Failed), "core's replies are lost");
+        run.save("offline", three);
+        check(run.reaches(State::Saving) && run.preview()["images"] == three, "a later edit adds another");
+    }
+    Run run(drawings, directory);
+    check(run.preview()["scene"] == "offline" && run.preview()["images"] == three, "a restart keeps it");
+    run.store.resume();
+    check(run.settles() && drawings.images == all, "and core gets it");
+    drawings.write("theirs");
+    drawings.images = {{"f4", "d.png"}};
+    run.save("mine", three);
+    check(run.reaches(State::Stale) && run.preview()["images"] == three
+              && run.entry()["theirs"].toMap()["images"] == QVariantMap{{"f4", "d.png"}},
+          "a conflict keeps the images of both");
+}
+
+void movesImages(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    drawings.script = {{}, {}, {}, {}};
+    run.save("mine", {{"f1", drawings.other}, {"f2", "Gone.png"}});
+    check(run.reaches(State::Failed), "an edit with images waits for core");
+    drawings.other = "Moved.png";
+    run.refresh();
+    run.store.resume();
+    check(run.settles() && drawings.images == std::map<QString, QString>{{"f1", "Moved.png"}, {"f2", "Gone.png"}},
+          "it names each image file where it is now, and one that is gone where it was");
+}
+
 // The saved listing still has the old path when the next run starts.
 void renames(const QString &directory) {
     Drawings drawings;
@@ -427,9 +487,9 @@ void replacements(const QString &directory) {
 }
 
 // Leaves an unsaved scene of a drawing that is then deleted.
-void loseFile(Drawings &drawings, Run &run) {
+void loseFile(Drawings &drawings, Run &run, const QVariantMap &images = {}) {
     drawings.script = {{}, {}, {}, {}};
-    run.save("mine");
+    run.save("mine", images);
     check(run.reaches(State::Failed) && run.store.deleted().isEmpty(), "an unsaved scene of a listed file waits");
     drawings.at.clear();
     run.refresh();
@@ -464,6 +524,18 @@ void keepsDeleted(const QString &directory) {
         run.save("later");
         check(waitUntil([&] { return drawings.scene == "later"; }), "the new file takes edits");
     }
+}
+
+void restoresImages(const QString &directory) {
+    Drawings drawings;
+    Run run(drawings, directory);
+    loseFile(drawings, run, {{"f1", drawings.other}, {"f2", "Gone.png"}});
+    drawings.other = "Moved.png";
+    run.refresh();
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }), "a drawing that lost an image file is restored");
+    check(drawings.images == std::map<QString, QString>{{"f1", "Moved.png"}},
+          "with each image file that is left, where it is now");
 }
 
 // A draft kept before paths were.
@@ -584,12 +656,15 @@ int main(int argc, char **argv) {
     restarts(directory.filePath("restarts"));
     reconnects(directory.filePath("reconnects"));
     refusedLaterEdits(directory.filePath("refused-later-edits"));
+    images(directory.filePath("images"));
+    movesImages(directory.filePath("moves-images"));
     renames(directory.filePath("renames"));
     renamesDuringRun(directory.filePath("renames-during-run"));
     deletions(directory.filePath("deletions"));
     recreations(directory.filePath("recreations"));
     replacements(directory.filePath("replacements"));
     keepsDeleted(directory.filePath("keeps-deleted"));
+    restoresImages(directory.filePath("restores-images"));
     upgrades(directory.filePath("upgrades"));
     twins(directory.filePath("twins"));
     twinsAtOnce(directory.filePath("twins-at-once"));

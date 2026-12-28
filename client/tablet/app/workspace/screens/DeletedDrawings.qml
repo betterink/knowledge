@@ -33,7 +33,7 @@ Toast {
         id: question
         title: `Restore “${notice.name}”?`
         message: `${notice.path} is no longer in the vault. Restoring it creates a new file with the drawing as this `
-            + "tablet has it. Image links and other text of the old file are not restored."
+            + "tablet has it. Equations and other text of the old file are not restored."
         acceptText: "Restore"
         rejectText: "Discard edits"
         onAccepted: notice.saves.restore(notice.fileId)
