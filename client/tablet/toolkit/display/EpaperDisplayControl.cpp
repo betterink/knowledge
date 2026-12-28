@@ -78,7 +78,8 @@ bool EpaperDisplayControl::popMode() {
 }
 void EpaperDisplayControl::applyMode() {
     if (!m_backend) return;
-    if (!m_enabled || (m_canvas && !m_canvasPenMode)) {
+    const bool moving = isMoving();
+    if (!m_enabled || (m_canvas && !m_canvasPenMode && !moving)) {
         if (!popMode()) return;
         const QString status = m_enabled && m_canvas ? "Display policy: default canvas" : "Display policy: default";
         if (m_status != status) {
@@ -87,9 +88,9 @@ void EpaperDisplayControl::applyMode() {
         }
         return;
     }
-    const EPScreenMode desired = (m_canvas || m_ink)        ? EPScreenMode::Pen
-                                 : (m_motion || m_dragPage) ? EPScreenMode::Animation
-                                                            : EPScreenMode::UI;
+    const EPScreenMode desired = moving                ? EPScreenMode::Animation
+                                 : (m_canvas || m_ink) ? EPScreenMode::Pen
+                                                       : EPScreenMode::UI;
     if (m_pushed && desired == m_mode) return;
     if (!popMode()) return;
     if (!QMetaObject::invokeMethod(m_backend, "pushGlobalScreenMode", Qt::DirectConnection,
@@ -99,7 +100,7 @@ void EpaperDisplayControl::applyMode() {
     }
     m_pushed = true;
     m_mode = desired;
-    const QString mode = (m_canvas || m_ink) ? "Pen" : (m_motion || m_dragPage) ? "Animation" : "UI";
+    const QString mode = moving ? "Animation" : (m_canvas || m_ink) ? "Pen" : "UI";
     m_status = "Display policy: " + mode;
     qInfo().noquote() << m_status;
     emit changed();
@@ -121,6 +122,7 @@ void EpaperDisplayControl::setDragPageActive(bool active) {
 }
 void EpaperDisplayControl::setMotionActive(bool active) {
     m_motion = active;
+    m_moved |= active;
     if (active) m_cleanup.stop();
     applyMode();
     if (!active) requestCleanup();
@@ -128,7 +130,6 @@ void EpaperDisplayControl::setMotionActive(bool active) {
 void EpaperDisplayControl::setInkActive(bool active) {
     if (m_ink == active) return;
     m_ink = active;
-    if (m_canvas) return; // No policy/refresh work in the original canvas's pen path.
     if (active) m_cleanup.stop();
     applyMode();
     if (!active) requestCleanup();
@@ -148,14 +149,16 @@ void EpaperDisplayControl::setCanvasActive(bool active) {
     if (!active) m_ink = false;
     // Select one policy for the entire canvas session, never per stroke.
     applyMode();
-    if (!active) requestCleanup();
+    requestCleanup();
 }
 void EpaperDisplayControl::requestCleanup() {
-    if (m_backend && m_enabled && !m_canvas && !m_motion && !m_ink) m_cleanup.start();
+    // Between strokes the canvas is cleaned only after it moved.
+    if (m_backend && m_enabled && (!m_canvas || m_moved) && !m_motion && !m_ink) m_cleanup.start();
 }
 void EpaperDisplayControl::cleanNow() {
     m_cleanup.stop();
     if (!m_backend || !m_enabled || m_motion || m_ink) return;
+    m_moved = false;
     if (!QMetaObject::invokeMethod(m_backend, "clearGhosting", Qt::DirectConnection))
         fail("Display controls: cleanup invocation failed");
     else qInfo() << "Display: requested hardware ghost cleanup";
