@@ -120,7 +120,9 @@ void fading() {
     check(page.last().type() == ElementType::Frame && page.last().json["opacity"] == 40, "so is the next frame");
     page.tap("Opacity");
     page.stroke({{600, 900}, {700, 1000}});
-    check(page.store.state().undo.size() == 2, "a stroke beside the open menu draws nothing");
+    check(page.store.state().undo.size() == 2 && !Workspace::find(page.window.contentItem(), "60%"),
+          "a stroke beside the open menu closes it and draws nothing");
+    page.tap("Opacity");
     page.touch(QEventPoint::Pressed, {600, 900});
     page.touch(QEventPoint::Released, {600, 900});
     check(!Workspace::find(page.window.contentItem(), "60%"), "a touch beside it closes it");
@@ -424,7 +426,8 @@ void unlocking() {
     const QPointF away = page.button("Unlock")->mapToScene({0, 0}) - page.at({480, 60});
     check(away.manhattanLength() < 4, "right there");
     page.stroke({page.at({300, 20})});
-    check(page.store.state().selection.empty(), "the pen reaches nothing behind the offer");
+    check(!offers() && page.store.state().selection.empty(), "the pen beside it closes it and reaches nothing behind");
+    page.stroke({page.at({480, 60})});
     page.touch(QEventPoint::Pressed, {600, 900});
     page.touch(QEventPoint::Released, {600, 900});
     check(!offers(), "a finger beside it closes it");
