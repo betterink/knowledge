@@ -41,7 +41,7 @@ constexpr Qt::Edges cropEdges[] = {Qt::LeftEdge,
                                    Qt::LeftEdge | Qt::BottomEdge,
                                    Qt::RightEdge | Qt::BottomEdge};
 
-bool isElbow(const std::optional<Element> &line) { return line && line->style("arrowType") == "elbow"; }
+bool isElbow(const std::optional<Element> &line) { return line && line->isElbowed(); }
 
 // Holds the selection and the arrows that follow it.
 Grab grabbed(const SceneState &state, QPointF at, const Grip &grip, qreal reach) {
@@ -55,8 +55,8 @@ Grab grabbed(const SceneState &state, QPointF at, const Grip &grip, qreal reach)
     };
     ElementIds ends;
     for (qsizetype i = 0; i < elements.size(); ++i)
-        for (const char *end : {"startBinding", "endBinding"})
-            if (isHeld(i) && isElbow(elements[i])) ends.insert(elements[i].json.value(end)["elementId"].toString());
+        for (const bool isStart : {true, false})
+            if (isHeld(i) && elements[i].isElbowed()) ends.insert(elements[i].boundTo(isStart));
     // The end of an elbow arrow may bind to any shape.
     const bool isEnd = isElbow(state.line()) && std::holds_alternative<LinePoint>(grip);
     Grab grab{at, at, grip, {{{}, state.scene.rest}, {}, {}, state.selection, state.point, state.cropping},
@@ -180,17 +180,15 @@ qreal opacityAround(const QList<Element> &frames, const AddFreedraw &ink) {
     return opacityOf(frames, frameAround(frames, added(AddFreedraw{{box.topLeft(), box.bottomRight()}, {}}).elements));
 }
 
-QString boundTo(const Element &arrow, const char *end) { return arrow.json.value(end)["elementId"].toString(); }
-
 // The shape an arrow's dragged end would bind to, or empty.
 QString targetOf(const SceneState &state, const Gesture &gesture) {
     const auto *grab = std::get_if<Grab>(&gesture);
     const auto *point = grab && grab->isMoved() ? std::get_if<LinePoint>(&grab->grip) : nullptr;
     if (!point || point->isNew) return {};
     const Element arrow = reduce(state, {edit(*grab), 0, 0}).line().value_or(Element{});
-    if (point->index == 0) return boundTo(arrow, "startBinding");
+    if (point->index == 0) return arrow.boundTo(true);
     const bool isLast = point->index == grab->held.line().value_or(Element{}).points().size() - 1;
-    return isLast ? boundTo(arrow, "endBinding") : QString();
+    return isLast ? arrow.boundTo(false) : QString();
 }
 
 // A shape's outline once its sides lie this much further out.
@@ -695,7 +693,7 @@ void SceneCanvas::aim() {
     const auto *ink = std::get_if<AddFreedraw>(&gesture);
     const qreal opacity = ink ? opacityAround(m_frames, *ink) : 1;
     if (std::exchange(m_inkOpacity, opacity) != opacity && ink) repaint(bounds(*ink));
-    const QString id = m_drawn ? boundTo(*m_drawn, "endBinding") : targetOf(state, gesture);
+    const QString id = m_drawn ? m_drawn->boundTo(false) : targetOf(state, gesture);
     std::optional<Element> target;
     if (!id.isEmpty())
         for (const Element &element : state.scene.elements)
