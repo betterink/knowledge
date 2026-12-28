@@ -744,8 +744,8 @@ QJsonObject SceneState::selectionStyle() const {
     for (const Element &element : scene.elements) {
         if (!selection.count(element.id())) continue;
         for (const QString &key : element.styleKeys()) {
-            const bool differs = style.contains(key) && style[key] != element.json[key];
-            style[key] = differs ? QJsonValue::Null : element.json[key];
+            const bool differs = style.contains(key) && style[key] != element.style(key);
+            style[key] = differs ? QJsonValue::Null : element.style(key);
         }
     }
     return style;
