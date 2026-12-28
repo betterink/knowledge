@@ -12,7 +12,7 @@ qt_add_qml_module(rm-excalidraw
         SceneGeometry.cpp SceneGeometry.h SceneBinding.cpp SceneBinding.h SceneElbow.cpp SceneElbow.h
         SceneState.cpp SceneState.h SceneSnap.cpp SceneSnap.h SceneCrop.cpp SceneCrop.h SceneLibrary.cpp SceneLibrary.h
         SceneStore.cpp SceneStore.h SceneCanvas.cpp SceneCanvas.h SceneStrokeSurface.h ScenePinchGesture.h
-    QML_FILES SceneEditor.qml Workspace.qml Panel.qml Swatch.qml ColorGrid.qml MoreColors.qml CanvasMenu.qml
+    QML_FILES SceneEditor.qml Workspace.qml Panel.qml Title.qml Swatch.qml ColorGrid.qml MoreColors.qml CanvasMenu.qml
         LibraryPanel.qml)
 add_library(rm::excalidraw ALIAS rm-excalidraw)
 target_include_directories(rm-excalidraw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

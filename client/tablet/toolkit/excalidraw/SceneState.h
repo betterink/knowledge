@@ -112,8 +112,8 @@ struct SceneState {
     std::optional<Pivot> pivot() const;
     // The line or arrow that is selected alone.
     std::optional<Element> line() const;
-    // The shape that can take a link, which has to be selected alone.
-    std::optional<Element> linkable() const;
+    // What is selected on its own, but for its label.
+    std::optional<Element> alone() const;
     // The image that is selected alone.
     std::optional<Element> image() const;
     // What a copy takes: the selection and what its frames hold.
@@ -294,7 +294,7 @@ struct SetCanvasColor {
 struct SetGrid {
     bool isOn;
 };
-// Gives linkable() a link on one line, or none if it is empty.
+// Gives alone() a link on one line, or none if it is empty.
 struct SetLink {
     QString link;
 };

@@ -39,7 +39,7 @@ struct Grab {
     Grip grip;
     // What the hold changes, as it was and as it shows now.
     SceneState held, now;
-    // Those in held that stay, for elbow arrows to go around or bind to.
+    // Those in held that stay: frames, and what elbow arrows go around or bind to.
     ElementIds still;
     // How far beside a shape its arrows may end.
     qreal reach;
@@ -74,6 +74,8 @@ class SceneCanvas : public QQuickPaintedItem {
     // Taken up by the next gesture, like the style.
     Q_PROPERTY(Tool tool MEMBER m_tool NOTIFY toolChanged)
     Q_PROPERTY(excalidraw::Style style MEMBER m_style NOTIFY changed)
+    // The keys of style that show on what the tool draws.
+    Q_PROPERTY(QStringList styleKeys READ styleKeys NOTIFY toolChanged)
     // Moves the selection in line with the shapes around it.
     Q_PROPERTY(bool snapsToObjects MEMBER m_snapsToObjects NOTIFY changed)
     // Item pixels per dp.
@@ -90,6 +92,7 @@ public:
     SceneStore *store() const { return m_store; }
     void setStore(SceneStore *store);
     Scene scene() const;
+    QStringList styleKeys() const;
     // Starts a gesture or carries it on, in item coordinates.
     Q_INVOKABLE void addSample(QPointF position, qreal pressure);
     // Hands the gesture to the store.
@@ -133,7 +136,7 @@ private:
     bool hasFrame() const;
     // Above the turned frame, or below it where there is no room.
     QPointF knob() const;
-    // Leads a new elbow arrow and outlines the shape that would take a dragged end.
+    // Brings a new shape up to date and outlines the shape that would take a dragged end.
     void aim();
     // What shows of the selection to hold it by.
     QList<Handle> handles() const;
@@ -156,8 +159,12 @@ private:
     std::optional<Element> m_whole;
     // The outlined shape, as the store has it.
     std::optional<Element> m_target;
-    // The elbow arrow being drawn, led around the shapes in the store.
-    std::optional<Element> m_elbow;
+    // The shape being drawn, as the store would add it.
+    std::optional<Element> m_drawn;
+    // Of the store's scene.
+    QList<Element> m_frames;
+    // What the frame around the ink being drawn leaves of it, from 0 to 1.
+    qreal m_inkOpacity = 1;
     // Where locked elements are marked, in scene coordinates.
     QList<QPointF> m_locks;
     // What shows the mark of its link; the selection does not.
