@@ -170,6 +170,14 @@ void deleting() {
     page.tap("Delete");
     check(page.store.scene().visible().size() == 9 && !canDelete(), "it is gone");
     page.takeBack("deleting");
+    page.store.addShape(Shape::Line, {600, 500}, {800, 500}, {});
+    page.stroke({page.at({640, 500})});
+    page.stroke({page.at({700, 500}), page.at({700, 600})});
+    page.stroke({page.at({700, 600})});
+    page.tap("Delete");
+    check(page.last().points().size() == 2 && canDelete(), "a chosen point of a line goes alone");
+    page.tap("Delete");
+    check(page.last().isDeleted(), "without one the line goes");
 }
 
 void arranging() {

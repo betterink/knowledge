@@ -82,6 +82,8 @@ struct SceneState {
     QList<Scene> undo, redo;
     // Visible elements, whole groups and labelled shapes at a time.
     ElementIds selection;
+    // Of line(), while it has points to spare.
+    std::optional<qsizetype> point = {};
     QRectF selectionBounds() const;
     // Each style key of the selection, null where elements differ.
     QJsonObject selectionStyle() const;
@@ -100,7 +102,8 @@ struct SceneState {
     // How many whole groups and shapes can be aligned; none beside a frame.
     int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
-        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
+        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection
+               && a.point == b.point;
     }
 };
 
@@ -233,6 +236,12 @@ struct MovePoint {
     bool isNew = false;
     qreal reach = 0;
 };
+// Chooses a point of line(), unless it has only two.
+struct SelectPoint {
+    qsizetype index;
+};
+// Takes the chosen point out and chooses the one before.
+struct RemovePoint {};
 // Adds copies of these on top, with their middle there or beside those pasted before, and selects them.
 struct Paste {
     QList<Element> elements;
@@ -242,11 +251,11 @@ struct Paste {
 struct Unlock {
     QString id;
 };
-using Edit =
-    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                 OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                 DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, Paste, Unlock>;
+using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
+                          SelectPoint, RemovePoint, Paste, Unlock>;
 
 struct SceneAction {
     Edit edit;

@@ -27,7 +27,7 @@ constexpr Qt::Corner corners[] = {Qt::TopLeftCorner, Qt::TopRightCorner, Qt::Bot
 // The selection and the arrows that follow it.
 SceneState held(const SceneState &state) {
     const QList<Element> moved = reduce(state, {MoveSelection{1, 1}, 0, 0}).scene.elements;
-    SceneState held{{}, {}, {}, state.selection};
+    SceneState held{{}, {}, {}, state.selection, state.point};
     for (qsizetype i = 0; i < moved.size(); ++i)
         if (moved[i] != state.scene.elements[i]) held.scene.elements.append(state.scene.elements[i]);
     return held;
@@ -238,7 +238,7 @@ void paintHandle(QPainter &painter, const Handle &handle, const Guides &guides) 
     const qreal half = handleSize * guides.unit / (isNewPoint(handle.grip) ? 4 : 2);
     painter.setRenderHint(QPainter::Antialiasing, !isCorner);
     painter.setPen(hairline(guides));
-    painter.setBrush(guides.handle);
+    painter.setBrush(handle.isChosen ? guides.line : guides.handle);
     const QRectF box(handle.at - QPointF(half, half), handle.at + QPointF(half, half));
     isCorner ? painter.drawRect(box) : painter.drawEllipse(box);
 }
@@ -338,7 +338,9 @@ void SceneCanvas::finish() {
             // A shape dragged from outside the selection moves alone.
             if (grab->held.selection != m_store->state().selection) m_store->dispatch(select);
             m_store->dispatch(edit(*grab));
-        } else if (std::holds_alternative<Middle>(grab->grip) || isNewPoint(grab->grip)) tap(select);
+        } else if (const auto *point = std::get_if<LinePoint>(&grab->grip); point && !point->isNew)
+            m_store->dispatch(SelectPoint{point->index});
+        else if (std::holds_alternative<Middle>(grab->grip) || isNewPoint(grab->grip)) tap(select);
     } else if (const auto *write = std::get_if<Write>(&done)) {
         TextTarget target = textAt(m_store->scene(), write->at, tapRadius * m_unit / m_view->zoom());
         // Excalidraw centres the first line on the pointer.
@@ -365,6 +367,7 @@ void SceneCanvas::tap(const Select &select) {
     // A second tap on the only one selected keeps it.
     else if (const TextTarget target = textAt(state.scene, select.point, select.radius); picked.count(target.textId))
         emit textChosen(target);
+    else m_store->dispatch(select);
 }
 
 QString SceneCanvas::tappedLock(const Gesture &done) const {
@@ -400,13 +403,14 @@ void SceneCanvas::settle() {
     const QRectF box = isTurning ? QRectF() : state.selectionBounds();
     const bool canTurn = state.pivot().has_value();
     const std::optional<Element> line = isTurning ? std::nullopt : state.line();
-    if ((box == m_box && canTurn == m_canTurn && line == m_line) || !m_view) return;
+    if ((box == m_box && canTurn == m_canTurn && line == m_line && state.point == m_point) || !m_view) return;
     const qreal reach = handleReach * m_unit, far = reach + knobGap * m_unit;
     for (const QRectF &each : {m_box, box})
         if (!each.isNull()) update(frame(each).adjusted(-reach, -far, reach, far).toAlignedRect());
     m_box = box;
     m_canTurn = canTurn;
     m_line = line;
+    m_point = state.point;
 }
 
 QRectF SceneCanvas::frame(const QRectF &box) const {
@@ -437,7 +441,7 @@ QList<Handle> SceneCanvas::handles() const {
             handles.append({LinePoint{i, true}, toItem.map(m_line->middleBefore(i))});
     // Of two in one place, the last is held.
     for (qsizetype i = 0; i < points.size(); ++i)
-        handles.append({LinePoint{i, false}, points[i]});
+        handles.append({LinePoint{i, false}, points[i], m_point && points[i] == points[*m_point]});
     return handles;
 }
 
