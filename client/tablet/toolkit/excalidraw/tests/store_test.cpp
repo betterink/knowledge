@@ -1,9 +1,8 @@
 #include "InkDesign.h"
+#include "SceneFixtures.h"
 #include "SceneStore.h"
 #include "SceneView.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
-#include <QtCore/QFile>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQml/QQmlExtensionPlugin>
@@ -15,17 +14,11 @@ using namespace excalidraw;
 
 namespace {
 
-Scene fixture() {
-    QFile file(FIXTURE);
-    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-    return parseScene(QString::fromUtf8(file.readAll())).value();
-}
-
 const AddShape box{Shape::Rectangle, {600, 20}, {660, 50}};
 
 // A disk that fills up under an open store.
 void saving() {
-    Scene disk = fixture();
+    Scene disk = savedScene();
     int saves = 0, changes = 0, settlements = 0;
     bool full = false;
     SceneStore store(disk, [&](const Scene &scene) {
@@ -65,7 +58,7 @@ void saving() {
 }
 
 void dating() {
-    SceneStore a(fixture(), [](const Scene &) { return true; }), b(fixture(), [](const Scene &) { return true; });
+    SceneStore a(savedScene(), [](const Scene &) { return true; }), b(savedScene(), [](const Scene &) { return true; });
     const qint64 before = dateNow(Undo{}).epochMs;
     a.dispatch(box);
     b.dispatch(box);
@@ -75,7 +68,7 @@ void dating() {
 
 void fromQml() {
     const DateEdit fixed = [](const Edit &edit) { return SceneAction{edit, 5, 7}; };
-    SceneStore store(fixture(), [](const Scene &) { return true; }, nullptr, fixed);
+    SceneStore store(savedScene(), [](const Scene &) { return true; }, nullptr, fixed);
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData(R"(import QtQuick
@@ -129,7 +122,7 @@ SceneView {
 
 void drafting() {
     int saves = 0;
-    SceneStore store(fixture(), [&](const Scene &) { return ++saves; });
+    SceneStore store(savedScene(), [&](const Scene &) { return ++saves; });
     const SceneState start = store.state();
     const auto find = [](const Scene &scene, const QString &id) {
         for (const Element &element : scene.visible())
@@ -163,6 +156,10 @@ void drafting() {
     const TextDraft again = store.draft(old, "Again, and longer than it was before", {});
     check(again.box == (old.box | again.scene.elements.last().box()) && again.box.width() > old.box.width(),
           "but as a new one once it is changed");
+    Style right;
+    right.textAlign = "right";
+    check(std::abs(store.draft(old, "Again", right).scene.elements.last().box().right() - old.box.right()) < 0.01,
+          "on the side it is aligned to");
     store.dispatch(AddFrame{{600, 0}, {900, 100}});
     const TextTarget name = textAt(store.scene(), {605, -5}, 5);
     const TextDraft named = store.draft(name, "A longer name", {});

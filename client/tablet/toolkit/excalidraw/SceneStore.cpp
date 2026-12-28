@@ -1,4 +1,5 @@
 #include "SceneStore.h"
+#include "SceneCrop.h"
 #include <QtCore/QDateTime>
 #include <QtCore/QRandomGenerator>
 
@@ -14,7 +15,8 @@ std::optional<Edit> SceneStore::writing(const TextTarget &target, const QString 
     if (contains(target.textId)) return SetText{target.textId, text};
     // Deleted elsewhere meanwhile, what the writer typed still counts.
     if (text == target.text) return std::nullopt;
-    return AddText{target.box.topLeft(), text, style, target.containerId};
+    const QPointF at = target.box.topLeft() + QPointF(anchorOf(style.textAlign) * target.box.width(), 0);
+    return AddText{at, text, style, target.containerId};
 }
 
 void SceneStore::write(const TextTarget &target, const QString &text, const Style &style) {
@@ -34,6 +36,16 @@ TextDraft SceneStore::draft(const TextTarget &target, const QString &text, const
         if (element.id() == framed)
             draft.box |= (element.type() == ElementType::Frame ? nameOf(element) : element).bounds();
     return draft;
+}
+
+QSizeF SceneStore::originalSize(const Pictures &pictures) const {
+    const std::optional<Element> image = m_state.image();
+    return image ? excalidraw::originalSize(*image, pictures) : QSizeF();
+}
+
+Library SceneStore::collectSelection(const Library &library) const {
+    const SceneAction now = m_date({});
+    return collected(library, m_state.copied(), now.epochMs, now.seed);
 }
 
 void SceneStore::resave() {

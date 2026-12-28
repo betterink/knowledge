@@ -7,11 +7,14 @@ namespace excalidraw {
 // Pixels per em of textFont(), which is scaled to other sizes.
 constexpr int textEm = 100;
 
-// The app's stand-in for the font Excalidraw numbers so.
+// Excalidraw's font of that number, or the app's stand-in.
 QFont textFont(int fontFamily);
 
 // Excalidraw's line height for a font, in ems.
 qreal lineHeightOf(int fontFamily);
+
+// Where a text is held as it grows, from 0 at its left edge to 1.
+qreal anchorOf(const QString &textAlign);
 
 // The width of the widest line.
 qreal textWidth(const QString &text, const QFont &font);

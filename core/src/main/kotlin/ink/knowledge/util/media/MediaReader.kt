@@ -60,7 +60,7 @@ object MediaReader {
                 FileFormat.VIDEO_MP4, FileFormat.VIDEO_MOV -> FileChannel.open(file).use(::isoMedia)
                 FileFormat.VIDEO_WEBM -> FileChannel.open(file).use(::matroska)
                 FileFormat.EPUB, FileFormat.CANVAS, FileFormat.FOLDER, FileFormat.MARKDOWN,
-                FileFormat.EXCALIDRAW, FileFormat.BASE, FileFormat.UNKNOWN,
+                FileFormat.EXCALIDRAW, FileFormat.EXCALIDRAW_LIBRARY, FileFormat.BASE, FileFormat.UNKNOWN,
                 -> Plain
             }
         } catch (e: Exception) {

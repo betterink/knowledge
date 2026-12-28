@@ -1,8 +1,7 @@
 #include "InkDesign.h"
+#include "SceneFixtures.h"
 #include "SceneView.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
-#include <QtCore/QFile>
 #include <QtGui/QPainter>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
@@ -16,13 +15,6 @@ Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 using namespace excalidraw;
 
 namespace {
-
-// Spans 520 by 300 from (20, 20).
-Scene fixture() {
-    QFile file(FIXTURE);
-    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-    return parseScene(QString::fromUtf8(file.readAll())).value();
-}
 
 Element &find(Scene &scene, const QString &id) {
     return *std::find_if(scene.elements.begin(), scene.elements.end(),
@@ -44,14 +36,14 @@ Item {
     check(page != nullptr, "the view loads: " + component.errorString());
     if (!page) return;
     auto *view = page->findChild<SceneView *>("view");
-    page->setProperty("drawing", QVariant::fromValue(fixture()));
-    check(view->scene() == fixture() && view->zoom() == 0.5 && view->implicitHeight() == 160,
+    page->setProperty("drawing", QVariant::fromValue(savedScene()));
+    check(view->scene() == savedScene() && view->zoom() == 0.5 && view->implicitHeight() == 160,
           "QML hands a scene to the view, which fits it");
 }
 
 void fitting() {
     SceneView view;
-    view.setScene(fixture());
+    view.setScene(savedScene());
     check(view.zoom() == 1 && view.implicitHeight() == 320, "the height covers the scene and its padding");
     view.setWidth(270);
     view.fit();
@@ -70,7 +62,7 @@ void fitting() {
     view.setWidth(0);
     view.fit();
     check(view.zoom() == 3, "a view without a width keeps its viewport");
-    Scene taller = fixture();
+    Scene taller = savedScene();
     find(taller, "Turn0001").json["y"] = 550;
     view.setZoom(1);
     view.setScene(taller);
@@ -109,10 +101,10 @@ struct Shown {
 };
 
 void repainting() {
-    Scene scene = fixture();
+    Scene scene = savedScene();
     Shown shown(scene);
     find(scene, "Elps0001").json["y"] = 40;
-    shown.change(scene, {235, 15, 130, 115}, "moving a shape");
+    shown.change(scene, {232, 12, 136, 116}, "moving a shape");
     find(scene, "Line0001").json["isDeleted"] = true;
     shown.change(scene, {10, 150, 180, 60}, "deleting a line");
     find(scene, "Line0001").json["isDeleted"] = false;
@@ -130,13 +122,13 @@ void repainting() {
 
 // A change of the whole picture in one frame with a change of a part, in either order.
 void repaintingTogether(const std::function<void(SceneView &)> &whole, const QString &what) {
-    Scene scene = fixture();
+    Scene scene = savedScene();
     find(scene, "Elps0001").json["y"] = 40;
     Shown expected(scene);
     whole(expected.view);
     const QImage picture = expected.window.grabWindow();
     for (const bool wholeFirst : {true, false}) {
-        Shown shown(fixture());
+        Shown shown(savedScene());
         if (wholeFirst) whole(shown.view);
         shown.view.setScene(scene);
         if (!wholeFirst) whole(shown.view);
@@ -145,7 +137,7 @@ void repaintingTogether(const std::function<void(SceneView &)> &whole, const QSt
 }
 
 void relabelling() {
-    Scene scene = fixture();
+    Scene scene = savedScene();
     const auto set = [&](const char *key, const QJsonValue &value) { find(scene, "Labl0001").json[key] = value; };
     set("containerId", "Arrw0001");
     set("width", 40);

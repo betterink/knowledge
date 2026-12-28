@@ -88,6 +88,21 @@ int checkDrawingContracts() {
     return 0;
 }
 
+int checkLibraryContracts() {
+    const auto library = parse<LibraryFile>(R"({"path":"L.excalidrawlib","hash":"h","library":"{}"})");
+    if (!library || library->path != "L.excalidrawlib" || library->hash != "h" || library->library != "{}") return 20;
+    if (QJsonDocument::fromJson(encode(LibrarySave{"h", "{}"}))
+        != QJsonDocument::fromJson(R"({"baseHash":"h","library":"{}"})"))
+        return 21;
+    const auto workspace = parse<Workspace>(
+        R"({"name":"V","root":{"path":"","name":"V","format":"FOLDER","children":[{"kind":"attachment",)"
+        R"("path":"L.excalidrawlib","name":"L","parent":"","format":"EXCALIDRAW_LIBRARY","metadata":{"kind":"plain"},)"
+        R"("version":{"id":"i","hash":"h","size":2,"modified":1}}]}})");
+    if (!workspace || std::get<Attachment>(workspace->root.children[0]).format != FileFormat::EXCALIDRAW_LIBRARY)
+        return 22;
+    return 0;
+}
+
 int checkDrawingCreation() {
     const QByteArray creates = encode(DrawingSave{"r", std::nullopt, "{}"});
     if (creates != R"({"baseHash":null,"images":{},"requestId":"r","scene":"{}"})") return 23;
@@ -168,6 +183,7 @@ int main() {
     if (!animation || animation->width != 20 || animation->height != 10 || animation->frames != 3) return 10;
     if (const int failureCode = checkMergeContracts()) return failureCode;
     if (const int failureCode = checkDrawingContracts()) return failureCode;
+    if (const int failureCode = checkLibraryContracts()) return failureCode;
     if (const int failureCode = checkDrawingCreation()) return failureCode;
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;

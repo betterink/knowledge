@@ -1,4 +1,5 @@
 #pragma once
+#include "SceneSnap.h"
 #include "SceneStore.h"
 #include "SceneView.h"
 #include <QtCore/QPointer>
@@ -10,13 +11,41 @@ namespace excalidraw {
 // What the pen can hold a selection by besides a corner; the knob turns it.
 struct Middle {};
 struct Knob {};
-using Grip = std::variant<Middle, Qt::Corner, Knob>;
+// A point of a line, or a new one before the point there.
+struct LinePoint {
+    qsizetype index;
+    bool isNew;
+};
+// The same as that of MovePart.
+struct ElbowPart {
+    qsizetype index;
+};
+// The same as those of CropImage.
+struct CropEdges {
+    Qt::Edges edges;
+};
+using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint, ElbowPart, CropEdges>;
+
+struct Handle {
+    Grip grip;
+    // In item coordinates.
+    QPointF at;
+    // For a point that Delete takes, or a part that is fixed.
+    bool isFilled = false;
+};
 
 struct Grab {
     QPointF from, to;
     Grip grip;
     // What the hold changes, as it was and as it shows now.
     SceneState held, now;
+    // Those in held that stay: frames, and what elbow arrows go around or bind to.
+    ElementIds still;
+    // How far beside a shape its arrows may end.
+    qreal reach;
+    // Nothing unless the selection moves in line with other shapes.
+    Snapping snapping = {};
+    Alignment aligned = {};
     bool isMoved() const { return to != from; }
 };
 
@@ -45,6 +74,10 @@ class SceneCanvas : public QQuickPaintedItem {
     // Taken up by the next gesture, like the style.
     Q_PROPERTY(Tool tool MEMBER m_tool NOTIFY toolChanged)
     Q_PROPERTY(excalidraw::Style style MEMBER m_style NOTIFY changed)
+    // The keys of style that show on what the tool draws.
+    Q_PROPERTY(QStringList styleKeys READ styleKeys NOTIFY toolChanged)
+    // Moves the selection in line with the shapes around it.
+    Q_PROPERTY(bool snapsToObjects MEMBER m_snapsToObjects NOTIFY changed)
     // Item pixels per dp.
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
     Q_PROPERTY(QColor trailColor MEMBER m_trailColor NOTIFY changed)
@@ -59,6 +92,7 @@ public:
     SceneStore *store() const { return m_store; }
     void setStore(SceneStore *store);
     Scene scene() const;
+    QStringList styleKeys() const;
     // Starts a gesture or carries it on, in item coordinates.
     Q_INVOKABLE void addSample(QPointF position, qreal pressure);
     // Hands the gesture to the store.
@@ -73,6 +107,10 @@ signals:
     void textChosen(const excalidraw::TextTarget &target);
     // The pen chose where the next image goes, in scene coordinates.
     void imageWanted(QPointF at);
+    // The pen tapped a locked element where nothing else lies, in item coordinates.
+    void lockedChosen(const QString &id, QPointF at);
+    // The pen tapped the mark of a link, in item coordinates.
+    void linkChosen(const QString &link, QPointF at);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;
@@ -81,23 +119,58 @@ private:
     Gesture beginSelect(QPointF at);
     // Adds what lies there to the selection, takes it out or opens its text.
     void tap(const Select &select);
+    // The locked element that a gesture tapped, or empty.
+    QString tappedLock(const Gesture &done) const;
+    // The link whose mark lies there, in scene coordinates, or empty.
+    QString linkAt(QPointF at) const;
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
-    // Where the frame around a box shows, in item coordinates.
+    // Shows the whole picture behind a crop.
+    void uncover(const SceneState &state);
+    // The frame around a box in item coordinates, before it turns.
     QRectF frame(const QRectF &box) const;
-    // Above the frame, or below it where there is no room.
-    std::optional<QPointF> knob() const;
+    // Turns what belongs to a frame into place.
+    QTransform turned(const SelectionFrame &around) const;
+    // As in Excalidraw, a line of two points has none.
+    bool hasFrame() const;
+    // Above the turned frame, or below it where there is no room.
+    QPointF knob() const;
+    // Brings a new shape up to date and outlines the shape that would take a dragged end.
+    void aim();
+    // What shows of the selection to hold it by.
+    QList<Handle> handles() const;
     void repaint(const QRectF &area);
     QPointer<SceneStore> m_store;
     QPointer<SceneView> m_view;
     Tool m_tool = Tool::Pen;
     Style m_style;
     qreal m_unit = 1;
+    bool m_snapsToObjects = false;
     QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
-    QRectF m_box;
+    SelectionFrame m_frame;
     bool m_canTurn = false;
+    // Whose points can be moved, as shown.
+    std::optional<Element> m_line;
+    // The chosen one of them.
+    std::optional<qsizetype> m_point;
+    // The whole picture of the image being cropped, as shown.
+    std::optional<Element> m_whole;
+    // The outlined shape, as the store has it.
+    std::optional<Element> m_target;
+    // The shape being drawn, as the store would add it.
+    std::optional<Element> m_drawn;
+    // Of the store's scene.
+    QList<Element> m_frames;
+    // What the frame around the ink being drawn leaves of it, from 0 to 1.
+    qreal m_inkOpacity = 1;
+    // Where locked elements are marked, in scene coordinates.
+    QList<QPointF> m_locks;
+    // What shows the mark of its link; the selection does not.
+    QList<Element> m_linked;
+    // The link whose mark the pen landed on, or empty.
+    QString m_link;
     Gesture m_gesture;
 };
 

@@ -269,6 +269,60 @@ void sizing() {
           "a shape without a label has neither");
 }
 
+void lettering() {
+    WritingPage page;
+    const QQuickItem *last = page.button("Align right"), *next = page.button("Zoom out");
+    check(last->mapToScene({last->width(), 0}).x() < next->mapToScene({0, 0}).x(), "the text styles fit on the screen");
+    check(page.isChecked("Hand-drawn text") && page.isChecked("Align left"), "texts start as Excalidraw's do");
+    page.tap("Code text");
+    page.tap("Align right");
+    page.open({200, 250});
+    page.type({"i", "i", "i", "Return", "i"});
+    const QImage before = page.window.grabWindow();
+    page.type({"Done"});
+    const Element text = page.last();
+    const QRect place = page.view()->mapRectToScene(page.view()->toItem().mapRect(text.box())).toRect();
+    check(text.fontFamily() == 8 && text.json["textAlign"] == "right"
+              && QLineF(text.box().topRight(), {200, 237.5}).length() < 0.01,
+          "the next text has the font and alignment chosen, and ends at the tap");
+    check(page.window.grabWindow().copy(place) == before.copy(place), "it was shown so while it was typed");
+    page.takeBack("a text in another font");
+    page.tap("Normal text");
+    page.open({200, 250});
+    page.type({"i", "Done"});
+    check(page.last().fontFamily() == 6 && page.last().json["textAlign"] == "right",
+          "a font alone changes the next text");
+    page.takeBack("a text in a third font");
+
+    page.tap("Select");
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    check(page.isChecked("Align left") && !page.isChecked("Code text") && !page.isChecked("Hand-drawn text"),
+          "a selected text shows its own, and none of the three when it has another font");
+    page.tap("Normal text");
+    check(page.find("Text0001").fontFamily() == 6 && page.isChecked("Normal text"), "a font changes it");
+    page.takeBack("a font");
+    page.tap("Align centre");
+    check(page.find("Text0001").json["textAlign"] == "center" && page.isChecked("Align centre"),
+          "so does an alignment");
+    page.takeBack("an alignment");
+}
+
+void stylingArrowLabels() {
+    WritingPage page("Select");
+    page.store.dispatch(AddText{{}, "to", {}, "Arrw0001"});
+    page.stroke({page.at({185, 60})});
+    page.window.grabWindow();
+    check(page.store.state().selection == ElementIds{"Arrw0001", page.store.scene().elements[5].id()},
+          "a tap selects an arrow with its label");
+    QQuickItem *all = page.window.contentItem();
+    check(WritingPage::find(all, "Large text") && !WritingPage::find(all, "Align left"),
+          "the label of an arrow has a size but no alignment");
+    page.stroke({page.at({300, 250})});
+    page.window.grabWindow();
+    check(page.isChecked("Align left"), "beside another text only that one's shows");
+}
+
 void framing() {
     WritingPage page("Frame");
     page.stroke({page.at({600, 5}), page.at({602, 6})});
@@ -315,6 +369,8 @@ int main(int argc, char **argv) {
     shielding();
     lifting();
     sizing();
+    lettering();
+    stylingArrowLabels();
     framing();
     return failures ? 1 : 0;
 }

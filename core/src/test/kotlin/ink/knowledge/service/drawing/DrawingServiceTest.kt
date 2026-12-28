@@ -7,12 +7,14 @@ import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
 import ink.knowledge.models.drawing.DrawingSave
 import ink.knowledge.repository.drawing.DrawingRepository
+import ink.knowledge.service.publication.ExchangeService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.Database
 import java.nio.file.Files
@@ -143,13 +145,15 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
-    fun aCreatedDrawingListsItsImages() {
+    fun aCreatedDrawingListsItsLinksAndImages() {
         Files.delete(drawing)
+        val scene = """{"elements":[{"id":"r3ctAngl","type":"diamond","link":"[[Home]]"},{"type":"image","fileId":"abc123"}]}"""
         val images = mapOf("abc123" to "Projects/image.png", "h1dden" to "Projects/Missing.png")
-        val create = save.copy(baseHash = null, scene = pictures("abc123"), images = images)
+        val create = save.copy(baseHash = null, scene = scene, images = images)
         val created = drawings.save(path, create)
         assertEquals(mapOf("abc123" to "Projects/image.png"), created.images)
-        assertContains(Files.readString(drawing), "## Embedded Files\nabc123: [[Projects/image.png]]\n\n%%\n## Drawing\n")
+        val lists = "## Element Links\nr3ctAngl: [[Home]]\n\n## Embedded Files\nabc123: [[Projects/image.png]]\n\n%%\n## Drawing\n"
+        assertContains(Files.readString(drawing), lists)
         assertEquals(created, drawings.save(path, create.copy(requestId = "resent")))
     }
 
@@ -162,6 +166,21 @@ class DrawingServiceTest : ApplicationFixture() {
         }
         assertFailsWith<NotFoundException> { drawings.save(path, create.copy(images = mapOf("abc123" to "Projects/Missing.png"))) }
         assertEquals(false, Files.exists(drawing))
+    }
+
+    @Test
+    fun theRecoveryCopyKeepsTheLinksAndImages() {
+        val lists = "## Element Links\nr3ctAngl: [[Home]]\n\n" + DrawingFactory.FILES
+        val before = DrawingFactory.plain(files = lists)
+        Files.writeString(drawing, before)
+        listOf("first", "second").forEach { edit ->
+            val served = drawings.read(path)
+            val scene = JsonObject(checkNotNull(parseScene(served.scene)) + ("edit" to JsonPrimitive(edit)))
+            drawings.save(path, DrawingSave(edit, served.hash, "$scene", served.images))
+            assertContains(Files.readString(drawing), DrawingFactory.TEXTS + lists)
+        }
+        publisher.sweep(Duration.ZERO)
+        assertEquals(listOf(before), displaced())
     }
 
     @Test
@@ -362,7 +381,7 @@ class DrawingServiceTest : ApplicationFixture() {
     private fun drawings(
         exchange: PublicationService,
         database: Database = this.database,
-    ) = DrawingService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
+    ) = DrawingService(files, ExchangeService(files, DrawingRepository(database), exchange), journal(database, exchange), exchange, state)
 
     /** Saves [count] scenes in a row. */
     private fun saves(count: Int) =
