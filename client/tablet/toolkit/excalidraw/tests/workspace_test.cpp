@@ -400,6 +400,12 @@ void fitting(const QSize &screen) {
     page.tap("Group");
     page.tap("Shape");
     fits("the Shape panel", true);
+    page.tap("Close");
+    page.tap("More fills");
+    fits("the palette", true);
+    page.tap("Transparent");
+    page.tap("Canvas");
+    fits("the Canvas panel", true);
 }
 
 void groupingAndLocking() {
