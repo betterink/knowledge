@@ -1,6 +1,7 @@
 #include "InkDesign.h"
 #include "TestApplication.h"
 #include "WorkspacePage.h"
+#include <QtGui/QPainter>
 #include <QtQml/QQmlExtensionPlugin>
 #include <algorithm>
 
@@ -24,7 +25,7 @@ struct ColorPage : Workspace {
                                   [&](QQuickItem *child) { return isTold(child, text); }));
     }
     // Whether the palette says what it takes.
-    bool isRefused() { return isTold(window.contentItem(), "Use 3 or 6 digits, or transparent"); }
+    bool isRefused() { return isTold(window.contentItem(), "Use 3, 4, 6 or 8 digits, or transparent"); }
     // The colour in the middle of a button.
     QColor shown(const QString &text) {
         const QQuickItem *item = button(text);
@@ -145,7 +146,13 @@ void typing() {
     enter("E03131");
     check(stroke() == "#e03131" && page.isChecked("Red") && !page.isChecked("More colours"),
           "a quick pick that is typed shows as that pick");
-    for (const char *wrong : {"#12345", "#ggg", "red", "#", "##123", "#12 345"}) {
+    enter("#1971C280");
+    check(stroke() == "#1971c280" && page.isChecked("More colours") && page.shown("More colours") == QColor("#82aed6"),
+          "eight digits also say how much shows through");
+    enter("0b78");
+    check(stroke() == "#0b78" && page.shown("More colours") == QColor("#6ed2ad"), "so do four");
+    enter("E03131");
+    for (const char *wrong : {"#12345", "#1234567", "#123456789", "#ggg", "red", "#", "##123", "#12 345"}) {
         const SceneState before = page.store.state();
         enter(wrong);
         check(page.store.state() == before && page.hex() == wrong && page.isRefused(),
@@ -175,6 +182,37 @@ void typingElsewhere() {
     page.tap("Select");
 }
 
+void seeingThrough() {
+    ColorPage page;
+    page.tap("Rectangle");
+    page.tap("Thick");
+    page.tap("More colours");
+    page.type("0008");
+    page.tap("More fills");
+    page.type("ff000080");
+    page.stroke({{200, 700}, {300, 800}});
+    const Scene saved = parseScene(toJson(page.store.scene())).value();
+    const Element box = saved.elements.last();
+    check(box.json["strokeColor"] == "#0008" && box.json["backgroundColor"] == "#ff000080",
+          "the file keeps both colours as they were typed");
+    SceneView preview;
+    preview.setSize({900, 1200});
+    preview.setZoom(page.view()->zoom());
+    preview.setOffset(page.view()->offset());
+    preview.setScene(saved);
+    QImage image(900, 1200, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    preview.paint(&painter);
+    const QPointF fill = box.box().center(), edge(box.box().left(), fill.y());
+    const auto previewed = [&](QPointF at) { return image.pixelColor(preview.toItem().map(at).toPoint()); };
+    check(page.pixel(page.at(fill).toPoint()) == QColor("#ff7f7f") && previewed(fill) == QColor("#ff7f7f"),
+          "the paper shows through a fill, in the workspace and on the page");
+    check(page.pixel(page.at(edge).toPoint()).lightness() < 128 && page.pixel(page.at(edge).toPoint()) != Qt::black
+              && previewed(edge) == page.pixel(page.at(edge).toPoint()),
+          "and the fill shows through the stroke");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -185,5 +223,6 @@ int main(int argc, char **argv) {
     painting();
     typing();
     typingElsewhere();
+    seeingThrough();
     return failures ? 1 : 0;
 }

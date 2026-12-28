@@ -14,7 +14,9 @@ IconButton {
     // What was typed as Excalidraw's files name it, or empty.
     function named(typed: string): string {
         const name = typed.toLowerCase()
-        return name === "transparent" ? name : /^#?([0-9a-f]{3}){1,2}$/.test(name) ? "#" + name.replace("#", "") : ""
+        // One or two digits each, the alpha last.
+        const isHex = /^#?(([0-9a-f]{3}){1,2}|([0-9a-f]{4}){1,2})$/.test(name)
+        return name === "transparent" ? name : isHex ? "#" + name.replace("#", "") : ""
     }
 
     checked: current !== "" && !picks.some(pick => pick.value === current)
@@ -71,7 +73,7 @@ IconButton {
                     anchors.verticalCenter: field.verticalCenter
                     visible: shades.refused !== ""
                     variant: "small"
-                    text: "Use 3 or 6 digits, or transparent"
+                    text: "Use 3, 4, 6 or 8 digits, or transparent"
                 }
             }
         }
