@@ -60,6 +60,7 @@ Window {
         id: pageDrawings
         client: window.queryClient
         saves: window.drawingStore
+        workspace: window.workspaceStore
     }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
@@ -179,8 +180,25 @@ Window {
             anchors.fill: parent
             active: false
             sourceComponent: Workspace {
+                id: editor
                 store: window.editing.store
+                pictures: loaded.pictures
                 onClosed: window.closeDrawing()
+                onImageWanted: at => {
+                    picker.at = at
+                    picker.open()
+                }
+                ImagePicker {
+                    id: picker
+                    // Where the image goes, in the scene.
+                    property point at
+                    store: window.workspaceStore
+                    onChosen: (file, size) => window.editing.addImage(file, at, size, editor.nextStyle.opacity)
+                }
+                DrawingPictures {
+                    id: loaded
+                    images: window.editing.images
+                }
             }
         }
     }
@@ -211,6 +229,12 @@ Window {
         // Stays until the ink is saved.
         duration: 0x7fffffff
         parent: toast.parent
+    }
+    DeletedDrawings {
+        saves: window.drawingStore
+        parent: toast.parent
+        // Above the notice about ink.
+        y: parent.height - height - Tokens.space32 - (unsavedToast.visible ? unsavedToast.height + Tokens.space8 : 0)
     }
     Connections {
         target: window.fileInkStates
