@@ -1,9 +1,8 @@
 #include "DrawingStore.h"
+#include "SaveError.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QDebug>
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonValue>
 #include <QtCore/QTimer>
 #include <QtCore/QUuid>
 #include <algorithm>
@@ -13,12 +12,6 @@ static constexpr int maxRetries = 3;
 namespace {
 
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
-
-QString errorOf(const HttpResponse &response) {
-    if (!response.error.isEmpty()) return response.error;
-    const QString message = QJsonDocument::fromJson(response.body)["message"].toString();
-    return message.isEmpty() ? QString("HTTP %1").arg(response.status) : message;
-}
 
 QVariantMap describe(const api::DrawingScene &drawing) {
     return {{"hash", drawing.hash}, {"scene", drawing.scene}, {"images", VaultQueries::toVariantMap(drawing.images)}};
@@ -281,8 +274,7 @@ void DrawingStore::receive(const QString &fileId, const HttpResponse &response) 
 void DrawingStore::proceed(const QString &fileId, const HttpResponse &response,
                            const std::optional<api::DrawingScene> &live, const QString &error) {
     const bool answered = response.error.isEmpty();
-    // Another program was writing; any other conflict is final.
-    const bool busy = answered && response.status == 409 && error.contains("send it again");
+    const bool busy = isBusy(response);
     const bool refused = answered && response.status / 100 == 4 && !busy;
     Draft next = *draft(fileId);
     auto &sending = std::get<Sending>(next.state);

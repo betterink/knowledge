@@ -5,6 +5,7 @@
 #include <QtCore/QJsonArray>
 #include <QtGui/QPainter>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
 #include <cmath>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
@@ -166,11 +167,15 @@ void placing() {
     check(page.isChecked("Image") && host.wanted.isEmpty(), "the tool alone asks for nothing");
     const QPointF start = page.at({100, 220});
     page.stroke({start, start + QPointF(3, 2)});
-    check(host.wanted == QList<QPointF>{{100, 220}} && !page.store.canUndo(),
-          "a tap asks once for an image where the pen landed");
+    check(host.wanted == QList<QPointF>{{100, 220}} && !page.store.canUndo() && page.isChecked("Select"),
+          "a tap asks once for an image where the pen landed, and ends the tool");
     page.store.addImage(fileId, host.wanted.value(0), {200, 50});
     const auto at = [&](QPointF point) { return page.pixel(page.at(point).toPoint()); };
     check(at({20, 230}) == Qt::red && at({180, 230}) == Qt::blue, "the image shows its picture there");
+    check(page.store.state().selection == ElementIds{page.last().id()}, "it is selected, and the pen can hold it");
+    page.stroke({page.at({60, 230}), page.at({60, 330})});
+    check(page.last().box().center() == QPointF(100, 320), "which moves it");
+    page.store.undo();
     page.takeBack("placing");
     page.store.redo();
     page.tap("Select");
@@ -213,6 +218,144 @@ void styling() {
     check(page.pixel(page.at({430, 180}).toPoint()) == Qt::red && !page.store.canUndo(), "and then shows it in full");
 }
 
+void arranging() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    const auto choose = [&](const QString &menu, const QStringList &texts) {
+        page.tap(menu);
+        for (const QString &text : texts)
+            page.tap(text);
+        page.window.grabWindow();
+    };
+    const auto tapAt = [&](QPointF point) { page.stroke({page.at(point)}); };
+    const auto shows = [&](QPointF point, const QColor &colour) {
+        return page.pixel(page.at(point).toPoint()) == colour;
+    };
+    const auto image = [&](const QString &id) { return find(page.store.scene(), id); };
+    const ElementIds &selection = page.store.state().selection;
+    page.tap("Select");
+    tapAt({480, 180});
+    choose("Arrange", {"Duplicate"});
+    const QString first = "Imag0001", copy = *selection.begin();
+    check(selection.size() == 1 && copy != first && image(copy).fileId() == fileId,
+          "a selected copy of an image names the same file");
+    check(shows({485, 200}, Qt::red) && shows({545, 200}, Qt::blue), "and shows its picture over the first");
+    choose("Arrange", {"Send to back"});
+    check(shows({485, 200}, Qt::blue) && shows({545, 200}, Qt::blue), "then under it");
+    choose("Shape", {"Flip across", "Close"});
+    check(shows({545, 200}, Qt::red) && shows({435, 225}, Qt::blue), "a flip mirrors the picture");
+
+    tapAt({421, 185});
+    choose("Arrange", {"Group"});
+    const ElementIds both{first, copy};
+    check(selection == both && image(first).groupId() == image(copy).groupId() && !image(copy).groupId().isEmpty(),
+          "two images make a group");
+    choose("Shape", {"Flip across", "Close"});
+    check(image(first).box().x() == 430 && image(copy).box().x() == 420 && shows({545, 180}, Qt::red)
+              && shows({425, 225}, Qt::red),
+          "which is flipped as one");
+    choose("Opacity", {"40%"});
+    check(image(first).opacity() == 0.4 && image(copy).opacity() == 0.4, "fades as one");
+    tapAt({480, 60});
+    choose("Shape", {"Top edges", "Close"});
+    check(image("Dmnd0001").box().y() == 20 && image(first).box().y() == 20 && image(copy).box().y() == 30,
+          "and is lined up as one");
+    page.tap("Undo");
+    tapAt({480, 60});
+    choose("Arrange", {"Lock"});
+    tapAt({480, 180});
+    // Closes the menu of the locked image.
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
+    page.tap("Eraser");
+    tapAt({480, 180});
+    check(selection.empty() && !image(first).isDeleted() && !image(copy).isDeleted(),
+          "the pen passes over it once locked");
+    choose("Arrange", {"Unlock all"});
+    check(selection == both, "until it is unlocked");
+    const Scene &scene = page.store.scene();
+    check(parseScene(toJson(scene)) == scene && image(first).fileId() == fileId && image(copy).fileId() == fileId,
+          "both are saved with their file");
+}
+
+void mirroring() {
+    // On its side, red is on top.
+    const SceneState state = reduce({parseScene(R"({"elements": [{"id": "Imag0001", "type": "image", "x": 0, "y": 20,
+        "width": 80, "height": 40, "angle": 1.5707963267948966, "fileId": "f1", "frameId": null}]})")
+                                         .value(),
+                                     {},
+                                     {},
+                                     {"Imag0001"}},
+                                    {FlipSelection{Qt::Vertical}, 0, 1});
+    QImage image(80, 80, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    paintScene(painter, state.scene, {}, {{{"f1", halves({400, 200})}}});
+    check(image.pixelColor(40, 10) == Qt::blue && image.pixelColor(40, 70) == Qt::red,
+          "a turned picture is mirrored as it is seen");
+}
+
+QString boundTo(const Element &arrow, const char *end) { return arrow.json.value(end)["elementId"].toString(); }
+
+void binding() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    page.tap("Arrow");
+    page.stroke({page.at({300, 130}), page.at({350, 170}), page.at({412, 180})});
+    const QString arrow = page.last().id();
+    const auto end = [&] { return find(page.store.scene(), arrow).points().last(); };
+    check(boundTo(page.last(), "endBinding") == "Imag0001"
+              && find(page.store.scene(), "Imag0001").json["boundElements"].toArray()
+                     == QJsonArray{QJsonObject{{"id", arrow}, {"type", "arrow"}}},
+          "an arrow drawn to an image is bound to it");
+    page.tap("Select");
+    page.press({page.at({480, 180}), page.at({480, 240}), page.at({480, 260})});
+    check(page.pixel(page.at({450, 260}).toPoint()) == Qt::red && page.pixel(page.at({510, 260}).toPoint()) == Qt::blue,
+          "the image keeps its picture while it is dragged with its arrow");
+    page.lift(page.at({480, 260}));
+    check(find(page.store.scene(), "Imag0001").box().y() == 220 && end() == QPointF(412, 260),
+          "and takes the arrow's end along");
+
+    page.stroke({page.at({700, 400})});
+    page.stroke({page.at({340, 176})});
+    check(page.store.state().line().has_value(), "the arrow is selected alone");
+    page.tap("Image");
+    Host host;
+    QObject::connect(page.root.get(), SIGNAL(imageWanted(QPointF)), &host, SLOT(want(QPointF)));
+    page.stroke({page.at({412, 260}), page.at({500, 400})});
+    check(!page.store.hasSelection() && host.wanted == QList<QPointF>{{412, 260}} && end() == QPointF(412, 260),
+          "the Image tool lets go of the arrow and asks for an image where its handle was");
+}
+
+void pasting() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    const auto choose = [&](const QString &text) {
+        page.tap("Arrange");
+        page.tap(text);
+        page.window.grabWindow();
+    };
+    page.tap("Arrow");
+    page.stroke({page.at({412, 180}), page.at({360, 180}), page.at({300, 130})});
+    const QString arrow = page.last().id();
+    page.tap("Select");
+    page.stroke({page.at({480, 180})});
+    page.stroke({page.at({340, 150})});
+    check(page.store.state().selection == ElementIds{"Imag0001", arrow}, "an image is selected with its arrow");
+    choose("Copy");
+    page.tap("Delete");
+    choose("Paste");
+    const QList<Element> &all = page.store.scene().elements;
+    const Element image = all[all.size() - 2], pasted = all.last();
+    check(image.type() == ElementType::Image && image.id() != "Imag0001" && image.fileId() == fileId
+              && boundTo(pasted, "startBinding") == image.id()
+              && image.json["boundElements"].toArray()
+                     == QJsonArray{QJsonObject{{"id", pasted.id()}, {"type", "arrow"}}},
+          "the pasted image names the same file, and the pasted arrow is bound to it");
+    const auto at = [&](qreal x) { return page.pixel(page.at(image.box().center() + QPointF(x, 0)).toPoint()); };
+    check(at(-40) == Qt::red && at(40) == Qt::blue, "it shows the picture, also once the first is gone");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -225,6 +368,10 @@ int main(int argc, char **argv) {
     loading();
     placing();
     styling();
+    arranging();
+    mirroring();
+    binding();
+    pasting();
     return failures ? 1 : 0;
 }
 

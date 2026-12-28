@@ -16,6 +16,8 @@ qt_add_qml_module(knowledge-app
         workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workspace/stores/ConflictStore.cpp workspace/stores/ConflictStore.h
         workspace/stores/DrawingStore.cpp workspace/stores/DrawingStore.h
+        workspace/stores/LibraryStore.cpp workspace/stores/LibraryStore.h
+        workspace/stores/SaveError.h
         workspace/stores/VaultMedia.cpp workspace/stores/VaultMedia.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         ui/PageOrientation.h ui/PageDisplay.h

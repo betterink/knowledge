@@ -193,6 +193,24 @@ int main(int argc, char **argv) {
     qInfo() << "PASS: a photo taken with the camera turned stands upright at every requested size";
 
     {
+        FakeServer server;
+        server.bodies["/media/wide"] = wide;
+        server.bodies["/media/turned"] = turnedPhoto();
+        server.bodies["/media/drawn"] = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/>)";
+        HttpClient http(server.url());
+        MediaProvider provider(&http, source, directory.filePath("original"), plenty, plenty);
+        if (!provider.sizeOf("wide").isEmpty()) return 24;
+        const QList<Loaded> loaded = load(provider, {"wide", "turned", "drawn", "missing"}, {50, 50});
+        if (loaded[0].image.width() != 50 || loaded[2].image.isNull()) return 25;
+        if (provider.sizeOf("wide") != QSize(400, 200) || provider.sizeOf("turned") != QSize(200, 400)
+            || !provider.sizeOf("drawn").isEmpty() || !provider.sizeOf("missing").isEmpty()) {
+            qWarning() << provider.sizeOf("wide") << provider.sizeOf("turned") << provider.sizeOf("drawn");
+            return 26;
+        }
+    }
+    qInfo() << "PASS: sizeOf tells how large a scaled picture is in its file, upright, but nothing of an SVG";
+
+    {
         const QString cache = directory.filePath("evict");
         {
             FakeServer server;

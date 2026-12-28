@@ -37,8 +37,10 @@ struct Style {
     Q_PROPERTY(QString textAlign MEMBER textAlign)
     // Not of arrows; sharp or round.
     Q_PROPERTY(QString edges MEMBER edges)
-    // Excalidraw's sloppiness from 0 to 2, which the painter does not show.
+    // Excalidraw's sloppiness from 0 to 2.
     Q_PROPERTY(int roughness MEMBER roughness)
+    // Only of arrows; sharp, round or elbow.
+    Q_PROPERTY(QString arrowType MEMBER arrowType)
     // Only of arrows; Excalidraw's name or none.
     Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)
     Q_PROPERTY(QString endArrowhead MEMBER endArrowhead)
@@ -54,6 +56,7 @@ public:
     QString textAlign = "left";
     QString edges = "round";
     int roughness = 0;
+    QString arrowType = "round";
     QString startArrowhead = "none";
     QString endArrowhead = "arrow";
     friend bool operator==(const Style &a, const Style &b) {
@@ -61,7 +64,8 @@ public:
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
                && a.fontSize == b.fontSize && a.opacity == b.opacity && a.fontFamily == b.fontFamily
                && a.textAlign == b.textAlign && a.edges == b.edges && a.roughness == b.roughness
-               && a.startArrowhead == b.startArrowhead && a.endArrowhead == b.endArrowhead;
+               && a.arrowType == b.arrowType && a.startArrowhead == b.startArrowhead
+               && a.endArrowhead == b.endArrowhead;
     }
 };
 
@@ -72,25 +76,59 @@ struct Pivot {
     qreal angle = 0;
 };
 
+// A box around a selection, turned about its centre.
+struct SelectionFrame {
+    QRectF box;
+    // Clockwise radians.
+    qreal angle = 0;
+};
+
+// An image being cropped, as one step to undo.
+struct Cropping {
+    // The size of its picture, as the file has it.
+    QSizeF original;
+    bool isChanged = false;
+    friend bool operator==(const Cropping &a, const Cropping &b) {
+        return a.original == b.original && a.isChanged == b.isChanged;
+    }
+};
+
 struct SceneState {
     Scene scene;
     // Scenes before and after this one, the nearest last.
     QList<Scene> undo, redo;
     // Visible elements, whole groups and labelled shapes at a time.
     ElementIds selection;
+    // Of line(), while it has points to spare.
+    std::optional<qsizetype> point = {};
+    // Of image(), until any other edit.
+    std::optional<Cropping> cropping = {};
     QRectF selectionBounds() const;
+    // As in Excalidraw, a shape on its own turns it along.
+    SelectionFrame selectionFrame() const;
     // Each style key of the selection, null where elements differ.
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
+    // The line or arrow that is selected alone.
+    std::optional<Element> line() const;
+    // What is selected on its own, but for its label.
+    std::optional<Element> alone() const;
+    // The image that is selected alone.
+    std::optional<Element> image() const;
+    // What a copy takes: the selection and what its frames hold.
+    QList<Element> copied() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
     bool canGroup() const;
     bool canUngroup() const;
     bool hasLocked() const;
+    // The topmost locked element within radius, or empty.
+    QString lockedAt(QPointF point, qreal radius) const;
     // How many whole groups and shapes can be aligned; none beside a frame.
     int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
-        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
+        return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection
+               && a.point == b.point && a.cropping == b.cropping;
     }
 };
 
@@ -101,10 +139,14 @@ struct AddFreedraw {
     Style style = {};
 };
 // A line or arrow runs between the points; other shapes fill their box.
+// An arrow's end binds to a shape within reach of it.
 struct AddShape {
     Shape shape;
     QPointF from, to;
     Style style = {};
+    qreal reach = 0;
+    // Of its strokes; any when there is none.
+    std::optional<int> seed = {};
 };
 // Fills its box and takes in the shapes that lie wholly inside.
 struct AddFrame {
@@ -148,15 +190,19 @@ struct SelectInside {
 };
 struct ClearSelection {};
 // Arrows bound to what moves or resizes keep their ends on it.
+// Arrows that leave the reach of a shape that stays let go of it.
 // Frames take their contents along.
 struct MoveSelection {
     qreal dx, dy;
+    qreal reach = 0;
 };
-// Scales away from a corner of selectionBounds(); evenly for text, images and turned elements.
+// Scales along selectionFrame(), away from its corner.
+// Evenly for text, images and turned elements among several.
 // Frames leave their contents in place.
 struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
+    qreal reach = 0;
 };
 // Changes these keys of Style wherever the selection shows them; texts are laid out again.
 struct SetStyle {
@@ -197,7 +243,7 @@ struct Undo {};
 struct Redo {};
 // Obsidian's plugin adds images no longer than this.
 constexpr qreal longestImage = 500;
-// Shows a file around a point, at its own size or shrunk to longestImage.
+// Shows a file around a point, at its own size or shrunk to longestImage, and selects it.
 struct AddImage {
     // Ids the plugin cannot read back add nothing.
     QString fileId;
@@ -210,10 +256,63 @@ struct AddImage {
 struct RotateSelection {
     qreal angle;
 };
-using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage>;
+// Moves a point of line(), or puts a new one before the point there.
+// An end binds or lets go where it lands, and closes the line on its other end.
+// Of an elbow arrow only the ends move, and the rest is led there anew.
+struct MovePoint {
+    qsizetype index;
+    QPointF to;
+    bool isNew = false;
+    qreal reach = 0;
+};
+// Moves the part of an elbow arrow before the point there sideways, and fixes it.
+// Its other parts follow, and one in line with the next is free again.
+struct MovePart {
+    qsizetype index;
+    QPointF to;
+};
+// Chooses a point of line(), unless it has only two.
+struct SelectPoint {
+    qsizetype index;
+};
+// Takes the chosen point out and chooses the one before.
+struct RemovePoint {};
+// Adds copies of these on top, with their middle there or beside those pasted before, and selects them.
+struct Paste {
+    QList<Element> elements;
+    QPointF middle;
+};
+// Unlocks an element with its group and what it holds, and selects them.
+struct Unlock {
+    QString id;
+};
+// Paints the canvas behind every element.
+struct SetCanvasColor {
+    QString color;
+};
+// Shows the grid that drawing, moving and resizing snap to; no step to undo.
+struct SetGrid {
+    bool isOn;
+};
+// Gives alone() a link on one line, or none if it is empty.
+struct SetLink {
+    QString link;
+};
+// Starts to crop image(); original is its file's size.
+struct StartCrop {
+    QSizeF original;
+};
+// Moves these edges, or without any the picture behind them.
+struct CropImage {
+    Qt::Edges edges;
+    QPointF by;
+};
+using Edit =
+    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                 OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                 DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, SelectPoint,
+                 RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink, StartCrop, CropImage, MovePart>;
 
 struct SceneAction {
     Edit edit;
