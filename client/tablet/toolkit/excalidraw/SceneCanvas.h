@@ -1,4 +1,5 @@
 #pragma once
+#include "SceneSnap.h"
 #include "SceneStore.h"
 #include "SceneView.h"
 #include <QtCore/QPointer>
@@ -34,6 +35,9 @@ struct Grab {
     ElementIds still;
     // How far beside a shape its arrows may end.
     qreal reach;
+    // Nothing unless the selection moves in line with other shapes.
+    Snapping snapping = {};
+    QList<QList<QPointF>> guides = {};
     bool isMoved() const { return to != from; }
 };
 
@@ -62,6 +66,8 @@ class SceneCanvas : public QQuickPaintedItem {
     // Taken up by the next gesture, like the style.
     Q_PROPERTY(Tool tool MEMBER m_tool NOTIFY toolChanged)
     Q_PROPERTY(excalidraw::Style style MEMBER m_style NOTIFY changed)
+    // Moves the selection in line with the shapes around it.
+    Q_PROPERTY(bool snapsToObjects MEMBER m_snapsToObjects NOTIFY changed)
     // Item pixels per dp.
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
     Q_PROPERTY(QColor trailColor MEMBER m_trailColor NOTIFY changed)
@@ -92,6 +98,8 @@ signals:
     void imageWanted(QPointF at);
     // The pen tapped a locked element where nothing else lies, in item coordinates.
     void lockedChosen(const QString &id, QPointF at);
+    // The pen tapped the mark of a link, in item coordinates.
+    void linkChosen(const QString &link, QPointF at);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;
@@ -102,6 +110,8 @@ private:
     void tap(const Select &select);
     // The locked element that a gesture tapped, or empty.
     QString tappedLock(const Gesture &done) const;
+    // The link whose mark lies there, in scene coordinates, or empty.
+    QString linkAt(QPointF at) const;
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
@@ -123,6 +133,7 @@ private:
     Tool m_tool = Tool::Pen;
     Style m_style;
     qreal m_unit = 1;
+    bool m_snapsToObjects = false;
     QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
     SelectionFrame m_frame;
@@ -137,6 +148,10 @@ private:
     std::optional<Element> m_elbow;
     // Where locked elements are marked, in scene coordinates.
     QList<QPointF> m_locks;
+    // What shows the mark of its link; the selection does not.
+    QList<Element> m_linked;
+    // The link whose mark the pen landed on, or empty.
+    QString m_link;
     Gesture m_gesture;
 };
 
