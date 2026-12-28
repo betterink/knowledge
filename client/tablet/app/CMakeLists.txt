@@ -16,6 +16,8 @@ qt_add_qml_module(knowledge-app
         workspace/stores/VaultQueries.cpp workspace/stores/VaultQueries.h
         workspace/stores/ConflictStore.cpp workspace/stores/ConflictStore.h
         workspace/stores/DrawingStore.cpp workspace/stores/DrawingStore.h
+        workspace/stores/LibraryStore.cpp workspace/stores/LibraryStore.h
+        workspace/stores/SaveError.h
         workspace/stores/VaultMedia.cpp workspace/stores/VaultMedia.h
         workarea/WorkareaState.cpp workarea/WorkareaState.h ui/NavigationHistory.cpp ui/NavigationHistory.h
         ui/PageOrientation.h ui/PageDisplay.h
@@ -33,7 +35,8 @@ qt_add_qml_module(knowledge-app
         conversion/PageConversion.cpp conversion/PageConversion.h storage/InkDatabase.cpp storage/InkDatabase.h
     QML_FILES
         ui/Main.qml workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml
-        workspace/screens/FolderTree.qml workspace/screens/FolderView.qml page/PageScreen.qml page/BaseBlock.qml
+        workspace/screens/FolderTree.qml workspace/screens/FolderView.qml
+        workspace/screens/DeletedDrawings.qml page/PageScreen.qml page/BaseBlock.qml
         page/PageEmbed.qml page/DrawingBlock.qml page/ImagePicker.qml page/PageInk.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
         workarea/ConflictReview.qml ui/PairingWindow.qml connection/PairingScreen.qml connection/KeyPad.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.

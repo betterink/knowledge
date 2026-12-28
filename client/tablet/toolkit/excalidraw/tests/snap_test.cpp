@@ -55,6 +55,10 @@ void collecting() {
     const Snapping framed = around({inside, frame}, {frame.id()}, {inside, frame});
     check(framed.moved.last() == QPointF(250, 250) && framed.still.isEmpty(),
           "what moves along is nothing to line up with");
+    const Element follower = box(ElementType::Rectangle, {100, 0, 50, 50});
+    const Element label = box(ElementType::Text, {110, 10, 30, 20}, {{"containerId", follower.id()}});
+    check(around({square, follower, label}, {square.id()}, {square, follower}).still.isEmpty(),
+          "nor is the label of what follows");
     check(around({square, box(ElementType::Rectangle, {2000, 0, 9, 9})}, {square.id()}).still.isEmpty(),
           "nor is what lies out of sight");
 }
