@@ -146,8 +146,8 @@ FillStyle Element::fillStyle() const {
                                                      : FillStyle::Solid;
 }
 
-QStringList Element::styleKeys() const {
-    switch (type()) {
+QStringList styleKeysOf(ElementType type) {
+    switch (type) {
     case ElementType::Unknown: return {};
     case ElementType::Image: return {"opacity", "edges"};
     case ElementType::Frame: return {"opacity"};

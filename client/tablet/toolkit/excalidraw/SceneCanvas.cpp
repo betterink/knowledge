@@ -2,6 +2,7 @@
 #include "SceneCrop.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
+#include <QtCore/QHash>
 #include <QtCore/QLineF>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QtMath>
@@ -533,6 +534,15 @@ Scene SceneCanvas::scene() const {
         if (!grab->still.count(element.id())) held.insert(element.id());
     scene.elements.removeIf([&](const Element &element) { return held.count(element.id()) > 0; });
     return scene;
+}
+
+QStringList SceneCanvas::styleKeys() const {
+    static const QHash<Tool, ElementType> drawn{
+        {Tool::Pen, ElementType::Freedraw},    {Tool::Rectangle, ElementType::Rectangle},
+        {Tool::Ellipse, ElementType::Ellipse}, {Tool::Diamond, ElementType::Diamond},
+        {Tool::Line, ElementType::Line},       {Tool::Arrow, ElementType::Arrow},
+        {Tool::Text, ElementType::Text},       {Tool::Frame, ElementType::Frame}};
+    return styleKeysOf(drawn.value(m_tool, ElementType::Unknown));
 }
 
 Gesture SceneCanvas::begin(QPointF at, qreal pressure) {

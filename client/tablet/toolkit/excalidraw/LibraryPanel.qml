@@ -4,7 +4,7 @@ import QtQuick.Templates as T
 import Ink.Design
 
 // Shows a library's items to pick, name or remove.
-T.Popup {
+Panel {
     id: panel
     // An excalidrawLibrary, or null.
     required property var library
@@ -18,17 +18,9 @@ T.Popup {
 
     width: columns * side + 2 * padding
     height: Math.min(Tokens.dp(560), list.y + Math.max(1, Math.ceil(items.length / columns)) * side + 2 * padding)
-    padding: Tokens.space8
-    // Keeps the pen off the drawing behind it.
-    modal: true
     onClosed: {
         panel.words = ""
         edit.checked = false
-    }
-    background: Rectangle {
-        color: Tokens.paper
-        border.width: Tokens.hairline
-        border.color: Tokens.ink
     }
     contentItem: Item {
         InkText {
