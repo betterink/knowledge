@@ -13,6 +13,8 @@ qreal distanceTo(const Element &element, QPointF point);
 bool encircles(QList<QPointF> loop, const Element &element);
 
 QPointF cornerOf(const QRectF &box, Qt::Corner corner);
+// The corner between two edges, or the middle of one.
+QPointF placeOf(const QRectF &box, Qt::Edges edges);
 
 // Clockwise by radians; exactly nothing for 0.
 QTransform turnAbout(QPointF centre, qreal angle);

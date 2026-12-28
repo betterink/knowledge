@@ -267,9 +267,9 @@ void restyling() {
 void offered() {
     check(selecting({"Bent"}).line()->id() == "Bent" && selecting({"Arrw", "Word"}).line()->id() == "Arrw",
           "the points of one line can move, also when it has a label");
-    for (const ElementIds &ids : {ElementIds{}, {"Bent", "Side"}, {"Bent", "Boxx"}, {"Boxx"}, {"Elbo"}, {"Inkk"}})
+    for (const ElementIds &ids : {ElementIds{}, {"Bent", "Side"}, {"Bent", "Boxx"}, {"Boxx"}, {"Inkk"}})
         check(!selecting(ids).line() && act(selecting(ids), MovePoint{0, {0, 0}}).undo.isEmpty(),
-              "those of several, of other shapes and of elbow arrows cannot");
+              "those of several and of other shapes cannot");
 }
 
 } // namespace

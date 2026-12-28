@@ -36,6 +36,8 @@ public:
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
     // None once id loads. Any thread.
     MediaFailure::Kind failureOf(const QString &id) const;
+    // Of its file, upright; empty for an SVG. Any thread.
+    QSize sizeOf(const QString &id) const;
 private:
     friend class MediaResponse;
     struct Fetch {
@@ -68,8 +70,9 @@ private:
     QStringList m_queue; // Ids waiting for a fetch slot.
     int m_running = 0;
     qint64 m_clock = 0;
-    mutable QMutex m_failuresLock;
-    // Guarded by m_failuresLock.
+    mutable QMutex m_resultsLock;
+    // Guarded by m_resultsLock.
     QHash<QString, MediaFailure::Kind> m_failures;
+    QHash<QString, QSize> m_sizes;
     QThreadPool m_pool; // Last, so it drains first.
 };

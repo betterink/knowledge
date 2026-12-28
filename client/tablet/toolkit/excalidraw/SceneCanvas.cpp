@@ -1,4 +1,5 @@
 #include "SceneCanvas.h"
+#include "SceneCrop.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
 #include <QtCore/QLineF>
@@ -22,29 +23,86 @@ Scene added(const Edit &edit) { return reduce({}, {edit, 0, 0}).scene; }
 constexpr qreal tapRadius = 10, handleSize = 10;
 // In dp: how far from a handle the pen holds it.
 constexpr qreal handleReach = 2 * handleSize;
+// In dp, as in Excalidraw: how far a shape snaps, and how large a guide marks its points and gaps.
+constexpr qreal snapReach = 8, snapMark = 4, gapMark = 8;
+// In dp: the size of a link's mark, how far out of a corner it lies and how far a tap reaches.
+constexpr qreal linkSize = 14, linkGap = 12, linkReach = 16;
 // In dp, from the frame to the middle of the knob.
 constexpr qreal knobGap = 30;
 // In dp, as Excalidraw outlines a shape: beside it, and how wide.
 constexpr qreal outlineGap = 4, outlineWidth = 10;
 constexpr Qt::Corner corners[] = {Qt::TopLeftCorner, Qt::TopRightCorner, Qt::BottomLeftCorner, Qt::BottomRightCorner};
+constexpr Qt::Edges cropEdges[] = {Qt::LeftEdge,
+                                   Qt::RightEdge,
+                                   Qt::TopEdge,
+                                   Qt::BottomEdge,
+                                   Qt::LeftEdge | Qt::TopEdge,
+                                   Qt::RightEdge | Qt::TopEdge,
+                                   Qt::LeftEdge | Qt::BottomEdge,
+                                   Qt::RightEdge | Qt::BottomEdge};
 
-// The selection and the arrows that follow it.
-SceneState held(const SceneState &state) {
-    const QList<Element> moved = reduce(state, {MoveSelection{1, 1}, 0, 0}).scene.elements;
-    SceneState held{{}, {}, {}, state.selection, state.point};
-    for (qsizetype i = 0; i < moved.size(); ++i)
-        if (moved[i] != state.scene.elements[i]) held.scene.elements.append(state.scene.elements[i]);
-    return held;
+bool isElbow(const std::optional<Element> &line) { return line && line->style("arrowType") == "elbow"; }
+
+// Holds the selection and the arrows that follow it.
+Grab grabbed(const SceneState &state, QPointF at, const Grip &grip, qreal reach) {
+    const QList<Element> &elements = state.scene.elements;
+    SceneState free = state;
+    // A grid would swallow this move.
+    free.scene.rest = {};
+    const QList<Element> moved = reduce(free, {MoveSelection{1, 1}, 0, 0}).scene.elements;
+    const auto isHeld = [&](qsizetype i) {
+        return moved[i] != elements[i] || state.selection.count(elements[i].id()) > 0;
+    };
+    ElementIds ends;
+    for (qsizetype i = 0; i < elements.size(); ++i)
+        for (const char *end : {"startBinding", "endBinding"})
+            if (isHeld(i) && isElbow(elements[i])) ends.insert(elements[i].json.value(end)["elementId"].toString());
+    // The end of an elbow arrow may bind to any shape.
+    const bool isEnd = isElbow(state.line()) && std::holds_alternative<LinePoint>(grip);
+    Grab grab{at, at, grip, {{{}, state.scene.rest}, {}, {}, state.selection, state.point, state.cropping},
+              {}, {}, reach};
+    for (qsizetype i = 0; i < elements.size(); ++i) {
+        if (!isHeld(i) && !isEnd && !ends.count(elements[i].id())) continue;
+        grab.held.scene.elements.append(elements[i]);
+        if (!isHeld(i)) grab.still.insert(elements[i].id());
+    }
+    return grab;
+}
+
+// Leaves out what is held but stays.
+SceneState moving(const Grab &grab, SceneState state) {
+    state.scene.elements.removeIf([&](const Element &element) { return grab.still.count(element.id()) > 0; });
+    return state;
+}
+
+// What a grab lines up as it goes on; only a level frame snaps by its corner.
+Snapping snappingFor(const Grab &grab, const Scene &scene, const QRectF &shown, qreal reach) {
+    const auto *corner = std::get_if<Qt::Corner>(&grab.grip);
+    const SelectionFrame frame = grab.held.selectionFrame();
+    if (corner ? frame.angle != 0 : !std::holds_alternative<Middle>(grab.grip)) return {};
+    const Snapping whole = snappingOf(scene, moving(grab, grab.held), shown, reach);
+    return corner ? Snapping{{cornerOf(frame.box, *corner)}, whole.still, reach} : whole;
+}
+
+// What is in line as the grab shows now.
+Alignment alignedNow(const Grab &grab) {
+    if (!std::holds_alternative<Qt::Corner>(grab.grip)) return align(grab.snapping, grab.to - grab.from);
+    Snapping pulled{{}, grab.snapping.still};
+    for (const Qt::Corner corner : corners)
+        pulled.moved.append(cornerOf(grab.now.selectionFrame().box, corner));
+    return align(pulled, {});
 }
 
 Edit edit(const Grab &grab, Middle) {
-    return MoveSelection{grab.to.x() - grab.from.x(), grab.to.y() - grab.from.y(), grab.reach};
+    const QPointF by = grab.to - grab.from, to = by + align(grab.snapping, by).shift;
+    return MoveSelection{to.x(), to.y(), grab.reach};
 }
 
 Edit edit(const Grab &grab, Qt::Corner corner) {
     const auto [box, angle] = grab.held.selectionFrame();
+    const QPointF pulled = grab.to - grab.from;
     // Along the sides of the frame.
-    const QPointF by = QTransform().rotateRadians(-angle).map(grab.to - grab.from);
+    const QPointF by = QTransform().rotateRadians(-angle).map(pulled + align(grab.snapping, pulled).shift);
     const auto anchor = Qt::Corner(Qt::BottomRightCorner - corner);
     const QPointF sides = cornerOf(box, corner) - cornerOf(box, anchor);
     // A corner stops one unit before the anchor.
@@ -69,24 +127,35 @@ Edit edit(const Grab &grab, LinePoint point) {
     return MovePoint{point.index, from + grab.to - grab.from, point.isNew, grab.reach};
 }
 
+Edit edit(const Grab &grab, ElbowPart part) {
+    const Element line = grab.held.line().value_or(Element{});
+    return MovePart{part.index, line.middleBefore(part.index) + grab.to - grab.from};
+}
+
+Edit edit(const Grab &grab, CropEdges crop) { return CropImage{crop.edges, grab.to - grab.from}; }
+
 Edit edit(const Grab &grab) {
     return std::visit([&](auto grip) { return edit(grab, grip); }, grab.grip);
 }
 
+// The arrow that a gesture would add, or nothing.
+std::optional<Element> drawnArrow(const SceneState &state, const Gesture &gesture) {
+    const auto *shape = std::get_if<AddShape>(&gesture);
+    if (!shape || shape->shape != Shape::Arrow || shape->to == shape->from) return std::nullopt;
+    return reduce(state, {*shape, 0, 0}).scene.elements.last();
+}
+
+QString boundTo(const Element &arrow, const char *end) { return arrow.json.value(end)["elementId"].toString(); }
+
 // The shape an arrow's dragged end would bind to, or empty.
 QString targetOf(const SceneState &state, const Gesture &gesture) {
-    const auto *shape = std::get_if<AddShape>(&gesture);
     const auto *grab = std::get_if<Grab>(&gesture);
     const auto *point = grab && grab->isMoved() ? std::get_if<LinePoint>(&grab->grip) : nullptr;
-    const auto boundTo = [](const Element &arrow, const char *end) {
-        return arrow.json.value(end)["elementId"].toString();
-    };
-    if (shape && shape->shape == Shape::Arrow && shape->to != shape->from)
-        return boundTo(reduce(state, {*shape, 0, 0}).scene.elements.last(), "endBinding");
     if (!point || point->isNew) return {};
     const Element arrow = reduce(state, {edit(*grab), 0, 0}).line().value_or(Element{});
     if (point->index == 0) return boundTo(arrow, "startBinding");
-    return point->index == arrow.points().size() - 1 ? boundTo(arrow, "endBinding") : QString();
+    const bool isLast = point->index == grab->held.line().value_or(Element{}).points().size() - 1;
+    return isLast ? boundTo(arrow, "endBinding") : QString();
 }
 
 // A shape's outline once its sides lie this much further out.
@@ -103,8 +172,26 @@ QPainterPath around(Element shape, qreal by) {
     return shape.outline();
 }
 
+// A new shape where the store would put it.
+Gesture placed(const SceneState &state, const Gesture &gesture) {
+    if (const auto *shape = std::get_if<AddShape>(&gesture)) return std::get<AddShape>(snapped(state, *shape));
+    if (const auto *frame = std::get_if<AddFrame>(&gesture)) return std::get<AddFrame>(snapped(state, *frame));
+    return gesture;
+}
+
 // How far a tap may slip, in item pixels.
 qreal slip() { return QGuiApplication::styleHints()->startDragDistance(); }
+
+// Where the select tool tapped, unless on a handle.
+std::optional<QPointF> tapOf(const Gesture &done, qreal slip) {
+    if (const auto *grab = std::get_if<Grab>(&done))
+        return grab->isMoved() || !std::holds_alternative<Middle>(grab->grip) ? std::nullopt
+                                                                              : std::optional(grab->from);
+    const auto *select = std::get_if<SelectInside>(&done);
+    if (!select) return std::nullopt;
+    const QSizeF size = QPolygonF(select->loop).boundingRect().size();
+    return std::hypot(size.width(), size.height()) <= slip ? std::optional(select->loop.first()) : std::nullopt;
+}
 
 void extend(std::monostate, QPointF, qreal, qreal) {}
 
@@ -166,7 +253,18 @@ QRectF bounds(const Scene &scene) {
     return all;
 }
 QRectF bounds(const Edit &edit) { return bounds(added(edit)); }
-QRectF bounds(const Grab &grab) { return grab.isMoved() ? bounds(grab.now.scene) : QRectF(); }
+QRectF bounds(const Grab &grab) {
+    if (!grab.isMoved()) return {};
+    QRectF all = bounds(grab.now.scene);
+    const auto cover = [&](const QPolygonF &guide) {
+        all |= guide.boundingRect().adjusted(-grab.reach, -grab.reach, grab.reach, grab.reach);
+    };
+    for (const QList<QPointF> &guide : grab.aligned.guides)
+        cover(guide);
+    for (const QLineF &gap : grab.aligned.gaps)
+        cover({gap.p1(), gap.p2()});
+    return all;
+}
 
 QRectF latestBounds(const Gesture &gesture) {
     return std::visit([](const auto &each) { return bounds(latest(each)); }, gesture);
@@ -226,16 +324,46 @@ void paint(QPainter &painter, const Erase &erase, const Guides &guides) {
 void paint(QPainter &painter, const SelectInside &select, const Guides &guides) {
     paintPath(painter, guides.toItem.map(QPolygonF(select.loop)), QPen(guides.line, guides.unit));
 }
-void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
-    if (grab.isMoved()) paintScene(painter, grab.now.scene, guides.toItem, guides.pictures);
+
+bool isBetweenPoints(const Grip &grip) {
+    const auto *point = std::get_if<LinePoint>(&grip);
+    return std::holds_alternative<ElbowPart>(grip) || (point && point->isNew);
 }
 
-bool isNewPoint(const Grip &grip) {
-    const auto *point = std::get_if<LinePoint>(&grip);
-    return point && point->isNew;
+// These crowd out the inside of a small selection.
+bool isOnFrame(const Grip &grip) {
+    return std::holds_alternative<Qt::Corner>(grip) || std::holds_alternative<CropEdges>(grip);
 }
 
 QPen hairline(const Guides &guides) { return {guides.line, std::max(1., std::round(guides.unit))}; }
+
+// As in Excalidraw, with a bar at each end and two shorter ones in the middle.
+void paintGap(QPainter &painter, const QLineF &gap, qreal reach) {
+    const QPointF bar = gap.dx() == 0 ? QPointF(reach, 0) : QPointF(0, reach);
+    const QPointF beside = QPointF(bar.y(), bar.x()) / 4;
+    painter.drawLine(gap);
+    for (const QPointF end : {gap.p1(), gap.p2()})
+        painter.drawLine(end - bar, end + bar);
+    for (const QPointF middle : {gap.center() - beside, gap.center() + beside})
+        painter.drawLine(middle - bar / 2, middle + bar / 2);
+}
+
+void paint(QPainter &painter, const Grab &grab, const Guides &guides) {
+    if (!grab.isMoved()) return;
+    paintScene(painter, grab.now.scene, guides.toItem, guides.pictures);
+    painter.setPen(hairline(guides));
+    const qreal arm = snapMark * guides.unit / 2;
+    for (const QLineF &gap : grab.aligned.gaps)
+        paintGap(painter, guides.toItem.map(gap), gapMark * guides.unit);
+    for (const QList<QPointF> &guide : grab.aligned.guides) {
+        const QPolygonF points = guides.toItem.map(QPolygonF(guide));
+        painter.drawLine(points.first(), points.last());
+        for (const QPointF at : points) {
+            painter.drawLine(at - QPointF(arm, arm), at + QPointF(arm, arm));
+            painter.drawLine(at - QPointF(arm, -arm), at + QPointF(arm, -arm));
+        }
+    }
+}
 
 void paintFrame(QPainter &painter, const QRectF &frame, const QTransform &turned, const Guides &guides) {
     painter.save();
@@ -244,6 +372,40 @@ void paintFrame(QPainter &painter, const QRectF &frame, const QTransform &turned
     painter.setBrush(Qt::NoBrush);
     painter.setTransform(turned, true);
     painter.drawRect(frame);
+    painter.restore();
+}
+
+// Marks the sides too, as a pen has no cursor.
+void paintCropMarks(QPainter &painter, const QRectF &frame, const QTransform &turned, const Guides &guides) {
+    const qreal reach = std::min(12 * guides.unit, std::min(frame.width(), frame.height()) / 6);
+    QPainterPath marks;
+    marks.setFillRule(Qt::WindingFill);
+    for (const Qt::Edges edges : cropEdges)
+        marks.addRect(QRectF(placeOf(frame, edges) - QPointF(reach, reach), QSizeF(2 * reach, 2 * reach)));
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, !turned.isIdentity());
+    painter.setTransform(turned, true);
+    painter.setClipPath(marks, Qt::IntersectClip);
+    painter.setBrush(Qt::NoBrush);
+    // The light rim shows on dark pictures.
+    for (const auto &[colour, width] : {std::pair(guides.handle, 6), {guides.line, 4}}) {
+        painter.setPen(QPen(colour, width * guides.unit, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        painter.drawRect(frame);
+    }
+    painter.restore();
+}
+
+// What a crop leaves out shows faintly around the image.
+void paintCutOff(QPainter &painter, Element whole, const QPolygonF &shown, const Guides &guides) {
+    // Stronger than Excalidraw's 10 percent, for e-ink.
+    whole.json["opacity"] = whole.opacity() * 30;
+    QPainterPath around;
+    around.addRect(guides.toItem.mapRect(paintedBounds(whole)));
+    QPainterPath inside;
+    inside.addPolygon(shown);
+    painter.save();
+    painter.setClipPath(around - inside, Qt::IntersectClip);
+    paintScene(painter, {{whole}, {}}, guides.toItem, guides.pictures);
     painter.restore();
 }
 
@@ -277,12 +439,43 @@ QList<QPointF> lockedCorners(const Scene &scene) {
     return corners;
 }
 
+// As in Excalidraw, beside the upper right corner, in item coordinates.
+QPointF linkMark(const Element &element, const QTransform &toItem, qreal unit) {
+    const QPointF out = QTransform().rotateRadians(element.angle()).map(QPointF(linkGap, -linkGap) * unit);
+    return toItem.map(element.rotation().map(element.box().topRight())) + out;
+}
+
+// Excalidraw's arrow out of a box, on its grid of 24 units.
+void paintLink(QPainter &painter, QPointF at, const Guides &guides) {
+    const qreal scale = linkSize * guides.unit / 24;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(at);
+    painter.scale(scale, scale);
+    painter.translate(-12, -12);
+    painter.fillRect(QRectF(0, 0, 24, 24), guides.handle);
+    painter.setPen(QPen(guides.line, 2.5));
+    painter.drawPolyline(QPolygonF{{18, 13}, {18, 21}, {3, 21}, {3, 6}, {11, 6}});
+    painter.drawPolyline(QPolygonF{{15, 3}, {21, 3}, {21, 9}});
+    painter.drawLine(10, 14, 21, 3);
+    painter.restore();
+}
+
+// What shows the mark of its link.
+QList<Element> linkedIn(const Scene &scene, const ElementIds &selection) {
+    QList<Element> linked = scene.visible();
+    linked.removeIf([&](const Element &element) {
+        return element.link().isEmpty() || element.type() == ElementType::Unknown || selection.count(element.id());
+    });
+    return linked;
+}
+
 void paintHandle(QPainter &painter, const Handle &handle, const Guides &guides) {
     const bool isCorner = std::holds_alternative<Qt::Corner>(handle.grip);
-    const qreal half = handleSize * guides.unit / (isNewPoint(handle.grip) ? 4 : 2);
+    const qreal half = handleSize * guides.unit / (isBetweenPoints(handle.grip) ? 4 : 2);
     painter.setRenderHint(QPainter::Antialiasing, !isCorner);
     painter.setPen(hairline(guides));
-    painter.setBrush(handle.isChosen ? guides.line : guides.handle);
+    painter.setBrush(handle.isFilled ? guides.line : guides.handle);
     const QRectF box(handle.at - QPointF(half, half), handle.at + QPointF(half, half));
     isCorner ? painter.drawRect(box) : painter.drawEllipse(box);
 }
@@ -305,12 +498,13 @@ Scene SceneCanvas::scene() const {
     if (!grab || !grab->isMoved()) return scene;
     ElementIds held;
     for (const Element &element : grab->held.scene.elements)
-        held.insert(element.id());
+        if (!grab->still.count(element.id())) held.insert(element.id());
     scene.elements.removeIf([&](const Element &element) { return held.count(element.id()) > 0; });
     return scene;
 }
 
 Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
+    m_link = linkAt(at);
     switch (m_tool) {
     case Tool::Select: return beginSelect(at);
     case Tool::Pen: return AddFreedraw{{at}, {pressure}, m_style};
@@ -330,7 +524,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
 
 Gesture SceneCanvas::beginSelect(QPointF at) {
     const qreal reach = tapRadius * m_unit / m_view->zoom();
-    const auto grab = [&](const Grip &grip) { return Grab{at, at, grip, held(m_store->state()), {}, reach}; };
+    const auto grab = [&](const Grip &grip) { return grabbed(m_store->state(), at, grip, reach); };
     if (m_store->hasSelection()) {
         const QPointF position = m_view->toItem().map(at);
         const QRectF frame = this->frame(m_frame.box);
@@ -342,30 +536,33 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
         qreal distance = handleReach * m_unit;
         for (const Handle &handle : handles()) {
             const qreal away = QLineF(position, handle.at).length();
-            if (away > distance || (isMiddle && std::holds_alternative<Qt::Corner>(handle.grip))) continue;
+            if (away > distance || (isMiddle && isOnFrame(handle.grip))) continue;
             nearest = handle.grip;
             distance = away;
         }
         if (nearest) return grab(*nearest);
-        if (hasFrame() && frame.contains(inFrame)) return grab(Middle{});
+        if (hasFrame() && frame.contains(inFrame)) return grab(m_whole ? Grip(CropEdges{}) : Middle{});
     }
     const Select select{at, reach};
     const SceneState picked = reduce(m_store->state(), {select, 0, 0});
     // A tap adds to the selection and a drag replaces it.
-    if (!picked.selection.empty()) return Grab{at, at, {}, held(picked), {}, reach};
+    if (!picked.selection.empty()) return grabbed(picked, at, Middle{}, reach);
     m_store->dispatch(select);
     return SelectInside{{at}};
 }
 
 void SceneCanvas::addSample(QPointF position, qreal pressure) {
     const QPointF at = m_view->toScene(position);
-    const QRectF before = latestBounds(m_gesture);
+    const QRectF before = latestBounds(placed(m_store->state(), m_gesture));
     if (std::holds_alternative<std::monostate>(m_gesture)) {
         m_gesture = begin(at, pressure);
         // The stored shape keeps the strokes that the pen showed.
         if (auto *shape = std::get_if<AddShape>(&m_gesture)) shape->seed = QRandomGenerator::global()->bounded(INT_MAX);
+        if (auto *grab = std::get_if<Grab>(&m_gesture); grab && m_snapsToObjects)
+            grab->snapping = snappingFor(*grab, m_store->scene(), m_view->toItem().inverted().mapRect(boundingRect()),
+                                         snapReach * m_unit / m_view->zoom());
     } else std::visit([&](auto &gesture) { extend(gesture, at, pressure, slip() / m_view->zoom()); }, m_gesture);
-    repaint(before | latestBounds(m_gesture));
+    repaint(before | latestBounds(placed(m_store->state(), m_gesture)));
     polish();
 }
 
@@ -374,14 +571,17 @@ void SceneCanvas::updatePolish() {
     auto *grab = std::get_if<Grab>(&m_gesture);
     if (!grab || !grab->isMoved()) return;
     const QRectF before = bounds(*grab);
-    grab->now = reduce(grab->held, {edit(*grab), 0, 0});
+    grab->now = moving(*grab, reduce(grab->held, {edit(*grab), 0, 0}));
+    grab->aligned = alignedNow(*grab);
     repaint(before | bounds(*grab));
     settle();
 }
 
 void SceneCanvas::finish() {
     const Gesture done = drop();
-    if (const auto *grab = std::get_if<Grab>(&done)) {
+    const std::optional<QPointF> tapped = tapOf(done, slip() / m_view->zoom());
+    if (tapped && !m_link.isEmpty()) emit linkChosen(m_link, m_view->toItem().map(*tapped));
+    else if (const auto *grab = std::get_if<Grab>(&done)) {
         const Select select{grab->from, tapRadius * m_unit / m_view->zoom()};
         if (grab->isMoved()) {
             // A shape dragged from outside the selection moves alone.
@@ -389,7 +589,7 @@ void SceneCanvas::finish() {
             m_store->dispatch(edit(*grab));
         } else if (const auto *point = std::get_if<LinePoint>(&grab->grip); point && !point->isNew)
             m_store->dispatch(SelectPoint{point->index});
-        else if (std::holds_alternative<Middle>(grab->grip) || isNewPoint(grab->grip)) tap(select);
+        else if (std::holds_alternative<Middle>(grab->grip) || isBetweenPoints(grab->grip)) tap(select);
     } else if (const auto *write = std::get_if<Write>(&done)) {
         TextTarget target = textAt(m_store->scene(), write->at, tapRadius * m_unit / m_view->zoom());
         // Excalidraw centres the first line on the pointer.
@@ -420,11 +620,19 @@ void SceneCanvas::tap(const Select &select) {
 }
 
 QString SceneCanvas::tappedLock(const Gesture &done) const {
-    const auto *select = std::get_if<SelectInside>(&done);
-    if (!select) return {};
-    const QSizeF size = QPolygonF(select->loop).boundingRect().size();
-    const bool isTap = std::hypot(size.width(), size.height()) * m_view->zoom() <= slip();
-    return isTap ? m_store->state().lockedAt(select->loop.first(), tapRadius * m_unit / m_view->zoom()) : QString();
+    const std::optional<QPointF> tap = tapOf(done, slip() / m_view->zoom());
+    if (!tap || !std::holds_alternative<SelectInside>(done)) return {};
+    return m_store->state().lockedAt(*tap, tapRadius * m_unit / m_view->zoom());
+}
+
+QString SceneCanvas::linkAt(QPointF at) const {
+    const QTransform toItem = m_view->toItem();
+    QString link;
+    // The last one lies on top.
+    for (const Element &element : m_linked)
+        if (QLineF(toItem.map(at), linkMark(element, toItem, m_unit)).length() <= linkReach * m_unit)
+            link = element.link();
+    return link;
 }
 
 void SceneCanvas::cancel() {
@@ -434,14 +642,20 @@ void SceneCanvas::cancel() {
 
 Gesture SceneCanvas::drop() {
     const Gesture dropped = std::exchange(m_gesture, {});
-    repaint(std::visit([](const auto &gesture) { return bounds(gesture); }, dropped));
+    if (m_store)
+        repaint(std::visit([](const auto &gesture) { return bounds(gesture); }, placed(m_store->state(), dropped)));
     aim();
     return dropped;
 }
 
 void SceneCanvas::aim() {
     const SceneState state = m_store ? m_store->state() : SceneState();
-    const QString id = targetOf(state, m_gesture);
+    const Gesture gesture = placed(state, m_gesture);
+    const std::optional<Element> arrow = drawnArrow(state, gesture);
+    const std::optional<Element> before = std::exchange(m_elbow, isElbow(arrow) ? arrow : std::nullopt);
+    for (const std::optional<Element> &each : {before, m_elbow})
+        if (each) repaint(paintedBounds(*each));
+    const QString id = arrow ? boundTo(*arrow, "endBinding") : targetOf(state, gesture);
     std::optional<Element> target;
     if (!id.isEmpty())
         for (const Element &element : state.scene.elements)
@@ -461,11 +675,16 @@ void SceneCanvas::settle() {
         m_locks = locks;
         update();
     }
+    if (const QList<Element> linked = linkedIn(scene(), state.selection); linked != m_linked) {
+        m_linked = linked;
+        update();
+    }
     // As in Excalidraw, no frame shows while the selection turns.
     const bool isTurning = isMoved && std::holds_alternative<Knob>(grab->grip);
     const SelectionFrame frame = isTurning ? SelectionFrame() : state.selectionFrame();
-    const bool canTurn = state.pivot().has_value();
+    const bool canTurn = !state.cropping && state.pivot().has_value();
     const std::optional<Element> line = isTurning ? std::nullopt : state.line();
+    uncover(state);
     const bool isSame = frame.box == m_frame.box && frame.angle == m_frame.angle;
     if ((isSame && canTurn == m_canTurn && line == m_line && state.point == m_point) || !m_view) return;
     const qreal reach = handleReach * m_unit, far = reach + knobGap * m_unit;
@@ -480,9 +699,18 @@ void SceneCanvas::settle() {
     m_point = state.point;
 }
 
+void SceneCanvas::uncover(const SceneState &state) {
+    std::optional<Element> whole;
+    if (state.cropping) whole = uncropped(state.image().value_or(Element{}), state.cropping->original);
+    if (whole == m_whole || !m_view) return;
+    for (const std::optional<Element> &each : {m_whole, whole})
+        if (each) repaint(paintedBounds(*each));
+    m_whole = whole;
+}
+
 QRectF SceneCanvas::frame(const QRectF &box) const {
     // As in Excalidraw, a line's points keep clear of the corners.
-    const qreal gap = handleSize * m_unit * (m_line ? 1.5 : 0.5);
+    const qreal gap = m_whole ? 0 : handleSize * m_unit * (m_line ? 1.5 : 0.5);
     return m_view->toItem().mapRect(box).adjusted(-gap, -gap, gap, gap);
 }
 
@@ -490,7 +718,9 @@ QTransform SceneCanvas::turned(const SelectionFrame &around) const {
     return turnAbout(frame(around.box).center(), around.angle);
 }
 
-bool SceneCanvas::hasFrame() const { return !m_frame.box.isNull() && (!m_line || m_line->points().size() > 2); }
+bool SceneCanvas::hasFrame() const {
+    return !m_frame.box.isNull() && (!m_line || (m_line->points().size() > 2 && !isElbow(m_line)));
+}
 
 QPointF SceneCanvas::knob() const {
     const QRectF frame = this->frame(m_frame.box);
@@ -502,18 +732,27 @@ QPointF SceneCanvas::knob() const {
 
 QList<Handle> SceneCanvas::handles() const {
     QList<Handle> handles;
+    if (m_whole) {
+        for (const Qt::Edges edges : cropEdges)
+            handles.append({CropEdges{edges}, turned(m_frame).map(placeOf(frame(m_frame.box), edges))});
+        return handles;
+    }
     for (const Qt::Corner corner : corners)
         if (hasFrame()) handles.append({corner, turned(m_frame).map(cornerOf(frame(m_frame.box), corner))});
     if (hasFrame() && m_canTurn) handles.append({Knob{}, knob()});
     if (!m_line) return handles;
     const QTransform toItem = m_view->toItem();
     const QPolygonF points = (m_line->rotation() * toItem).map(QPolygonF(m_line->points()));
+    const bool isElbow = excalidraw::isElbow(m_line);
+    const std::set<qsizetype> fixed = m_line->fixedParts();
+    // Leaves room to hold the line itself, or the ends beside a part.
+    const qreal shortest = (isElbow ? 2 : 6) * handleReach * m_unit;
     for (qsizetype i = 1; i < points.size(); ++i)
-        // Leaves room to hold the line itself.
-        if (QLineF(points[i - 1], points[i]).length() >= 6 * handleReach * m_unit)
-            handles.append({LinePoint{i, true}, toItem.map(m_line->middleBefore(i))});
+        if (QLineF(points[i - 1], points[i]).length() >= shortest)
+            handles.append({isElbow ? Grip(ElbowPart{i}) : LinePoint{i, true}, toItem.map(m_line->middleBefore(i)),
+                            fixed.count(i) > 0});
     // Of two in one place, the last is held.
-    for (qsizetype i = 0; i < points.size(); ++i)
+    for (qsizetype i = 0; i < points.size(); i += isElbow ? points.size() - 1 : 1)
         handles.append({LinePoint{i, false}, points[i], m_point && points[i] == points[*m_point]});
     return handles;
 }
@@ -525,10 +764,17 @@ void SceneCanvas::repaint(const QRectF &area) {
 void SceneCanvas::paint(QPainter *painter) {
     const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor, m_view->pictures()};
     if (m_target) paintOutline(*painter, *m_target, guides);
-    std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); }, m_gesture);
+    if (m_whole) paintCutOff(*painter, *m_whole, turned(m_frame).map(QPolygonF(frame(m_frame.box))), guides);
+    if (m_elbow) paintScene(*painter, {{*m_elbow}, {}}, guides.toItem);
+    else if (m_store)
+        std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); },
+                   placed(m_store->state(), m_gesture));
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())
         paintLock(*painter, guides.toItem.map(at), guides);
+    for (const Element &element : std::as_const(m_linked))
+        paintLink(*painter, linkMark(element, guides.toItem, m_unit), guides);
     if (hasFrame()) paintFrame(*painter, frame(m_frame.box), turned(m_frame), guides);
+    if (m_whole) return paintCropMarks(*painter, frame(m_frame.box), turned(m_frame), guides);
     for (const Handle &handle : handles())
         paintHandle(*painter, handle, guides);
 }

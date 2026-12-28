@@ -1,4 +1,5 @@
 #pragma once
+#include "SceneLibrary.h"
 #include "SceneState.h"
 #include "SceneText.h"
 #include <QtCore/QObject>
@@ -41,9 +42,19 @@ class SceneStore : public QObject {
     Q_PROPERTY(QJsonObject selectionStyle READ selectionStyle NOTIFY changed)
     Q_PROPERTY(bool canGroup READ canGroup NOTIFY changed)
     Q_PROPERTY(bool canUngroup READ canUngroup NOTIFY changed)
+    // Whether an image is selected alone, not yet being cropped.
+    Q_PROPERTY(bool canCrop READ canCrop NOTIFY changed)
+    // Whether a library takes the selection.
+    Q_PROPERTY(bool canCollect READ canCollect NOTIFY changed)
     // Whether anything in the scene is locked.
     Q_PROPERTY(bool hasLocked READ hasLocked NOTIFY changed)
     Q_PROPERTY(int alignable READ alignable NOTIFY changed)
+    // Whether the selection can take a link, and the one it has or empty.
+    Q_PROPERTY(bool canLink READ canLink NOTIFY changed)
+    Q_PROPERTY(QString selectionLink READ selectionLink NOTIFY changed)
+    // As the file names it.
+    Q_PROPERTY(QString canvasColor READ canvasColor NOTIFY changed)
+    Q_PROPERTY(bool hasGrid READ hasGrid WRITE setGrid NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     // Whether an edit would be kept; false from a failed save until one succeeds.
@@ -59,8 +70,15 @@ public:
     QJsonObject selectionStyle() const { return m_state.selectionStyle(); }
     bool canGroup() const { return m_state.canGroup(); }
     bool canUngroup() const { return m_state.canUngroup(); }
+    bool canCrop() const { return m_state.image() && !m_state.cropping; }
+    bool canCollect() const { return isCollectable(m_state.copied()); }
     bool hasLocked() const { return m_state.hasLocked(); }
     int alignable() const { return m_state.alignable(); }
+    bool canLink() const { return m_state.linkable().has_value(); }
+    QString selectionLink() const { return m_state.linkable().value_or(Element{}).link(); }
+    QString canvasColor() const { return m_state.scene.canvasColor(); }
+    bool hasGrid() const { return m_state.scene.grid().has_value(); }
+    void setGrid(bool isOn) { dispatch(SetGrid{isOn}); }
     bool canUndo() const { return !m_state.undo.isEmpty(); }
     bool canRedo() const { return !m_state.redo.isEmpty(); }
     bool writable() const { return !m_unsaved; }
@@ -123,6 +141,16 @@ public:
     Q_INVOKABLE void addImage(const QString &fileId, QPointF center, QSizeF size, int opacity = 100) {
         dispatch(AddImage{fileId, center, size, opacity});
     }
+    // An empty one takes the link away.
+    Q_INVOKABLE void setLink(const QString &link) { dispatch(SetLink{link}); }
+    Q_INVOKABLE void setCanvasColor(const QString &color) { dispatch(SetCanvasColor{color}); }
+    // What a colour of the file looks like.
+    Q_INVOKABLE QColor colorOf(const QString &css) const { return toColor(css, Qt::transparent); }
+    // Of the selected image; empty when it is not known.
+    Q_INVOKABLE QSizeF originalSize(const excalidraw::Pictures &pictures) const;
+    Q_INVOKABLE void startCrop(QSizeF original) { dispatch(StartCrop{original}); }
+    // The library with the selection added; the caller keeps it.
+    Q_INVOKABLE excalidraw::Library collectSelection(const excalidraw::Library &library) const;
 signals:
     void changed();
     // A save failed, or succeeded after one that did.

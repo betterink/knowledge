@@ -270,6 +270,19 @@ void arrowheads() {
     }
 }
 
+void elbows() {
+    const QString arrow = R"({"id": "Elbo", "type": "arrow", "x": 100, "y": 100, "strokeWidth": 2,
+        "strokeColor": "#1e1e1e", "endArrowhead": null, "elbowed": %1, "points": %2})";
+    const auto shows = [&](const char *elbowed, const char *points, QPoint at) {
+        return marked(painted(drawn(arrow.arg(elbowed, points))), {at, QSize(1, 1)}) == 1;
+    };
+    const char *wide = "[[0, 0], [100, 0], [100, 100]]", *narrow = "[[0, 0], [10, 0], [10, 100]]";
+    check(shows("true", wide, {195, 103}) && !shows("true", wide, {199, 100}) && shows("false", wide, {199, 100}),
+          "an elbow arrow has round corners, as in Excalidraw");
+    check(shows("true", narrow, {103, 100}) && shows("true", narrow, {109, 106}) && !shows("true", narrow, {105, 104}),
+          "they are smaller where a part is short");
+}
+
 void arrowLabels() {
     const QString label = R"({"type": "text", "containerId": "Arrw0001", "x": 0, "y": 0, "width": 40, "height": 20,
         "fontSize": 16, "text": "ref"%1})";
@@ -449,7 +462,10 @@ void bounds() {
     scene.elements +=
         drawn(R"({"id": "Fram0001", "type": "frame", "x": 200, "y": 80, "width": 90, "height": 60})").elements;
     for (const Element &element : scene.visible()) {
-        const QImage image = painted({{element}, {}});
+        // Fading cuts the paint to these bounds.
+        Element opaque = element;
+        opaque.json["opacity"] = 100;
+        const QImage image = painted({{opaque}, {}});
         const QRect inside = paintedBounds(element).toAlignedRect();
         check(marked(image, image.rect()) == marked(image, inside & image.rect()),
               element.id() + " paints inside its painted bounds");
@@ -490,6 +506,7 @@ int main(int argc, char **argv) {
     frames();
     frameNames();
     arrowheads();
+    elbows();
     arrowLabels();
     opacities();
     sketches();

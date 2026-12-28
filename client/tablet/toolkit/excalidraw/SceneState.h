@@ -39,7 +39,7 @@ struct Style {
     Q_PROPERTY(QString edges MEMBER edges)
     // Excalidraw's sloppiness from 0 to 2.
     Q_PROPERTY(int roughness MEMBER roughness)
-    // Only of arrows; sharp or round. Those of older drawings may be elbow.
+    // Only of arrows; sharp, round or elbow.
     Q_PROPERTY(QString arrowType MEMBER arrowType)
     // Only of arrows; Excalidraw's name or none.
     Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)
@@ -83,6 +83,16 @@ struct SelectionFrame {
     qreal angle = 0;
 };
 
+// An image being cropped, as one step to undo.
+struct Cropping {
+    // The size of its picture, as the file has it.
+    QSizeF original;
+    bool isChanged = false;
+    friend bool operator==(const Cropping &a, const Cropping &b) {
+        return a.original == b.original && a.isChanged == b.isChanged;
+    }
+};
+
 struct SceneState {
     Scene scene;
     // Scenes before and after this one, the nearest last.
@@ -91,6 +101,8 @@ struct SceneState {
     ElementIds selection;
     // Of line(), while it has points to spare.
     std::optional<qsizetype> point = {};
+    // Of image(), until any other edit.
+    std::optional<Cropping> cropping = {};
     QRectF selectionBounds() const;
     // As in Excalidraw, a shape on its own turns it along.
     SelectionFrame selectionFrame() const;
@@ -98,8 +110,12 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
-    // The line or arrow that is selected alone, unless it is an elbow arrow.
+    // The line or arrow that is selected alone.
     std::optional<Element> line() const;
+    // The shape that can take a link, which has to be selected alone.
+    std::optional<Element> linkable() const;
+    // The image that is selected alone.
+    std::optional<Element> image() const;
     // What a copy takes: the selection and what its frames hold.
     QList<Element> copied() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
@@ -112,7 +128,7 @@ struct SceneState {
     int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection
-               && a.point == b.point;
+               && a.point == b.point && a.cropping == b.cropping;
     }
 };
 
@@ -242,11 +258,18 @@ struct RotateSelection {
 };
 // Moves a point of line(), or puts a new one before the point there.
 // An end binds or lets go where it lands, and closes the line on its other end.
+// Of an elbow arrow only the ends move, and the rest is led there anew.
 struct MovePoint {
     qsizetype index;
     QPointF to;
     bool isNew = false;
     qreal reach = 0;
+};
+// Moves the part of an elbow arrow before the point there sideways, and fixes it.
+// Its other parts follow, and one in line with the next is free again.
+struct MovePart {
+    qsizetype index;
+    QPointF to;
 };
 // Chooses a point of line(), unless it has only two.
 struct SelectPoint {
@@ -263,11 +286,33 @@ struct Paste {
 struct Unlock {
     QString id;
 };
-using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
-                          SelectPoint, RemovePoint, Paste, Unlock>;
+// Paints the canvas behind every element.
+struct SetCanvasColor {
+    QString color;
+};
+// Shows the grid that drawing, moving and resizing snap to; no step to undo.
+struct SetGrid {
+    bool isOn;
+};
+// Gives linkable() a link on one line, or none if it is empty.
+struct SetLink {
+    QString link;
+};
+// Starts to crop image(); original is its file's size.
+struct StartCrop {
+    QSizeF original;
+};
+// Moves these edges, or without any the picture behind them.
+struct CropImage {
+    Qt::Edges edges;
+    QPointF by;
+};
+using Edit =
+    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                 OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                 DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, SelectPoint,
+                 RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink, StartCrop, CropImage, MovePart>;
 
 struct SceneAction {
     Edit edit;
