@@ -41,7 +41,7 @@ struct Grab {
     qreal reach;
     // Nothing unless the selection moves in line with other shapes.
     Snapping snapping = {};
-    QList<QList<QPointF>> guides = {};
+    Alignment aligned = {};
     bool isMoved() const { return to != from; }
 };
 
