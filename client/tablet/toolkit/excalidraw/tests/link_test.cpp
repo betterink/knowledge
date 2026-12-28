@@ -87,6 +87,23 @@ void showing() {
     check(diamond().link().isEmpty() && !isMarked(), "and taken away");
 }
 
+void deselecting() {
+    Workspace page;
+    const auto shows = [&](const QString &text) {
+        page.window.grabWindow();
+        return Workspace::find(page.window.contentItem(), text) != nullptr;
+    };
+    page.store.dispatch(AddShape{Shape::Line, {400, 500}, {600, 600}, {}});
+    page.tap("Select");
+    page.stroke({page.at({450, 525})});
+    page.store.dispatch(SetLink{link});
+    const QPointF mark = page.at({600, 500}) + QPointF(12, -12);
+    page.stroke({mark});
+    check(!page.store.hasSelection() && !shows(link), "a tap where no mark shows only lets go");
+    page.stroke({mark});
+    check(shows(link), "the next one is on the mark");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -94,5 +111,6 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     linking();
     showing();
+    deselecting();
     return failures ? 1 : 0;
 }

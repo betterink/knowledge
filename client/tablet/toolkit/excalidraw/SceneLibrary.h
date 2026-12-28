@@ -48,10 +48,10 @@ bool isCollectable(const QList<Element> &elements);
 Library collected(const Library &library, const QList<Element> &elements, qint64 epochMs, quint32 seed);
 
 // Theirs with what changed from base to mine, by item.
-Library merged(const Library &base, const Library &mine, const Library &theirs, bool takesNew = true);
+Library merged(const Library &base, const Library &mine, const Library &theirs);
 // All items in one; the first with an id counts.
 Library joined(const QList<Library> &libraries);
-// Takes an edited joined() apart; the first gets new items.
+// Takes an edited joined() apart; the first gets new items, hidden ones only go.
 QList<Library> split(const QList<Library> &libraries, const Library &edited);
 
 } // namespace excalidraw
