@@ -10,9 +10,9 @@ data class LibraryFile(
     val library: String,
 )
 
-/** Replaces the library whose file still hashes to [baseHash]. */
+/** Replaces the library whose file hashes to [baseHash], or creates the library when null. */
 @Serializable
 data class LibrarySave(
-    val baseHash: String,
+    val baseHash: String?,
     val library: String,
 )

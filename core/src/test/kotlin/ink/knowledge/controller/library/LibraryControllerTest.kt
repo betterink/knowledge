@@ -22,14 +22,14 @@ class LibraryControllerTest {
     private val empty = """{"type":"excalidrawlib","version":2,"libraryItems":[]}"""
     private val vault = VaultFactory.create().also { Files.writeString(it.resolve("A/My Shapes.excalidrawlib"), empty) }
     private val library = "/v1/libraries/A/My%20Shapes.excalidrawlib"
-    private val save =
-        LibrarySave(sha256(empty.encodeToByteArray()), """{"type":"excalidrawlib","version":2,"libraryItems":[{"id":"a"}]}""")
+    private val hash = sha256(empty.encodeToByteArray())
+    private val save = LibrarySave(hash, """{"type":"excalidrawlib","version":2,"libraryItems":[{"id":"a"}]}""")
 
     @Test
     fun servesTheLibrary() =
         AppFactory.testApp(vault) {
             val served = ApiJson.decodeFromString<LibraryFile>(client.get(library).bodyAsText())
-            assertEquals(LibraryFile("A/My Shapes.excalidrawlib", save.baseHash, empty), served)
+            assertEquals(LibraryFile("A/My Shapes.excalidrawlib", hash, empty), served)
             assertEquals(HttpStatusCode.BadRequest, client.get("/v1/libraries/A/Same.md").status)
             assertEquals(HttpStatusCode.NotFound, client.get("/v1/libraries/Missing.excalidrawlib").status)
             assertEquals(HttpStatusCode.Unauthorized, createClient {}.get(library).status)
@@ -44,7 +44,9 @@ class LibraryControllerTest {
             val stale = client.save(save.copy(library = empty))
             assertEquals(HttpStatusCode.PreconditionFailed, stale.status)
             assertEquals(saved.bodyAsText(), stale.bodyAsText())
-            assertEquals(HttpStatusCode.BadRequest, client.save(save.copy(library = "[]")).status)
+            listOf(save.copy(library = "[]"), save.copy(baseHash = null)).forEach {
+                assertEquals(HttpStatusCode.BadRequest, client.save(it).status)
+            }
         }
 
     private suspend fun HttpClient.save(save: LibrarySave) =

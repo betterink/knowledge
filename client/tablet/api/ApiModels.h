@@ -507,7 +507,7 @@ struct DrawingSave {
 };
 
 struct LibrarySave {
-    QString baseHash{};
+    std::optional<QString> baseHash{};
     QString library{};
 };
 

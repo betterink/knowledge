@@ -94,6 +94,7 @@ int checkLibraryContracts() {
     if (QJsonDocument::fromJson(encode(LibrarySave{"h", "{}"}))
         != QJsonDocument::fromJson(R"({"baseHash":"h","library":"{}"})"))
         return 21;
+    if (encode(LibrarySave{std::nullopt, "{}"}) != R"({"baseHash":null,"library":"{}"})") return 25;
     const auto workspace = parse<Workspace>(
         R"({"name":"V","root":{"path":"","name":"V","format":"FOLDER","children":[{"kind":"attachment",)"
         R"("path":"L.excalidrawlib","name":"L","parent":"","format":"EXCALIDRAW_LIBRARY","metadata":{"kind":"plain"},)"

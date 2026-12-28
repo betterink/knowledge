@@ -37,10 +37,11 @@ class LibraryService(
     ): LibraryFile {
         requireLibrary(path)
         val library = requireNotNull(parseLibrary(save.library)) { "Not an Excalidraw library" }
+        val base = requireNotNull(save.baseHash) { "Libraries cannot be created yet" }
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                replace(path, library, save.baseHash.lowercase())
+                replace(path, library, base.lowercase())
             } finally {
                 state.reconcile()
             }
