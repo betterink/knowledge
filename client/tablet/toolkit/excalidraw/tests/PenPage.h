@@ -1,9 +1,8 @@
 #pragma once
+#include "SceneFixtures.h"
 #include "SceneStore.h"
 #include "SceneView.h"
 #include "TabletNavigation.h"
-#include "TestSupport.h"
-#include <QtCore/QFile>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QTabletEvent>
 #include <QtGui/qtestsupport_gui.h>
@@ -43,11 +42,7 @@ struct PenPage {
         check(waitUntil([this] { return window.contentItem()->width() == 900; }), "the window is laid out");
         window.grabWindow();
     }
-    static excalidraw::Scene fixture() {
-        QFile file(FIXTURE);
-        if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-        return excalidraw::parseScene(QString::fromUtf8(file.readAll())).value();
-    }
+    static excalidraw::Scene fixture() { return savedScene(); }
     excalidraw::SceneView *view() const { return root->findChild<excalidraw::SceneView *>(); }
     void send(QEvent::Type type, QPointF at, qreal pressure = 0.5) {
         const auto button = type == QEvent::TabletMove ? Qt::NoButton : Qt::LeftButton;

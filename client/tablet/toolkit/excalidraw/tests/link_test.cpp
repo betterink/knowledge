@@ -22,14 +22,12 @@ void write(Workspace &page, const QString &text) {
     page.window.grabWindow();
 }
 
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, 5, 7}); }
-
 void linking() {
     const auto linkOf = [](const SceneState &state, int i) { return state.scene.elements[i].json["link"]; };
     const SceneState start{PenPage::fixture(), {}, {}, {"Rect0001", "Labl0001"}};
     const SceneState linked = act(start, SetLink{" https://a.b/\nc "});
     check(linkOf(linked, 0) == "https://a.b/c" && linkOf(linked, 1).isNull(), "a labelled shape takes it, on one line");
-    check(linked.undo.size() == 1 && linked.scene.elements[0].json["updated"] == 5, "as one edit");
+    check(linked.undo.size() == 1 && linked.scene.elements[0].json["updated"] == now, "as one edit");
     check(act(linked, SetLink{"https://a.b/c"}) == linked && act(start, SetLink{" "}) == start,
           "the same again is none");
     check(linkOf(act(linked, SetLink{""}), 0) == QJsonValue::Null, "an empty one takes it away, as Excalidraw does");

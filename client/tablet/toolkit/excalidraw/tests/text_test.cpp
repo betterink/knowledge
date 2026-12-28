@@ -1,10 +1,9 @@
 #include "InkDesign.h"
+#include "SceneFixtures.h"
 #include "ScenePainter.h"
 #include "SceneState.h"
 #include "SceneText.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
-#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
@@ -16,18 +15,10 @@ using namespace excalidraw;
 
 namespace {
 
-constexpr qint64 now = 1767225600000;
-
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, now, 7}); }
-
-SceneState fixture() {
-    QFile file(FIXTURE);
-    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-    return {parseScene(QString::fromUtf8(file.readAll())).value(), {}, {}, {}};
-}
+SceneState fixture() { return {savedScene(), {}, {}, {}}; }
 
 // As the scene shows it, or an element without keys.
-Element find(const SceneState &state, const QString &id) {
+Element shownIn(const SceneState &state, const QString &id) {
     for (const Element &element : state.scene.visible())
         if (element.id() == id) return element;
     return {};
@@ -209,7 +200,7 @@ void framing() {
 void labelling() {
     const SceneState start = fixture();
     const SceneState state = labelled("Elps0001", "Core");
-    const Element label = labelOf(state, "Elps0001"), shape = find(state, "Elps0001");
+    const Element label = labelOf(state, "Elps0001"), shape = shownIn(state, "Elps0001");
     check(isNear(label.box().center(), {300, 60}) && label.textAlign() == Qt::AlignHCenter
               && label.json["verticalAlign"] == "middle",
           "a label is centred in its shape");
@@ -237,21 +228,21 @@ void labelling() {
     const Element tilted = labelOf(labelled("Elps0001", "Core", turned), "Elps0001");
     check(tilted.angle() == 0.5 && tilted.groupId() == "group", "a label turns with its shape and joins its group");
     turned = labelled("Elps0001", "Every change goes through one reducer that never waits", turned);
-    const Element grown = find(turned, "Elps0001");
+    const Element grown = shownIn(turned, "Elps0001");
     check(isNear(labelOf(turned, "Elps0001").box().center(), grown.box().center()) && grown.box().width() == 120
               && grown.box().height() > 80,
           "a turned shape grows along its own sides");
     const SceneState twice = act(state, AddText{{250, 30}, "Late", {}, "Elps0001"});
     const Element late = twice.scene.elements.last();
     check(late.text() == "Late" && late.containerId().isEmpty() && late.box().topLeft() == QPointF(250, 30)
-              && find(twice, "Elps0001") == shape,
+              && shownIn(twice, "Elps0001") == shape,
           "a second label for a shape stays a text of its own");
 }
 
 void wrapping() {
     const auto grown = [](const QString &shape, const QString &text) {
         const SceneState state = labelled(shape, text);
-        const QRectF box = find(state, shape).box(), label = labelOf(state, shape).box();
+        const QRectF box = shownIn(state, shape).box(), label = labelOf(state, shape).box();
         check(isNear(box.center(), label.center()), "a label stays centred in " + shape);
         return QSizeF((box.width() - label.width()) / 2, (box.height() - label.height()) / 2);
     };
@@ -264,11 +255,11 @@ void wrapping() {
           "its lines fit the width of an ellipse");
     check(labelOf(labelled("Dmnd0001", words), "Dmnd0001").box().width() <= 50, "and of a diamond");
     const SceneState ring = labelled("Elps0001", words);
-    const QRectF ringBox = find(ring, "Elps0001").box(), ringLabel = labelOf(ring, "Elps0001").box();
+    const QRectF ringBox = shownIn(ring, "Elps0001").box(), ringLabel = labelOf(ring, "Elps0001").box();
     check(ringBox.topLeft() == QPointF(240, 20) && ringBox.width() == 120
               && std::abs(ringBox.height() - (ringLabel.height() + 10) * M_SQRT2) < 0.01,
           "an ellipse grows down just enough to hold its label");
-    check(find(ring, "Arrw0001").box().bottom() > 100, "an arrow stays bound to the shape that grew");
+    check(shownIn(ring, "Arrw0001").box().bottom() > 100, "an arrow stays bound to the shape that grew");
     check(grown("Dmnd0001", "Core").height() == (80 - 25) / 2., "a label that fits changes no shape");
     const auto fitted = [](const QString &type, qreal width, qreal size = 20) {
         SceneState state = fixture();
@@ -277,7 +268,7 @@ void wrapping() {
         Style style;
         style.fontSize = size;
         state = act(state, AddText{{}, "through", style, "Elps0001"});
-        const bool isKept = std::abs(find(state, "Elps0001").box().width() - width) < 0.01;
+        const bool isKept = std::abs(shownIn(state, "Elps0001").box().width() - width) < 0.01;
         return isKept ? labelOf(state, "Elps0001").text() : "a wider shape";
     };
     // The word is 76.04 wide at size 20.
@@ -290,7 +281,7 @@ void wrapping() {
     narrow.scene.elements[3].json["type"] = "rectangle";
     narrow.scene.elements[3].json["width"] = 4;
     const SceneState letters = labelled("Dmnd0001", "WWW", narrow);
-    check(labelOf(letters, "Dmnd0001").text() == "W\nW\nW" && find(letters, "Dmnd0001").box().width() > 25,
+    check(labelOf(letters, "Dmnd0001").text() == "W\nW\nW" && shownIn(letters, "Dmnd0001").box().width() > 25,
           "a shape narrower than a letter grows to hold one");
 }
 
@@ -316,19 +307,19 @@ void placing() {
 void changing() {
     const SceneState start = fixture();
     const SceneState changed = act(start, SetText{"Labl0001", "Vault index"});
-    const Element label = find(changed, "Labl0001");
+    const Element label = shownIn(changed, "Labl0001");
     check(textsOf(label) == QStringList{"Vault index", "Vault index", "Vault index"} && label.json["version"] == 13
               && label.json["updated"].toInteger() == now,
           "changed words reach every key that holds them");
     check(isNear(label.box().center(), {100, 60}) && label.box().width() > 60, "a changed label stays centred");
-    check(find(changed, "Rect0001") == find(start, "Rect0001"), "a shape with room is left alone");
+    check(shownIn(changed, "Rect0001") == shownIn(start, "Rect0001"), "a shape with room is left alone");
     check(changed.undo.size() == 1 && act(changed, Undo{}).scene.visible().size() == 10
-              && find(act(changed, Undo{}), "Labl0001").text() == "Vault"
-              && find(act(act(changed, Undo{}), Redo{}), "Labl0001").text() == "Vault index",
+              && shownIn(act(changed, Undo{}), "Labl0001").text() == "Vault"
+              && shownIn(act(act(changed, Undo{}), Redo{}), "Labl0001").text() == "Vault index",
           "a change is one step to undo and redo");
     check(act(start, SetText{"Labl0001", "Vault"}) == start && act(start, SetText{"Gone0001", "Vault"}) == start,
           "the same words, or a text that is gone, are no edit");
-    const Element fixed = find(act(start, SetText{"Text0001", "Three lines of text here"}), "Text0001");
+    const Element fixed = shownIn(act(start, SetText{"Text0001", "Three lines of text here"}), "Text0001");
     check(fixed.box().topLeft() == QPointF(240, 240) && fixed.box().width() == 200 && fixed.text().contains('\n')
               && fixed.json["originalText"] == "Three lines of text here",
           "a text of a fixed width breaks there");
@@ -336,7 +327,7 @@ void changing() {
     Element &text = aligned.scene.elements.last();
     text.json["textAlign"] = "right";
     text.json["rawText"] = "[[Right]]";
-    const Element longer = find(act(aligned, SetText{text.id(), "Further right"}), text.id());
+    const Element longer = shownIn(act(aligned, SetText{text.id(), "Further right"}), text.id());
     check(std::abs(longer.box().right() - text.box().right()) < 0.01 && longer.box().width() > text.box().width(),
           "a text aligned right keeps its right edge");
     check(text.typedText() == "[[Right]]" && act(aligned, SetText{text.id(), "[[Right]]"}) == aligned,
@@ -347,12 +338,12 @@ void resizing() {
     SceneState start = labelled("Elps0001", "Every change goes through one reducer");
     start.selection = {"Elps0001", labelOf(start, "Elps0001").id()};
     const SceneState large = act(start, SetStyle{{{"fontSize", 36}}});
-    const Element label = labelOf(large, "Elps0001"), shape = find(large, "Elps0001");
+    const Element label = labelOf(large, "Elps0001"), shape = shownIn(large, "Elps0001");
     check(label.fontSize() == 36 && label.typedText() == "Every change goes through one reducer"
               && qRound(label.box().height()) == 45 * (label.text().count('\n') + 1)
               && label.text().count('\n') > labelOf(start, "Elps0001").text().count('\n'),
           "larger words break again");
-    check(shape.box().height() > find(start, "Elps0001").box().height()
+    check(shape.box().height() > shownIn(start, "Elps0001").box().height()
               && isNear(shape.box().center(), label.box().center()) && !shape.json.contains("fontSize"),
           "their shape grows around them and takes no size");
     check(large.undo.size() == start.undo.size() + 1 && act(large, SetStyle{{{"fontSize", 36}}}) == large,
@@ -396,28 +387,28 @@ void restyling() {
     SceneState start = act(fixture(), AddText{{600, 100}, "Hello\nwide world"});
     const QString id = start.scene.elements.last().id();
     start.selection = {id};
-    const Element plain = find(start, id);
+    const Element plain = shownIn(start, id);
     const SceneState changed = act(start, SetStyle{{{"fontFamily", 3}, {"textAlign", "right"}}});
-    const Element code = find(changed, id);
+    const Element code = shownIn(changed, id);
     check(code.fontFamily() == 3 && code.lineHeight() == 1.2 && code.box().height() == 48
               && code.box().width() > plain.box().width(),
           "another font is measured, with the line height Excalidraw gives it");
     check(std::abs(code.box().right() - plain.box().right()) < 0.01, "it grows away from where it is aligned");
-    check(changed.undo.size() == start.undo.size() + 1 && find(act(changed, Undo{}), id).box() == plain.box()
-              && find(act(act(changed, Undo{}), Redo{}), id).box() == code.box()
+    check(changed.undo.size() == start.undo.size() + 1 && shownIn(act(changed, Undo{}), id).box() == plain.box()
+              && shownIn(act(act(changed, Undo{}), Redo{}), id).box() == code.box()
               && parseScene(toJson(changed.scene)) == changed.scene,
           "both are one step, and survive a save");
     const SceneState aligned = act(start, SetStyle{{{"textAlign", "center"}}});
-    check(find(aligned, id).box() == plain.box() && find(aligned, id).json["textAlign"] == "center",
+    check(shownIn(aligned, id).box() == plain.box() && shownIn(aligned, id).json["textAlign"] == "center",
           "an alignment alone moves only the lines");
-    const Element wide = find(act(start, SetStyle{{{"fontFamily", 8}}}), id);
+    const Element wide = shownIn(act(start, SetStyle{{{"fontFamily", 8}}}), id);
     check(wide.box().topLeft() == plain.box().topLeft() && wide.box().width() > plain.box().width(),
           "a font alone is measured too");
 
     SceneState coloured = fixture();
     coloured.selection = {"Text0001"};
     coloured = act(coloured, SetStyle{{{"strokeColor", "#e03131"}}});
-    check(find(coloured, "Text0001").text() == "Two lines\nof text", "a colour does not lay a text out again");
+    check(shownIn(coloured, "Text0001").text() == "Two lines\nof text", "a colour does not lay a text out again");
 }
 
 void restylingLabels() {
@@ -431,7 +422,7 @@ void restylingLabels() {
           "a new label is centred, whatever texts are");
     SceneState shape = fixture();
     shape.selection = {"Rect0001", "Labl0001"};
-    const Element right = find(act(shape, SetStyle{{{"textAlign", "right"}}}), "Labl0001");
+    const Element right = shownIn(act(shape, SetStyle{{{"textAlign", "right"}}}), "Labl0001");
     check(right.json["textAlign"] == "right" && std::abs(right.box().right() - 175) < 0.01
               && std::abs(right.box().center().y() - 60) < 0.01,
           "a label can be aligned inside its shape");
@@ -448,8 +439,8 @@ void changingDraggedLabels() {
         element.json["x"] = element.json["x"].toDouble() + 24;
     }
     const SceneState changed = act(start, SetText{id, "Reads and writes"});
-    check(isNear(find(start, id).box().center(), {234, 60}) && isNear(find(changed, id).box().center(), {234, 60})
-              && find(changed, id).box().width() > find(start, id).box().width(),
+    check(isNear(shownIn(start, id).box().center(), {234, 60}) && isNear(shownIn(changed, id).box().center(), {234, 60})
+              && shownIn(changed, id).box().width() > shownIn(start, id).box().width(),
           "a label dragged along its arrow stays there when it changes");
 }
 
@@ -459,13 +450,13 @@ void emptying() {
     check(emptied.scene.elements[1].isDeleted() && emptied.scene.elements[1].json["version"] == 13
               && emptied.scene.elements.size() == 11,
           "a text without words stays in the file as deleted");
-    check(find(emptied, "Rect0001").json["boundElements"].toArray()
+    check(shownIn(emptied, "Rect0001").json["boundElements"].toArray()
               == QJsonArray{QJsonObject{{"id", "Arrw0001"}, {"type", "arrow"}}},
           "its shape forgets it");
     check(labelOf(labelled("Rect0001", "Again", emptied), "Rect0001").text() == "Again", "and can have another label");
     const SceneState back = act(emptied, Undo{});
-    check(find(back, "Labl0001").text() == "Vault"
-              && find(back, "Rect0001").json["boundElements"] == find(start, "Rect0001").json["boundElements"],
+    check(shownIn(back, "Labl0001").text() == "Vault"
+              && shownIn(back, "Rect0001").json["boundElements"] == shownIn(start, "Rect0001").json["boundElements"],
           "undo brings both back");
 }
 
