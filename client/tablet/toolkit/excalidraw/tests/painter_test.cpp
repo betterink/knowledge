@@ -339,7 +339,10 @@ void bounds() {
     scene.elements +=
         drawn(R"({"id": "Fram0001", "type": "frame", "x": 200, "y": 80, "width": 90, "height": 60})").elements;
     for (const Element &element : scene.visible()) {
-        const QImage image = painted({{element}, {}});
+        // Fading cuts the paint to these bounds.
+        Element opaque = element;
+        opaque.json["opacity"] = 100;
+        const QImage image = painted({{opaque}, {}});
         const QRect inside = paintedBounds(element).toAlignedRect();
         check(marked(image, image.rect()) == marked(image, inside & image.rect()),
               element.id() + " paints inside its painted bounds");
