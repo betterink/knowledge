@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "SceneGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -195,8 +196,7 @@ QRectF Element::box() const { return sharpened(*this).boundingRect(); }
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};
-    const QPointF center = box().center();
-    return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
+    return turnAbout(box().center(), angle());
 }
 
 QPointF Element::middleBefore(qsizetype index) const {

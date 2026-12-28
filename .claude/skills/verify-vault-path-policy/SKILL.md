@@ -16,8 +16,8 @@ Harm if broken: `GET /v1/files/...` leaks host files, or `.git`/`.claude` conten
 
 There is no formal verifier in this project's JVM toolchain, and adding one would be a new dependency. The check is a bounded exhaustive test that runs the real `FileService` against a real filesystem, using only `kotlin.test`.
 
-1. Inputs: every `/`-joined sequence of 1 to 4 tokens from `"" . .. A Same.md .claude .CLAUDE CLAUDE.md .write-recovery Escape.md LinkDir secret.md Hidden Up vault`. That is 54,240 paths.
-2. Vault: `VaultFactory.create()` plus `.claude/CLAUDE.md`, `.write-recovery/secret.md`, `Escape.md` (a file symlink to `../outside/secret.md`), `LinkDir` (a directory symlink to `../outside`), `Hidden` (a symlink to `.claude`) and `Up` (a symlink to the vault's parent).
+1. Inputs: every `/`-joined sequence of 1 to 4 tokens from `"" . .. A Same.md Set.excalidrawlib .claude .CLAUDE CLAUDE.md .write-recovery Escape.md LinkDir secret.md Hidden Up vault`. That is 69,904 paths.
+2. Vault: `VaultFactory.create()` plus `Set.excalidrawlib` in `A`, in `.claude` and outside the vault, `.claude/CLAUDE.md`, `.write-recovery/secret.md`, `Escape.md` (a file symlink to `../outside/secret.md`), `LinkDir` (a directory symlink to `../outside`), `Hidden` (a symlink to `.claude`) and `Up` (a symlink to the vault's parent).
 3. Oracle: the allowed set is every non-symlink regular file under the vault with no excluded path segment and a known format. A served path passes if `Files.isSameFile` matches one of them, so case-insensitive filesystem aliases such as `.CLAUDE` are caught.
 
 Not covered:
@@ -36,12 +36,12 @@ Not covered:
 | Excluded set | `core/src/main/resources/application.conf`: `vault.excluded` |
 | The check | `core/src/test/kotlin/ink/knowledge/service/vault/FileServicePathPolicyTest.kt` |
 
-Last confirmed in sync: commit `0803cc3` on 2026-12-23. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
+Last confirmed in sync: commit `f1f1922` on 2026-12-28. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
 
 ## Does a change touch this?
 
 ```sh
-git diff 0803cc3 --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
+git diff f1f1922 --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
 ```
 
 Any output means rerun the check.

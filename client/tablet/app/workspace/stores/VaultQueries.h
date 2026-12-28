@@ -12,6 +12,9 @@ QVariantMap toVariantMap(const std::map<QString, QString> &map);
 // {"drawing", path}: path, the file's hash, its Excalidraw scene as JSON text and the vault path of each image by file
 // ID.
 void defineDrawings(QueryClient &client);
+QString libraryUrl(const QString &path);
+// {"library", path}: the file's hash and its library's JSON.
+void defineLibraries(QueryClient &client);
 // {"changes", path, from...}: the note's hash, the transformations [{from, to, splices: [{start, end, length}],
 // applied}] that reach it from those revisions, the unavailable revisions and the open conflict IDs.
 void defineChanges(QueryClient &client);

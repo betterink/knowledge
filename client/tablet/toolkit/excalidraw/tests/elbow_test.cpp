@@ -154,6 +154,23 @@ void following() {
                  {{315, 170}, {410, 170}, {410, 370}, {505, 370}}),
           "moved with both shapes it keeps its way");
     check(isNear(points(act(drawing({"Elbo"}), MoveSelection{10, 20})), points(start)), "moved alone it stays bound");
+    SceneState named = drawing({"Elbo", "Name"});
+    named.scene.elements.append({{{"id", "Name"},
+                                  {"type", "text"},
+                                  {"containerId", "Elbo"},
+                                  {"x", 324},
+                                  {"y", 140},
+                                  {"width", 40},
+                                  {"height", 20},
+                                  {"fontSize", 16},
+                                  {"text", "ref"},
+                                  {"originalText", "ref"},
+                                  {"labelPosition", 0.1}}});
+    check(find(act(named, MoveSelection{60, 80}), "Name").box() == find(named, "Name").box(),
+          "and so does the label along it");
+    named.scene.elements[1].json["endBinding"] = QJsonValue::Null;
+    check(isNear({find(act(named, MoveSelection{60, 80}), "Name").box().center()}, {{358, 150}}),
+          "which goes along when a free end moves");
     const SceneState turned = act(drawing({"Boxx", "Elbo", "Ring"}), RotateSelection{0.5});
     check(isLevelOrUpright(points(turned)) && find(turned, "Elbo").angle() == 0
               && binding(turned, "endBinding") == binding(start, "endBinding"),
@@ -208,7 +225,10 @@ void fixing() {
     const SceneState moved = act(start, MoveSelection{40, 100});
     check(isNear(points(moved), {{305, 150}, {450, 150}, {450, 450}, {535, 450}}) && isFixedAt(moved, 2),
           "a part that was fixed by hand stays, however the ends move");
+    start.selection = {"Elbo", "Ring"};
+    check(points(act(start, MoveSelection{40, 100})) == points(moved), "also when the arrow is selected too");
     start.selection = {"Elbo"};
+    check(act(start, MoveSelection{40, 100}) == start, "an arrow between shapes that stay does not move");
     const SceneState below = act(start, MovePoint{0, {200, 206}});
     check(isNear(points(below), {{200, 205}, {200, 245}, {450, 245}, {450, 350}, {495, 350}}) && isFixedAt(below, 3)
               && find(below, "Elbo").json["startIsSpecial"] == true,

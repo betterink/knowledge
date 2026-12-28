@@ -208,7 +208,8 @@ Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &sh
         if (held.selection.count(element.id()) && container.isEmpty()) moved.append(element);
         // Level lines have no height, and such rectangles meet nothing.
         const bool isShown = shown.intersects(element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5));
-        if (changing.count(element.id()) || !isShown || element.type() == ElementType::Unknown) continue;
+        if (changing.count(element.id()) || changing.count(container)) continue;
+        if (!isShown || element.type() == ElementType::Unknown) continue;
         still[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
     }
     if (moved.isEmpty()) return {};

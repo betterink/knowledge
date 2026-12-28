@@ -390,19 +390,9 @@ Rectangle {
                 color: outline.icon.color
             }
             onClicked: shaping.open()
-            T.Popup {
+            Panel {
                 id: shaping
                 y: outline.height
-                implicitWidth: contentItem.implicitWidth + 2 * padding
-                implicitHeight: contentItem.implicitHeight + 2 * padding
-                padding: Tokens.space8
-                // Keeps the pen off the drawing behind it.
-                modal: true
-                background: Rectangle {
-                    color: Tokens.paper
-                    border.width: Tokens.hairline
-                    border.color: Tokens.ink
-                }
                 contentItem: Row {
                     Column {
                         spacing: Tokens.space8
@@ -712,8 +702,9 @@ Rectangle {
                 id: items
                 x: shelf.width + Tokens.space8
                 y: shelf.height - height
-                items: workspace.library?.items ?? []
+                library: workspace.library
                 onPicked: item => workspace.paste(item)
+                onEdited: library => workspace.libraryEdited(library)
             }
         }
     }

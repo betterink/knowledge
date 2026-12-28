@@ -536,16 +536,16 @@ void rerouteAll(Scene &scene, const QHash<QString, Element> &arrows, const Eleme
         by.determinant() > 0 && (by.type() == QTransform::TxScale || by.type() == QTransform::TxShear);
     for (Element &arrow : scene.elements) {
         if (!arrows.contains(arrow.id())) continue;
-        const Element before = arrows[arrow.id()];
+        // The label of a selected arrow has moved along already.
+        const Element before = arrows[arrow.id()], led = ids.count(arrow.id()) ? arrow : before;
         const auto isCarried = [&](bool isStart) {
             const QString shape = boundTo(arrow, isStart);
             return ids.count(shape.isEmpty() ? arrow.id() : shape) > 0;
         };
         if (by.type() > QTransform::TxTranslate || !isCarried(true) || !isCarried(false))
             reroute(scene, arrow, isResize ? ids : ElementIds());
-        if (arrow == before) continue;
-        stamp.touch(arrow);
-        if (!ids.count(arrow.id())) followed.insert(arrow.id(), {before, arrow});
+        if (arrow != led) followed.insert(arrow.id(), {led, arrow});
+        if (arrow != before) stamp.touch(arrow);
     }
 }
 
@@ -596,9 +596,23 @@ void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp 
     }
 }
 
+// As in Excalidraw, elbow arrows between shapes that do not both move stay, with their labels.
+ElementIds withoutHeldElbows(const QList<Element> &visible, ElementIds ids) {
+    ElementIds held;
+    for (const Element &arrow : visible) {
+        const QString start = boundTo(arrow, true), end = boundTo(arrow, false);
+        if (isElbowed(arrow) && !start.isEmpty() && !end.isEmpty() && !(ids.count(start) && ids.count(end)))
+            held.insert(arrow.id());
+    }
+    for (const Element &element : visible)
+        if (held.count(element.id()) || held.count(element.containerId())) ids.erase(element.id());
+    return ids;
+}
+
 void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
     if (move.dx == 0 && move.dy == 0) return;
-    const ElementIds moved = withFrameContents(state.scene.visible(), state.selection);
+    const QList<Element> visible = state.scene.visible();
+    const ElementIds moved = withoutHeldElbows(visible, withFrameContents(visible, state.selection));
     transform(state.scene, moved, QTransform::fromTranslate(move.dx, move.dy), moved, stamp);
     letGoBeside(state, moved, move.reach, stamp);
 }
@@ -657,14 +671,14 @@ bool isOnArrow(const Scene &scene, const Element &label) {
 }
 
 // Arrows let go of the shapes that stay.
-void letGo(SceneState &state, Stamp &stamp) {
-    for (Element &arrow : state.scene.elements) {
-        if (!state.selection.count(arrow.id()) || isElbowed(arrow)) continue;
+void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
+    for (Element &arrow : scene.elements) {
+        if (!ids.count(arrow.id()) || isElbowed(arrow)) continue;
         for (const char *end : {"startBinding", "endBinding"}) {
             const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
-            if (shape.isEmpty() || state.selection.count(shape)) continue;
+            if (shape.isEmpty() || ids.count(shape)) continue;
             arrow.json[end] = QJsonValue::Null;
-            unbind(state.scene, shape, arrow.id(), stamp);
+            unbind(scene, shape, arrow.id(), stamp);
         }
     }
 }
@@ -672,7 +686,7 @@ void letGo(SceneState &state, Stamp &stamp) {
 void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
     const std::optional<Pivot> pivot = state.pivot();
     if (!pivot || rotate.angle == 0) return;
-    letGo(state, stamp);
+    letGo(state.scene, state.selection, stamp);
     transform(state.scene, state.selection, turnAbout(pivot->centre, rotate.angle), state.selection, stamp,
               [&](Element &element, const QTransform &by) { turn(element, by, rotate.angle); });
     // Labels stay level on their arrows.
@@ -987,8 +1001,11 @@ void apply(SceneState &state, const Paste &paste, Stamp &stamp) {
         return std::any_of(visible.begin(), visible.end(),
                            [&](const Element &each) { return each.type() == copy.type() && each.box() == copy.box(); });
     };
+    // By whole cells, so that it stays on the grid.
+    const std::optional<Grid> grid = state.scene.grid();
+    const qreal step = grid ? std::ceil(copyShift / grid->size) * grid->size : copyShift;
     while (isCovering())
-        by += {copyShift, copyShift};
+        by += {step, step};
     ElementIds copied;
     state.selection.clear();
     for (const Element &element : paste.elements) {
@@ -1258,7 +1275,7 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
     const ElementIds flipped = withFrameContents(scene.visible(), state.selection);
     const QPointF centre = state.selectionBounds().center();
     const bool isAcross = flip.along == Qt::Horizontal;
-    letGo(state, stamp);
+    letGo(scene, flipped, stamp);
     const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
                               .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
                               .translate(-centre.x(), -centre.y());

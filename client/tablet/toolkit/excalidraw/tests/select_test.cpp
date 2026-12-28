@@ -78,6 +78,21 @@ void adding() {
     page.takeBack("moving another shape");
 }
 
+void replacing() {
+    Editor page;
+    page.store.addShape(Shape::Line, {600, 500}, {800, 500}, {});
+    Scene changed = page.store.scene();
+    page.stroke({{640, 500}});
+    page.stroke({{700, 500}, {700, 560}});
+    check(page.store.scene().elements.last().points().size() == 3, "the line has a point between");
+    page.press({{800, 500}, {800, 560}});
+    SceneStore other(changed, [](const Scene &) { return true; });
+    page.root->setProperty("store", QVariant::fromValue(&other));
+    page.lift({800, 560});
+    check(other.scene() == changed && !other.canUndo(), "a point that is held when the drawing is replaced is let go");
+    page.root->setProperty("store", QVariant::fromValue(&page.store));
+}
+
 void moving() {
     Editor page;
     page.press({diamond, {500, 460}, {480, 560}});
@@ -493,6 +508,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     selecting();
     adding();
+    replacing();
     moving();
     resizing();
     turning();
