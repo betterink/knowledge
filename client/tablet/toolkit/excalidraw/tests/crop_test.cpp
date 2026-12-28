@@ -16,10 +16,7 @@ using namespace excalidraw;
 
 namespace {
 
-constexpr qint64 now = 1767225600000;
 const QSizeF original(400, 200);
-
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, now, 7}); }
 
 // An image at (100, 100), an arrow at its right.
 SceneState picture(const QJsonObject &more = {}) {
