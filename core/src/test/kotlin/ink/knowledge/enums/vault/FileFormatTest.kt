@@ -31,6 +31,13 @@ class FileFormatTest {
     }
 
     @Test
+    fun shapeLibrariesAreJson() {
+        assertEquals(FileFormat.EXCALIDRAW_LIBRARY, FileFormat.of("local-library.excalidrawlib"))
+        assertEquals("application/json", FileFormat.EXCALIDRAW_LIBRARY.mimeType)
+        assertEquals("local-library", FileFormat.stripSuffix("local-library.excalidrawlib"))
+    }
+
+    @Test
     fun unknownForUnlistedExtensions() {
         assertEquals(FileFormat.UNKNOWN, FileFormat.of("notes.txt"))
         assertEquals(FileFormat.UNKNOWN, FileFormat.of(".DS_Store"))

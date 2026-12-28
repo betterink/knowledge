@@ -19,6 +19,7 @@ Item {
     readonly property var kinds: ({
         MARKDOWN: { text: "NOTE", icon: "file-text" },
         EXCALIDRAW: { text: "DRAWING", icon: "pen-tool" },
+        EXCALIDRAW_LIBRARY: { text: "LIBRARY", icon: "layout-grid" },
         CANVAS: { text: "CANVAS", icon: "layout-dashboard" },
         BASE: { text: "BASE", icon: "table" },
         PDF: { text: "PDF", icon: "file" },
