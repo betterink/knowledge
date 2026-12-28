@@ -38,6 +38,11 @@ if test -z "$platform_plugin" || test -z "$scenegraph_plugin"; then
 fi
 systemctl_path=$(command -v systemctl)
 systemctl reset-failed "$name.service" 2>/dev/null || true
+# Repeated launches must not reach their start limits.
+systemctl reset-failed xochitl rm-sync
+# Stopping Xochitl while it starts can crash it, which reboots the tablet.
+while started=$(systemctl show xochitl --timestamp=unix --property=ActiveEnterTimestamp --value) &&
+    test $(($(date +%s) - ${started#@})) -lt 15; do sleep 1; done
 set --
 if test "$pen_input" = evdevtablet; then
     set -- --setenv=QT_QPA_GENERIC_PLUGINS=evdevtablet --setenv=QT_LOGGING_RULES=qt.qpa.input=true

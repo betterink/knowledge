@@ -343,6 +343,30 @@ void shaping() {
           "the toolbar has room for a shape with a label");
 }
 
+void offering() {
+    Workspace page;
+    const QStringList all{"Medium text", "Align left", "Sharp corners", "Architect",
+                          "Sharp arrow", "Start bar",  "End bar"};
+    const auto offered = [&](const QString &tool) {
+        page.tap(tool);
+        const bool opens = page.button("Shape")->isEnabled();
+        if (opens) page.tap("Shape");
+        page.window.grabWindow();
+        QStringList found = all;
+        found.removeIf([&](const QString &text) { return !Workspace::find(page.window.contentItem(), text); });
+        if (opens) page.tap("Close");
+        return found;
+    };
+    const QStringList text{"Medium text", "Align left"}, cornered{"Sharp corners", "Architect"};
+    for (const QString &tool : QStringList{"Select", "Pen", "Eraser", "Frame", "Hand", "Image"})
+        check(offered(tool).isEmpty(), tool + " offers no style of its own");
+    for (const QString &tool : QStringList{"Rectangle", "Diamond", "Line"})
+        check(offered(tool) == cornered, tool + " offers corners and sloppiness");
+    check(offered("Ellipse") == QStringList{"Architect"}, "an ellipse has no corners");
+    check(offered("Arrow") == all.mid(3), "an arrow offers sloppiness, bends and heads");
+    check(offered("Text") == text, "a text offers sizes and alignments");
+}
+
 void lining() {
     Workspace page;
     page.tap("Select");
@@ -412,6 +436,11 @@ void fitting(const QSize &screen) {
     page.tap("Transparent");
     page.tap("Canvas");
     fits("the Canvas panel", true);
+    page.tap("Close");
+    const Library library = collected({}, PenPage::fixture().visible(), 0, 0);
+    page.root->setProperty("library", QVariant::fromValue(library));
+    page.tap("Library");
+    fits("the library", true);
 }
 
 void groupingAndLocking() {
@@ -684,6 +713,7 @@ int main(int argc, char **argv) {
     pasting();
     cutting();
     shaping();
+    offering();
     lining();
     fitting({1620, 2160});
     fitting({2160, 1620});
