@@ -56,26 +56,17 @@ void restyle(Element &element, const QString &key, const QJsonValue &value) {
     }
 }
 
-bool isElbowed(const Element &arrow) { return arrow.json["elbowed"].toBool(); }
-
 // A merge keeps elements that are missing, so deleted ones stay.
 void remove(Element &element, Stamp &stamp) {
     element.json["isDeleted"] = true;
     stamp.touch(element);
 }
 
-const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
-
-// The shape an arrow's end is bound to, or empty.
-QString boundTo(const Element &arrow, bool isStart) {
-    return arrow.json.value(bindingKey(isStart))["elementId"].toString();
-}
-
 // Cuts what ties an element to these arrows, labels and shapes.
 void forget(Element &element, const ElementIds &ids, Stamp &stamp) {
     const QJsonObject before = element.json;
     for (const bool isStart : {true, false})
-        if (ids.count(boundTo(element, isStart))) element.json[bindingKey(isStart)] = QJsonValue::Null;
+        if (ids.count(element.boundTo(isStart))) element.json[bindingKey(isStart)] = QJsonValue::Null;
     const QJsonArray bound = before["boundElements"].toArray();
     QJsonArray kept;
     for (const QJsonValue &each : bound)
@@ -196,13 +187,13 @@ QPolygonF shownPoints(const Element &arrow) { return arrow.rotation().map(QPolyg
 
 // Binds an arrow's end to this shape, or to none.
 void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Element> &shape, Stamp &stamp) {
-    const QString left = boundTo(arrow, isStart);
+    const QString left = arrow.boundTo(isStart);
     QPolygonF points = shownPoints(arrow);
     if (isStart) std::reverse(points.begin(), points.end());
-    arrow.json[bindingKey(isStart)] = !shape             ? QJsonValue()
-                                      : isElbowed(arrow) ? elbowBindingTo(*shape, points.last())
-                                                         : bindingTo(*shape, points[points.size() - 2], points.last());
-    const bool isKept = left == boundTo(arrow, isStart) || left == boundTo(arrow, !isStart);
+    arrow.json[bindingKey(isStart)] = !shape              ? QJsonValue()
+                                      : arrow.isElbowed() ? elbowBindingTo(*shape, points.last())
+                                                          : bindingTo(*shape, points[points.size() - 2], points.last());
+    const bool isKept = left == arrow.boundTo(isStart) || left == arrow.boundTo(!isStart);
     if (!isKept) unbind(scene, left, arrow.id(), stamp);
     if (!shape) return;
     Element &container = scene.elements[indexOf(scene, shape->id())];
@@ -217,10 +208,10 @@ void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Elem
 // Binds an arrow's end to the shape it lies on, or to none.
 void land(Scene &scene, Element &arrow, bool isStart, qreal reach, Stamp &stamp) {
     const QPolygonF points = shownPoints(arrow);
-    const auto find = isElbowed(arrow) ? elbowBindableAt : bindableAt;
+    const auto find = arrow.isElbowed() ? elbowBindableAt : bindableAt;
     std::optional<Element> shape = find(scene.visible(), isStart ? points.first() : points.last(), reach);
     // As in Excalidraw, an arrow of two points never goes from a shape to itself.
-    if (shape && points.size() == 2 && shape->id() == boundTo(arrow, !isStart)) shape.reset();
+    if (shape && points.size() == 2 && shape->id() == arrow.boundTo(!isStart)) shape.reset();
     attach(scene, arrow, isStart, shape, stamp);
 }
 
@@ -231,7 +222,7 @@ void reroute(const Scene &scene, Element &arrow, const ElementIds &resized = {})
     const auto endAt = [&](bool isStart) {
         ElbowEnd end{
             isStart ? points.first() : points.last(), {}, json[isStart ? "startArrowhead" : "endArrowhead"].isString()};
-        const qsizetype shape = indexOf(scene, boundTo(arrow, isStart));
+        const qsizetype shape = indexOf(scene, arrow.boundTo(isStart));
         if (shape < 0) return end;
         end.shape = scene.elements[shape];
         const QJsonValue binding = json.value(bindingKey(isStart));
@@ -275,10 +266,10 @@ void rebend(Scene &scene, Element &arrow, Stamp &stamp) {
     arrow.json["angle"] = 0;
     setPoints(arrow.json, {points.first(), points.last()});
     for (const bool isStart : {true, false})
-        if (const qsizetype shape = indexOf(scene, boundTo(arrow, isStart)); shape >= 0)
+        if (const qsizetype shape = indexOf(scene, arrow.boundTo(isStart)); shape >= 0)
             attach(scene, arrow, isStart, scene.elements[shape], stamp);
-        else if (isElbowed(arrow)) land(scene, arrow, isStart, 0, stamp);
-    if (isElbowed(arrow)) return reroute(scene, arrow);
+        else if (arrow.isElbowed()) land(scene, arrow, isStart, 0, stamp);
+    if (arrow.isElbowed()) return reroute(scene, arrow);
     for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
         arrow.json.remove(key);
 }
@@ -331,7 +322,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
         restyle(element, "arrowType", added.style.arrowType);
         for (const bool isStart : {true, false})
             land(state.scene, element, isStart, added.reach, stamp);
-        if (isElbowed(element)) reroute(state.scene, element);
+        if (element.isElbowed()) reroute(state.scene, element);
     } else if (added.shape != Shape::Ellipse) restyle(element, "edges", added.style.edges);
     add(state.scene, json, stamp);
 }
@@ -422,7 +413,7 @@ void place(Element &element, const QTransform &by) {
 
 void turn(Element &element, const QTransform &by, qreal angle) {
     // Excalidraw keeps the angle of elbow arrows.
-    if (isElbowed(element)) return setPoints(element.json, by.map(QPolygonF(element.points())));
+    if (element.isElbowed()) return setPoints(element.json, by.map(QPolygonF(element.points())));
     const QPointF centre = element.box().center(), shift = by.map(centre) - centre;
     place(element, QTransform::fromTranslate(shift.x(), shift.y()));
     element.json["angle"] = normalized(element.angle() + angle);
@@ -453,14 +444,14 @@ void mirror(Element &element, const QTransform &by) {
 }
 
 // Keeps an arrow at the same spot of a mirrored shape.
-void mirrorBinding(Element &arrow, const char *end, const QTransform &by) {
-    QJsonObject binding = arrow.json.value(end).toObject();
+void mirrorBinding(Element &arrow, bool isStart, const QTransform &by) {
+    QJsonObject binding = arrow.json.value(bindingKey(isStart)).toObject();
     if (binding.isEmpty()) return;
     const QJsonValue spot = binding.value("fixedPoint"), focus = binding.value("focus");
     const qreal x = spot[0].toDouble(), y = spot[1].toDouble();
     if (spot.isArray()) binding["fixedPoint"] = QJsonArray{by.m11() < 0 ? 1 - x : x, by.m22() < 0 ? 1 - y : y};
     if (focus.isDouble()) binding["focus"] = -focus.toDouble();
-    arrow.json[end] = binding;
+    arrow.json[bindingKey(isStart)] = binding;
 }
 
 // Turning is about the centre, which moves with the points.
@@ -496,12 +487,11 @@ QTransform sameSpot(const Element &shape, const QTransform &by) {
 void follow(Element &arrow, bool isStart, const QHash<QString, Element> &shapes, const QTransform &by) {
     if (by.determinant() > 0) return moveEnd(arrow, isStart, by);
     const auto length = [](const QList<QPointF> &points) { return QLineF(points.first(), points.last()).length(); };
-    const char *end = isStart ? "startBinding" : "endBinding";
     Element same = arrow;
-    moveEnd(same, isStart, sameSpot(shapes[arrow.json.value(end)["elementId"].toString()], by));
+    moveEnd(same, isStart, sameSpot(shapes[arrow.boundTo(isStart)], by));
     moveEnd(arrow, isStart, by);
     if (length(same.points()) <= length(arrow.points())) arrow = same;
-    else mirrorBinding(arrow, end, by);
+    else mirrorBinding(arrow, isStart, by);
 }
 
 // Gives an element its place after a change of the scene.
@@ -510,8 +500,8 @@ using Put = std::function<void(Element &element, const QTransform &by)>;
 void move(Element &element, const ElementIds &ids, const QTransform &by, const Put &put) {
     if (by.determinant() > 0) return put(element, by);
     mirror(element, by);
-    for (const char *end : {"startBinding", "endBinding"})
-        if (ids.count(element.json.value(end)["elementId"].toString())) mirrorBinding(element, end, by);
+    for (const bool isStart : {true, false})
+        if (ids.count(element.boundTo(isStart))) mirrorBinding(element, isStart, by);
 }
 
 // By id, as they were and as they are.
@@ -539,7 +529,7 @@ void rerouteAll(Scene &scene, const QHash<QString, Element> &arrows, const Eleme
         // The label of a selected arrow has moved along already.
         const Element before = arrows[arrow.id()], led = ids.count(arrow.id()) ? arrow : before;
         const auto isCarried = [&](bool isStart) {
-            const QString shape = boundTo(arrow, isStart);
+            const QString shape = arrow.boundTo(isStart);
             return ids.count(shape.isEmpty() ? arrow.id() : shape) > 0;
         };
         if (by.type() > QTransform::TxTranslate || !isCarried(true) || !isCarried(false))
@@ -553,9 +543,6 @@ void rerouteAll(Scene &scene, const QHash<QString, Element> &arrows, const Eleme
 void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp,
                const Put &put = place) {
     if (by.isIdentity()) return;
-    const auto isBound = [&](const Element &arrow, const char *end) {
-        return ids.count(arrow.json[end]["elementId"].toString()) > 0;
-    };
     const QHash<QString, Element> known = by.determinant() < 0 ? byId(scene.visible()) : QHash<QString, Element>();
     Changed followed;
     QHash<QString, Element> bent;
@@ -563,11 +550,11 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         if (element.isDeleted()) continue;
         const Element before = element;
         const bool isSelected = ids.count(element.id()) > 0;
-        const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
+        const bool start = ids.count(element.boundTo(true)) > 0, end = ids.count(element.boundTo(false)) > 0;
         if (isSelected || (start && end)) move(element, ids, by, put);
         else if ((start || end) && !element.points().isEmpty()) follow(element, start, known, by);
         else continue;
-        if (isElbowed(element) && element.points().size() > 1) {
+        if (element.isElbowed() && element.points().size() > 1) {
             bent.insert(element.id(), before);
             continue;
         }
@@ -583,10 +570,10 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
 void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp &stamp) {
     Scene &scene = state.scene;
     for (Element &arrow : scene.elements) {
-        if (!state.selection.count(arrow.id()) || arrow.isDeleted() || isElbowed(arrow)) continue;
+        if (!state.selection.count(arrow.id()) || arrow.isDeleted() || arrow.isElbowed()) continue;
         const QPolygonF points = shownPoints(arrow);
         for (const bool isStart : {true, false}) {
-            const QString id = boundTo(arrow, isStart);
+            const QString id = arrow.boundTo(isStart);
             const qsizetype index = indexOf(scene, id);
             if (index < 0 || moved.count(id) || points.size() < 2) continue;
             const Element shape = scene.elements[index];
@@ -600,8 +587,8 @@ void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp 
 ElementIds withoutHeldElbows(const QList<Element> &visible, ElementIds ids) {
     ElementIds held;
     for (const Element &arrow : visible) {
-        const QString start = boundTo(arrow, true), end = boundTo(arrow, false);
-        if (isElbowed(arrow) && !start.isEmpty() && !end.isEmpty() && !(ids.count(start) && ids.count(end)))
+        const QString start = arrow.boundTo(true), end = arrow.boundTo(false);
+        if (arrow.isElbowed() && !start.isEmpty() && !end.isEmpty() && !(ids.count(start) && ids.count(end)))
             held.insert(arrow.id());
     }
     for (const Element &element : visible)
@@ -680,13 +667,10 @@ QStringList styleKeysOf(const Scene &scene, const Element &element) {
 // Arrows let go of the shapes that stay.
 void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     for (Element &arrow : scene.elements) {
-        if (!ids.count(arrow.id()) || isElbowed(arrow)) continue;
-        for (const char *end : {"startBinding", "endBinding"}) {
-            const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
-            if (shape.isEmpty() || ids.count(shape)) continue;
-            arrow.json[end] = QJsonValue::Null;
-            unbind(scene, shape, arrow.id(), stamp);
-        }
+        if (!ids.count(arrow.id()) || arrow.isElbowed()) continue;
+        for (const bool isStart : {true, false})
+            if (const QString shape = arrow.boundTo(isStart); !shape.isEmpty() && !ids.count(shape))
+                attach(scene, arrow, isStart, std::nullopt, stamp);
     }
 }
 
@@ -731,10 +715,10 @@ void settleLabels(Scene &scene, const Element &before, const Element &line, Stam
 
 // What is tied to a line follows its new points.
 void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
-    if (isElbowed(line)) reroute(scene, line);
+    if (line.isElbowed()) reroute(scene, line);
     for (const bool isStart : {true, false}) {
-        if (line.type() != ElementType::Arrow || isElbowed(line)) break;
-        const qsizetype shape = indexOf(scene, boundTo(line, isStart));
+        if (line.type() != ElementType::Arrow || line.isElbowed()) break;
+        const qsizetype shape = indexOf(scene, line.boundTo(isStart));
         // Its arrow may now come from another side.
         if (shape >= 0 && line.json.value(bindingKey(isStart))["focus"].isDouble())
             attach(scene, line, isStart, scene.elements[shape], stamp);
@@ -749,7 +733,7 @@ void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
     if (!before) return;
     Scene &scene = state.scene;
     QPolygonF points = shownPoints(*before);
-    const bool isElbow = isElbowed(*before), isInner = move.index > 0 && move.index < points.size() - 1;
+    const bool isElbow = before->isElbowed(), isInner = move.index > 0 && move.index < points.size() - 1;
     if (isElbow && (isInner || move.isNew)) return;
     if (move.isNew) points.insert(move.index, move.to);
     QPointF &point = points[move.index], &first = points.first(), &last = points.last();
@@ -769,11 +753,11 @@ void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
 
 void apply(SceneState &state, const MovePart &move, Stamp &stamp) {
     const std::optional<Element> before = state.line();
-    if (!before || !isElbowed(*before)) return;
+    if (!before || !before->isElbowed()) return;
     PartedWay way{shownPoints(*before), before->fixedParts()};
     if (move.index < 1 || move.index >= way.points.size()) return;
     const auto endAt = [&](QPointF at, bool isStart) {
-        const qsizetype shape = indexOf(state.scene, boundTo(*before, isStart));
+        const qsizetype shape = indexOf(state.scene, before->boundTo(isStart));
         return ElbowEnd{at, shape < 0 ? std::nullopt : std::optional(state.scene.elements[shape])};
     };
     way = withPartAt(way, move.index, move.to, endAt(way.points.first(), true), endAt(way.points.last(), false));
@@ -884,7 +868,7 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
         for (const QString &key : styleKeysOf(state.scene, element))
             if (set.style.contains(key)) restyle(element, key, set.style[key]);
         const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
-        if (isElbowed(element) != isElbowed(before)) {
+        if (element.isElbowed() != before.isElbowed()) {
             rebend(state.scene, element, stamp);
             settleLabels(state.scene, before, element, stamp);
         }
@@ -1180,9 +1164,6 @@ QRectF boundsOf(const QList<Element> &visible, const ElementIds &ids) {
 QList<ElementIds> alignableIn(const SceneState &state) {
     const QList<Element> visible = state.scene.visible();
     const QHash<QString, Element> known = byId(visible);
-    const auto isBound = [&](const Element &arrow, const char *end) {
-        return state.selection.count(arrow.json[end]["elementId"].toString()) > 0;
-    };
     // In the order of the scene, which decides between equal places.
     QStringList keys;
     QHash<QString, ElementIds> units;
@@ -1193,7 +1174,8 @@ QList<ElementIds> alignableIn(const SceneState &state) {
         const QString key = unitOf(element, known);
         if (!units.contains(key)) keys.append(key);
         units[key].insert(element.id());
-        if (isBound(element, "startBinding") || isBound(element, "endBinding")) following.insert(element.id());
+        if (state.selection.count(element.boundTo(true)) || state.selection.count(element.boundTo(false)))
+            following.insert(element.id());
     }
     QList<ElementIds> alignable;
     // An arrow in a group has the group's key.
@@ -1422,7 +1404,7 @@ void deselectDeleted(SceneState &state) {
 void deselectPoint(SceneState &state, const ElementIds &before) {
     if (!state.point) return;
     const std::optional<Element> line = state.selection == before ? state.line() : std::nullopt;
-    const qsizetype count = line && !isElbowed(*line) ? line->points().size() : 0;
+    const qsizetype count = line && !line->isElbowed() ? line->points().size() : 0;
     if (count <= 2 || *state.point >= count) state.point.reset();
 }
 
@@ -1457,7 +1439,7 @@ std::optional<Pivot> SceneState::pivot() const {
                                         [](const Element &element) { return element.type() == ElementType::Frame; });
     if (turned.isEmpty() || holdsFrame) return std::nullopt;
     if (turned.size() > 1) return Pivot{selectionBounds().center()};
-    if (isElbowed(turned.first())) return std::nullopt;
+    if (turned.first().isElbowed()) return std::nullopt;
     return Pivot{turned.first().box().center(), turned.first().angle()};
 }
 

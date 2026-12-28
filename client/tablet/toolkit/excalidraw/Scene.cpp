@@ -88,7 +88,7 @@ QPainterPath unrotated(const Element &element) {
     case ElementType::Image: return rectangle(box, roundness);
     case ElementType::Diamond: return diamond(box, rounded);
     case ElementType::Arrow:
-        if (json["elbowed"].toBool() && element.points().size() > 2) return elbow(element.points());
+        if (element.isElbowed() && element.points().size() > 2) return elbow(element.points());
         [[fallthrough]];
     case ElementType::Line: return polyline(element.points(), rounded);
     case ElementType::Freedraw: return polyline(element.points(), false);
@@ -166,7 +166,7 @@ QStringList Element::styleKeys() const {
 }
 
 QJsonValue Element::style(const QString &key) const {
-    if (key == "arrowType" && json["elbowed"].toBool()) return "elbow";
+    if (key == "arrowType" && isElbowed()) return "elbow";
     if (key == "edges" || key == "arrowType") return json["roundness"].isObject() ? "round" : "sharp";
     if (key == "startArrowhead" || key == "endArrowhead") return json[key].toString("none");
     if (key == "opacity") return json[key].toDouble(100);

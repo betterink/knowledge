@@ -20,6 +20,9 @@ enum class ElementType { Rectangle, Ellipse, Diamond, Line, Arrow, Freedraw, Tex
 enum class StrokeStyle { Solid, Dashed, Dotted };
 enum class FillStyle { Solid, Hachure, CrossHatch };
 
+// Excalidraw's key for what an end of an arrow is bound to.
+constexpr const char *bindingKey(bool isStart) { return isStart ? "startBinding" : "endBinding"; }
+
 // An element as read, so keys unknown here survive a save.
 struct Element {
     QJsonObject json;
@@ -57,6 +60,11 @@ struct Element {
     // Excalidraw's name for the arrowhead, or empty.
     QString startArrowhead() const { return json["startArrowhead"].toString(); }
     QString endArrowhead() const { return json["endArrowhead"].toString(); }
+
+    // Of an arrow that Excalidraw leads level and upright.
+    bool isElbowed() const { return json["elbowed"].toBool(); }
+    // The shape an arrow's end is bound to, or empty.
+    QString boundTo(bool isStart) const { return json[bindingKey(isStart)]["elementId"].toString(); }
 
     // Text as wrapped by Excalidraw.
     QString text() const { return json["text"].toString(); }
