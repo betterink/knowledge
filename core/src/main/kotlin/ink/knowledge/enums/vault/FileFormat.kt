@@ -22,6 +22,8 @@ enum class FileFormat(
     UNKNOWN(emptyList(), "application/octet-stream"),
     ;
 
+    val isImage = mimeType.startsWith("image/")
+
     companion object {
         // Longest first so .excalidraw.md wins over .md
         private val bySuffix =

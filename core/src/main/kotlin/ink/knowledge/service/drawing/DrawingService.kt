@@ -13,10 +13,14 @@ import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.service.vault.VaultStateService
+import ink.knowledge.util.LinkUtils
 import ink.knowledge.util.drawing.DrawingFile
+import ink.knowledge.util.drawing.isFileId
+import ink.knowledge.util.drawing.isLinkable
 import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.vault.decodeNoteOrNull
+import ink.knowledge.util.workspace.LinkResolver
 import kotlinx.serialization.json.JsonObject
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -52,8 +56,8 @@ class DrawingService(
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                if (creates) create(path, scene)
-                replace(path, scene, save.baseHash?.lowercase())
+                if (creates) create(path, scene, save.images)
+                replace(path, scene, save.images, save.baseHash?.lowercase())
             } finally {
                 state.reconcile()
             }
@@ -63,21 +67,28 @@ class DrawingService(
     private fun create(
         path: String,
         scene: JsonObject,
+        images: Map<String, String>,
     ) {
-        val created = publisher.create(path, DrawingFile.create(scene).encodeToByteArray())
+        val empty = DrawingFile.empty()
+        empty.unlisted(scene, images).forEach { (id, image) -> requireImage(id, image) }
+        val created = publisher.create(path, checkNotNull(empty.withScene(scene, images)).encodeToByteArray())
         if (!created && files.newFile(path) != null) throw unsaved(path)
     }
 
     private fun replace(
         path: String,
         scene: JsonObject,
+        images: Map<String, String>,
         base: String?,
     ): DrawingScene {
         exchanges.unsettled(path)?.let { settle(it, finished = true) }
         val bytes = files.read(path)
         val drawing = parsed(bytes) ?: throw unsaved(path)
-        val candidate = drawing.withScene(scene)?.encodeToByteArray() ?: return DrawingScene(path, sha256(bytes), drawing.scene.toString())
-        if (sha256(bytes) == base) exchange(path, bytes, candidate)
+        val candidate = drawing.withScene(scene, images)?.encodeToByteArray() ?: return served(path, bytes, drawing)
+        if (sha256(bytes) == base) {
+            drawing.unlisted(scene, images).forEach { (id, image) -> requireImage(id, image) }
+            exchange(path, bytes, candidate)
+        }
         val live = files.read(path)
         val current = served(path, live) ?: throw unsaved(path)
         return when {
@@ -137,13 +148,42 @@ class DrawingService(
         requireFormat(path)
     }
 
+    /** Accepts what `/v1/files` serves as an image and a link can name. */
+    private fun requireImage(
+        id: String,
+        path: String,
+    ) {
+        files.existingFile(path)
+        if (path !in state.snapshot.value.index.files) throw NotFoundException("File not found: $path")
+        require(FileFormat.of(path).isImage) { "Not an image: $path" }
+        require(id.isFileId() && path.isLinkable()) { "A drawing cannot link $id to $path" }
+    }
+
     private fun requireFormat(path: String) = require(FileFormat.of(path) == FileFormat.EXCALIDRAW) { "Not an Excalidraw drawing: $path" }
 
     /** Null when [bytes] hold no readable scene. */
     private fun served(
         path: String,
         bytes: ByteArray,
-    ): DrawingScene? = parsed(bytes)?.let { DrawingScene(path, sha256(bytes), it.scene.toString()) }
+    ): DrawingScene? = parsed(bytes)?.let { served(path, bytes, it) }
+
+    private fun served(
+        path: String,
+        bytes: ByteArray,
+        drawing: DrawingFile,
+    ) = DrawingScene(path, sha256(bytes), drawing.scene.toString(), images(path, drawing.links))
+
+    /** The [links] that lead to an indexed image. */
+    private fun images(
+        path: String,
+        links: Map<String, String>,
+    ): Map<String, String> =
+        LinkResolver(state.snapshot.value.index.files.keys).let { resolver ->
+            links
+                .mapNotNull { (id, link) -> resolver.resolve(path, LinkUtils.linkpath(link))?.let { id to it } }
+                .filter { (_, image) -> FileFormat.of(image).isImage }
+                .toMap()
+        }
 
     private fun parsed(bytes: ByteArray): DrawingFile? = bytes.decodeNoteOrNull()?.let(DrawingFile::parse)
 }
