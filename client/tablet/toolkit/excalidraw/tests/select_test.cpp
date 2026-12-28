@@ -398,10 +398,10 @@ void elbowing() {
     const auto points = [&] { return page.store.scene().elements.last().points(); };
     page.stroke({{750, 640}});
     check(page.pixel({705, 550}) == Qt::red && page.pixel({795, 730}) == Qt::red && page.pixel({746, 554}) == Qt::black
-              && page.pixel({750, 640}) == Qt::black,
-          "an elbow arrow has handles at its ends only");
+              && page.pixel({750, 640}) == Qt::red,
+          "an elbow arrow has handles at its ends and in the middle of its parts, but none at its turns");
     check(page.pixel({700, 545}) != Qt::red && page.pixel({690, 535}) == Qt::white, "and no frame");
-    page.stroke({{750, 640}, {750, 660}, {780, 680}});
+    page.stroke({{750, 600}, {750, 620}, {780, 640}});
     check(points().first().toPoint() == QPoint(705, 550) && points().last().toPoint() == QPoint(795, 730),
           "it stays between its shapes when it is dragged");
 
@@ -424,6 +424,40 @@ void elbowing() {
           "it is led anew while a shape at its end moves");
     page.lift({830, 930});
     check(points().last().toPoint() == QPoint(795, 930) && points().size() == 4, "and stays so");
+}
+
+void partingElbows() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    Style style;
+    style.arrowType = "elbow";
+    page.store.addShape(Shape::Arrow, {600, 500}, {800, 660}, style);
+    page.store.dispatch(SetStyle{});
+    const auto points = [&] { return page.store.scene().elements.last().points(); };
+    const QList<QPointF> before = points();
+    page.stroke({{700, 540}});
+    check(before == QList<QPointF>{{600, 500}, {700, 500}, {700, 660}, {800, 660}} && page.pixel({700, 580}) == Qt::red
+              && page.pixel({650, 500}) == Qt::red && page.pixel({750, 660}) == Qt::red
+              && page.pixel({704, 580}) == Qt::white,
+          "each part of a selected elbow arrow has a small handle in its middle");
+    page.press({{703, 584}, {720, 620}, {743, 640}});
+    check(page.pixel({740, 540}) == QColor(style.strokeColor) && page.pixel({700, 540}) == Qt::white
+              && points() == before,
+          "a part follows the pen sideways, and nothing is stored yet");
+    page.lift({743, 640});
+    check(points() == QList<QPointF>{{600, 500}, {740, 500}, {740, 660}, {800, 660}}
+              && page.pixel({740, 580}) == Qt::black && page.pixel({670, 500}) == Qt::red,
+          "it stays there, and its handle is filled");
+    page.store.undo();
+    check(points() == before && page.pixel({700, 580}) == Qt::red, "until that is undone");
+    page.stroke({{700, 580}});
+    check(points() == before && page.store.hasSelection(), "a tap on a handle moves nothing");
+    page.view()->setZoom(0.3);
+    page.stroke({page.view()->toItem().map(QPointF(700, 540))});
+    page.window.grabWindow();
+    check(page.store.hasSelection() && page.pixel(page.view()->toItem().map(QPointF(650, 500)).toPoint()) != Qt::red
+              && page.pixel(page.view()->toItem().map(QPointF(700, 580)).toPoint()) == Qt::red,
+          "a part too short to tell from its ends has none");
 }
 
 void drawingElbows() {
@@ -486,6 +520,7 @@ int main(int argc, char **argv) {
     bending();
     thinning();
     elbowing();
+    partingElbows();
     drawingElbows();
     naming();
     small();

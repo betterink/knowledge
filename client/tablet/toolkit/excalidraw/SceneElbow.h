@@ -1,6 +1,7 @@
 #pragma once
 #include "Scene.h"
 #include <optional>
+#include <set>
 
 namespace excalidraw {
 
@@ -24,5 +25,14 @@ struct FixedWay {
 
 // Leads only the parts next to the ends anew, or gives nothing for slanted ways.
 std::optional<FixedWay> elbowRouteAlong(FixedWay way, const ElbowEnd &start, const ElbowEnd &end);
+
+// A way and which of its parts are fixed, counted by their last point.
+struct PartedWay {
+    QList<QPointF> points;
+    std::set<qsizetype> fixed;
+};
+
+// Moves a part sideways to a point and fixes it; an end beside it keeps its place.
+PartedWay withPartAt(const PartedWay &way, qsizetype index, QPointF to, const ElbowEnd &start, const ElbowEnd &end);
 
 } // namespace excalidraw

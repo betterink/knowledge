@@ -243,7 +243,62 @@ void join(QList<QPointF> &points, bool &isSpecial, const ElbowEnd &end, QPointF 
     if (isSpecial) points.insert(1, corner);
 }
 
+// What a part leaves behind at an end when it moves.
+QList<QPointF> stubOf(const ElbowEnd &end, QPointF next) {
+    if (!end.shape) return {end.at};
+    const Side side = sideOf(end, next);
+    const qreal length = QLineF(end.at, next).length();
+    const qreal out = outward(side) * (length < clearance + 5 ? length / 2 : clearance);
+    return {end.at, end.at + (isLevel(side) ? QPointF(out, 0) : QPointF(0, out))};
+}
+
+// Joins parts in one line, also those with one too short to show between them.
+PartedWay joined(const PartedWay &way) {
+    const QList<QPointF> &from = way.points;
+    const auto isLevelTo = [&](qsizetype i) { return isLevel(towards(from[i] - from[i - 1])); };
+    PartedWay joined;
+    QList<QPointF> &points = joined.points;
+    for (qsizetype i = 0; i < from.size(); ++i) {
+        QPointF at = from[i];
+        if (i > 1 && isLevelTo(i) == isLevelTo(i - 1)) points.removeLast();
+        else if (points.size() > 2 && QLineF(from[i - 2], from[i - 1]).length() < 1) {
+            points.remove(points.size() - 2, 2);
+            isLevelTo(i) ? at.setY(from[i - 2].y()) : at.setX(from[i - 2].x());
+        }
+        // As in Excalidraw, they are as fixed as the last of them.
+        joined.fixed.erase(joined.fixed.lower_bound(points.size()), joined.fixed.end());
+        if (way.fixed.count(i)) joined.fixed.insert(points.size());
+        points.append(at);
+    }
+    // The first part moves with its end.
+    joined.fixed.erase(1);
+    return joined;
+}
+
 } // namespace
+
+PartedWay withPartAt(const PartedWay &way, qsizetype index, QPointF to, const ElbowEnd &start, const ElbowEnd &end) {
+    const QPointF first = way.points[index - 1], last = way.points[index];
+    const bool isPartLevel = isLevel(towards(last - first));
+    QPointF from = first, till = last;
+    QList<QPointF> before = way.points.mid(0, index - 1), after = way.points.mid(index + 1);
+    if (before.isEmpty()) {
+        before = stubOf(start, last);
+        from = before.last();
+    }
+    if (after.isEmpty()) {
+        after = stubOf(end, first);
+        till = after.last();
+        std::reverse(after.begin(), after.end());
+    }
+    for (QPointF *each : {&from, &till})
+        isPartLevel ? each->setY(to.y()) : each->setX(to.x());
+    const qsizetype added = before.size() - (index - 1);
+    std::set<qsizetype> fixed{index + added};
+    for (const qsizetype each : way.fixed)
+        fixed.insert(each + added);
+    return joined({before + QList{from, till} + after, fixed});
+}
 
 std::optional<FixedWay> elbowRouteAlong(FixedWay way, const ElbowEnd &start, const ElbowEnd &end) {
     QList<QPointF> &points = way.points;

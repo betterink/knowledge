@@ -246,6 +246,103 @@ void fixing() {
           "but an arrow that turns is led anew, as the part would be slanted");
 }
 
+// The way of an elbow arrow, if its fixed parts are stored as those before these points.
+QList<QPointF> wayFixedAt(const SceneState &state, const QList<int> &indices) {
+    const QJsonObject arrow = find(state, "Elbo").json;
+    QJsonArray fixed;
+    for (const int index : indices)
+        fixed.append(
+            QJsonObject{{"index", index}, {"start", arrow["points"][index - 1]}, {"end", arrow["points"][index]}});
+    const bool isStored =
+        fixed.isEmpty()
+            ? arrow["fixedSegments"].isNull() && arrow["startIsSpecial"].isNull() && arrow["endIsSpecial"].isNull()
+            : arrow["fixedSegments"] == fixed && arrow["startIsSpecial"] == false && arrow["endIsSpecial"] == false;
+    return isStored ? points(state) : QList<QPointF>();
+}
+
+// Excalidraw 0.18.1 stores the same after these drags.
+void parting() {
+    const SceneState start = drawing({"Elbo"});
+    const SceneState middle = act(start, MovePart{2, {450, 999}});
+    check(isNear(wayFixedAt(middle, {2}), {{305, 150}, {450, 150}, {450, 350}, {495, 350}}),
+          "an upright part goes sideways only, and stays fixed there");
+    check(binding(middle, "startBinding") == binding(start, "startBinding")
+              && binding(middle, "endBinding") == binding(start, "endBinding")
+              && wayFixedAt(act(middle, Undo{}), {}) == points(start),
+          "the arrow stays bound, and one step brings its way back");
+    const SceneState first = act(start, MovePart{1, {999, 60}});
+    check(isNear(wayFixedAt(first, {3}), {{305, 150}, {345, 150}, {345, 60}, {400, 60}, {400, 350}, {495, 350}}),
+          "a part at a shape leaves two others behind, straight out of the shape");
+    check(isNear(wayFixedAt(act(first, MovePart{4, {430, 0}}), {3, 4}),
+                 {{305, 150}, {345, 150}, {345, 60}, {430, 60}, {430, 350}, {495, 350}}),
+          "two parts can be fixed next to each other");
+    check(isNear(wayFixedAt(act(first, MovePart{5, {0, 450}}), {3, 5}),
+                 {{305, 150}, {345, 150}, {345, 60}, {400, 60}, {400, 450}, {455, 450}, {455, 350}, {495, 350}}),
+          "so can one at each end");
+    check(isNear(wayFixedAt(act(act(start, MovePart{2, {200, 0}}), MovePart{1, {0, 60}}), {3, 4}),
+                 {{305, 150}, {345, 150}, {345, 60}, {200, 60}, {200, 350}, {495, 350}}),
+          "one that ran back through its shape leaves on the outside");
+    check(isNear(wayFixedAt(act(act(first, MovePart{5, {0, 450}}), MovePart{4, {455, 0}}), {3}),
+                 {{305, 150}, {345, 150}, {345, 60}, {455, 60}, {455, 350}, {495, 350}}),
+          "a part in line with a free one becomes one with it, and others stay fixed");
+    for (const SceneState &back : {act(first, MovePart{3, {0, 150.3}}), act(start, MovePart{1, {0, 350.1}})})
+        check(isNear(wayFixedAt(back, {}), points(start)), "one that is dragged in line with another is free again");
+    SceneState below = first;
+    below.selection = {"Ring"};
+    check(isNear(wayFixedAt(act(below, MoveSelection{0, 100}), {3}),
+                 {{305, 150}, {345, 150}, {345, 60}, {400, 60}, {400, 450}, {495, 450}}),
+          "the free parts still follow a shape that moves");
+    check(isNear(points(act(act(start, SetGrid{true}), MovePart{2, {453, 0}})),
+                 {{305, 150}, {460, 150}, {460, 350}, {495, 350}}),
+          "a part snaps to the grid");
+    for (const int index : {0, 4})
+        check(act(start, MovePart{index, {0, 0}}) == start,
+              "there is no part before the first point or after the last");
+    check(act(act(start, SetStyle{{{"arrowType", "sharp"}}}), MovePart{1, {0, 0}}).undo.size() == 1,
+          "only elbow arrows have such parts");
+}
+
+void partingSpecial() {
+    const SceneState below = act(act(drawing({"Elbo"}), MovePart{2, {450, 0}}), MovePoint{0, {200, 206}});
+    check(find(below, "Elbo").json["startIsSpecial"] == true
+              && isNear(wayFixedAt(act(below, MovePart{3, {470, 0}}), {3}),
+                        {{200, 205}, {200, 245}, {470, 245}, {470, 350}, {495, 350}}),
+          "a part that was added to leave a shape straight is one like the others then");
+}
+
+void partingLoose() {
+    const auto between = [](const QList<QPointF> &way, qreal ring) {
+        SceneState state = drawing({"Elbo"});
+        QJsonObject &json = state.scene.elements[1].json;
+        QJsonArray points;
+        for (const QPointF point : way)
+            points.append(QJsonArray{point.x() - way.first().x(), point.y() - way.first().y()});
+        json["x"] = way.first().x();
+        json["y"] = way.first().y();
+        json["points"] = points;
+        if (ring == 0) json["startBinding"] = json["endBinding"] = QJsonValue::Null;
+        state.scene.elements[2].json["x"] = ring;
+        state.scene.elements[2].json["y"] = 100;
+        return state;
+    };
+    const SceneState loose = between({{0, 0}, {50, 0}, {50, 50}, {100, 50}}, 0);
+    check(
+        isNear(wayFixedAt(act(loose, MovePart{1, {0, -30}}), {2}), {{0, 0}, {0, -30}, {50, -30}, {50, 50}, {100, 50}}),
+        "a part at a loose end leaves one other behind");
+    check(isNear(wayFixedAt(act(loose, MovePart{3, {0, 90}}), {3}), {{0, 0}, {50, 0}, {50, 90}, {100, 90}, {100, 50}}),
+          "at either end");
+    for (const int index : {1, 3})
+        check(isNear(wayFixedAt(act(loose, MovePart{index, {0, index == 1 ? 0. : 50.}}), {}), points(loose)),
+              "one that stays in its line is not fixed");
+    const SceneState straight = between({{305, 150.01}, {495, 150.01}}, 500);
+    check(isNear(wayFixedAt(act(straight, MovePart{1, {0, 60}}), {3}),
+                 {{305, 150}, {345, 150}, {345, 60}, {455, 60}, {455, 150}, {495, 150}}),
+          "the only part of an arrow goes around on both sides");
+    const SceneState close = between({{305, 150.01}, {345, 150.01}}, 350);
+    check(isNear(wayFixedAt(act(close, MovePart{1, {0, 60}}), {}), {{305, 150}, {345, 150}}),
+          "but not between shapes that are too close");
+}
+
 void adding() {
     Style style;
     style.arrowType = "elbow";
@@ -309,6 +406,9 @@ int main(int argc, char **argv) {
     following();
     dragging();
     fixing();
+    parting();
+    partingSpecial();
+    partingLoose();
     adding();
     switching();
     return failures ? 1 : 0;

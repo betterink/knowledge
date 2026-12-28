@@ -16,18 +16,22 @@ struct LinePoint {
     qsizetype index;
     bool isNew;
 };
+// The same as that of MovePart.
+struct ElbowPart {
+    qsizetype index;
+};
 // The same as those of CropImage.
 struct CropEdges {
     Qt::Edges edges;
 };
-using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint, CropEdges>;
+using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint, ElbowPart, CropEdges>;
 
 struct Handle {
     Grip grip;
     // In item coordinates.
     QPointF at;
-    // Whether Delete takes its point.
-    bool isChosen = false;
+    // For a point that Delete takes, or a part that is fixed.
+    bool isFilled = false;
 };
 
 struct Grab {
