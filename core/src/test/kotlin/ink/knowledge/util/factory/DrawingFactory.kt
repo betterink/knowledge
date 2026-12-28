@@ -42,11 +42,13 @@ object DrawingFactory {
     fun plain(
         scene: String = SCENE,
         texts: String = TEXTS,
-    ) = note("json", scene, texts)
+        files: String = FILES,
+    ) = note("json", scene, texts, files)
 
     private fun note(
         format: String,
         content: String,
         texts: String = TEXTS,
-    ) = "$HEADER$texts$FILES%%\n## Drawing\n```$format\n$content\n```\n%%"
+        files: String = FILES,
+    ) = "$HEADER$texts$files%%\n## Drawing\n```$format\n$content\n```\n%%"
 }

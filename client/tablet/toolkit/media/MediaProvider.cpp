@@ -167,7 +167,11 @@ void MediaProvider::decode(MediaResponse *response) {
     m_pool.start([this, response = QPointer<MediaResponse>(response), id = response->id,
                   requested = response->requested, path = pathOf(response->id)] {
         QImageReader reader(path);
-        if (reader.size().isValid()) reader.setScaledSize(fitted(reader.size(), requested));
+        reader.setAutoTransform(true);
+        // The size to scale to is the stored one, before the turn.
+        const bool turned = reader.transformation() & QImageIOHandler::TransformationRotate90;
+        const QSize stored = turned ? requested.transposed() : requested;
+        if (reader.size().isValid()) reader.setScaledSize(fitted(reader.size(), stored));
         const QImage image = reader.read();
         const Failure failure = image.isNull() ? Failure{MediaFailure::Error, reader.errorString()} : Failure();
         QMetaObject::invokeMethod(
