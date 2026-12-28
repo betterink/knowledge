@@ -60,8 +60,14 @@ struct Place {
     QPointF at;
 };
 
+// A place whose colour the pen picks.
+struct Pick {
+    QPointF at;
+};
+
 // What the pen is making; nothing while it is up.
-using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, AddFrame, Erase, SelectInside, Grab, Write, Place>;
+using Gesture =
+    std::variant<std::monostate, AddFreedraw, AddShape, AddFrame, Erase, SelectInside, Grab, Write, Place, Pick>;
 
 // Paints each pen contact, then stores it as one edit.
 class SceneCanvas : public QQuickPaintedItem {
@@ -79,6 +85,8 @@ class SceneCanvas : public QQuickPaintedItem {
     Q_PROPERTY(QStringList styleKeys READ styleKeys NOTIFY toolChanged)
     // Moves the selection in line with the shapes around it.
     Q_PROPERTY(bool snapsToObjects MEMBER m_snapsToObjects NOTIFY changed)
+    // Whether the pen picks a colour, whatever the tool.
+    Q_PROPERTY(bool picksColor MEMBER m_picksColor NOTIFY changed)
     // Item pixels per dp.
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
     Q_PROPERTY(QColor trailColor MEMBER m_trailColor NOTIFY changed)
@@ -108,6 +116,8 @@ signals:
     void textChosen(const excalidraw::TextTarget &target);
     // The pen chose where the next image goes, in scene coordinates.
     void imageWanted(QPointF at);
+    // The pen picked a colour, as Excalidraw's files name it.
+    void colorPicked(const QString &color);
     // The pen tapped a locked element where nothing else lies, in item coordinates.
     void lockedChosen(const QString &id, QPointF at);
     // The pen tapped the mark of a link, in item coordinates.
@@ -147,7 +157,7 @@ private:
     Tool m_tool = Tool::Pen;
     Style m_style;
     qreal m_unit = 1;
-    bool m_snapsToObjects = false;
+    bool m_snapsToObjects = false, m_picksColor = false;
     QColor m_trailColor = Qt::gray, m_guideColor = Qt::black, m_handleColor = Qt::white;
     // Of the selection as shown, in scene coordinates.
     SelectionFrame m_frame;

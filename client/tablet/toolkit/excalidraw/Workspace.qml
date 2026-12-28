@@ -132,6 +132,8 @@ Rectangle {
         startArrowhead: "none",
         endArrowhead: "arrow"
     })
+    // The palette that takes the next picked colour, or null.
+    property MoreColors pickingFor: null
     // What was copied last, as a scene.
     property var clipboard: null
     // What the style buttons show; a mixed selection checks none.
@@ -145,6 +147,7 @@ Rectangle {
 
     // Styles the selection, and whatever comes next.
     function choose(key: string, value: var) {
+        pickingFor = null
         nextStyle = Object.assign({}, nextStyle, { [key]: value })
         if (store.hasSelection) store.setStyle({ [key]: value })
     }
@@ -166,6 +169,10 @@ Rectangle {
 
     anchors.fill: parent
     color: Tokens.paper
+    onPickingForChanged: {
+        if (pickingFor) hint.show("Tap a colour in the drawing", stopPicking)
+        else hint.close()
+    }
 
     component Command: IconButton {
         icon.color: enabled ? Tokens.ink : Tokens.ink3
@@ -182,10 +189,12 @@ Rectangle {
 
     // Offers any colour for one key of the style.
     component Colors: MoreColors {
+        id: colors
         required property string key
         current: workspace.shownStyle[key] ?? ""
         color: workspace.store.colorOf(current)
         onChosen: color => workspace.choose(key, color)
+        onPickWanted: workspace.pickingFor = colors
     }
 
     // A titled row of choices, for shapes that have the key.
@@ -684,7 +693,10 @@ Rectangle {
                 text: modelData.text
                 icon.name: modelData.icon
                 checked: editor.tool === modelData.value
-                onClicked: editor.tool = modelData.value
+                onClicked: {
+                    workspace.pickingFor = null
+                    editor.tool = modelData.value
+                }
             }
         }
         Command {
@@ -721,6 +733,7 @@ Rectangle {
         anchors.bottomMargin: Tokens.space12
         enabled: workspace.canEdit
         store: workspace.store
+        onPickWanted: palette => workspace.pickingFor = palette
     }
     SceneEditor {
         id: editor
@@ -731,6 +744,12 @@ Rectangle {
         store: workspace.store
         style: workspace.nextStyle
         snapsToObjects: canvasMenu.snapsToObjects
+        picksColor: workspace.pickingFor !== null
+        onColorPicked: color => {
+            const palette = workspace.pickingFor
+            workspace.pickingFor = null
+            palette.chosen(color)
+        }
         onImageWanted: at => workspace.imageWanted(at)
         onLinkWanted: link => workspace.linkWanted(link)
         function fit() {
@@ -749,6 +768,17 @@ Rectangle {
         x: Tokens.railWidth - width
         y: workspace.barHeight
         height: editor.height
+    }
+    T.Action {
+        id: stopPicking
+        text: "Cancel"
+        onTriggered: workspace.pickingFor = null
+    }
+    Toast {
+        id: hint
+        // Stays until the pen picks a colour.
+        duration: 0x7fffffff
+        parent: editor
     }
     T.Action {
         id: resave

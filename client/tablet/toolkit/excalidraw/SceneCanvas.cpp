@@ -28,6 +28,8 @@ constexpr qreal handleReach = 2 * handleSize;
 constexpr qreal snapReach = 8, snapMark = 4, gapMark = 8;
 // In dp: the size of a link's mark, how far out of a corner it lies and how far a tap reaches.
 constexpr qreal linkSize = 14, linkGap = 12, linkReach = 16;
+// In dp: how far beside lines the pen picks colours.
+constexpr qreal pickReach = 5;
 // In dp, from the frame to the middle of the knob.
 constexpr qreal knobGap = 30;
 // In dp, as Excalidraw outlines a shape: beside it, and how wide.
@@ -271,6 +273,7 @@ void extend(Grab &grab, QPointF at, qreal, qreal slip) { drag(grab.from, grab.to
 
 void extend(Write &, QPointF, qreal, qreal) {}
 void extend(Place &, QPointF, qreal, qreal) {}
+void extend(Pick &pick, QPointF at, qreal, qreal) { pick.at = at; }
 
 AddFreedraw part(const AddFreedraw &ink, qsizetype from, qsizetype count) {
     return {ink.points.mid(from, count), ink.pressures.mid(from, count), ink.style};
@@ -285,6 +288,7 @@ AddFrame latest(const AddFrame &frame) { return frame; }
 std::monostate latest(const Grab &) { return {}; }
 std::monostate latest(const Write &) { return {}; }
 std::monostate latest(const Place &) { return {}; }
+std::monostate latest(const Pick &) { return {}; }
 Erase latest(const Erase &erase) {
     return {erase.path.mid(std::max<qsizetype>(0, erase.path.size() - 2)), erase.radius};
 }
@@ -295,6 +299,7 @@ SelectInside latest(const SelectInside &select) {
 QRectF bounds(std::monostate) { return {}; }
 QRectF bounds(const Write &) { return {}; }
 QRectF bounds(const Place &) { return {}; }
+QRectF bounds(const Pick &) { return {}; }
 QRectF bounds(const Erase &erase) {
     return QPolygonF(erase.path).boundingRect().adjusted(-erase.radius, -erase.radius, erase.radius, erase.radius);
 }
@@ -362,6 +367,7 @@ void paintPath(QPainter &painter, const QList<QPointF> &path, const QPen &pen) {
 void paint(QPainter &, std::monostate, const Guides &) {}
 void paint(QPainter &, const Write &, const Guides &) {}
 void paint(QPainter &, const Place &, const Guides &) {}
+void paint(QPainter &, const Pick &, const Guides &) {}
 void paint(QPainter &painter, const AddFreedraw &ink, const Guides &guides) {
     const QRectF clip = guides.toItem.inverted().mapRect(painter.clipBoundingRect());
     // The runs meet, so they fade together.
@@ -575,6 +581,7 @@ QStringList SceneCanvas::styleKeys() const {
 }
 
 Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
+    if (m_picksColor) return Pick{at};
     m_link = linkAt(at);
     switch (m_tool) {
     case Tool::Select: return beginSelect(at);
@@ -672,6 +679,9 @@ void SceneCanvas::finish() {
         if (target.box.isNull()) target.box = QRectF(write->at - QPointF(0, line / 2), QSizeF(0, line));
         emit textChosen(target);
     } else if (const auto *place = std::get_if<Place>(&done)) emit imageWanted(place->at);
+    else if (const auto *pick = std::get_if<Pick>(&done))
+        emit colorPicked(
+            colorAt(m_store->scene(), pick->at, pickReach * m_unit / m_view->zoom(), m_view->pictures()).name());
     else if (const QString locked = tappedLock(done); !locked.isEmpty())
         emit lockedChosen(locked, m_view->toItem().map(std::get<SelectInside>(done).loop.first()));
     else

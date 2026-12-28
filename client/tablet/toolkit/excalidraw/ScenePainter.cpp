@@ -1,5 +1,6 @@
 #include "ScenePainter.h"
 #include "SceneCrop.h"
+#include "SceneGeometry.h"
 #include "SceneText.h"
 #include <QtCore/QCache>
 #include <QtCore/QLineF>
@@ -318,6 +319,21 @@ void paintElement(QPainter &painter, const Element &element, const Scene &scene,
     }
 }
 
+QHash<QString, Element> framesAmong(const QList<Element> &visible) {
+    QHash<QString, Element> frames;
+    for (const Element &element : visible)
+        if (element.type() == ElementType::Frame) frames.insert(element.id(), element);
+    return frames;
+}
+
+// Clips to the element's frame and tells its opacity there.
+qreal framed(QPainter &painter, const Element &element, const QHash<QString, Element> &frames) {
+    const auto frame = frames.constFind(element.frameId());
+    if (frame == frames.constEnd()) return element.opacity();
+    painter.setClipPath(frame->outline(), Qt::IntersectClip);
+    return element.opacity() * frame->opacity();
+}
+
 } // namespace
 
 void paintSheet(QPainter &painter, const QRectF &bounds, qreal opacity, const std::function<void(QPainter &)> &paint) {
@@ -348,23 +364,42 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
     const bool clipped = painter.hasClipping();
     const QRectF clip = painter.clipBoundingRect();
     const QList<Element> visible = scene.visible();
-    QHash<QString, Element> frames;
-    for (const Element &element : visible)
-        if (element.type() == ElementType::Frame) frames.insert(element.id(), element);
+    const QHash<QString, Element> frames = framesAmong(visible);
     for (const Element &element : visible) {
         const QRectF bounds = paintedBounds(element);
         if (clipped && !clip.intersects(bounds)) continue;
         painter.save();
-        qreal opacity = element.opacity();
-        if (const auto frame = frames.constFind(element.frameId()); frame != frames.constEnd()) {
-            painter.setClipPath(frame->outline(), Qt::IntersectClip);
-            opacity *= frame->opacity();
-        }
+        const qreal opacity = framed(painter, element, frames);
         paintSheet(painter, bounds, opacity,
                    [&](QPainter &on) { paintElement(on, element, scene, visible, pictures); });
         painter.restore();
     }
     painter.restore();
+}
+
+QColor colorAt(const Scene &scene, QPointF point, qreal radius, const Pictures &pictures) {
+    const QList<Element> visible = scene.visible();
+    const QHash<QString, Element> frames = framesAmong(visible);
+    const QRectF spot(point - QPointF(1, 1), QSizeF(2, 2));
+    QImage dot(1, 1, QImage::Format_RGB32);
+    dot.fill(Qt::white);
+    QPainter painter(&dot);
+    painter.translate(QPointF(0.5, 0.5) - point);
+    painter.fillRect(spot, scene.background());
+    for (const Element &element : visible) {
+        if (element.type() == ElementType::Unknown || !touches(element, {point}, radius)) continue;
+        painter.save();
+        const qreal opacity = framed(painter, element, frames);
+        paintSheet(painter, spot, opacity, [&](QPainter &on) {
+            if (element.type() == ElementType::Image) return paintElement(on, element, scene, visible, pictures);
+            if (element.isFilled() && element.outline().contains(point)) on.fillRect(spot, element.backgroundColor());
+            Element lines = element;
+            lines.json["backgroundColor"] = "transparent";
+            if (touches(lines, {point}, radius)) on.fillRect(spot, element.strokeColor());
+        });
+        painter.restore();
+    }
+    return dot.pixelColor(0, 0);
 }
 
 QRectF paintedBounds(const Element &element) {

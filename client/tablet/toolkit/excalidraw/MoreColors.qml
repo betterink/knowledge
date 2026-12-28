@@ -10,6 +10,8 @@ IconButton {
     // The same for QML.
     required property color color
     signal chosen(color: string)
+    // The writer wants a colour of the drawing instead.
+    signal pickWanted
 
     // What was typed as Excalidraw's files name it, or empty.
     function named(typed: string): string {
@@ -69,12 +71,18 @@ IconButton {
                         typing.open()
                     }
                 }
-                InkText {
-                    anchors.verticalCenter: field.verticalCenter
-                    visible: shades.refused !== ""
-                    variant: "small"
-                    text: "Use 3, 4, 6 or 8 digits, or transparent"
+                Button {
+                    text: "Pick from drawing"
+                    onClicked: {
+                        shades.close()
+                        more.pickWanted()
+                    }
                 }
+            }
+            InkText {
+                visible: shades.refused !== ""
+                variant: "small"
+                text: "Use 3, 4, 6 or 8 digits, or transparent"
             }
         }
     }
