@@ -45,7 +45,7 @@ struct Stamp {
 // Takes a value in the words of Style.
 void restyle(Element &element, const QString &key, const QJsonValue &value) {
     if (element.style(key) == value) return;
-    if (key == "arrowType") element.json["elbowed"] = false;
+    if (key == "arrowType") element.json["elbowed"] = value == "elbow";
     if (key == "edges" || key == "arrowType") {
         // Excalidraw's numbers for corners of a fixed and of a relative size.
         const bool isFixed = element.type() == ElementType::Rectangle || element.type() == ElementType::Image;
@@ -267,14 +267,19 @@ void reroute(const Scene &scene, Element &arrow, const ElementIds &resized = {})
     json["endIsSpecial"] = way->isEndSpecial;
 }
 
-// As in Excalidraw, what was an elbow arrow keeps only its ends.
-void straighten(Scene &scene, Element &arrow, Stamp &stamp) {
-    const QList<QPointF> points = arrow.points();
+// As in Excalidraw, what becomes or was an elbow arrow keeps only its ends.
+void rebend(Scene &scene, Element &arrow, Stamp &stamp) {
+    const QPolygonF points = shownPoints(arrow);
     if (points.size() < 2) return;
+    arrow.json["angle"] = 0;
     setPoints(arrow.json, {points.first(), points.last()});
     for (const bool isStart : {true, false})
         if (const qsizetype shape = indexOf(scene, boundTo(arrow, isStart)); shape >= 0)
             attach(scene, arrow, isStart, scene.elements[shape], stamp);
+        else if (isElbowed(arrow)) land(scene, arrow, isStart, 0, stamp);
+    if (isElbowed(arrow)) return reroute(scene, arrow);
+    for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
+        arrow.json.remove(key);
 }
 
 void apply(SceneState &state, const AddFreedraw &ink, Stamp &stamp) {
@@ -324,6 +329,7 @@ void apply(SceneState &state, const AddShape &added, Stamp &stamp) {
         restyle(element, "arrowType", added.style.arrowType);
         for (const bool isStart : {true, false})
             land(state.scene, element, isStart, added.reach, stamp);
+        if (isElbowed(element)) reroute(state.scene, element);
     } else if (added.shape != Shape::Ellipse) restyle(element, "edges", added.style.edges);
     add(state.scene, json, stamp);
 }
@@ -682,6 +688,15 @@ void layOut(Scene &scene, Element &text, Stamp &stamp) {
               {container->id()}, stamp);
 }
 
+void settleLabels(Scene &scene, const Element &before, const Element &line, Stamp &stamp) {
+    carryLabels(scene, {{line.id(), {before, line}}}, stamp);
+    for (Element &label : scene.elements)
+        if (label.containerId() == line.id() && !label.isDeleted()) {
+            layOut(scene, label, stamp);
+            stamp.touch(label);
+        }
+}
+
 // What is tied to a line follows its new points.
 void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
     if (isElbowed(line)) reroute(scene, line);
@@ -693,12 +708,7 @@ void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
             attach(scene, line, isStart, scene.elements[shape], stamp);
     }
     stamp.touch(line);
-    carryLabels(scene, {{line.id(), {before, line}}}, stamp);
-    for (Element &label : scene.elements)
-        if (label.containerId() == line.id() && !label.isDeleted()) {
-            layOut(scene, label, stamp);
-            stamp.touch(label);
-        }
+    settleLabels(scene, before, line, stamp);
     reframe(scene, {line.id()}, stamp);
 }
 
@@ -824,7 +834,10 @@ void apply(SceneState &state, const SetStyle &set, Stamp &stamp) {
         for (const QString &key : element.styleKeys())
             if (set.style.contains(key) && key != kept) restyle(element, key, set.style[key]);
         const auto isNew = [&](const char *key) { return element.json.value(key) != before.json.value(key); };
-        if (before.style("arrowType") == "elbow" && isNew("elbowed")) straighten(state.scene, element, stamp);
+        if (isElbowed(element) != isElbowed(before)) {
+            rebend(state.scene, element, stamp);
+            settleLabels(state.scene, before, element, stamp);
+        }
         // As in Excalidraw, another sloppiness is drawn anew.
         if (isNew("roughness")) element.json["seed"] = stamp.number();
         if (isNew("fontFamily")) element.json["lineHeight"] = lineHeightOf(element.fontFamily());

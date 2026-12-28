@@ -100,16 +100,19 @@ Edit edit(const Grab &grab) {
     return std::visit([&](auto grip) { return edit(grab, grip); }, grab.grip);
 }
 
+// The arrow that a gesture would add, or nothing.
+std::optional<Element> drawnArrow(const SceneState &state, const Gesture &gesture) {
+    const auto *shape = std::get_if<AddShape>(&gesture);
+    if (!shape || shape->shape != Shape::Arrow || shape->to == shape->from) return std::nullopt;
+    return reduce(state, {*shape, 0, 0}).scene.elements.last();
+}
+
+QString boundTo(const Element &arrow, const char *end) { return arrow.json.value(end)["elementId"].toString(); }
+
 // The shape an arrow's dragged end would bind to, or empty.
 QString targetOf(const SceneState &state, const Gesture &gesture) {
-    const auto *shape = std::get_if<AddShape>(&gesture);
     const auto *grab = std::get_if<Grab>(&gesture);
     const auto *point = grab && grab->isMoved() ? std::get_if<LinePoint>(&grab->grip) : nullptr;
-    const auto boundTo = [](const Element &arrow, const char *end) {
-        return arrow.json.value(end)["elementId"].toString();
-    };
-    if (shape && shape->shape == Shape::Arrow && shape->to != shape->from)
-        return boundTo(reduce(state, {*shape, 0, 0}).scene.elements.last(), "endBinding");
     if (!point || point->isNew) return {};
     const Element arrow = reduce(state, {edit(*grab), 0, 0}).line().value_or(Element{});
     if (point->index == 0) return boundTo(arrow, "startBinding");
@@ -552,7 +555,12 @@ Gesture SceneCanvas::drop() {
 
 void SceneCanvas::aim() {
     const SceneState state = m_store ? m_store->state() : SceneState();
-    const QString id = targetOf(state, placed(state, m_gesture));
+    const Gesture gesture = placed(state, m_gesture);
+    const std::optional<Element> arrow = drawnArrow(state, gesture);
+    const std::optional<Element> before = std::exchange(m_elbow, isElbow(arrow) ? arrow : std::nullopt);
+    for (const std::optional<Element> &each : {before, m_elbow})
+        if (each) repaint(paintedBounds(*each));
+    const QString id = arrow ? boundTo(*arrow, "endBinding") : targetOf(state, gesture);
     std::optional<Element> target;
     if (!id.isEmpty())
         for (const Element &element : state.scene.elements)
@@ -643,7 +651,8 @@ void SceneCanvas::repaint(const QRectF &area) {
 void SceneCanvas::paint(QPainter *painter) {
     const Guides guides{m_view->toItem(), m_unit, m_trailColor, m_guideColor, m_handleColor, m_view->pictures()};
     if (m_target) paintOutline(*painter, *m_target, guides);
-    if (m_store)
+    if (m_elbow) paintScene(*painter, {{*m_elbow}, {}}, guides.toItem);
+    else if (m_store)
         std::visit([&](const auto &gesture) { excalidraw::paint(*painter, gesture, guides); },
                    placed(m_store->state(), m_gesture));
     for (const QPointF at : m_tool == Tool::Select ? m_locks : QList<QPointF>())

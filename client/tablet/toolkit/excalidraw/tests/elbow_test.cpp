@@ -1,3 +1,4 @@
+#include "SceneBinding.h"
 #include "SceneElbow.h"
 #include "SceneGeometry.h"
 #include "SceneState.h"
@@ -157,7 +158,7 @@ void following() {
     named.scene.elements.append({{{"id", "Name"},
                                   {"type", "text"},
                                   {"containerId", "Elbo"},
-                                  {"x", 324},
+                                  {"x", 322.8},
                                   {"y", 140},
                                   {"width", 40},
                                   {"height", 20},
@@ -168,7 +169,7 @@ void following() {
     check(find(act(named, MoveSelection{60, 80}), "Name").box() == find(named, "Name").box(),
           "and so does the label along it");
     named.scene.elements[1].json["endBinding"] = QJsonValue::Null;
-    check(isNear({find(act(named, MoveSelection{60, 80}), "Name").box().center()}, {{358, 150}}),
+    check(isNear({find(act(named, MoveSelection{60, 80}), "Name").box().center()}, {{357.4, 150}}),
           "which goes along when a free end moves");
     const SceneState turned = act(drawing({"Boxx", "Elbo", "Ring"}), RotateSelection{0.5});
     check(isLevelOrUpright(points(turned)) && find(turned, "Elbo").angle() == 0
@@ -245,6 +246,57 @@ void fixing() {
           "but an arrow that turns is led anew, as the part would be slanted");
 }
 
+void adding() {
+    Style style;
+    style.arrowType = "elbow";
+    style.endArrowhead = "none";
+    const SceneState state = act(drawing({}), AddShape{Shape::Arrow, {290, 150}, {200, 590}, style});
+    const Element arrow = state.scene.elements.last();
+    check(isNear(arrow.points(), {{305, 150}, {340, 150}, {340, 400}, {200, 400}, {200, 595}}),
+          "a new elbow arrow goes around the shapes that it is drawn between");
+    check(arrow.json["elbowed"] == true && arrow.json["roundness"].isNull()
+              && arrow.json.value("fixedSegments") == QJsonValue::Null
+              && arrow.json["startBinding"].toObject().keys() == QStringList{"elementId", "fixedPoint", "focus", "gap"}
+              && arrow.json["endBinding"]["elementId"] == "Dmnd" && state.undo.size() == 1,
+          "it is stored as Excalidraw stores it");
+}
+
+void switching() {
+    const auto choose = [](const SceneState &state, const char *type) {
+        return act(state, SetStyle{{{"arrowType", type}}});
+    };
+    const SceneState start = drawing({"Elbo"}), sharp = choose(start, "sharp");
+    check(isNear(points(sharp), {{305, 150}, {495, 350}}) && !find(sharp, "Elbo").json.contains("fixedSegments")
+              && !binding(sharp, "endBinding").toObject().contains("fixedPoint"),
+          "an elbow arrow that is made sharp keeps its ends and nothing of an elbow arrow");
+    for (const char *other : {"sharp", "round"}) {
+        const SceneState bent = act(choose(start, other), MovePoint{1, {600, 500}, true});
+        const SceneState back = choose(bent, "elbow");
+        check(points(bent).size() == 3 && isNear(points(back), points(start))
+                  && isNear({boundPoint(find(back, "Ring"), binding(back, "endBinding"))}, {{495, 350}})
+                  && find(back, "Elbo").json["roundness"].isNull() && back.undo.size() == bent.undo.size() + 1,
+              "any other arrow is led between its ends and shapes when it becomes one, in one step");
+    }
+    SceneState named = start;
+    named.scene.elements.append({{{"id", "Name"},
+                                  {"type", "text"},
+                                  {"containerId", "Elbo"},
+                                  {"x", 322.8},
+                                  {"y", 140},
+                                  {"width", 40},
+                                  {"height", 20},
+                                  {"fontSize", 16},
+                                  {"text", "ref"},
+                                  {"originalText", "ref"},
+                                  {"labelPosition", 0.1}}});
+    check(isNear({find(choose(named, "sharp"), "Name").box().center()}, {{324, 170}}),
+          "a label that was dragged a tenth along the arrow stays at its share of it");
+    SceneState loose = sharp;
+    loose.scene.elements[1].json["endBinding"] = QJsonValue::Null;
+    check(binding(choose(loose, "elbow"), "endBinding")["elementId"] == "Ring",
+          "an end that lies at a shape binds to it then");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -257,5 +309,7 @@ int main(int argc, char **argv) {
     following();
     dragging();
     fixing();
+    adding();
+    switching();
     return failures ? 1 : 0;
 }
