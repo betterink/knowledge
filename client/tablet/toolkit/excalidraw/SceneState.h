@@ -39,6 +39,8 @@ struct Style {
     Q_PROPERTY(QString edges MEMBER edges)
     // Excalidraw's sloppiness from 0 to 2, which the painter does not show.
     Q_PROPERTY(int roughness MEMBER roughness)
+    // Only of arrows; sharp or round. Those of older drawings may be elbow.
+    Q_PROPERTY(QString arrowType MEMBER arrowType)
     // Only of arrows; Excalidraw's name or none.
     Q_PROPERTY(QString startArrowhead MEMBER startArrowhead)
     Q_PROPERTY(QString endArrowhead MEMBER endArrowhead)
@@ -54,6 +56,7 @@ public:
     QString textAlign = "left";
     QString edges = "round";
     int roughness = 0;
+    QString arrowType = "round";
     QString startArrowhead = "none";
     QString endArrowhead = "arrow";
     friend bool operator==(const Style &a, const Style &b) {
@@ -61,7 +64,8 @@ public:
                && a.strokeWidth == b.strokeWidth && a.strokeStyle == b.strokeStyle && a.fillStyle == b.fillStyle
                && a.fontSize == b.fontSize && a.opacity == b.opacity && a.fontFamily == b.fontFamily
                && a.textAlign == b.textAlign && a.edges == b.edges && a.roughness == b.roughness
-               && a.startArrowhead == b.startArrowhead && a.endArrowhead == b.endArrowhead;
+               && a.arrowType == b.arrowType && a.startArrowhead == b.startArrowhead
+               && a.endArrowhead == b.endArrowhead;
     }
 };
 
@@ -83,10 +87,18 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
+    // The line or arrow that is selected alone, unless it is an elbow arrow.
+    std::optional<Element> line() const;
+    // What a copy takes: the selection and what its frames hold.
+    QList<Element> copied() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
     bool canGroup() const;
     bool canUngroup() const;
     bool hasLocked() const;
+    // The topmost locked element within radius, or empty.
+    QString lockedAt(QPointF point, qreal radius) const;
+    // How many whole groups and shapes can be aligned; none beside a frame.
+    int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
         return a.scene == b.scene && a.undo == b.undo && a.redo == b.redo && a.selection == b.selection;
     }
@@ -99,10 +111,12 @@ struct AddFreedraw {
     Style style = {};
 };
 // A line or arrow runs between the points; other shapes fill their box.
+// An arrow's end binds to a shape within reach of it.
 struct AddShape {
     Shape shape;
     QPointF from, to;
     Style style = {};
+    qreal reach = 0;
 };
 // Fills its box and takes in the shapes that lie wholly inside.
 struct AddFrame {
@@ -146,15 +160,18 @@ struct SelectInside {
 };
 struct ClearSelection {};
 // Arrows bound to what moves or resizes keep their ends on it.
+// Arrows that leave the reach of a shape that stays let go of it.
 // Frames take their contents along.
 struct MoveSelection {
     qreal dx, dy;
+    qreal reach = 0;
 };
 // Scales away from a corner of selectionBounds(); evenly for text, images and turned elements.
 // Frames leave their contents in place.
 struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
+    qreal reach = 0;
 };
 // Changes these keys of Style wherever the selection shows them; texts are laid out again.
 struct SetStyle {
@@ -177,6 +194,20 @@ struct UngroupSelection {};
 struct LockSelection {};
 // Selects what it unlocks.
 struct UnlockAll {};
+// Lines up whole groups and shapes; arrows between them follow.
+struct AlignSelection {
+    Qt::Orientation along;
+    // From 0 for the first edges to 1 for the last.
+    qreal at;
+};
+// Evens out the gaps, or the centres when there is no room.
+struct DistributeSelection {
+    Qt::Orientation along;
+};
+// Mirrors all but words; arrows on their own only swap their heads.
+struct FlipSelection {
+    Qt::Orientation along;
+};
 struct Undo {};
 struct Redo {};
 // Obsidian's plugin adds images no longer than this.
@@ -194,10 +225,28 @@ struct AddImage {
 struct RotateSelection {
     qreal angle;
 };
-using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, Undo, Redo,
-                          RotateSelection, AddImage>;
+// Moves a point of line(), or puts a new one before the point there.
+// An end binds or lets go where it lands, and closes the line on its other end.
+struct MovePoint {
+    qsizetype index;
+    QPointF to;
+    bool isNew = false;
+    qreal reach = 0;
+};
+// Adds copies of these on top, with their middle there, and selects them.
+struct Paste {
+    QList<Element> elements;
+    QPointF middle;
+};
+// Unlocks an element with its group and what it holds, and selects them.
+struct Unlock {
+    QString id;
+};
+using Edit =
+    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                 OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                 DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, Paste, Unlock>;
 
 struct SceneAction {
     Edit edit;

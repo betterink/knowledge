@@ -41,6 +41,7 @@ class SceneStore : public QObject {
     Q_PROPERTY(bool canUngroup READ canUngroup NOTIFY changed)
     // Whether anything in the scene is locked.
     Q_PROPERTY(bool hasLocked READ hasLocked NOTIFY changed)
+    Q_PROPERTY(int alignable READ alignable NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     // Whether an edit would be kept; false from a failed save until one succeeds.
@@ -56,6 +57,7 @@ public:
     bool canGroup() const { return m_state.canGroup(); }
     bool canUngroup() const { return m_state.canUngroup(); }
     bool hasLocked() const { return m_state.hasLocked(); }
+    int alignable() const { return m_state.alignable(); }
     bool canUndo() const { return !m_state.undo.isEmpty(); }
     bool canRedo() const { return !m_state.redo.isEmpty(); }
     bool writable() const { return !m_unsaved; }
@@ -97,11 +99,20 @@ public:
     Q_INVOKABLE void setStyle(const QJsonObject &style) { dispatch(SetStyle{style}); }
     Q_INVOKABLE void deleteSelection() { dispatch(DeleteSelection{}); }
     Q_INVOKABLE void duplicateSelection() { dispatch(DuplicateSelection{}); }
+    // What pasteScene can add later, also once the originals are gone.
+    Q_INVOKABLE excalidraw::Scene copySelection() const { return {m_state.copied(), {}}; }
+    Q_INVOKABLE void pasteScene(const excalidraw::Scene &copied, QPointF middle) {
+        dispatch(Paste{copied.elements, middle});
+    }
     Q_INVOKABLE void orderSelection(excalidraw::Order to) { dispatch(OrderSelection{to}); }
     Q_INVOKABLE void groupSelection() { dispatch(GroupSelection{}); }
     Q_INVOKABLE void ungroupSelection() { dispatch(UngroupSelection{}); }
     Q_INVOKABLE void lockSelection() { dispatch(LockSelection{}); }
     Q_INVOKABLE void unlockAll() { dispatch(UnlockAll{}); }
+    Q_INVOKABLE void unlock(const QString &id) { dispatch(Unlock{id}); }
+    Q_INVOKABLE void alignSelection(Qt::Orientation along, qreal at) { dispatch(AlignSelection{along, at}); }
+    Q_INVOKABLE void distributeSelection(Qt::Orientation along) { dispatch(DistributeSelection{along}); }
+    Q_INVOKABLE void flipSelection(Qt::Orientation along) { dispatch(FlipSelection{along}); }
     Q_INVOKABLE void undo() { dispatch(Undo{}); }
     Q_INVOKABLE void redo() { dispatch(Redo{}); }
     // size: of the picture, in pixels.

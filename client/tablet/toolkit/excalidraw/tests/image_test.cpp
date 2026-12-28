@@ -5,6 +5,7 @@
 #include <QtCore/QJsonArray>
 #include <QtGui/QPainter>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
 #include <cmath>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
@@ -213,6 +214,88 @@ void styling() {
     check(page.pixel(page.at({430, 180}).toPoint()) == Qt::red && !page.store.canUndo(), "and then shows it in full");
 }
 
+Element find(const Workspace &page, const QString &id) {
+    const QList<Element> &all = page.store.scene().elements;
+    return *std::find_if(all.begin(), all.end(), [&](const Element &each) { return each.id() == id; });
+}
+
+void arranging() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    const auto choose = [&](const QString &menu, const QStringList &texts) {
+        page.tap(menu);
+        for (const QString &text : texts)
+            page.tap(text);
+        page.window.grabWindow();
+    };
+    const auto tapAt = [&](QPointF point) { page.stroke({page.at(point)}); };
+    const auto shows = [&](QPointF point, const QColor &colour) {
+        return page.pixel(page.at(point).toPoint()) == colour;
+    };
+    const auto image = [&](const QString &id) { return find(page, id); };
+    const ElementIds &selection = page.store.state().selection;
+    page.tap("Select");
+    tapAt({480, 180});
+    choose("Arrange", {"Duplicate"});
+    const QString first = "Imag0001", copy = *selection.begin();
+    check(selection.size() == 1 && copy != first && image(copy).fileId() == fileId,
+          "a selected copy of an image names the same file");
+    check(shows({485, 200}, Qt::red) && shows({545, 200}, Qt::blue), "and shows its picture over the first");
+    choose("Arrange", {"Send to back"});
+    check(shows({485, 200}, Qt::blue) && shows({545, 200}, Qt::blue), "then under it");
+    choose("Shape", {"Flip across", "Close"});
+    check(shows({545, 200}, Qt::red) && shows({435, 225}, Qt::blue), "a flip mirrors the picture");
+
+    tapAt({421, 185});
+    choose("Arrange", {"Group"});
+    const ElementIds both{first, copy};
+    check(selection == both && image(first).groupId() == image(copy).groupId() && !image(copy).groupId().isEmpty(),
+          "two images make a group");
+    choose("Shape", {"Flip across", "Close"});
+    check(image(first).box().x() == 430 && image(copy).box().x() == 420 && shows({545, 180}, Qt::red)
+              && shows({425, 225}, Qt::red),
+          "which is flipped as one");
+    choose("Opacity", {"40%"});
+    check(image(first).opacity() == 0.4 && image(copy).opacity() == 0.4, "fades as one");
+    tapAt({480, 60});
+    choose("Shape", {"Top edges", "Close"});
+    check(image("Dmnd0001").box().y() == 20 && image(first).box().y() == 20 && image(copy).box().y() == 30,
+          "and is lined up as one");
+    page.tap("Undo");
+    tapAt({480, 60});
+    choose("Arrange", {"Lock"});
+    tapAt({480, 180});
+    // Closes the menu of the locked image.
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
+    page.tap("Eraser");
+    tapAt({480, 180});
+    check(selection.empty() && !image(first).isDeleted() && !image(copy).isDeleted(),
+          "the pen passes over it once locked");
+    choose("Arrange", {"Unlock all"});
+    check(selection == both, "until it is unlocked");
+    const Scene &scene = page.store.scene();
+    check(parseScene(toJson(scene)) == scene && image(first).fileId() == fileId && image(copy).fileId() == fileId,
+          "both are saved with their file");
+}
+
+void mirroring() {
+    // On its side, red is on top.
+    const SceneState state = reduce({parseScene(R"({"elements": [{"id": "Imag0001", "type": "image", "x": 0, "y": 20,
+        "width": 80, "height": 40, "angle": 1.5707963267948966, "fileId": "f1", "frameId": null}]})")
+                                         .value(),
+                                     {},
+                                     {},
+                                     {"Imag0001"}},
+                                    {FlipSelection{Qt::Vertical}, 0, 1});
+    QImage image(80, 80, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    paintScene(painter, state.scene, {}, {{{"f1", halves({400, 200})}}});
+    check(image.pixelColor(40, 10) == Qt::blue && image.pixelColor(40, 70) == Qt::red,
+          "a turned picture is mirrored as it is seen");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -225,6 +308,8 @@ int main(int argc, char **argv) {
     loading();
     placing();
     styling();
+    arranging();
+    mirroring();
     return failures ? 1 : 0;
 }
 

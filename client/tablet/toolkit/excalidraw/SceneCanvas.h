@@ -10,13 +10,26 @@ namespace excalidraw {
 // What the pen can hold a selection by besides a corner; the knob turns it.
 struct Middle {};
 struct Knob {};
-using Grip = std::variant<Middle, Qt::Corner, Knob>;
+// A point of a line, or a new one before the point there.
+struct LinePoint {
+    qsizetype index;
+    bool isNew;
+};
+using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint>;
+
+struct Handle {
+    Grip grip;
+    // In item coordinates.
+    QPointF at;
+};
 
 struct Grab {
     QPointF from, to;
     Grip grip;
     // What the hold changes, as it was and as it shows now.
     SceneState held, now;
+    // How far beside a shape its arrows may end.
+    qreal reach;
     bool isMoved() const { return to != from; }
 };
 
@@ -73,6 +86,8 @@ signals:
     void textChosen(const excalidraw::TextTarget &target);
     // The pen chose where the next image goes, in scene coordinates.
     void imageWanted(QPointF at);
+    // The pen tapped a locked element where nothing else lies, in item coordinates.
+    void lockedChosen(const QString &id, QPointF at);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;
@@ -81,13 +96,19 @@ private:
     Gesture beginSelect(QPointF at);
     // Adds what lies there to the selection, takes it out or opens its text.
     void tap(const Select &select);
+    // The locked element that a gesture tapped, or empty.
+    QString tappedLock(const Gesture &done) const;
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
     // Where the frame around a box shows, in item coordinates.
     QRectF frame(const QRectF &box) const;
+    // As in Excalidraw, a line of two points has none.
+    bool hasFrame() const;
     // Above the frame, or below it where there is no room.
-    std::optional<QPointF> knob() const;
+    QPointF knob() const;
+    // What shows of the selection to hold it by.
+    QList<Handle> handles() const;
     void repaint(const QRectF &area);
     QPointer<SceneStore> m_store;
     QPointer<SceneView> m_view;
@@ -98,6 +119,10 @@ private:
     // Of the selection as shown, in scene coordinates.
     QRectF m_box;
     bool m_canTurn = false;
+    // Whose points can be moved, as shown.
+    std::optional<Element> m_line;
+    // Where locked elements are marked, in scene coordinates.
+    QList<QPointF> m_locks;
     Gesture m_gesture;
 };
 
