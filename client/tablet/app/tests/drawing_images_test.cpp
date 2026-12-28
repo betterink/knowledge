@@ -311,6 +311,35 @@ void duplicating(const QString &directory) {
     check(isSaved() && page.shows(200, Qt::red), "and keeps it when the first is deleted");
 }
 
+void pasting(const QString &directory) {
+    using State = DrawingStore::State;
+    Vault vault;
+    Page page(vault, directory);
+    page.plan()->store()->select({50, 50}, 1);
+    const excalidraw::Scene copied = page.plan()->store()->copySelection();
+    page.plan()->store()->deleteSelection();
+    vault.images.remove("red");
+    check(page.ends(vault, 1, State::Saved), "the copied image is deleted from the vault's file");
+    page.plan()->store()->pasteScene(copied, {250, 50});
+    check(page.ends(vault, 2, State::Saved)
+              && vault.saves.last().images
+                     == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
+          "a save names the file of an image that is pasted after that");
+    check(page.shows(200, Qt::red) && vault.asked(redRequest) == 1, "which shows the picture that was fetched once");
+
+    vault.scene = sceneOf({image("blue", 100)});
+    vault.images.remove("red");
+    ++vault.hash;
+    page.client.invalidate({"drawing", planPath});
+    check(waitUntil([&] { return page.plan()->scene().visible().size() == 1; }), "another program removes it");
+    page.plan()->store()->pasteScene(copied, {250, 50});
+    check(page.ends(vault, 3, State::Saved)
+              && vault.saves.last().images
+                     == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
+          "pasted into that program's drawing it still names its file");
+    check(page.shows(200, Qt::red), "and shows its picture");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -324,5 +353,6 @@ int main(int argc, char **argv) {
     adding(directory.filePath("adding"));
     naming(directory.filePath("naming"));
     duplicating(directory.filePath("duplicating"));
+    pasting(directory.filePath("pasting"));
     return failures ? 1 : 0;
 }
