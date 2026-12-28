@@ -83,6 +83,8 @@ struct SceneState {
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
     std::optional<Pivot> pivot() const;
+    // The line or arrow that is selected alone, unless it is an elbow arrow.
+    std::optional<Element> line() const;
     // Whether the selection holds several units; no frame is grouped with its contents.
     bool canGroup() const;
     bool canUngroup() const;
@@ -215,10 +217,18 @@ struct AddImage {
 struct RotateSelection {
     qreal angle;
 };
+// Moves a point of line(), or puts a new one before the point there.
+// An end binds or lets go where it lands, and closes the line on its other end.
+struct MovePoint {
+    qsizetype index;
+    QPointF to;
+    bool isNew = false;
+    qreal reach = 0;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                           OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage>;
+                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint>;
 
 struct SceneAction {
     Edit edit;
