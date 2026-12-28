@@ -294,6 +294,10 @@ void styling() {
     check(parseScene(toJson(faint.scene)) == faint.scene && drawing(act(faint, Undo{})) == drawing(start)
               && drawing(act(act(faint, Undo{}), Redo{})) == drawing(faint),
           "an opacity survives a save, and undo and redo");
+    SceneState plain = chosen;
+    for (Element &element : plain.scene.elements)
+        element.json.remove("opacity");
+    check(plain.selectionStyle()["opacity"] == 100, "elements without an opacity show the full one");
     const SceneState image = act(act(start, Select{{480, 180}, 2}), SetStyle{{{"opacity", 20}, {"strokeWidth", 4}}});
     check(changed(image, "Imag0001") == "opacity updated version versionNonce", "an image takes only an opacity");
     const SceneState inked = act(act(start, Select{{280, 170}, 2}),
