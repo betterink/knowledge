@@ -40,6 +40,8 @@ Item {
         canvas.update()
     }
     Component.onCompleted: store.clearSelection()
+    // What the pen holds belongs to the store before.
+    onStoreChanged: if (isSelecting) input.cancelCapture()
 
     SceneView {
         id: shown
