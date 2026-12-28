@@ -29,8 +29,9 @@ Element box(ElementType type, const QRectF &box, const QJsonObject &more = {}) {
 using Points = QList<QPointF>;
 
 // How the first of these lines up with the others.
-Snapping around(const QList<Element> &elements, const ElementIds &selection) {
-    return snappingOf({elements, {}}, selection, {0, 0, 1000, 1000}, 8);
+Snapping around(const QList<Element> &elements, const ElementIds &selection, QList<Element> held = {}) {
+    if (held.isEmpty()) held = {elements.first()};
+    return snappingOf({elements, {}}, {{held, {}}, {}, {}, selection}, {0, 0, 1000, 1000}, 8);
 }
 
 void collecting() {
@@ -48,19 +49,19 @@ void collecting() {
     check(around({square, one, two}, {square.id()}).still
               == Points{{100, 0}, {200, 0}, {200, 70}, {100, 70}, {150, 35}},
           "a group lines up as a whole");
-    check(around({one, two, square}, {one.id(), two.id()}).moved.last() == QPointF(150, 35), "so does a selection");
+    check(around({one, two, square}, {one.id(), two.id()}, {one, two}).moved.last() == QPointF(150, 35),
+          "so does a selection");
     const Element frame = box(ElementType::Frame, {200, 200, 100, 100});
     const Element inside = box(ElementType::Rectangle, {210, 210, 10, 10}, {{"frameId", frame.id()}});
-    const Snapping framed = around({inside, frame}, {frame.id()});
+    const Snapping framed = around({inside, frame}, {frame.id()}, {inside, frame});
     check(framed.moved.last() == QPointF(250, 250) && framed.still.isEmpty(),
           "what moves along is nothing to line up with");
     const Element follower = box(ElementType::Rectangle, {100, 0, 50, 50});
     const Element label = box(ElementType::Text, {110, 10, 30, 20}, {{"containerId", follower.id()}});
-    check(around({square, follower, label}, {square.id()}).still
-              == Points{{100, 0}, {150, 0}, {150, 50}, {100, 50}, {125, 25}},
-          "an arrow that only follows is, with its label, where both were");
+    check(around({square, follower, label}, {square.id()}, {square, follower}).still.isEmpty(),
+          "nor is the label of what follows");
     check(around({square, box(ElementType::Rectangle, {2000, 0, 9, 9})}, {square.id()}).still.isEmpty(),
-          "what lies out of sight is not");
+          "nor is what lies out of sight");
 }
 
 void aligning() {
