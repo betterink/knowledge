@@ -22,13 +22,13 @@ T.Pane {
     // Layers share one grid, so keys are never rebuilt.
     readonly property var layers: ({
         letters: [[..."qwertyuiop", "Delete"], [..."asdfghjkl", "Return"],
-            ["Shift", ..."zxcvbnm,.'?"], ["123", "Space", "Done"]],
+            ["Shift", ..."zxcvbnm,.'?"], ["123", "[", "]", "Space", "Done"]],
         symbols: [[..."1234567890", "Delete"], [..."-/:;()$&@", "Return"],
-            [..."\"#%*+=_!,.'?"], ["ABC", "Space", "Done"]]
+            [..."\"#%*+=_!,.'?"], ["ABC", "[", "]", "Space", "Done"]]
     })
     readonly property var keys: mode === "symbols" ? layers.symbols : layers.letters
     // Columns a wide key spans, of 12.
-    readonly property var spans: ({ "Delete": 2, "Return": 2.5, "123": 2, "ABC": 2, "Space": 8, "Done": 2 })
+    readonly property var spans: ({ "Delete": 2, "Return": 2.5, "123": 2, "ABC": 2, "Space": 6, "Done": 2 })
     readonly property real column: (availableWidth + Tokens.space8) / 12
 
     function label(key: string): string {
