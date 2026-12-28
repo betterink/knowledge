@@ -170,6 +170,14 @@ Rectangle {
         onClicked: workspace.choose(key, modelData.value)
     }
 
+    // Offers any colour for one key of the style.
+    component Colors: MoreColors {
+        required property string key
+        current: workspace.shownStyle[key] ?? ""
+        color: workspace.store.colorOf(current)
+        onChosen: color => workspace.choose(key, color)
+    }
+
     // A titled row of choices, for shapes that have the key.
     component Choices: Column {
         id: choices
@@ -349,19 +357,9 @@ Rectangle {
                 color: outline.icon.color
             }
             onClicked: shaping.open()
-            T.Popup {
+            Panel {
                 id: shaping
                 y: outline.height
-                implicitWidth: contentItem.implicitWidth + 2 * padding
-                implicitHeight: contentItem.implicitHeight + 2 * padding
-                padding: Tokens.space8
-                // Keeps the pen off the drawing behind it.
-                modal: true
-                background: Rectangle {
-                    color: Tokens.paper
-                    border.width: Tokens.hairline
-                    border.color: Tokens.ink
-                }
                 contentItem: Row {
                     Column {
                         spacing: Tokens.space8
@@ -511,7 +509,11 @@ Rectangle {
     Row {
         x: Tokens.space8
         y: Tokens.headerHeight
-        spacing: Tokens.space16
+        // The buttons take almost all of an upright screen.
+        spacing: {
+            const buttons = Array.from(children).reduce((width, each) => width + each.width, 0)
+            return Math.min(Tokens.space16, Math.floor((workspace.width - x - buttons) / (children.length - 1)))
+        }
         enabled: workspace.store.writable
         Row {
             Repeater {
@@ -523,6 +525,11 @@ Rectangle {
                         color: swatch.modelData.value
                     }
                 }
+            }
+            Colors {
+                key: "strokeColor"
+                text: "More colours"
+                picks: workspace.colors
             }
         }
         Row {
@@ -571,20 +578,13 @@ Rectangle {
                 Choice {
                     id: fill
                     key: "backgroundColor"
-                    contentItem: Rectangle {
-                        color: fill.modelData.value
-                        border.width: Tokens.hairline
-                        border.color: Tokens.ink3
-                        Rectangle {
-                            visible: fill.modelData.value === "transparent"
-                            anchors.centerIn: parent
-                            width: parent.width * 1.4
-                            height: Tokens.hairline
-                            rotation: -45
-                            color: Tokens.ink3
-                        }
-                    }
+                    contentItem: Swatch { color: fill.modelData.value }
                 }
+            }
+            Colors {
+                key: "backgroundColor"
+                text: "More fills"
+                picks: workspace.fills
             }
         }
         Row {
@@ -655,6 +655,13 @@ Rectangle {
                 onClicked: editor.tool = modelData.value
             }
         }
+    }
+    CanvasMenu {
+        x: Tokens.space8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Tokens.space12
+        enabled: workspace.canEdit
+        store: workspace.store
     }
     SceneEditor {
         id: editor

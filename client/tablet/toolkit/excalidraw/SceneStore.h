@@ -44,6 +44,8 @@ class SceneStore : public QObject {
     // Whether anything in the scene is locked.
     Q_PROPERTY(bool hasLocked READ hasLocked NOTIFY changed)
     Q_PROPERTY(int alignable READ alignable NOTIFY changed)
+    // As the file names it.
+    Q_PROPERTY(QString canvasColor READ canvasColor NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     // Whether an edit would be kept; false from a failed save until one succeeds.
@@ -61,6 +63,7 @@ public:
     bool canUngroup() const { return m_state.canUngroup(); }
     bool hasLocked() const { return m_state.hasLocked(); }
     int alignable() const { return m_state.alignable(); }
+    QString canvasColor() const { return m_state.scene.canvasColor(); }
     bool canUndo() const { return !m_state.undo.isEmpty(); }
     bool canRedo() const { return !m_state.redo.isEmpty(); }
     bool writable() const { return !m_unsaved; }
@@ -123,6 +126,9 @@ public:
     Q_INVOKABLE void addImage(const QString &fileId, QPointF center, QSizeF size, int opacity = 100) {
         dispatch(AddImage{fileId, center, size, opacity});
     }
+    Q_INVOKABLE void setCanvasColor(const QString &color) { dispatch(SetCanvasColor{color}); }
+    // What a colour of the file looks like.
+    Q_INVOKABLE QColor colorOf(const QString &css) const { return toColor(css, Qt::transparent); }
 signals:
     void changed();
     // A save failed, or succeeded after one that did.
