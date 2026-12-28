@@ -60,6 +60,7 @@ Window {
         id: pageDrawings
         client: window.queryClient
         saves: window.drawingStore
+        workspace: window.workspaceStore
     }
     width: fullscreen ? Screen.width : 900
     height: fullscreen ? Screen.height : 1200
@@ -180,7 +181,12 @@ Window {
             active: false
             sourceComponent: Workspace {
                 store: window.editing.store
+                pictures: loaded.pictures
                 onClosed: window.closeDrawing()
+                DrawingPictures {
+                    id: loaded
+                    images: window.editing.images
+                }
             }
         }
     }

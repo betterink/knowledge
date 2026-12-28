@@ -175,8 +175,11 @@ void invalidations(const QString &path) {
           "a removed note reports 404 and keeps its last answer");
 }
 
-QByteArray drawing(const QString &hash, const QString &scene) {
-    return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"}, {"hash", hash}, {"scene", scene}})
+QByteArray drawing(const QString &hash, const QString &scene, const QString &image = "N/a.png") {
+    return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"},
+                                     {"hash", hash},
+                                     {"scene", scene},
+                                     {"images", QJsonObject{{"f1", image}}}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -186,8 +189,12 @@ void drawings(const QString &path) {
     fixture.server.answers[file] = drawing("h1", "{}");
     const Query query(&fixture.client, {"drawing", file});
     check(fixture.shows(query, "h1") && fixture.server.requests == QByteArrayList{"/v1/drawings/N/A%20b.excalidraw.md"}
-              && query.data() == QVariantMap{{"path", file}, {"hash", "h1"}, {"scene", "{}"}},
-          "a drawing holds its path, file hash and scene");
+              && query.data()
+                     == QVariantMap{{"path", file},
+                                    {"hash", "h1"},
+                                    {"scene", "{}"},
+                                    {"images", QVariantMap{{"f1", "N/a.png"}}}},
+          "a drawing holds its path, file hash, scene and images");
 
     fixture.server.change(file, "h1");
     fixture.server.answers[file] = drawing("h2", "[]");
@@ -195,9 +202,26 @@ void drawings(const QString &path) {
     check(fixture.shows(query, "h2") && query.data().toMap()["scene"] == "[]" && fixture.server.requests.size() == 2,
           "only a version not held is fetched");
 
+    const auto leadsTo = [&](const QString &image) {
+        return waitUntil([&] { return query.data().toMap()["images"] == QVariantMap{{"f1", image}}; })
+               && fixture.shows(query, "h2");
+    };
+    fixture.server.answers[file] = drawing("h2", "[]", "N/b.png");
+    fixture.server.change("N/b.png", "p1");
+    check(leadsTo("N/b.png"), "an image file that appears is found without a change of the drawing");
+    fixture.server.answers[file] = drawing("h2", "[]", "c.png");
+    fixture.server.remove("N/b.png");
+    check(leadsTo("c.png"), "so is what is left when one goes");
+    const qsizetype asked = fixture.server.requests.size();
+    fixture.server.change("Other.md", "m1");
+    fixture.server.answers[file] = drawing("h3", "[]");
+    fixture.server.change(file, "h3");
+    check(fixture.shows(query, "h3") && fixture.server.requests.size() == asked + 1,
+          "another note's change asks for no drawing");
+
     fixture.server.answers.remove(file);
     fixture.server.remove(file);
-    check(waitUntil([&] { return query.httpStatus() == 404; }) && query.data().toMap()["hash"] == "h2",
+    check(waitUntil([&] { return query.httpStatus() == 404; }) && query.data().toMap()["hash"] == "h3",
           "a removed drawing reports 404 and keeps its last scene");
 }
 

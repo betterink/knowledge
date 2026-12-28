@@ -1,5 +1,6 @@
 #include "WorkspaceStore.h"
 #include "ApiModels.h"
+#include "VaultMedia.h"
 #include <QtCore/QDebug>
 #include <QtCore/QMetaEnum>
 #include <algorithm>
@@ -44,6 +45,7 @@ template <class Item> static QVariantMap toFile(const QString &kind, const Item 
     node["id"] = item.version.id;
     node["modified"] = item.version.modified;
     node["size"] = item.version.size;
+    if (node["format"].toString().startsWith("IMAGE_")) node["picture"] = VaultMedia::urlOf(node);
     return node;
 }
 
