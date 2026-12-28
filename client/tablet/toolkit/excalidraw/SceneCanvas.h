@@ -162,6 +162,8 @@ private:
     QList<QPointF> m_locks;
     // What shows the mark of its link; the selection does not.
     QList<Element> m_linked;
+    // The link whose mark the pen landed on, or empty.
+    QString m_link;
     Gesture m_gesture;
 };
 

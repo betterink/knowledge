@@ -1,9 +1,8 @@
 #include "DrawingStore.h"
+#include "SaveError.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QDebug>
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonValue>
 #include <QtCore/QTimer>
 #include <QtCore/QUuid>
 #include <algorithm>
@@ -13,12 +12,6 @@ static constexpr int maxRetries = 3;
 namespace {
 
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
-
-QString errorOf(const HttpResponse &response) {
-    if (!response.error.isEmpty()) return response.error;
-    const QString message = QJsonDocument::fromJson(response.body)["message"].toString();
-    return message.isEmpty() ? QString("HTTP %1").arg(response.status) : message;
-}
 
 QVariantMap describe(const api::DrawingScene &drawing) {
     return {{"hash", drawing.hash}, {"scene", drawing.scene}, {"images", VaultQueries::toVariantMap(drawing.images)}};
@@ -89,6 +82,8 @@ QString DrawingStore::pathOf(const QString &fileId) const {
     const QString path = m_paths.value(fileId);
     return m_ids.value(path) == fileId ? path : QString();
 }
+
+QString DrawingStore::currentPath(const QString &path) const { return m_paths.value(m_ids.value(path), path); }
 
 void DrawingStore::follow(const WorkspaceStore &workspace) {
     QHash<QString, QString> before, moves;
@@ -218,7 +213,7 @@ void DrawingStore::restore(const QString &fileId) {
     // Core refuses new files that name missing images.
     std::map<QString, QString> images;
     for (const auto &[image, file] : held->request.images)
-        if (const QString id = m_ids.value(file); m_listed && m_listed->contains(id)) images[image] = m_paths.value(id);
+        if (m_listed && m_listed->contains(m_ids.value(file))) images[image] = currentPath(file);
     m_paths[fileId] = path;
     m_ids[path] = fileId;
     keep(fileId, {{newId(), std::nullopt, held->scene(), images}, {}, Sending{}});
@@ -258,7 +253,10 @@ void DrawingStore::send(const QString &fileId) {
         };
         if (path.isEmpty()) return done({0, {}, {}, "The drawing is not in the vault"});
         if (!m_http) return done({0, {}, {}, "No server is configured"});
-        m_http->postJson(VaultQueries::drawingUrl(path), api::encode(draft(fileId)->request), this, done);
+        api::DrawingSave request = draft(fileId)->request;
+        for (auto &[image, file] : request.images)
+            file = currentPath(file);
+        m_http->postJson(VaultQueries::drawingUrl(path), api::encode(request), this, done);
     });
 }
 
@@ -276,8 +274,7 @@ void DrawingStore::receive(const QString &fileId, const HttpResponse &response) 
 void DrawingStore::proceed(const QString &fileId, const HttpResponse &response,
                            const std::optional<api::DrawingScene> &live, const QString &error) {
     const bool answered = response.error.isEmpty();
-    // Another program was writing; any other conflict is final.
-    const bool busy = answered && response.status == 409 && error.contains("send it again");
+    const bool busy = isBusy(response);
     const bool refused = answered && response.status / 100 == 4 && !busy;
     Draft next = *draft(fileId);
     auto &sending = std::get<Sending>(next.state);

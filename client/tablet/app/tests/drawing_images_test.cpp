@@ -326,6 +326,18 @@ void pasting(const QString &directory) {
                      == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
           "a save names the file of an image that is pasted after that");
     check(page.shows(200, Qt::red) && vault.asked(redRequest) == 1, "which shows the picture that was fetched once");
+
+    vault.scene = sceneOf({image("blue", 100)});
+    vault.images.remove("red");
+    ++vault.hash;
+    page.client.invalidate({"drawing", planPath});
+    check(waitUntil([&] { return page.plan()->scene().visible().size() == 1; }), "another program removes it");
+    page.plan()->store()->pasteScene(copied, {250, 50});
+    check(page.ends(vault, 3, State::Saved)
+              && vault.saves.last().images
+                     == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
+          "pasted into that program's drawing it still names its file");
+    check(page.shows(200, Qt::red), "and shows its picture");
 }
 
 void cropping(const QString &directory) {

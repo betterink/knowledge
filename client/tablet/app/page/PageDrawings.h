@@ -72,6 +72,8 @@ private:
     Query m_query;
     // The DrawingStore entry now, and as core last answered.
     QVariantMap m_save, m_answer;
+    // Files of images in scenes shown before, which a paste may show again.
+    QVariantMap m_olderImages;
     // The scene, or why there is none.
     std::variant<Status, Shown> m_state = Status::Loading;
 };
