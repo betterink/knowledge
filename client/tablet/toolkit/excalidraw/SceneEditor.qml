@@ -8,6 +8,7 @@ Item {
     required property SceneStore store
     property alias tool: canvas.tool
     property alias style: canvas.style
+    readonly property alias styleKeys: canvas.styleKeys
     property alias snapsToObjects: canvas.snapsToObjects
     readonly property alias view: shown
     property alias pictures: shown.pictures

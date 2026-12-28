@@ -14,6 +14,7 @@ Item {
     readonly property real cardGap: Tokens.space16
     readonly property real rowHeight: Tokens.dp(48)
     readonly property var bodies: ({ list: list, grid: grid })
+    readonly property bool scrolling: (body.item as Pages)?.scroller.moving ?? false
     // Kind name and icon per file format.
     readonly property var kinds: ({
         MARKDOWN: { text: "NOTE", icon: "file-text" },
@@ -42,6 +43,9 @@ Item {
         return Qt.formatDate(date, format).toUpperCase()
     }
 
+    component Pages: Item {
+        required property Flickable scroller
+    }
     component FolderTile: Rectangle {
         id: tile
         required property var node
@@ -82,6 +86,7 @@ Item {
     }
 
     Loader {
+        id: body
         anchors.fill: view
         sourceComponent: view.folder.children.length > 0 ? view.bodies[view.layout] : empty
     }
@@ -146,7 +151,8 @@ Item {
     }
     Component {
         id: list
-        Item {
+        Pages {
+            scroller: listView
             ListView {
                 id: listView
                 anchors.fill: parent
@@ -228,7 +234,8 @@ Item {
     }
     Component {
         id: grid
-        Item {
+        Pages {
+            scroller: covers
             GridView {
                 id: covers
                 readonly property real span: width - 2 * view.gutter

@@ -6,6 +6,7 @@
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QTextLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace excalidraw {
 namespace {
@@ -43,7 +44,8 @@ qreal inscribed(const Element &shape) {
 QFont textFont(int fontFamily) {
     // Excalidraw's own numbers.
     const bool isHandwriting = fontFamily == 1 || fontFamily == 5, isCode = fontFamily == 3 || fontFamily == 8;
-    QFont font(isHandwriting ? "Excalifont" : isCode ? "OpenMono" : "Geist");
+    // Excalifont lacks arrows and signs such as those for at least and about.
+    QFont font(isHandwriting ? QStringList{"Excalifont", "Geist"} : QStringList{isCode ? "OpenMono" : "Geist"});
     // Bold stands in for its headings.
     font.setBold(fontFamily == 7);
     font.setPixelSize(textEm);
@@ -75,7 +77,8 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
     const QRectF shape = container ? container->box() : text.box();
     const qreal share = container ? inscribed(*container) : 1, edge = container ? 2 * padding : 0;
     // Excalidraw's shares of an arrow's width and of the letters' size.
-    const qreal room = isOnArrow ? std::max(0.7 * shape.width(), 11 * size) : shape.width() * share - edge;
+    const auto roomIn = [&](qreal side) { return share == 1 ? side : std::round(side * share); };
+    const qreal room = isOnArrow ? std::max(0.7 * shape.width(), 11 * size) : roomIn(shape.width()) - edge;
     TextLayout laid{text.json["originalText"].toString(text.text()), {}, shape.size()};
     if (container || isFixed) laid.text = wrapped(laid.text, font, room / scale);
     laid.box.setSize({isFixed ? shape.width() : textWidth(laid.text, font) * scale,
@@ -86,7 +89,10 @@ TextLayout layOut(const Element &text, const std::optional<Element> &container) 
         laid.box.moveCenter(isDragged ? text.box().center() : container->labelPoint());
         return laid;
     }
-    if (container) laid.container = laid.container.expandedTo((laid.box.size() + QSizeF(edge, edge)) / share);
+    const auto grown = [&](qreal side, qreal filled) { return filled <= roomIn(side) ? side : filled / share; };
+    if (container)
+        laid.container = {grown(shape.width(), laid.box.width() + edge),
+                          grown(shape.height(), laid.box.height() + edge)};
     const QPointF centre = QRectF(shape.topLeft(), laid.container).center();
     QRectF inside({}, laid.container * share - QSizeF(edge, edge));
     inside.moveCenter(centre);

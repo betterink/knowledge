@@ -135,6 +135,31 @@ void resizing() {
           "a corner stops at the opposite one");
 }
 
+void changingInFrames() {
+    Editor page;
+    page.store.dispatch(AddFrame{{400, 5}, {700, 300}, 40});
+    page.stroke({diamond});
+    const QColor faint = page.pixel(diamond.toPoint());
+    check(page.isSelected({"Dmnd0001"}) && faint != green && faint != Qt::white, "a faint frame fades its contents");
+    page.press({diamond, {520, 160}, {600, 200}});
+    check(page.pixel({600, 200}) == faint, "a shape stays as faint while it is moved");
+    page.send(QEvent::TabletMove, {600, 500});
+    check(page.pixel({600, 500}) == green, "until it leaves the frame");
+    page.lift({600, 500});
+    check(page.pixel({600, 500}) == green, "as it is stored");
+    page.store.undo();
+    page.press({{545, 105}, {600, 140}, {605, 145}});
+    check(page.pixel({510, 80}) == faint, "it is as faint while it is resized");
+    page.lift({605, 145});
+    page.store.undo();
+    page.press({{480, 135}, {500, 130}, {520, 120}});
+    check(page.pixel(diamond.toPoint()) == faint, "and while it is turned");
+    page.lift({520, 120});
+    page.press({{600, 5}, {600, 105}, {600, 405}});
+    check(page.pixel({600, 405}) != Qt::white, "a frame that moves is held itself");
+    page.lift({600, 405});
+}
+
 void turning() {
     Editor page;
     const auto angle = [&](const QString &id) {
@@ -511,6 +536,7 @@ int main(int argc, char **argv) {
     replacing();
     moving();
     resizing();
+    changingInFrames();
     turning();
     turningMore();
     holdingTurned();

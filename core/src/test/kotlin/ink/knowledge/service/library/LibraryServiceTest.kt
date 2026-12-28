@@ -6,6 +6,7 @@ import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleLibraryException
 import ink.knowledge.models.library.LibrarySave
 import ink.knowledge.repository.drawing.DrawingRepository
+import ink.knowledge.service.publication.ExchangeService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.VaultFactory
@@ -15,6 +16,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration
 
 class LibraryServiceTest : ApplicationFixture() {
     private val path = "Excalidraw/Libraries/local-library.excalidrawlib"
@@ -89,6 +91,13 @@ class LibraryServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun copiesOfItsOwnVersionsExpire() {
+        listOf("a", "b", "c").forEach { libraries.save(path, LibrarySave(libraries.read(path).hash, library(it))) }
+        publisher.sweep(Duration.ZERO)
+        assertEquals(listOf(original), Files.list(root.resolve(".write-recovery")).use { slots -> slots.map(Files::readString).toList() })
+    }
+
+    @Test
     fun aStaleBaseReturnsTheLiveLibrary() {
         Files.writeString(file, external)
         val stale = assertFailsWith<StaleLibraryException> { libraries.save(path, save) }
@@ -147,5 +156,5 @@ class LibraryServiceTest : ApplicationFixture() {
     private fun exchange(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
 
     private fun libraries(exchange: PublicationService) =
-        LibraryService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
+        LibraryService(files, ExchangeService(files, DrawingRepository(database), exchange), journal(database, exchange), exchange, state)
 }

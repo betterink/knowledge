@@ -99,14 +99,6 @@ Rectangle {
         { value: "circle", text: "dot", path: "M3 12 H12 A4.5 4.5 0 0 1 21 12 A4.5 4.5 0 0 1 12 12" },
         { value: "bar", text: "bar", path: "M3 12 H20 M20 6 V18" }
     ]
-    // Which of these a tool gives its shapes.
-    readonly property var drawnKeys: ({
-        [SceneCanvas.Tool.Rectangle]: ["edges", "roughness"],
-        [SceneCanvas.Tool.Ellipse]: ["roughness"],
-        [SceneCanvas.Tool.Diamond]: ["edges", "roughness"],
-        [SceneCanvas.Tool.Line]: ["edges", "roughness"],
-        [SceneCanvas.Tool.Arrow]: ["roughness", "arrowType", "startArrowhead", "endArrowhead"]
-    })
     readonly property var acrossMoves: [
         { text: "Left edges", path: "M4 3 V21 M8 8 H20 M8 16 H14", run: () => store.alignSelection(Qt.Horizontal, 0) },
         { text: "Centres across", path: "M12 3 V21 M5 8 H19 M8 16 H16", run: () => store.alignSelection(Qt.Horizontal, 0.5) },
@@ -145,6 +137,11 @@ Rectangle {
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
     readonly property real barHeight: Tokens.headerHeight + Tokens.target + Tokens.space8
+
+    // Whether the selection has this key of the style, or else what the tool draws.
+    function hasStyle(key: string): bool {
+        return store.hasSelection ? shownStyle[key] !== undefined : editor.styleKeys.includes(key)
+    }
 
     // Styles the selection, and whatever comes next.
     function choose(key: string, value: var) {
@@ -194,9 +191,7 @@ Rectangle {
         // What sets its buttons' names apart from those of another row.
         property string prefix
         property bool isMirrored
-        readonly property bool applies: workspace.store.hasSelection
-                                        ? workspace.shownStyle[key] !== undefined
-                                        : workspace.drawnKeys[editor.tool]?.includes(key) ?? false
+        readonly property bool applies: workspace.hasStyle(key)
         visible: applies
         spacing: Tokens.space4
         Title { text: choices.title }
@@ -234,8 +229,6 @@ Rectangle {
             }
         }
     }
-
-    component Title: InkText { leftPadding: Tokens.space8; variant: "small" }
 
     component OpacityStep: T.Action {
         required property int value
@@ -453,8 +446,7 @@ Rectangle {
             spacing: Tokens.space16
             enabled: workspace.store.writable
             // Only texts have these.
-            visible: workspace.store.hasSelection ? workspace.shownStyle.fontSize !== undefined
-                                                  : editor.tool === SceneCanvas.Tool.Text
+            visible: workspace.hasStyle("fontSize")
             Row {
                 Repeater {
                     model: workspace.sizes
@@ -492,6 +484,7 @@ Rectangle {
                 }
             }
             Row {
+                visible: workspace.hasStyle("textAlign")
                 Repeater {
                     model: workspace.aligns
                     Choice {

@@ -1,7 +1,6 @@
+#include "SceneFixtures.h"
 #include "SceneState.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
-#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
@@ -12,24 +11,7 @@ using namespace excalidraw;
 
 namespace {
 
-constexpr qint64 now = 1767225600000;
-
-SceneState act(const SceneState &state, const Edit &edit, quint32 seed = 7) {
-    const SceneState next = reduce(state, {edit, now, seed});
-    check(next == reduce(state, {edit, now, seed}), "the same action gives the same scene");
-    return next;
-}
-
-SceneState fixture() {
-    QFile file(FIXTURE);
-    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-    return {parseScene(QString::fromUtf8(file.readAll())).value(), {}, {}, {}};
-}
-
-Element find(const SceneState &state, const QString &id) {
-    const QList<Element> &elements = state.scene.elements;
-    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
-}
+SceneState fixture() { return {savedScene(), {}, {}, {}}; }
 
 SceneState with(SceneState state, const QString &id, const char *key, const QJsonValue &value) {
     for (Element &element : state.scene.elements)
