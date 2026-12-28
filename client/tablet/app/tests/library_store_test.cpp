@@ -20,6 +20,8 @@ namespace {
 using excalidraw::Library, excalidraw::LibraryItem;
 
 const QString local = "Z/local-library.excalidrawlib", arrows = "A b/Arrows.excalidrawlib", note = "Note.md";
+// Where plugin 2.30.1 keeps its own unless its settings say otherwise.
+const QString first = "Excalidraw/Libraries/local-library.excalidrawlib";
 
 QJsonObject item(const QString &id) {
     const QJsonObject box{{"id", id}, {"type", "rectangle"}, {"x", 0}, {"y", 0}, {"width", 40}, {"height", 20}};
@@ -71,8 +73,9 @@ struct Vault {
         saves << path;
         if (during) std::exchange(during, {})();
         if (!script.isEmpty()) return script.takeFirst();
-        if (!files.count(path)) return {404, R"({"message":"No such file"})"};
         const auto sent = api::parse<api::LibrarySave>(body).value_or(api::LibrarySave{});
+        if (!files.count(path) && sent.baseHash) return {404, R"({"message":"No such file"})"};
+        if (!files.count(path)) files[path] = {"made-id", sent.library};
         if (excalidraw::parseLibrary(sent.library) != held(path)) {
             if (sent.baseHash != hash(path)) return {412, live(path)};
             write(path, sent.library);
@@ -85,8 +88,10 @@ struct Vault {
     }
     void write(const QString &path, const Library &library) { write(path, toJson(library)); }
     QString hash(const QString &path) { return files[path].id + QString::number(files[path].version); }
-    std::optional<Library> held(const QString &path) { return excalidraw::parseLibrary(files[path].library); }
-    QString names(const QString &path) { return namesOf(held(path).value_or(Library{})); }
+    std::optional<Library> held(const QString &path) const {
+        return files.count(path) ? excalidraw::parseLibrary(files.at(path).library) : std::nullopt;
+    }
+    QString names(const QString &path) const { return namesOf(held(path).value_or(Library{})); }
     QByteArray live(const QString &path) {
         const QJsonObject file{{"path", path}, {"hash", hash(path)}, {"library", files[path].library}};
         return QJsonDocument(file).toJson(QJsonDocument::Compact);
@@ -155,7 +160,88 @@ void loading() {
     check(run.shows("moon"), "a deleted one is gone");
     vault.files.erase("Moved.excalidrawlib");
     run.refresh();
-    check(!run.store.library().isValid() || run.store.library().isNull(), "without any there is no library");
+    check(!run.store.library().isNull() && run.library().items().isEmpty(), "without any there is an empty library");
+    vault.files["Broken.excalidrawlib"] = {"broken-id", "{"};
+    run.refresh();
+    check(run.store.library().isNull(), "one that cannot be read is no library");
+    const QTemporaryDir unused;
+    const auto cache = openInstanceCache(unused.path(), "bb22", &run.error);
+    QueryClient offline(nullptr, *cache, 1 << 20, 5);
+    const WorkspaceStore unlisted(offline);
+    check(LibraryStore(nullptr, offline, unlisted).library().isNull(), "nor is there one before core lists the vault");
+}
+
+// A vault without a library.
+struct Bare : Vault {
+    Bare() { files = {{note, {}}}; }
+};
+
+Library adding(const Library &library, quint32 seed) {
+    return collected(library, {{item("box")["elements"][0].toObject()}}, 1, seed);
+}
+
+void creating() {
+    Bare vault;
+    Run run(vault);
+    run.store.save(adding(run.library(), 1));
+    const QString made = namesOf(run.library());
+    check(!made.isEmpty(), "a first item shows at once");
+    check(waitUntil([&] { return vault.names(first) == made; }) && vault.saves == QStringList{first},
+          "and makes the plugin's own library file");
+    check(run.shows(made), "it stays until core lists the file");
+    run.refresh();
+    check(run.shows(made), "and then");
+    run.store.save(adding(run.library(), 2));
+    check(waitUntil([&] { return vault.names(first).endsWith(" " + made); }) && vault.saves.size() == 2,
+          "the next item goes to the file made");
+    vault.files.erase(first);
+    run.refresh();
+    check(run.shows("") && run.failures.isEmpty(), "a deleted file leaves an empty library");
+}
+
+void creatingAgainstOthers() {
+    Bare vault;
+    Run run(vault);
+    // Listed before core answers, and edited meanwhile.
+    QString made;
+    vault.during = [&] {
+        made = namesOf(run.library());
+        vault.files[first] = {"made-id", toJson(run.library())};
+        run.refresh();
+        run.store.save(run.library().renamed(made, "Mine"));
+    };
+    run.store.save(adding(run.library(), 1));
+    check(waitUntil([&] { return vault.names(first) == made + "=Mine"; }) && run.shows(made + "=Mine"),
+          "an edit made while the file is created is saved into it");
+    check(vault.saves == QStringList{first, first} && run.failures.isEmpty(), "with one save each");
+
+    Bare taken;
+    Run other(taken);
+    taken.during = [&] { taken.files[first] = {"desktop-id", libraryOf({"star"})}; };
+    other.store.save(adding(other.library(), 1));
+    check(waitUntil([&] { return taken.names(first) == made + " star"; }) && other.shows(made + " star"),
+          "a library made there first keeps its items");
+    other.refresh();
+    check(other.shows(made + " star"), "and is followed once listed");
+}
+
+void creatingLater() {
+    Bare vault;
+    Run run(vault);
+    vault.script = {{409, R"({"message":"Publication is disabled"})"}};
+    run.store.save(adding(run.library(), 1));
+    const QString made = namesOf(run.library());
+    check(waitUntil([&] { return run.failures == QStringList{"Publication is disabled"}; }), "a refusal is told");
+    run.refresh();
+    check(namesOf(run.library()) == made, "the item is kept while there is no file");
+    vault.files[arrows] = {"arrows-id", libraryOf({"star"})};
+    run.refresh();
+    check(run.shows(made + " star"), "beside a library made elsewhere");
+    vault.lost = 1;
+    run.store.resume();
+    check(waitUntil([&] { return vault.names(first) == made; }) && vault.names(arrows) == "star", "and saved later");
+    check(waitUntil([&] { return vault.saves.size() == 3; }) && run.shows(made + " star") && vault.names(first) == made,
+          "once, though the answer is lost");
 }
 
 void saving() {
@@ -271,6 +357,9 @@ void vanishing() {
 int main(int argc, char **argv) {
     const QCoreApplication app(argc, argv);
     loading();
+    creating();
+    creatingAgainstOthers();
+    creatingLater();
     saving();
     merging();
     failing();
