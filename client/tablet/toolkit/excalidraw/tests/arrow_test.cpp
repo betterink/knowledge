@@ -129,6 +129,40 @@ void following() {
     check(boundTo(flipped, "startBinding") == "Boxx -0.2 5", "a flipped arrow aims at the other half of its shape");
 }
 
+void deleting() {
+    const SceneState drawn = draw({305, 150}, {495, 150});
+    const QString id = drawn.scene.elements.last().id();
+    const auto bound = [](const SceneState &state, const QString &shape) {
+        return find(state, shape).json["boundElements"].toArray();
+    };
+    const SceneState gone = act(selecting(drawn, {"Boxx"}), DeleteSelection{});
+    check(find(gone, id).json["startBinding"].isNull()
+              && find(gone, id).json["endBinding"] == find(drawn, id).json["endBinding"]
+              && find(gone, id).points() == find(drawn, id).points() && find(gone, id).json["version"] == 2,
+          "an arrow lets go of a deleted shape alone, and stays where it is");
+    const SceneState erased = act(drawn, Erase{{{600, 150}}, 2});
+    check(find(erased, id).json["endBinding"].isNull()
+              && find(erased, id).json["startBinding"] == find(drawn, id).json["startBinding"],
+          "so it does of an erased one");
+    const SceneState loose = act(selecting(drawn, {id}), DeleteSelection{});
+    check(bound(loose, "Boxx").isEmpty() && bound(loose, "Ring") == bound(shapes(), "Ring"),
+          "shapes forget a deleted arrow, but not their labels");
+    const SceneState back = act(gone, Undo{}), again = act(act(loose, Undo{}), Redo{});
+    check(find(back, id).json["startBinding"] == find(drawn, id).json["startBinding"]
+              && bound(back, "Boxx") == bound(drawn, "Boxx")
+              && bound(act(loose, Undo{}), "Boxx") == bound(drawn, "Boxx") && bound(again, "Boxx").isEmpty(),
+          "undo ties both again, and redo parts them");
+    check(find(gone, "Dmnd") == find(drawn, "Dmnd") && find(gone, "Ring") == find(drawn, "Ring"),
+          "what was not tied to it does not change");
+
+    const SceneState written = act(shapes(), AddText{{300, 700}, "Free"});
+    const QString text = written.scene.elements.last().id();
+    const SceneState named = act(written, AddShape{Shape::Arrow, {0, 710}, {295, 710}}, 8);
+    check(boundTo(named, "endBinding").startsWith(text)
+              && boundTo(act(named, SetText{text, ""}), "endBinding").isEmpty(),
+          "nor does an arrow hold on to a text without words");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -136,5 +170,6 @@ int main(int argc, char **argv) {
     binding();
     missing();
     following();
+    deleting();
     return failures ? 1 : 0;
 }
