@@ -846,6 +846,101 @@ void orderingAgain() {
           "what is at an end already is no step to undo");
 }
 
+SceneState selecting(SceneState state, const ElementIds &ids) {
+    state.selection = ids;
+    return state;
+}
+
+void grouping() {
+    const SceneState start = fixture();
+    const SceneState chosen = selecting(with(start, "Rect0001", "index", "a1"), {"Dmnd0001", "Labl0001", "Rect0001"});
+    check(chosen.canGroup() && !selecting(start, {"Labl0001", "Rect0001"}).canGroup() && !start.canGroup(),
+          "a group needs two shapes; a label is part of one");
+    const SceneState grouped = act(chosen, GroupSelection{});
+    const auto groups = [&](const SceneState &state, const QString &id) {
+        return find(state, id).json["groupIds"].toArray();
+    };
+    const QJsonArray group = groups(grouped, "Rect0001");
+    check(group.size() == 1 && group[0].toString().size() == 8 && groups(grouped, "Labl0001") == group
+              && groups(grouped, "Dmnd0001") == group && groups(grouped, "Elps0001").isEmpty(),
+          "the members share a new group");
+    QStringList first;
+    for (const Element &element : grouped.scene.elements.mid(0, 5))
+        first << element.id();
+    check(first == QStringList{"Elps0001", "Rect0001", "Labl0001", "Dmnd0001", "Arrw0001"}
+              && find(grouped, "Rect0001").json["index"].isNull(),
+          "they come together where the topmost lies");
+    check(selected(grouped, Select{{480, 20}, 2}) == chosen.selection, "a tap on one member selects them all");
+    check(drawing(act(grouped, Undo{})) == drawing(chosen) && grouped.undo.size() == 1, "that is one step to undo");
+
+    // Another seed gives the outer group another id.
+    const SceneState outer =
+        act(selecting(grouped, {"Dmnd0001", "Elps0001", "Labl0001", "Rect0001"}), GroupSelection{}, 8);
+    check(groups(outer, "Rect0001").size() == 2 && groups(outer, "Rect0001")[0] == group[0]
+              && groups(outer, "Elps0001") == QJsonArray{groups(outer, "Rect0001")[1]},
+          "a group in a group stays the inner one");
+    check(act(outer, GroupSelection{}) == outer, "one group is not grouped again");
+    const SceneState apart = act(outer, UngroupSelection{});
+    check(groups(apart, "Rect0001") == group && groups(apart, "Elps0001").isEmpty()
+              && apart.selection == outer.selection,
+          "ungrouping takes the outer group apart and keeps all selected");
+    const SceneState ellipse = act(apart, Select{{300, 20}, 2});
+    check(ellipse.selection == ElementIds{"Elps0001"} && !ellipse.canUngroup()
+              && act(ellipse, UngroupSelection{}) == ellipse,
+          "what left a group is selected alone");
+    check(act(ellipse, Undo{}).selection == outer.selection, "undo selects the whole group again");
+}
+
+void groupingInFrames() {
+    const SceneState start = framed();
+    const auto grouped = [&](const ElementIds &ids) { return act(selecting(start, ids), GroupSelection{}); };
+    check(frameOf(grouped({"Arrw0001", "Boxx0001", "Labl0001"}), "Boxx0001") == "Fram0001",
+          "a group from one frame stays in it");
+    const SceneState mixed = grouped({"Boxx0001", "Disk0001", "Labl0001"});
+    check(find(mixed, "Boxx0001").json["frameId"].isNull() && frameOf(mixed, "Arrw0001") == "Fram0001",
+          "a group from in and outside a frame leaves it");
+    check(!selecting(start, {"Boxx0001", "Fram0001", "Labl0001"}).canGroup()
+              && selecting(start, {"Disk0001", "Fram0001"}).canGroup(),
+          "a frame is never grouped with what it holds");
+    SceneState held = selecting(start, {"Disk0001", "Dott0001"});
+    for (const char *id : {"Disk0001", "Dott0001"})
+        held = with(with(held, id, "groupIds", QJsonArray{"g"}), id, "frameId", "Fram0001");
+    const SceneState apart = act(held, UngroupSelection{});
+    check(frameOf(apart, "Disk0001").isEmpty() && frameOf(apart, "Dott0001") == "Fram0001",
+          "a member outside the frame leaves it with the group");
+}
+
+void locking() {
+    const SceneState start = fixture();
+    const Select diamond{{480, 20}, 2};
+    const SceneState locked = act(act(start, diamond), LockSelection{});
+    check(changedKeys(find(start, "Dmnd0001"), find(locked, "Dmnd0001"))
+                  == QStringList{"locked", "updated", "version", "versionNonce"}
+              && find(locked, "Dmnd0001").json["locked"] == true,
+          "a lock is all that changes");
+    check(locked.selection.empty() && locked.hasLocked() && !start.hasLocked(), "nothing stays selected");
+    check(selected(locked, diamond).empty()
+              && selected(locked, SelectInside{{{410, 10}, {550, 10}, {550, 110}, {410, 110}}}).empty()
+              && act(locked, Erase{{{480, 20}}, 2}) == locked,
+          "neither a tap, a loop nor the eraser reaches it");
+    const SceneState both = act(act(locked, Select{{100, 60}, 2}), LockSelection{});
+    check(find(both, "Labl0001").isLocked() && both.undo.size() == 2, "a label is locked with its shape");
+    const SceneState open = act(both, UnlockAll{});
+    check(open.selection == ElementIds{"Dmnd0001", "Labl0001", "Rect0001"} && !open.hasLocked()
+              && find(open, "Dmnd0001").json["locked"] == false && open.undo.size() == 3,
+          "unlocking selects all that was locked, in one step");
+    check(act(open, Undo{}).selection.empty() && act(open, Undo{}).hasLocked(), "undo locks and leaves it again");
+    check(act(open, UnlockAll{}) == open, "without a lock there is nothing to unlock");
+    const SceneState unseen = with(with(start, "Imag0001", "type", "embeddable"), "Imag0001", "locked", true);
+    check(!unseen.hasLocked() && act(unseen, UnlockAll{}) == unseen, "what is never drawn stays locked");
+    check(!with(start, "Gone0001", "locked", true).hasLocked(), "what is deleted is not there to unlock");
+    const SceneState held = with(framed(), "Boxx0001", "locked", true),
+                     frame = act(act(held, frameEdge), LockSelection{});
+    check(find(frame, "Arrw0001").isLocked() && find(frame, "Labl0001").isLocked()
+              && !find(frame, "Disk0001").isLocked() && find(frame, "Boxx0001") == find(held, "Boxx0001"),
+          "a frame is locked with what it holds");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -876,5 +971,8 @@ int main(int argc, char **argv) {
     duplicatingTogether();
     ordering();
     orderingAgain();
+    grouping();
+    groupingInFrames();
+    locking();
     return failures ? 1 : 0;
 }
