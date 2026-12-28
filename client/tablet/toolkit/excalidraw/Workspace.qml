@@ -657,6 +657,7 @@ Rectangle {
         }
     }
     CanvasMenu {
+        id: canvasMenu
         x: Tokens.space8
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Tokens.space12
@@ -671,6 +672,7 @@ Rectangle {
         height: workspace.height - y
         store: workspace.store
         style: workspace.nextStyle
+        snapsToObjects: canvasMenu.snapsToObjects
         onImageWanted: at => workspace.imageWanted(at)
         function fit() {
             view.center(Tokens.scale)

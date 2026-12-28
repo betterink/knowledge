@@ -1,5 +1,7 @@
 #include "SceneSnap.h"
 #include "SceneGeometry.h"
+#include <QtCore/QHash>
+#include <QtCore/QMap>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -73,7 +75,89 @@ ResizeSelection snap(const SceneState &state, ResizeSelection resize, qreal size
     return resize;
 }
 
+// As in Excalidraw, a diamond or an ellipse on its own has no corners.
+QList<QPointF> pointsOf(const QList<Element> &together) {
+    const bool isAlone = together.size() == 1;
+    QPolygonF corners;
+    for (const Element &element : together) {
+        const QRectF box = isAlone ? element.box() : element.bounds();
+        corners << box.topLeft() << box.bottomRight();
+    }
+    const QRectF box = corners.boundingRect();
+    const QPointF centre = box.center();
+    QPolygonF points{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft(), centre};
+    if (!isAlone) return points;
+    const Element &only = together.first();
+    if (only.type() == ElementType::Diamond || only.type() == ElementType::Ellipse)
+        points = {{centre.x(), box.top()},
+                  {box.right(), centre.y()},
+                  {centre.x(), box.bottom()},
+                  {box.left(), centre.y()},
+                  centre};
+    return only.rotation().map(points);
+}
+
+using Coordinate = qreal (*)(QPointF);
+qreal xOf(QPointF at) { return at.x(); }
+qreal yOf(QPointF at) { return at.y(); }
+
+qreal nearestShift(const Snapping &snapping, QPointF by, Coordinate along) {
+    std::optional<qreal> nearest;
+    for (const QPointF from : snapping.moved)
+        for (const QPointF to : snapping.still) {
+            const qreal shift = along(to) - along(from + by);
+            if (std::abs(shift) <= snapping.reach && (!nearest || std::abs(shift) < std::abs(*nearest)))
+                nearest = shift;
+        }
+    return nearest.value_or(0);
+}
+
+// The lines that points share with those that stay, sorted along each.
+QList<QList<QPointF>> guidesThrough(const QList<QPointF> &moved, const QList<QPointF> &still, Coordinate at,
+                                    Coordinate along) {
+    QMap<qint64, QList<QPointF>> lines, guides;
+    const auto key = [&](QPointF point) { return qRound64(at(point) * 1e6); };
+    for (const QPointF point : moved)
+        lines[key(point)].append(point);
+    for (const QPointF point : still)
+        if (const auto line = lines.constFind(key(point)); line != lines.constEnd()) guides[key(point)].append(point);
+    for (auto guide = guides.begin(); guide != guides.end(); ++guide) {
+        *guide += lines[guide.key()];
+        std::sort(guide->begin(), guide->end(), [&](QPointF a, QPointF b) { return along(a) < along(b); });
+    }
+    return guides.values();
+}
+
 } // namespace
+
+Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &shown, qreal reach) {
+    ElementIds changing;
+    for (const Element &element : held.scene.elements)
+        changing.insert(element.id());
+    QList<Element> moved;
+    QHash<QString, QList<Element>> still;
+    for (const Element &element : scene.visible()) {
+        const QString container = element.containerId(), group = element.groupId();
+        if (held.selection.count(element.id()) && container.isEmpty()) moved.append(element);
+        // Level lines have no height, and such rectangles meet nothing.
+        const bool isShown = shown.intersects(element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5));
+        if (changing.count(element.id()) || changing.count(container)) continue;
+        if (!isShown || element.type() == ElementType::Unknown) continue;
+        still[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
+    }
+    Snapping snapping{moved.isEmpty() ? QList<QPointF>() : pointsOf(moved), {}, reach};
+    for (const QList<Element> &together : std::as_const(still))
+        snapping.still += pointsOf(together);
+    return snapping;
+}
+
+Alignment align(const Snapping &snapping, QPointF by) {
+    const QPointF shift(nearestShift(snapping, by, xOf), nearestShift(snapping, by, yOf));
+    QList<QPointF> moved = snapping.moved;
+    for (QPointF &point : moved)
+        point += by + shift;
+    return {shift, guidesThrough(moved, snapping.still, xOf, yOf) + guidesThrough(moved, snapping.still, yOf, xOf)};
+}
 
 Edit snapped(const SceneState &state, const Edit &edit) {
     const std::optional<Grid> grid = state.scene.grid();
