@@ -10,6 +10,8 @@ Item {
     readonly property alias view: shown
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
+    // A tap with the image tool, in scene coordinates.
+    signal imageWanted(at: point)
     // What the text panel changes while it is open.
     property excalidrawTextTarget target
     // Moves the drawing up, so that the target shows above the panel.
@@ -61,6 +63,7 @@ Item {
             panel.text = target.text
             panel.open()
         }
+        onImageWanted: at => editor.imageWanted(at)
     }
     SceneStrokeSurface {
         id: input

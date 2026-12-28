@@ -61,6 +61,14 @@ class DrawingControllerTest {
         }
 
     @Test
+    fun savesWithoutAnImageList() =
+        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+            val hash = sha256(DrawingFactory.compressed.encodeToByteArray())
+            val body = """{"requestId":"request","baseHash":"$hash","scene":"{\"elements\":[]}"}"""
+            assertEquals(HttpStatusCode.OK, client.save(body).status)
+        }
+
+    @Test
     fun createsADrawingThatIsMissing() =
         AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
             Files.delete(vault.resolve("Projects/My Diagram.excalidraw.md"))
@@ -79,9 +87,11 @@ class DrawingControllerTest {
             assertContains(response.bodyAsText(), "Publication is disabled")
         }
 
-    private suspend fun HttpClient.save(save: DrawingSave) =
+    private suspend fun HttpClient.save(save: DrawingSave) = save(ApiJson.encodeToString(save))
+
+    private suspend fun HttpClient.save(body: String) =
         post(drawing) {
             contentType(ContentType.Application.Json)
-            setBody(ApiJson.encodeToString(save))
+            setBody(body)
         }
 }

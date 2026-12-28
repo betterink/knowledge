@@ -172,6 +172,10 @@ template <typename T> bool field(Reader &r, const QJsonObject &object, const cha
     r.path.removeLast();
     return true;
 }
+// Absent from a sender older than the field, as in a cached body.
+template <typename T> bool collection(Reader &r, const QJsonObject &object, const char *name, T &out) {
+    return !object.contains(QLatin1String(name)) || field(r, object, name, out);
+}
 template <typename Subtype, typename Sealed> bool readAs(Reader &r, const QJsonValue &json, Sealed &out) {
     Subtype value;
     if (!read(r, json, value)) return false;
@@ -605,7 +609,8 @@ bool read(Reader &r, const QJsonValue &json, DrawingScene &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "path", out.path)
         && field(r, object, "hash", out.hash)
-        && field(r, object, "scene", out.scene);
+        && field(r, object, "scene", out.scene)
+        && collection(r, object, "images", out.images);
 }
 
 bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
@@ -906,7 +911,8 @@ bool read(Reader &r, const QJsonValue &json, DrawingSave &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "requestId", out.requestId)
         && field(r, object, "baseHash", out.baseHash)
-        && field(r, object, "scene", out.scene);
+        && field(r, object, "scene", out.scene)
+        && collection(r, object, "images", out.images);
 }
 
 bool read(Reader &r, const QJsonValue &json, CreatePairingRequest &out) {
@@ -953,6 +959,11 @@ QJsonValue write(const CreatePairingRequest &);
 QJsonValue write(const PairingDevice &);
 QJsonValue write(const RedeemPairingCode &);
 QJsonValue write(const QString &value) { return value; }
+QJsonObject write(const std::map<QString, QString> &values) {
+    QJsonObject object;
+    for (const auto &[key, value] : values) object.insert(key, value);
+    return object;
+}
 template <typename T> QJsonValue write(const std::optional<T> &value) {
     return value ? write(*value) : QJsonValue(QJsonValue::Null);
 }
@@ -1115,6 +1126,7 @@ QJsonValue write(const DrawingSave &value) {
         {"requestId", value.requestId},
         {"baseHash", value.baseHash ? QJsonValue(*value.baseHash) : QJsonValue(QJsonValue::Null)},
         {"scene", value.scene},
+        {"images", write(value.images)},
     };
 }
 QJsonValue write(const CreatePairingRequest &value) {
