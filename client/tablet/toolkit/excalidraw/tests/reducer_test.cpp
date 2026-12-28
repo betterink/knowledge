@@ -826,6 +826,12 @@ void pasting() {
     const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
     const SceneState twice = act(act(gone, Paste{box, {500, 400}}, 8), Paste{box, {500, 500}}, 9);
     check(twice.scene.visible().size() == start.scene.visible().size() + 2, "a copy outlives its original, any times");
+    const auto third = [&](const SceneState &state) {
+        return selected(act(act(state, Paste{box, {500, 400}}, 8), Paste{box, {500, 400}}, 9), "rectangle").box();
+    };
+    check(third(once) == rectangle.box().translated(20, 20), "pasted again in one place, each lies beside the last");
+    check(third(act(once, MoveSelection{0, 50})) == rectangle.box().translated(10, 10),
+          "but not beside one that was moved away");
     check(start.copied().isEmpty() && act(once, Paste{{}, {0, 0}}) == once, "nothing copied is nothing to paste");
 
     SceneState tied = start;

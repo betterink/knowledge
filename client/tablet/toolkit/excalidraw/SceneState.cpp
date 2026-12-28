@@ -794,7 +794,16 @@ void apply(SceneState &state, const Paste &paste, Stamp &stamp) {
     if (paste.elements.isEmpty()) return;
     const QHash<QString, QString> renamed = namesFor(paste.elements, state.scene, stamp);
     const QHash<QString, Element> known = byId(paste.elements);
-    const QPointF by = paste.middle - Scene{paste.elements, {}}.bounds().center();
+    QPointF by = paste.middle - Scene{paste.elements, {}}.bounds().center();
+    const QList<Element> visible = state.scene.visible();
+    const auto isCovering = [&] {
+        Element copy = paste.elements.first();
+        place(copy, QTransform::fromTranslate(by.x(), by.y()));
+        return std::any_of(visible.begin(), visible.end(),
+                           [&](const Element &each) { return each.type() == copy.type() && each.box() == copy.box(); });
+    };
+    while (isCovering())
+        by += {copyShift, copyShift};
     ElementIds copied;
     state.selection.clear();
     for (const Element &element : paste.elements) {
@@ -1150,6 +1159,7 @@ void apply(SceneState &state, const AddImage &added, Stamp &stamp) {
     json["scale"] = QJsonArray{1, 1};
     json["crop"] = QJsonValue::Null;
     add(state.scene, json, stamp);
+    state.selection = {json["id"].toString()};
 }
 
 // What is selected without the labels of selected shapes, which go with them.
