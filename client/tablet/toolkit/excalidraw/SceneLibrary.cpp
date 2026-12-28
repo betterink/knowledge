@@ -106,11 +106,11 @@ Library collected(const Library &library, const QList<Element> &elements, qint64
     return holding(library, items);
 }
 
-Library merged(const Library &base, const Library &mine, const Library &theirs, bool takesNew) {
+Library merged(const Library &base, const Library &mine, const Library &theirs) {
     const auto before = byId(base), after = byId(mine), there = byId(theirs);
     QJsonArray items;
     for (const QJsonValue &item : itemsOf(mine.json))
-        if (takesNew && !before.contains(idOf(item)) && !there.contains(idOf(item))) items.append(item);
+        if (!before.contains(idOf(item)) && !there.contains(idOf(item))) items.append(item);
     for (const QJsonValue &item : itemsOf(theirs.json)) {
         const auto was = before.find(idOf(item)), is = after.find(idOf(item));
         if (was == before.end() || (is != after.end() && *is == *was)) items.append(item);
@@ -132,10 +132,17 @@ Library joined(const QList<Library> &libraries) {
 }
 
 QList<Library> split(const QList<Library> &libraries, const Library &edited) {
-    const Library before = joined(libraries);
+    const auto before = byId(joined(libraries)), now = byId(edited);
     QList<Library> after;
-    for (const Library &library : libraries)
-        after.append(merged(before, edited, library, after.isEmpty()));
+    for (const Library &library : libraries) {
+        QJsonArray items;
+        for (const QJsonValue &item : itemsOf(edited.json))
+            if (after.isEmpty() && !before.contains(idOf(item))) items.append(item);
+        for (const QJsonValue &item : itemsOf(library.json))
+            if (const auto is = now.find(idOf(item)); is != now.end())
+                items.append(item == before[idOf(item)] ? *is : item);
+        after.append(items == itemsOf(library.json) ? library : holding(library, items));
+    }
     return after;
 }
 

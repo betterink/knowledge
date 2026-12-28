@@ -156,6 +156,15 @@ void joining() {
     check(split(files, whole.without(last)) == QList<Library>{first, more.without(last)}
               && split(files, whole.renamed("one", "Case")) == QList<Library>{first.renamed("one", "Case"), more},
           "others change where they are");
+
+    // Its own version of an item that is not shown.
+    Library other = collected(shapes().without("one"), first.items()[0].elements, now, 7).renamed("two", "Other");
+    const QList<Library> clashing{first, other};
+    const Library shown = joined(clashing);
+    check(split(clashing, shown.renamed("two", "N")) == QList<Library>{first.renamed("two", "N"), other},
+          "a hidden item stays when the one shown for it changes");
+    check(split(clashing, shown.without("two")) == QList<Library>{first.without("two"), other.without("two")},
+          "both go when it is removed");
 }
 
 void picking() {
