@@ -290,6 +290,14 @@ void collecting() {
     check(corner == corner.toPoint(), "which land on the grid");
 }
 
+void linkingItem() {
+    const Element item{{{"id", "vWrlI8yQ2cVfPnM3bXkDs"}, {"type", "rectangle"}, {"width", 40}, {"height", 40}}};
+    const SceneState linked = act(act({}, Paste{{item}, {200, 200}}), SetLink{"[[Home]]"});
+    const Element placed = linked.scene.elements.first();
+    check(placed.link() == "[[Home]]" && placed.id().size() == 8,
+          "a linked library item has an ID as long as those whose links a note lists");
+}
+
 void croppingOnGrid() {
     Scene scene = onGrid(PenPage::fixture());
     for (Element &element : scene.elements)
@@ -345,6 +353,7 @@ int main(int argc, char **argv) {
     cutting();
     linkingCropped();
     collecting();
+    linkingItem();
     croppingOnGrid();
     croppingTied();
     return failures ? 1 : 0;
