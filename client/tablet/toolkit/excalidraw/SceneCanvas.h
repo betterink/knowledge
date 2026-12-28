@@ -21,8 +21,13 @@ struct Write {
     QPointF at;
 };
 
+// A place for an image that the host is yet to choose.
+struct Place {
+    QPointF at;
+};
+
 // What the pen is making; nothing while it is up.
-using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, AddFrame, Erase, SelectInside, Grab, Write>;
+using Gesture = std::variant<std::monostate, AddFreedraw, AddShape, AddFrame, Erase, SelectInside, Grab, Write, Place>;
 
 // Paints each pen contact, then stores it as one edit.
 class SceneCanvas : public QQuickPaintedItem {
@@ -44,7 +49,7 @@ class SceneCanvas : public QQuickPaintedItem {
     // Fills the corners that resize the selection.
     Q_PROPERTY(QColor handleColor MEMBER m_handleColor NOTIFY changed)
 public:
-    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Frame, Hand };
+    enum class Tool { Select, Pen, Eraser, Rectangle, Ellipse, Diamond, Line, Arrow, Text, Frame, Hand, Image };
     Q_ENUM(Tool)
     using QQuickPaintedItem::QQuickPaintedItem;
     SceneStore *store() const { return m_store; }
@@ -62,6 +67,8 @@ signals:
     void sceneChanged();
     // The pen chose a text, a shape to label or a place for a new text.
     void textChosen(const excalidraw::TextTarget &target);
+    // The pen chose where the next image goes, in scene coordinates.
+    void imageWanted(QPointF at);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;

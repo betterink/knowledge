@@ -1,9 +1,10 @@
 add_executable(workspace-store-test workspace_store_test.cpp ../workspace/stores/WorkspaceStore.cpp
-               ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
+               ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultMedia.cpp ../workspace/stores/VaultMedia.h
+               ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
                ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h ../storage/InstanceCache.cpp
                ../storage/InstanceCache.h)
 target_include_directories(workspace-store-test PRIVATE ../workspace/stores ../storage)
-target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
+target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::media rm::api rm::testing Qt6::Qml)
 target_compile_definitions(workspace-store-test PRIVATE FIXTURE="${PROJECT_SOURCE_DIR}/api/tests/workspace.json")
 add_test(NAME workspace-store COMMAND workspace-store-test)
 
@@ -55,6 +56,14 @@ add_test(NAME conflict-store COMMAND conflict-store-test)
 add_executable(drawing-store-test drawing_store_test.cpp)
 target_link_libraries(drawing-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME drawing-store COMMAND drawing-store-test)
+
+add_executable(drawing-images-test drawing_images_test.cpp)
+target_link_libraries(drawing-images-test PRIVATE knowledge-app rm::testing)
+add_test(NAME drawing-images COMMAND drawing-images-test)
+
+add_executable(deleted-drawings-test deleted_drawings_test.cpp)
+target_link_libraries(deleted-drawings-test PRIVATE knowledge-app rm::testing)
+add_test(NAME deleted-drawings COMMAND deleted-drawings-test)
 
 add_executable(conflict-review-test conflict_review_test.cpp)
 target_link_libraries(conflict-review-test PRIVATE knowledge-app rm::testing)
