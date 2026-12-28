@@ -12,6 +12,7 @@ Item {
     required property var expanded
     required property real barHeight
     readonly property real footerTop: footer.y
+    readonly property alias scrolling: tree.moving
     // Footer status per sync state, given the sync time.
     readonly property var statusText: ({
         [WorkspaceStore.SyncState.NotSynced]: time => "NOT SYNCED",
