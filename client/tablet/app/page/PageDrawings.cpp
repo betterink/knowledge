@@ -1,6 +1,7 @@
 #include "PageDrawings.h"
 #include "SceneView.h"
 #include "VaultMedia.h"
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -70,6 +71,21 @@ QVariantMap PageDrawing::images() const {
     return images;
 }
 
+QVariantMap PageDrawing::files() const {
+    const auto *shown = std::get_if<Shown>(&m_state);
+    return shown ? shown->images : QVariantMap();
+}
+
+QString PageDrawing::pathOf(const excalidraw::Element &image) const {
+    if (m_olderImages.contains(image.fileId())) return m_olderImages[image.fileId()].toString();
+    // One from the library names its own.
+    const QString path = excalidraw::vaultPath(image);
+    const QVariantList files = path.isEmpty() ? QVariantList() : m_workspace->images();
+    const bool isLinkable =
+        std::any_of(files.begin(), files.end(), [&](const QVariant &file) { return file.toMap()["path"] == path; });
+    return isLinkable ? path : QString();
+}
+
 QRectF PageDrawing::extent() const {
     const auto *shown = std::get_if<Shown>(&m_state);
     return shown ? shown->extent : QRectF();
@@ -124,8 +140,8 @@ PageDrawing::Shown PageDrawing::show(const QVariantMap &drawing, const excalidra
         // First, as save() calls read() before it returns.
         auto &shown = std::get<Shown>(m_state);
         for (const excalidraw::Element &element : edited.visible())
-            if (const QString id = element.fileId(); m_olderImages.contains(id) && !shown.images.contains(id))
-                shown.images[id] = m_olderImages[id];
+            if (const QString id = element.fileId(); !id.isEmpty() && !shown.images.contains(id))
+                if (const QString path = pathOf(element); !path.isEmpty()) shown.images[id] = path;
         shown.json = excalidraw::toJson(edited);
         m_saves->save(m_path, shown.hash, shown.json, shown.images);
         return true;

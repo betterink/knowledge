@@ -210,8 +210,8 @@ Window {
                 id: editor
                 store: window.editing.store
                 pictures: loaded.pictures
-                library: window.libraryStore.library
-                onLibraryEdited: library => window.libraryStore.save(library)
+                library: window.libraryStore.library?.shownWith(shapes.pictures) ?? null
+                onLibraryEdited: library => window.libraryStore.save(library, window.editing.files)
                 onClosed: window.closeDrawing()
                 onLinkWanted: link => window.openLink(link)
                 onImageWanted: at => {
@@ -228,6 +228,10 @@ Window {
                 DrawingPictures {
                     id: loaded
                     images: window.editing.images
+                }
+                DrawingPictures {
+                    id: shapes
+                    images: window.libraryStore.images
                 }
             }
         }
@@ -288,6 +292,7 @@ Window {
     Connections {
         target: window.libraryStore
         function onFailed(error: string) { toast.show("Couldn't save the library: " + error, resend) }
+        function onRefused() { toast.show("Only images from the vault can go into the library.", null) }
     }
     Connections {
         target: window.workspaceStore

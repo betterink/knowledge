@@ -21,7 +21,8 @@ namespace {
 
 using excalidraw::Library, excalidraw::LibraryItem;
 
-const QString local = "Z/local-library.excalidrawlib", arrows = "A b/Arrows.excalidrawlib", note = "Note.md";
+const QString local = "Z/local-library.excalidrawlib", arrows = "A b/Arrows.excalidrawlib", note = "Note.md",
+              photo = "Media/Photo.png";
 // Where plugin 2.30.1 keeps its own unless its settings say otherwise.
 const QString first = "Excalidraw/Libraries/local-library.excalidrawlib";
 
@@ -109,7 +110,9 @@ struct Vault {
                             {"path", path},
                             {"name", path},
                             {"parent", ""},
-                            {"format", path == note ? "MARKDOWN" : "EXCALIDRAW_LIBRARY"},
+                            {"format", path == note    ? "MARKDOWN"
+                                       : path == photo ? "IMAGE_PNG"
+                                                       : "EXCALIDRAW_LIBRARY"},
                             {"metadata", QJsonObject{{"kind", "plain"}}},
                             {"version", QJsonObject{{"id", file.id}, {"hash", "h"}, {"size", 1}, {"modified", 0}}}});
         const QJsonObject root{{"path", ""},       {"name", "vault"},    {"parent", {}},
@@ -479,6 +482,34 @@ void restartingWithoutListing() {
     check(run.shows("box arrow") && vault.names(arrows) == "arrow box", "also when the file is back");
 }
 
+void picturing() {
+    Vault vault;
+    vault.files[photo] = {"photo-id", {}};
+    Run run(vault);
+    run.shows("box arrow");
+    int refusals = 0;
+    QObject::connect(&run.store, &LibraryStore::refused, [&] { ++refusals; });
+    const QJsonObject image{{"id", "i"},   {"type", "image"}, {"x", 0},           {"y", 0},
+                            {"width", 40}, {"height", 20},    {"fileId", "photo"}};
+    const Library added = collected(run.library(), {{image}}, 1, 1);
+    const QString made = added.items()[0].id;
+    run.store.save(added, {{"other", photo}});
+    check(refusals == 1 && namesOf(run.library()) == "box arrow" && run.settles(),
+          "an image that is no file of the vault is refused");
+    run.store.save(added, {{"photo", photo}});
+    check(waitUntil([&] { return vault.names(local) == made + " box"; })
+              && vault.held(local)->files() == QVariantMap{{"photo", photo}},
+          "one of the vault is saved with its path");
+    const QVariantMap shown{{"photo", run.workspace.file(photo)["picture"]}};
+    check(shown["photo"].isValid() && run.store.images() == shown, "from which it is shown");
+    run.store.save(run.library().renamed(made, "Photo"));
+    check(waitUntil([&] { return vault.names(local) == made + "=Photo box"; }) && refusals == 1,
+          "it does not hold up edits in another drawing");
+    vault.files.erase(photo);
+    run.refresh();
+    check(run.store.images().isEmpty(), "nothing is shown once its file is gone");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -495,5 +526,6 @@ int main(int argc, char **argv) {
     restarting();
     restartingWithoutFile();
     restartingWithoutListing();
+    picturing();
     return failures ? 1 : 0;
 }

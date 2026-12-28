@@ -17,18 +17,23 @@ class LibraryStore : public QObject {
     QML_UNCREATABLE("Created in main.cpp")
     // An excalidrawLibrary with every edit; null until a file is read or none is listed.
     Q_PROPERTY(QVariant library READ library NOTIFY libraryChanged)
+    // The picture of each image, by file ID; see VaultMedia.
+    Q_PROPERTY(QVariantMap images READ images NOTIFY libraryChanged)
 public:
     LibraryStore(HttpClient *http, QueryClient &client, Database &db, const WorkspaceStore &workspace,
                  int retryDelayMs = 1000, QObject *parent = nullptr);
     QVariant library() const;
+    QVariantMap images() const;
     // Takes an edited library; the first file gets new items, made when there is none.
-    Q_INVOKABLE void save(const excalidraw::Library &library);
+    Q_INVOKABLE void save(const excalidraw::Library &library, const QVariantMap &imagePaths = {});
     // Sends failed saves again, as once core is reachable.
     Q_INVOKABLE void resume();
 signals:
     void libraryChanged();
     // An edit is not saved, but kept.
     void failed(const QString &error);
+    // A new item's image is no file of the vault.
+    void refused();
 private:
     struct Version {
         QString hash; // Empty while core has no file.
