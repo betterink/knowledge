@@ -132,6 +132,11 @@ QStringList Element::styleKeys() const {
     }
 }
 
+QJsonValue Element::style(const QString &key) const {
+    if (key == "opacity") return json[key].toDouble(100);
+    return json[key];
+}
+
 QList<QPointF> Element::points() const {
     const QPointF origin(json["x"].toDouble(), json["y"].toDouble());
     QList<QPointF> points;
