@@ -10,6 +10,7 @@
 #include <QtGui/QPainter>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 using namespace excalidraw;
 
@@ -152,11 +153,43 @@ void typefaces() {
     check(look(1) == handDrawn && look(2) == normal && look(9) == normal && look(3) == code,
           "fonts of one kind look alike");
     for (const int family : {5, 6, 7, 8})
-        for (const char *words : {"fjord", "jiff", "JET /", "Wolf"}) {
+        for (const char *words : {"fjord", "jiff", "JET /", "Wolf", "Ångström", "ďaľ"}) {
             const Element text = written(family, words);
             check(paintedBounds(text).toAlignedRect().contains(painted(text)),
                   QString("%1 in font %2 paints inside its painted bounds").arg(words).arg(family));
         }
+}
+
+// Sizes and ink are those of Excalidraw 0.18.1.
+void handwriting() {
+    const auto written = [](const QString &words, int size) {
+        Style style;
+        style.fontSize = size;
+        style.fontFamily = 5;
+        return act(fixture(), AddText{{100, 100}, words, style}).scene.elements.last();
+    };
+    const QList<std::pair<QString, QSizeF>> sizes{{"Hello\nwide world", {100.28, 50}},
+                                                  {"AVAToTeWaYo.,LT", {174.04, 25}},
+                                                  {"fi fl ffi office", {131.96, 25}},
+                                                  {"Ελληνικά и русский", {180.82, 25}}};
+    for (const auto &[words, size] : sizes) {
+        const QSizeF box = written(words, 20).box().size();
+        check(std::abs(box.width() - size.width()) < 0.05 && box.height() == size.height(),
+              QString("%1 is as large as in Excalidraw, not %2 wide").arg(words).arg(box.width()));
+    }
+    const QList<std::tuple<QString, int, QRect>> inks{{"H", 200, {QPoint(108, 146), QPoint(205, 293)}},
+                                                      {"Hand", 100, {QPoint(104, 108), QPoint(324, 196)}},
+                                                      {"Ågjď", 100, {QPoint(100, 79), QPoint(328, 225)}}};
+    for (const auto &[words, size, ink] : inks) {
+        const QRect paint = painted(written(words, size));
+        check(ink.adjusted(-1, -1, 1, 1).contains(paint) && paint.contains(ink.adjusted(1, 1, -1, -1)),
+              QString("%1 is painted where Excalidraw paints it, not in %2, %3 to %4, %5")
+                  .arg(words)
+                  .arg(paint.left())
+                  .arg(paint.top())
+                  .arg(paint.right())
+                  .arg(paint.bottom()));
+    }
 }
 
 void framing() {
@@ -219,9 +252,9 @@ void wrapping() {
     };
     const QString words = "Every change goes through one reducer that never waits";
     const Element label = labelOf(labelled("Elps0001", words), "Elps0001");
-    check(label.text().count('\n') > 3 && textsOf(label).mid(1) == QStringList{words, words}
-              && label.text().split('\n').join(' ') == words,
-          "a label breaks between words and remembers how it was typed");
+    check(label.text() == "Every\nchange\ngoes\nthroug\nh one\nreducer\nthat\nnever\nwaits"
+              && textsOf(label).mid(1) == QStringList{words, words},
+          "a label breaks where Excalidraw 0.18.1 breaks it and remembers how it was typed");
     check(label.box().width() <= 120 * M_SQRT1_2 - 10 && label.box().height() == 25 * (label.text().count('\n') + 1),
           "its lines fit the width of an ellipse");
     check(labelOf(labelled("Dmnd0001", words), "Dmnd0001").box().width() <= 50, "and of a diamond");
@@ -455,6 +488,7 @@ int main(int argc, char **argv) {
     adding();
     measuring();
     typefaces();
+    handwriting();
     framing();
     labelling();
     wrapping();
