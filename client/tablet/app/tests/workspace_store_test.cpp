@@ -204,6 +204,7 @@ int main(int argc, char **argv) {
              {"Projects/Diagram.excalidraw.md", "EXCALIDRAW", "Diagram"}},
             {target("A/Other.md", "Same"), {"A/Same.md", "MARKDOWN", "Same"}},
             {target("Home.md", "#Local"), {"Home.md", "MARKDOWN", "Home Page"}},
+            {target("Projects/Diagram.excalidraw.md", "Home"), {"Home.md", "MARKDOWN", "Home Page"}},
             {target("Home.md", "Missing"), none},
             {target("A/Other.md", "Home|Start"), none},
             {target("Gone.md", "Same"), none},

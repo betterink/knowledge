@@ -149,7 +149,10 @@ static const QString drawnPath = "Notes/Drawn.md", planPath = "Notes/Plan.excali
 namespace {
 QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"), link("Plan.excalidraw|300", planPath, "EMBED"),
                       link("image.png", "Notes/image.png", "EMBED")};
-}
+// What Plan's shapes link to.
+const QJsonArray planLinks{link("linked|elsewhere", "Notes/Linked.md"), link("Missing#There", QJsonValue()),
+                           link("Plan.excalidraw", planPath)};
+} // namespace
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
 static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files,
@@ -171,7 +174,7 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
             children.append(markdownPage(path, body, path == drawnPath ? drawnLinks : QJsonArray()));
     for (const auto &[path, scene] : drawings.asKeyValueRange()) {
         QJsonObject diagram = file("diagram", path, "EXCALIDRAW", scene);
-        diagram["links"] = QJsonArray();
+        diagram["links"] = path == planPath ? planLinks : QJsonArray();
         children.append(diagram);
     }
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
@@ -2097,6 +2100,75 @@ void showsPictures(const Desk &desk) {
     check(waitUntil(shows), "the workspace shows its picture");
     desk.press("Done");
     pass(before, "the workspace shows the pictures of a drawing");
+}
+
+// Links a shape in the open workspace, then taps its mark and the link that this shows.
+void follow(const Desk &desk, const QString &link) {
+    static int revision = 80;
+    const QJsonObject box{{"id", "Box00001"}, {"type", "rectangle"}, {"x", 100},    {"y", 100},
+                          {"width", 180},     {"height", 180},       {"link", link}};
+    const auto scene = QJsonDocument(QJsonObject{{"elements", QJsonArray{box}}}).toJson(QJsonDocument::Compact);
+    desk.page.change(++revision, scene);
+    check(waitUntil([&] { return desk.plan->scene() == excalidraw::parseScene(QString::fromUtf8(scene)); }),
+          "the drawing links to " + link);
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    const QPointF mark =
+        view->toItem().map(QPointF(280, 100)) + QPointF(12, -12) * desk.canvas()->property("unit").toReal();
+    tabletStroke(desk.window, desk.canvas(), {mark, mark});
+    desk.press(link);
+}
+
+void staysAtOtherLinks(const Desk &desk) {
+    const int before = failures;
+    const auto says = [&](const QString &text) {
+        return waitUntil([&] {
+                   desk.window.grabWindow();
+                   return showing(desk.window.contentItem(), text) != nullptr;
+               })
+               && desk.canvas();
+    };
+    desk.open();
+    desk.press("Select");
+    for (const QString &refused : {"javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,<b>x</b>",
+                                   "file:///etc/passwd", "obsidian://open?vault=v", "mailto:a@example.org"}) {
+        follow(desk, refused);
+        check(says("This kind of link can't be opened."), "refuses " + refused);
+        for (QObject *object : desk.window.findChildren<QObject *>())
+            if (object->inherits("QQuickPopup")) object->setProperty("visible", false);
+    }
+    const QString address = "https://example.org/" + QString("a-long-path/").repeated(20) + "?b=1&c=<i>2</i>";
+    follow(desk, address);
+    check(says("Open this link on another device") && says(address), "a web address is shown whole");
+    desk.press("OK");
+    check(!showing(desk.window.contentItem(), address) && desk.canvas(), "and closes");
+    follow(desk, "[[Missing#There]]");
+    check(says("Couldn't find Missing#There."), "a wikilink to no page says so");
+    follow(desk, "Notes/Gone.md");
+    check(says("Couldn't find Notes/Gone.md."), "so does a path");
+    follow(desk, "[[Plan.excalidraw]]");
+    check(says("This file can't be opened on the tablet yet."), "and a file that is no page");
+    desk.press("Done");
+    pass(before, "a link that the tablet cannot open says so and leaves the drawing open");
+}
+
+void opensLinkedNotes(const Desk &desk) {
+    const int before = failures, errors = qmlErrors;
+    const QString note = "Notes/Linked.md";
+    const auto *vault = desk.window.property("workspaceStore").value<WorkspaceStore *>();
+    desk.page.vault.files[note] = "Linked from a drawing.\n";
+    desk.page.vault.change(50, {{note, version(note, desk.page.vault.files[note])}});
+    check(waitUntil([&] { return !vault->file(note).isEmpty(); }), "the vault has another note");
+    const auto shown = [&] { return desk.window.property("page").value<QQuickItem *>()->property("path").toString(); };
+    for (const QString &link : QStringList{"[[linked|elsewhere]]", "[[Notes/Linked]]", note}) {
+        desk.open();
+        desk.press("Select");
+        follow(desk, link);
+        check(waitUntil([&] { return !desk.canvas() && shown() == note; }), link + " opens its note");
+        desk.press("Back");
+        check(waitUntil([&] { return shown() == drawnPath; }), "Back returns to the page with the drawing");
+    }
+    check(qmlErrors == errors, "none of them leaves a QML error");
+    pass(before, "a link to a note opens it");
 }
 
 void returnsWithTrouble(const Desk &desk) {
@@ -4557,6 +4629,8 @@ int main(int argc, char **argv) {
         staysWithRenamedFile(desk);
         insertsImages(desk);
         showsPictures(desk);
+        staysAtOtherLinks(desk);
+        opensLinkedNotes(desk);
         returnsWithTrouble(desk);
     }
     {

@@ -15,6 +15,8 @@ class PageDrawing : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Kept by PageDrawings")
+    // The file's path now; follows renames.
+    Q_PROPERTY(QString path READ path NOTIFY changed)
     Q_PROPERTY(Status status READ status NOTIFY changed)
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
     // Edits the scene; replaced when another program changes it.
@@ -33,7 +35,6 @@ public:
     Q_ENUM(Status)
     PageDrawing(QueryClient *client, DrawingStore *saves, const WorkspaceStore *workspace, const QString &path,
                 QObject *parent);
-    // The file's path now; follows renames.
     QString path() const { return m_path; }
     Status status() const;
     excalidraw::Scene scene() const;
