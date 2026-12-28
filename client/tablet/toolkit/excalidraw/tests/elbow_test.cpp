@@ -1,9 +1,9 @@
 #include "SceneBinding.h"
 #include "SceneElbow.h"
+#include "SceneFixtures.h"
 #include "SceneGeometry.h"
 #include "SceneState.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
 #include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
 #include <algorithm>
@@ -126,13 +126,6 @@ SceneState drawing(const ElementIds &selection) {
         {"id": "Dmnd", "type": "diamond", "x": 100, "y": 600, "width": 200, "height": 100}]})")
                             .value();
     return {scene, {}, {}, selection};
-}
-
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, 0, 7}); }
-
-Element find(const SceneState &state, const QString &id) {
-    const QList<Element> &elements = state.scene.elements;
-    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
 }
 
 QList<QPointF> points(const SceneState &state) { return find(state, "Elbo").points(); }

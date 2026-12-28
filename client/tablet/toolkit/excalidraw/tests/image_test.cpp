@@ -218,11 +218,6 @@ void styling() {
     check(page.pixel(page.at({430, 180}).toPoint()) == Qt::red && !page.store.canUndo(), "and then shows it in full");
 }
 
-Element find(const Workspace &page, const QString &id) {
-    const QList<Element> &all = page.store.scene().elements;
-    return *std::find_if(all.begin(), all.end(), [&](const Element &each) { return each.id() == id; });
-}
-
 void arranging() {
     Workspace page;
     page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
@@ -236,7 +231,7 @@ void arranging() {
     const auto shows = [&](QPointF point, const QColor &colour) {
         return page.pixel(page.at(point).toPoint()) == colour;
     };
-    const auto image = [&](const QString &id) { return find(page, id); };
+    const auto image = [&](const QString &id) { return find(page.store.scene(), id); };
     const ElementIds &selection = page.store.state().selection;
     page.tap("Select");
     tapAt({480, 180});
@@ -308,9 +303,9 @@ void binding() {
     page.tap("Arrow");
     page.stroke({page.at({300, 130}), page.at({350, 170}), page.at({412, 180})});
     const QString arrow = page.last().id();
-    const auto end = [&] { return find(page, arrow).points().last(); };
+    const auto end = [&] { return find(page.store.scene(), arrow).points().last(); };
     check(boundTo(page.last(), "endBinding") == "Imag0001"
-              && find(page, "Imag0001").json["boundElements"].toArray()
+              && find(page.store.scene(), "Imag0001").json["boundElements"].toArray()
                      == QJsonArray{QJsonObject{{"id", arrow}, {"type", "arrow"}}},
           "an arrow drawn to an image is bound to it");
     page.tap("Select");
@@ -318,7 +313,8 @@ void binding() {
     check(page.pixel(page.at({450, 260}).toPoint()) == Qt::red && page.pixel(page.at({510, 260}).toPoint()) == Qt::blue,
           "the image keeps its picture while it is dragged with its arrow");
     page.lift(page.at({480, 260}));
-    check(find(page, "Imag0001").box().y() == 220 && end() == QPointF(412, 260), "and takes the arrow's end along");
+    check(find(page.store.scene(), "Imag0001").box().y() == 220 && end() == QPointF(412, 260),
+          "and takes the arrow's end along");
 
     page.stroke({page.at({700, 400})});
     page.stroke({page.at({340, 176})});
