@@ -10,6 +10,32 @@ SceneAction dateNow(const Edit &edit) {
 
 void SceneStore::dispatch(const Edit &edit) { settle(reduce(m_unsaved.value_or(m_state), m_date(edit))); }
 
+std::optional<Edit> SceneStore::writing(const TextTarget &target, const QString &text, const Style &style) const {
+    if (contains(target.textId)) return SetText{target.textId, text};
+    // Deleted elsewhere meanwhile, what the writer typed still counts.
+    if (text == target.text) return std::nullopt;
+    return AddText{target.box.topLeft(), text, style, target.containerId};
+}
+
+void SceneStore::write(const TextTarget &target, const QString &text, const Style &style) {
+    if (const std::optional<Edit> edit = writing(target, text, style)) dispatch(*edit);
+}
+
+TextDraft SceneStore::draft(const TextTarget &target, const QString &text, const Style &style) const {
+    const std::optional<Edit> edit = writing(target, text, style);
+    TextDraft draft{edit ? reduce(m_state, {*edit, 0, 0}).scene : scene(), target.box};
+    const bool isAdded = draft.scene.elements.size() > scene().elements.size();
+    // A text of its own is added last.
+    const QString framed = contains(target.textId)        ? target.textId
+                           : contains(target.containerId) ? target.containerId
+                           : isAdded                      ? draft.scene.elements.last().id()
+                                                          : QString();
+    for (const Element &element : draft.scene.visible())
+        if (element.id() == framed)
+            draft.box |= (element.type() == ElementType::Frame ? nameOf(element) : element).bounds();
+    return draft;
+}
+
 void SceneStore::resave() {
     if (m_unsaved) settle(*m_unsaved);
 }
