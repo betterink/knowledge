@@ -37,6 +37,8 @@ struct Stamp {
     }
 };
 
+bool isElbowed(const Element &arrow) { return arrow.json["elbowed"].toBool(); }
+
 // A merge keeps elements that are missing, so deleted ones stay.
 void remove(Element &element, Stamp &stamp) {
     element.json["isDeleted"] = true;
@@ -232,6 +234,12 @@ void apply(SceneState &state, const SelectInside &select, Stamp &) {
 
 void apply(SceneState &state, const ClearSelection &, Stamp &) { state.selection.clear(); }
 
+// From 0 to a full turn; upright is exactly 0.
+qreal normalized(qreal angle) {
+    const qreal turn = 2 * M_PI, rest = std::fmod(angle, turn), turned = rest < 0 ? rest + turn : rest;
+    return std::min(turned, turn - turned) < 1e-9 ? 0 : turned;
+}
+
 void place(Element &element, const QTransform &by) {
     QJsonObject &json = element.json;
     const QPointF origin = by.map(QPointF(json["x"].toDouble(), json["y"].toDouble()));
@@ -244,6 +252,14 @@ void place(Element &element, const QTransform &by) {
     }
     json["x"] = origin.x();
     json["y"] = origin.y();
+}
+
+void turn(Element &element, const QTransform &by, qreal angle) {
+    // Excalidraw keeps the angle of elbow arrows.
+    if (isElbowed(element)) return setPoints(element.json, by.map(QPolygonF(element.points())));
+    const QPointF centre = element.box().center(), shift = by.map(centre) - centre;
+    place(element, QTransform::fromTranslate(shift.x(), shift.y()));
+    element.json["angle"] = normalized(element.angle() + angle);
 }
 
 // Turning is about the centre, which moves with an end.
@@ -263,8 +279,9 @@ QPointF pointAlong(const Element &arrow, qreal share) {
     return path.pointAtPercent(path.percentAtLength(std::clamp(share, 0., 1.) * path.length()));
 }
 
-// Those in reframed may end up in another frame.
-void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp) {
+// Those in reframed may end up in another frame; angle is how far by turns.
+void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const ElementIds &reframed, Stamp &stamp,
+               qreal angle = 0) {
     if (by.isIdentity()) return;
     const auto isBound = [&](const Element &arrow, const char *end) {
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
@@ -275,7 +292,7 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         const Element before = element;
         const bool isSelected = ids.count(element.id()) > 0;
         const bool start = isBound(element, "startBinding"), end = isBound(element, "endBinding");
-        if (isSelected || (start && end)) place(element, by);
+        if (isSelected || (start && end)) angle == 0 ? place(element, by) : turn(element, by, angle);
         else if ((start || end) && !element.points().isEmpty()) moveEnd(element, start, by);
         else continue;
         stamp.touch(element);
@@ -322,6 +339,45 @@ qsizetype indexOf(const Scene &scene, const QString &id) {
     const auto found = std::find_if(scene.elements.begin(), scene.elements.end(),
                                     [&](const Element &each) { return each.id() == id && !each.isDeleted(); });
     return found == scene.elements.end() ? -1 : found - scene.elements.begin();
+}
+
+bool isOnArrow(const Scene &scene, const Element &label) {
+    const qsizetype index = indexOf(scene, label.containerId());
+    return index >= 0 && scene.elements[index].type() == ElementType::Arrow;
+}
+
+// Lets a shape forget a label or an arrow.
+void unbind(Scene &scene, const QString &shape, const QString &id, Stamp &stamp) {
+    const qsizetype index = indexOf(scene, shape);
+    if (index < 0) return;
+    Element &container = scene.elements[index];
+    QJsonArray bound;
+    for (const QJsonValue &each : container.json["boundElements"].toArray())
+        if (each["id"] != id) bound.append(each);
+    container.json["boundElements"] = bound;
+    stamp.touch(container);
+}
+
+void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
+    const std::optional<Pivot> pivot = state.pivot();
+    if (!pivot || rotate.angle == 0) return;
+    for (Element &arrow : state.scene.elements) {
+        if (!state.selection.count(arrow.id())) continue;
+        for (const char *end : {"startBinding", "endBinding"}) {
+            const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
+            if (shape.isEmpty() || state.selection.count(shape)) continue;
+            arrow.json[end] = QJsonValue::Null;
+            unbind(state.scene, shape, arrow.id(), stamp);
+        }
+    }
+    const QPointF centre = pivot->centre;
+    const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
+                              .rotateRadians(rotate.angle)
+                              .translate(-centre.x(), -centre.y());
+    transform(state.scene, state.selection, by, state.selection, stamp, rotate.angle);
+    // Labels stay level on their arrows.
+    for (Element &label : state.scene.elements)
+        if (state.selection.count(label.id()) && isOnArrow(state.scene, label)) label.json["angle"] = 0;
 }
 
 // Gives a text the box its words fill, and its container the size to hold them.
@@ -406,14 +462,7 @@ void apply(SceneState &state, const SetText &set, Stamp &stamp) {
     if (!set.text.trimmed().isEmpty()) write(scene, text, set.text, stamp);
     else {
         text.json["isDeleted"] = true;
-        if (const qsizetype shape = indexOf(scene, text.containerId()); shape >= 0) {
-            Element &container = scene.elements[shape];
-            QJsonArray bound;
-            for (const QJsonValue &each : container.json["boundElements"].toArray())
-                if (each["id"] != set.id) bound.append(each);
-            container.json["boundElements"] = bound;
-            stamp.touch(container);
-        }
+        unbind(scene, text.containerId(), set.id, stamp);
     }
     stamp.touch(text);
     scene.elements[index] = text;
@@ -527,6 +576,20 @@ QJsonObject SceneState::selectionStyle() const {
         }
     }
     return style;
+}
+
+std::optional<Pivot> SceneState::pivot() const {
+    QList<Element> turned;
+    for (const Element &element : scene.visible()) {
+        if (!selection.count(element.id())) continue;
+        if (element.type() == ElementType::Frame) return std::nullopt;
+        // A label turns with its shape.
+        if (!selection.count(element.containerId())) turned.append(element);
+    }
+    if (turned.isEmpty()) return std::nullopt;
+    if (turned.size() > 1) return Pivot{selectionBounds().center()};
+    if (isElbowed(turned.first())) return std::nullopt;
+    return Pivot{turned.first().box().center(), turned.first().angle()};
 }
 
 SceneState reduce(SceneState state, const SceneAction &action) {

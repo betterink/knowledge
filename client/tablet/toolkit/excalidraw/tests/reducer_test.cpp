@@ -3,6 +3,8 @@
 #include "TestSupport.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
+#include <QtCore/QLineF>
+#include <QtCore/QtMath>
 #include <algorithm>
 #include <cmath>
 
@@ -423,6 +425,97 @@ void resizing() {
     check(act(chosen, ResizeSelection{Qt::TopLeftCorner, -1, 1}) == chosen, "a shape cannot be turned inside out");
 }
 
+QPointF centreOf(const SceneState &state, const QString &id) { return find(state, id).box().center(); }
+
+// An arrow's points where they show.
+QPolygonF shown(const SceneState &state, const QString &id) {
+    const Element element = find(state, id);
+    return element.rotation().map(QPolygonF(element.points()));
+}
+
+void turning() {
+    const SceneState start = fixture();
+    const SceneState ring = act(act(start, Select{{300, 20}, 2}), RotateSelection{M_PI / 6});
+    check(find(ring, "Elps0001").angle() == M_PI / 6 && isNear(centreOf(ring, "Elps0001"), {300, 60})
+              && find(ring, "Elps0001").json["width"] == 120 && version(ring, "Elps0001") == 13,
+          "a shape turns about its centre and keeps its size");
+    const QPointF end(300 - 60 * std::cos(M_PI / 6), 60 - 60 * std::sin(M_PI / 6));
+    check(shown(ring, "Arrw0001")[0] == QPointF(180, 60) && isNear(shown(ring, "Arrw0001")[1], end)
+              && find(ring, "Arrw0001").json["endBinding"] == find(start, "Arrw0001").json["endBinding"],
+          "an arrow stays on the shape that turned");
+    check(ring.undo.size() == 1 && drawing(act(ring, Undo{})) == drawing(start)
+              && drawing(act(act(ring, Undo{}), Redo{})) == drawing(ring)
+              && parseScene(toJson(ring.scene)) == ring.scene,
+          "a turn is one step to undo, and survives a save");
+    check(find(act(act(start, Select{{300, 20}, 2}), RotateSelection{-0.5}), "Elps0001").angle() == 2 * M_PI - 0.5,
+          "angles run from 0 to a full turn");
+    SceneState back = act(ring, RotateSelection{-M_PI / 6});
+    for (const qreal angle : {0.1, 0.1, 0.1, -0.3})
+        back = act(back, RotateSelection{angle});
+    check(find(back, "Elps0001").json["angle"] == 0
+              && find(act(ring, RotateSelection{2 * M_PI - M_PI / 6}), "Elps0001").json["angle"] == 0,
+          "a shape turned back is exactly upright");
+
+    const SceneState labelled = act(act(start, Select{{100, 60}, 2}), RotateSelection{M_PI_2});
+    check(find(labelled, "Labl0001").angle() == M_PI_2 && isNear(centreOf(labelled, "Labl0001"), {100, 60}),
+          "a label turns with its shape");
+    check(labelled.pivot() && labelled.pivot()->angle == M_PI_2, "which still turns as one shape");
+    SceneState line = act(act(start, Select{{100, 200}, 5}), RotateSelection{1});
+    line = act(line, RotateSelection{1});
+    check(line.selection == ElementIds{"Line0001"} && isNear(centreOf(line, "Line0001"), centreOf(start, "Line0001")),
+          "a lopsided shape turns about the same point each time");
+    check(act(labelled, RotateSelection{0}) == labelled && act(start, RotateSelection{1}) == start,
+          "a turn by nothing or of nothing is no edit");
+}
+
+void turningSeveral() {
+    const SceneState start = fixture();
+    // The rectangle with its label, the ring and the arrow between them, about (190, 60).
+    const SceneState chosen = act(start, SelectInside{{{10, 10}, {370, 10}, {370, 110}, {10, 110}}});
+    const SceneState all = act(chosen, RotateSelection{M_PI_2});
+    check(isNear(centreOf(all, "Rect0001"), {190, -30}) && isNear(centreOf(all, "Labl0001"), {190, -30})
+              && isNear(centreOf(all, "Elps0001"), {190, 170}),
+          "several shapes turn about the middle of them all");
+    check(find(all, "Rect0001").angle() == M_PI_2 && find(all, "Rect0001").box().size() == QSizeF(160, 80),
+          "each of them turns as far");
+    check(isNear(shown(all, "Arrw0001")[0], {190, 50}) && isNear(shown(all, "Arrw0001")[1], {190, 110})
+              && find(all, "Arrw0001").json["startBinding"] == find(start, "Arrw0001").json["startBinding"],
+          "the arrow between them turns with them and stays bound");
+    const SceneState moved = act(act(all, Select{{190, 230}, 2}), MoveSelection{10, 5});
+    check(moved.selection == ElementIds{"Elps0001"} && isNear(shown(moved, "Arrw0001")[0], {190, 50})
+              && isNear(shown(moved, "Arrw0001")[1], {200, 115}),
+          "a turned arrow follows one of its shapes");
+
+    const SceneState both = act(act(chosen, ToggleSelect{{210, 60}, 2}), RotateSelection{M_PI_2});
+    check(!both.selection.count("Arrw0001") && isNear(shown(both, "Arrw0001")[1], {190, 110}),
+          "an arrow bound at both ends turns whole without being selected");
+
+    const SceneState arrow = act(act(start, Select{{210, 60}, 2}), RotateSelection{M_PI_2});
+    check(isNear(shown(arrow, "Arrw0001")[1], {210, 90}) && find(arrow, "Arrw0001").json["startBinding"].isNull()
+              && find(arrow, "Arrw0001").json["endBinding"].isNull(),
+          "an arrow that turns alone lets go of its shapes");
+    check(find(arrow, "Rect0001").json["boundElements"].toArray()
+                  == QJsonArray{QJsonObject{{"id", "Labl0001"}, {"type", "text"}}}
+              && find(arrow, "Elps0001").json["boundElements"].toArray().isEmpty() && version(arrow, "Elps0001") == 13,
+          "and they of it");
+    const SceneState named =
+        act(act(act(start, AddText{{210, 60}, "to", {}, "Arrw0001"}), Select{{210, 60}, 2}), RotateSelection{M_PI_2});
+    const auto label = std::find_if(named.scene.elements.begin(), named.scene.elements.end(),
+                                    [](const Element &each) { return each.containerId() == "Arrw0001"; });
+    check(label->json["angle"] == 0 && isNear(label->box().center(), {210, 60}), "its label stays level");
+
+    const SceneState elbow = with(start, "Arrw0001", "elbowed", true);
+    check(!act(elbow, Select{{210, 60}, 2}).pivot()
+              && drawing(act(act(elbow, Select{{210, 60}, 2}), RotateSelection{1})) == drawing(elbow),
+          "an elbow arrow does not turn alone");
+    const SceneState bent = act(SceneState{elbow.scene, {}, {}, chosen.selection}, RotateSelection{M_PI_2});
+    check(find(bent, "Arrw0001").json["angle"] == 0 && isNear(find(bent, "Arrw0001").points()[1], {190, 110}),
+          "among others its points do, as Excalidraw gives it no angle");
+    const SceneState framed = act(act(start, AddFrame{{10, 10}, {370, 110}}), Select{{12, 10}, 2});
+    check(framed.selection.size() == 1 && !framed.pivot() && act(framed, RotateSelection{1}) == framed,
+          "frames never turn");
+}
+
 void deleting() {
     const SceneState start = fixture();
     const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
@@ -615,6 +708,8 @@ int main(int argc, char **argv) {
     movingTurnedArrows();
     movingArrowLabels();
     resizing();
+    turning();
+    turningSeveral();
     deleting();
     movingFrames();
     addingFrames();
