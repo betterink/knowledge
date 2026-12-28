@@ -4,9 +4,8 @@ set -eu
 pen_input=${1:-none}
 case "$pen_input" in
     none|evdevtablet) ;;
-    *) echo 'Usage: run-on-tablet.sh [none|evdevtablet] [seconds|infinity]' >&2; exit 1 ;;
+    *) echo 'Usage: run-on-tablet.sh [none|evdevtablet]' >&2; exit 1 ;;
 esac
-time_limit=${2:-600}
 if test "$pen_input" = evdevtablet; then
     tablet_plugin=$(find /usr/lib -path '*/generic/*evdevtablet*.so' -print -quit)
     if test -z "$tablet_plugin"; then
@@ -52,7 +51,7 @@ systemd-run --collect --unit="$name" \
     --property=Type=exec \
     --property="ExecStartPre=$systemctl_path stop xochitl" \
     --property="ExecStopPost=$systemctl_path start xochitl" \
-    --property=RuntimeMaxSec="$time_limit" \
+    --property=RuntimeMaxSec=600 \
     --property=TimeoutStopSec=10 \
     --property=TimeoutStartSec=30 \
     --property=KillMode=control-group \
@@ -64,4 +63,4 @@ systemd-run --collect --unit="$name" \
     "$@" \
     "$app" --fullscreen -platform epaper
 echo "$name started. Exit on-screen, or: systemctl stop $name.service"
-echo "Time limit: $time_limit seconds. Logs: journalctl -u $name.service"
+echo "Automatic exit after 10 minutes. Logs: journalctl -u $name.service"
