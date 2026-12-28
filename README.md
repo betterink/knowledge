@@ -40,6 +40,8 @@ python3 tools/tablet.py build                 # SDK container build -> dist/<app
 python3 tools/tablet.py deploy                # install to /home/root/knowledge
 python3 tools/tablet.py run --pen-input evdevtablet
 python3 tools/tablet.py stop
+python3 tools/packages.py build knowledge 0.1.0-r0 --binary build/tablet-device/app/knowledge --commit "$(git rev-parse HEAD)"
+python3 tools/packages.py publish             # signed packages for `vellum upgrade -y` on the tablet
 ```
 
 `just dev [vault]` runs the app with live QML through [theatre](https://github.com/betterink/theatre): on the tablet when it answers over ssh at `THEATRE_TABLET` (default: the USB address `root@10.11.99.1`), otherwise in a Mac window, with the viewer open in a browser. `theatre.toml` describes the project.
