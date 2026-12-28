@@ -1,5 +1,6 @@
 #include "SceneState.h"
 #include "SceneBinding.h"
+#include "SceneElbow.h"
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
 #include "SceneSnap.h"
@@ -197,8 +198,9 @@ void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Elem
     const QString left = boundTo(arrow, isStart);
     QPolygonF points = shownPoints(arrow);
     if (isStart) std::reverse(points.begin(), points.end());
-    arrow.json[bindingKey(isStart)] =
-        shape ? bindingTo(*shape, points[points.size() - 2], points.last()) : QJsonValue();
+    arrow.json[bindingKey(isStart)] = !shape             ? QJsonValue()
+                                      : isElbowed(arrow) ? elbowBindingTo(*shape, points.last())
+                                                         : bindingTo(*shape, points[points.size() - 2], points.last());
     const bool isKept = left == boundTo(arrow, isStart) || left == boundTo(arrow, !isStart);
     if (!isKept) unbind(scene, left, arrow.id(), stamp);
     if (!shape) return;
@@ -214,10 +216,40 @@ void attach(Scene &scene, Element &arrow, bool isStart, const std::optional<Elem
 // Binds an arrow's end to the shape it lies on, or to none.
 void land(Scene &scene, Element &arrow, bool isStart, qreal reach, Stamp &stamp) {
     const QPolygonF points = shownPoints(arrow);
-    std::optional<Element> shape = bindableAt(scene.visible(), isStart ? points.first() : points.last(), reach);
+    const auto find = isElbowed(arrow) ? elbowBindableAt : bindableAt;
+    std::optional<Element> shape = find(scene.visible(), isStart ? points.first() : points.last(), reach);
     // As in Excalidraw, an arrow of two points never goes from a shape to itself.
     if (shape && points.size() == 2 && shape->id() == boundTo(arrow, !isStart)) shape.reset();
     attach(scene, arrow, isStart, shape, stamp);
+}
+
+// Leads an elbow arrow anew around the shapes it is bound to, some of them just resized.
+void reroute(const Scene &scene, Element &arrow, const ElementIds &resized = {}) {
+    QJsonObject &json = arrow.json;
+    const QPolygonF points = shownPoints(arrow);
+    const auto endAt = [&](bool isStart) {
+        ElbowEnd end{
+            isStart ? points.first() : points.last(), {}, json[isStart ? "startArrowhead" : "endArrowhead"].isString()};
+        const qsizetype shape = indexOf(scene, boundTo(arrow, isStart));
+        if (shape < 0) return end;
+        end.shape = scene.elements[shape];
+        const QJsonValue binding = json.value(bindingKey(isStart));
+        // Older drawings lack the point, and Excalidraw then drops the binding.
+        const bool hasPoint = binding["fixedPoint"].isArray();
+        if (hasPoint) end.at = boundPoint(*end.shape, binding);
+        // The gap does not grow with the shape.
+        if (hasPoint && !resized.count(end.shape->id())) return end;
+        QJsonObject own = binding.toObject();
+        own["fixedPoint"] = elbowBindingTo(*end.shape, end.at)["fixedPoint"];
+        json[bindingKey(isStart)] = own;
+        end.at = boundPoint(*end.shape, own);
+        return end;
+    };
+    const ElbowEnd start = endAt(true), end = endAt(false);
+    json["angle"] = 0;
+    setPoints(json, elbowRoute(start, end));
+    for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
+        json[key] = QJsonValue::Null;
 }
 
 // As in Excalidraw, what was an elbow arrow keeps only its ends.
@@ -459,8 +491,11 @@ void move(Element &element, const ElementIds &ids, const QTransform &by, const P
         if (ids.count(element.json.value(end)["elementId"].toString())) mirrorBinding(element, end, by);
 }
 
+// By id, as they were and as they are.
+using Changed = QHash<QString, std::pair<Element, Element>>;
+
 // Labels dragged along these arrows stay at the same share of them.
-void carryLabels(Scene &scene, const QHash<QString, std::pair<Element, Element>> &changed, Stamp &stamp) {
+void carryLabels(Scene &scene, const Changed &changed, Stamp &stamp) {
     for (Element &label : scene.elements) {
         const QJsonValue share = label.json.value("labelPosition");
         const auto arrow = changed.constFind(label.containerId());
@@ -468,6 +503,26 @@ void carryLabels(Scene &scene, const QHash<QString, std::pair<Element, Element>>
         const QPointF shift = pointAlong(arrow->second, share.toDouble()) - pointAlong(arrow->first, share.toDouble());
         place(label, QTransform::fromTranslate(shift.x(), shift.y()));
         stamp.touch(label);
+    }
+}
+
+// Leads elbow arrows, given as they were, around shapes as these lie now.
+void rerouteAll(Scene &scene, const QHash<QString, Element> &arrows, const ElementIds &ids, const QTransform &by,
+                Changed &followed, Stamp &stamp) {
+    const bool isResize =
+        by.determinant() > 0 && (by.type() == QTransform::TxScale || by.type() == QTransform::TxShear);
+    for (Element &arrow : scene.elements) {
+        if (!arrows.contains(arrow.id())) continue;
+        // The label of a selected arrow has moved along already.
+        const Element before = arrows[arrow.id()], led = ids.count(arrow.id()) ? arrow : before;
+        const auto isCarried = [&](bool isStart) {
+            const QString shape = boundTo(arrow, isStart);
+            return ids.count(shape.isEmpty() ? arrow.id() : shape) > 0;
+        };
+        if (by.type() > QTransform::TxTranslate || !isCarried(true) || !isCarried(false))
+            reroute(scene, arrow, isResize ? ids : ElementIds());
+        if (arrow != led) followed.insert(arrow.id(), {led, arrow});
+        if (arrow != before) stamp.touch(arrow);
     }
 }
 
@@ -479,7 +534,8 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         return ids.count(arrow.json[end]["elementId"].toString()) > 0;
     };
     const QHash<QString, Element> known = by.determinant() < 0 ? byId(scene.visible()) : QHash<QString, Element>();
-    QHash<QString, std::pair<Element, Element>> followed;
+    Changed followed;
+    QHash<QString, Element> bent;
     for (Element &element : scene.elements) {
         if (element.isDeleted()) continue;
         const Element before = element;
@@ -488,9 +544,14 @@ void transform(Scene &scene, const ElementIds &ids, const QTransform &by, const 
         if (isSelected || (start && end)) move(element, ids, by, put);
         else if ((start || end) && !element.points().isEmpty()) follow(element, start, known, by);
         else continue;
+        if (isElbowed(element) && element.points().size() > 1) {
+            bent.insert(element.id(), before);
+            continue;
+        }
         stamp.touch(element);
         if (!isSelected) followed.insert(element.id(), {before, element});
     }
+    rerouteAll(scene, bent, ids, by, followed, stamp);
     carryLabels(scene, followed, stamp);
     reframe(scene, reframed, stamp);
 }
@@ -552,7 +613,7 @@ bool isOnArrow(const Scene &scene, const Element &label) {
 // Arrows let go of the shapes that stay.
 void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
     for (Element &arrow : scene.elements) {
-        if (!ids.count(arrow.id())) continue;
+        if (!ids.count(arrow.id()) || isElbowed(arrow)) continue;
         for (const char *end : {"startBinding", "endBinding"}) {
             const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
             if (shape.isEmpty() || ids.count(shape)) continue;
@@ -594,8 +655,9 @@ void layOut(Scene &scene, Element &text, Stamp &stamp) {
 
 // What is tied to a line follows its new points.
 void retie(Scene &scene, const Element &before, Element &line, Stamp &stamp) {
+    if (isElbowed(line)) reroute(scene, line);
     for (const bool isStart : {true, false}) {
-        if (line.type() != ElementType::Arrow) break;
+        if (line.type() != ElementType::Arrow || isElbowed(line)) break;
         const qsizetype shape = indexOf(scene, boundTo(line, isStart));
         // Its arrow may now come from another side.
         if (shape >= 0 && line.json.value(bindingKey(isStart))["focus"].isDouble())
@@ -616,13 +678,15 @@ void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
     if (!before) return;
     Scene &scene = state.scene;
     QPolygonF points = shownPoints(*before);
+    const bool isElbow = isElbowed(*before), isInner = move.index > 0 && move.index < points.size() - 1;
+    if (isElbow && (isInner || move.isNew)) return;
     if (move.isNew) points.insert(move.index, move.to);
     QPointF &point = points[move.index], &first = points.first(), &last = points.last();
     const bool isStart = move.index == 0, isEnd = move.index == points.size() - 1;
     point = move.to;
     if ((isStart || isEnd) && before->json["polygon"].toBool()) first = last = move.to;
     // Excalidraw closes a line whose ends come close.
-    else if ((isStart || isEnd) && points.size() > 2 && QLineF(first, last).length() <= move.reach)
+    else if ((isStart || isEnd) && !isElbow && points.size() > 2 && QLineF(first, last).length() <= move.reach)
         point = isStart ? last : first;
     Element &line = scene.elements[indexOf(scene, before->id())];
     showPoints(line, points);
@@ -1266,7 +1330,7 @@ void deselectDeleted(SceneState &state) {
 void deselectPoint(SceneState &state, const ElementIds &before) {
     if (!state.point) return;
     const std::optional<Element> line = state.selection == before ? state.line() : std::nullopt;
-    const qsizetype count = line ? line->points().size() : 0;
+    const qsizetype count = line && !isElbowed(*line) ? line->points().size() : 0;
     if (count <= 2 || *state.point >= count) state.point.reset();
 }
 
@@ -1307,7 +1371,7 @@ std::optional<Pivot> SceneState::pivot() const {
 
 std::optional<Element> SceneState::line() const {
     const QList<Element> chosen = unlabelled(*this);
-    if (chosen.size() != 1 || isElbowed(chosen.first()) || chosen.first().points().size() < 2) return std::nullopt;
+    if (chosen.size() != 1 || chosen.first().points().size() < 2) return std::nullopt;
     const ElementType type = chosen.first().type();
     return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
 }

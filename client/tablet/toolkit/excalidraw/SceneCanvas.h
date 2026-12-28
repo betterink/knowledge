@@ -31,6 +31,8 @@ struct Grab {
     Grip grip;
     // What the hold changes, as it was and as it shows now.
     SceneState held, now;
+    // Those in held that stay, for elbow arrows to go around or bind to.
+    ElementIds still;
     // How far beside a shape its arrows may end.
     qreal reach;
     // Nothing unless the selection moves in line with other shapes.

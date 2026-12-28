@@ -1,7 +1,9 @@
 #include "SceneElbow.h"
 #include "SceneGeometry.h"
+#include "SceneState.h"
 #include "TestApplication.h"
 #include "TestSupport.h"
+#include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
 #include <algorithm>
 #include <cmath>
@@ -23,10 +25,19 @@ const Element from = shape("rectangle", {100, 100, 200, 100});
 const Element to = shape("rectangle", {500, 300, 200, 100});
 const Element beside = shape("rectangle", {500, 100, 200, 100});
 
-bool isWay(const ElbowEnd &start, const ElbowEnd &end, const QList<QPointF> &expected) {
-    const QList<QPointF> way = elbowRoute(start, end);
+bool isNear(const QList<QPointF> &way, const QList<QPointF> &expected) {
     return std::equal(way.begin(), way.end(), expected.begin(), expected.end(),
                       [](QPointF a, QPointF b) { return QLineF(a, b).length() < 0.1; });
+}
+
+bool isWay(const ElbowEnd &start, const ElbowEnd &end, const QList<QPointF> &expected) {
+    return isNear(elbowRoute(start, end), expected);
+}
+
+bool isLevelOrUpright(const QList<QPointF> &way) {
+    for (qsizetype i = 1; i < way.size(); ++i)
+        if (const QPointF by = way[i] - way[i - 1]; std::min(std::abs(by.x()), std::abs(by.y())) > 1) return false;
+    return true;
 }
 
 // The points are those of Excalidraw 0.18.1.
@@ -88,18 +99,113 @@ void everywhere() {
             ends.append({turned.map(QPointF(box.x() + part * box.width(), box.y() - 5)), each});
             ends.append({turned.map(QPointF(box.right() + 5, box.y() + part * box.height())), each, true});
         }
-    bool isLevelOrUpright = true, isBetweenEnds = true;
+    bool isStraight = true, isBetweenEnds = true;
     for (const ElbowEnd &start : ends)
         for (const ElbowEnd &end : ends) {
             const QList<QPointF> way = elbowRoute(start, end);
             isBetweenEnds &= way.size() > 1 && way.first() == start.at && way.last() == end.at;
-            for (qsizetype i = 1; i < way.size(); ++i) {
-                const QPointF by = way[i] - way[i - 1];
-                isLevelOrUpright &= std::min(std::abs(by.x()), std::abs(by.y())) <= 1;
-            }
+            isStraight &= isLevelOrUpright(way);
         }
-    check(isLevelOrUpright, "every part of a way is level or upright");
+    check(isStraight, "every part of a way is level or upright");
     check(isBetweenEnds, "and every way joins its ends");
+}
+
+// An arrow as Excalidraw 0.18.1 saves it, from a box to a ring, and a diamond.
+SceneState drawing(const ElementIds &selection) {
+    const Scene scene = parseScene(R"({"elements": [
+        {"id": "Boxx", "type": "rectangle", "x": 100, "y": 100, "width": 200, "height": 100,
+         "boundElements": [{"id": "Elbo", "type": "arrow"}]},
+        {"id": "Elbo", "type": "arrow", "x": 305, "y": 150.01, "width": 190, "height": 200, "angle": 0, "elbowed": true,
+         "points": [[0, 0], [95, 0], [95, 200], [190, 200]], "startArrowhead": null, "endArrowhead": "arrow",
+         "startBinding": {"elementId": "Boxx", "focus": 0, "gap": 0, "fixedPoint": [1.025, 0.5001]},
+         "endBinding": {"elementId": "Ring", "focus": 0, "gap": 0, "fixedPoint": [-0.025, 0.5001]},
+         "fixedSegments": null, "startIsSpecial": null, "endIsSpecial": null},
+        {"id": "Ring", "type": "ellipse", "x": 500, "y": 300, "width": 200, "height": 100,
+         "boundElements": [{"id": "Elbo", "type": "arrow"}]},
+        {"id": "Dmnd", "type": "diamond", "x": 100, "y": 600, "width": 200, "height": 100}]})")
+                            .value();
+    return {scene, {}, {}, selection};
+}
+
+SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, 0, 7}); }
+
+Element find(const SceneState &state, const QString &id) {
+    const QList<Element> &elements = state.scene.elements;
+    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
+}
+
+QList<QPointF> points(const SceneState &state) { return find(state, "Elbo").points(); }
+
+QJsonValue binding(const SceneState &state, const char *end) { return find(state, "Elbo").json.value(end); }
+
+void following() {
+    const SceneState start = drawing({"Ring"}), moved = act(start, MoveSelection{100, 100});
+    check(isNear(points(moved), {{305, 150}, {450, 150}, {450, 450}, {595, 450}}),
+          "an arrow is led anew when a shape at its end moves");
+    check(binding(moved, "startBinding") == binding(start, "startBinding")
+              && binding(moved, "endBinding") == binding(start, "endBinding")
+              && find(moved, "Elbo").style("arrowType") == "elbow" && moved.undo.size() == 1,
+          "it stays an elbow arrow at the same spots, in one step");
+    check(isNear(points(act(drawing({"Boxx"}), ResizeSelection{Qt::TopLeftCorner, 0.5, 2})),
+                 {{205, 200}, {350, 200}, {350, 350}, {495, 350}}),
+          "so it is when a shape is resized, at the same distance from it");
+    check(isNear(points(act(drawing({"Boxx", "Elbo", "Ring"}), MoveSelection{10, 20})),
+                 {{315, 170}, {410, 170}, {410, 370}, {505, 370}}),
+          "moved with both shapes it keeps its way");
+    check(isNear(points(act(drawing({"Elbo"}), MoveSelection{10, 20})), points(start)), "moved alone it stays bound");
+    SceneState named = drawing({"Elbo", "Name"});
+    named.scene.elements.append({{{"id", "Name"},
+                                  {"type", "text"},
+                                  {"containerId", "Elbo"},
+                                  {"x", 324},
+                                  {"y", 140},
+                                  {"width", 40},
+                                  {"height", 20},
+                                  {"fontSize", 16},
+                                  {"text", "ref"},
+                                  {"originalText", "ref"},
+                                  {"labelPosition", 0.1}}});
+    check(find(act(named, MoveSelection{60, 80}), "Name").box() == find(named, "Name").box(),
+          "and so does the label along it");
+    named.scene.elements[1].json["endBinding"] = QJsonValue::Null;
+    check(isNear({find(act(named, MoveSelection{60, 80}), "Name").box().center()}, {{358, 150}}),
+          "which goes along when a free end moves");
+    const SceneState turned = act(drawing({"Boxx", "Elbo", "Ring"}), RotateSelection{0.5});
+    check(isLevelOrUpright(points(turned)) && find(turned, "Elbo").angle() == 0
+              && binding(turned, "endBinding") == binding(start, "endBinding"),
+          "no part is slanted when it turns with its shapes");
+    const SceneState beside = act(drawing({"Boxx", "Elbo"}), RotateSelection{0.5});
+    check(isLevelOrUpright(points(beside)) && isNear({points(beside).last()}, {{495, 350}}),
+          "nor when one of them stays, which still holds it");
+    SceneState old = start;
+    old.scene.elements[1].json["endBinding"] = QJsonObject{{"elementId", "Ring"}, {"focus", 0}, {"gap", 5}};
+    check(binding(act(old, MoveSelection{100, 100}), "endBinding")["fixedPoint"].isArray()
+              && isNear(points(act(old, MoveSelection{100, 100})), points(moved)),
+          "a binding without a spot gets the one it is at");
+}
+
+void dragging() {
+    const SceneState start = drawing({"Elbo"});
+    const auto to = [&](QPointF at) { return act(start, MovePoint{3, at}); };
+    const auto spot = [&](QPointF at) {
+        const QJsonValue share = binding(to(at), "endBinding")["fixedPoint"];
+        return QPointF(share[0].toDouble(), share[1].toDouble());
+    };
+    const SceneState free = to({700, 550});
+    check(isNear(points(free), {{305, 150}, {700, 150}, {700, 550}}) && binding(free, "endBinding").isNull()
+              && find(free, "Ring").json["boundElements"].toArray().isEmpty(),
+          "an end dragged off its shape lets go, and the arrow is led there");
+    const SceneState bound = to({200, 590});
+    check(isNear(points(bound), {{305, 150}, {340, 150}, {340, 400}, {200, 400}, {200, 595}})
+              && binding(bound, "endBinding")["elementId"] == "Dmnd"
+              && find(bound, "Dmnd").json["boundElements"].toArray().size() == 1,
+          "one dragged to another shape binds there");
+    check(isNear({spot({200, 640})}, {{0.5, -0.05}}) && isNear({spot({120, 655})}, {{-0.025, 0.5}}),
+          "deep inside a shape or near the middle of a side, it goes to that middle");
+    check(isNear({spot({145, 620})}, {{0.24, 0.21}}), "elsewhere it stays, just outside the outline");
+    check(act(start, MovePoint{1, {0, 0}}) == start && act(start, MovePoint{1, {0, 0}, true}) == start
+              && !act(start, SelectPoint{1}).point,
+          "its other points are not the writer's to move");
 }
 
 } // namespace
@@ -111,5 +217,7 @@ int main(int argc, char **argv) {
     near();
     others();
     everywhere();
+    following();
+    dragging();
     return failures ? 1 : 0;
 }
