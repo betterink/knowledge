@@ -6,7 +6,6 @@
 #include <algorithm>
 
 namespace excalidraw {
-namespace {
 
 // CSS puts the alpha of a hex colour last, Qt first.
 QColor toColor(const QString &css, const QColor &fallback) {
@@ -14,6 +13,8 @@ QColor toColor(const QString &css, const QColor &fallback) {
     const QColor color = QColor::fromString(alphaLast ? '#' + css.right(2) + css.mid(1, 6) : css);
     return color.isValid() ? color : fallback;
 }
+
+namespace {
 
 QPainterPath rectangle(const QRectF &box, const QJsonValue &roundness) {
     qreal radius = roundness.isObject() ? std::min(box.width(), box.height()) / 4 : 0;
@@ -57,6 +58,22 @@ QPainterPath polyline(const QList<QPointF> &points, bool rounded) {
     return path;
 }
 
+// Excalidraw's elbow arrows have corners of this radius, or less without room.
+QPainterPath elbow(const QList<QPointF> &points) {
+    constexpr qreal radius = 16;
+    QPainterPath path(points.first());
+    for (qsizetype i = 1; i + 1 < points.size(); ++i) {
+        QLineF back(points[i], points[i - 1]), on(points[i], points[i + 1]);
+        const qreal room = std::min({radius, back.length() / 2, on.length() / 2});
+        back.setLength(room);
+        on.setLength(room);
+        path.lineTo(back.p2());
+        path.quadTo(points[i], on.p2());
+    }
+    path.lineTo(points.last());
+    return path;
+}
+
 QPainterPath unrotated(const Element &element) {
     const QJsonObject &json = element.json;
     const QRectF box =
@@ -69,8 +86,10 @@ QPainterPath unrotated(const Element &element) {
     case ElementType::Rectangle:
     case ElementType::Image: return rectangle(box, roundness);
     case ElementType::Diamond: return diamond(box, rounded);
-    case ElementType::Line:
-    case ElementType::Arrow: return polyline(element.points(), rounded);
+    case ElementType::Arrow:
+        if (element.isElbowed() && element.points().size() > 2) return elbow(element.points());
+        [[fallthrough]];
+    case ElementType::Line: return polyline(element.points(), rounded);
     case ElementType::Freedraw: return polyline(element.points(), false);
     case ElementType::Ellipse: path.addEllipse(box); break;
     case ElementType::Frame: path.addRoundedRect(box, 8, 8); break;
@@ -78,6 +97,13 @@ QPainterPath unrotated(const Element &element) {
     case ElementType::Unknown: path.addRect(box); break;
     }
     return path;
+}
+
+// Excalidraw measures shapes as if their corners were sharp.
+QPainterPath sharpened(Element element) {
+    if (element.type() != ElementType::Line && element.type() != ElementType::Arrow)
+        element.json["roundness"] = QJsonValue::Null;
+    return unrotated(element);
 }
 
 } // namespace
@@ -120,19 +146,28 @@ FillStyle Element::fillStyle() const {
                                                      : FillStyle::Solid;
 }
 
-QStringList Element::styleKeys() const {
-    switch (type()) {
+QStringList styleKeysOf(ElementType type) {
+    switch (type) {
     case ElementType::Unknown: return {};
-    case ElementType::Image:
+    case ElementType::Image: return {"opacity", "edges"};
     case ElementType::Frame: return {"opacity"};
     case ElementType::Text: return {"opacity", "strokeColor", "fontSize", "fontFamily", "textAlign"};
-    case ElementType::Arrow: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle"};
+    case ElementType::Arrow:
+        return {"opacity",   "strokeColor", "strokeWidth",    "strokeStyle",
+                "roughness", "arrowType",   "startArrowhead", "endArrowhead"};
     case ElementType::Freedraw: return {"opacity", "strokeColor", "strokeWidth", "backgroundColor", "fillStyle"};
-    default: return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle"};
+    case ElementType::Ellipse:
+        return {"opacity", "strokeColor", "strokeWidth", "strokeStyle", "backgroundColor", "fillStyle", "roughness"};
+    default:
+        return {"opacity",         "strokeColor", "strokeWidth", "strokeStyle",
+                "backgroundColor", "fillStyle",   "roughness",   "edges"};
     }
 }
 
 QJsonValue Element::style(const QString &key) const {
+    if (key == "arrowType" && isElbowed()) return "elbow";
+    if (key == "edges" || key == "arrowType") return json["roundness"].isObject() ? "round" : "sharp";
+    if (key == "startArrowhead" || key == "endArrowhead") return json[key].toString("none");
     if (key == "opacity") return json[key].toDouble(100);
     return json[key];
 }
@@ -157,29 +192,67 @@ Qt::Alignment Element::textAlign() const {
     return align == "center" ? Qt::AlignHCenter : align == "right" ? Qt::AlignRight : Qt::AlignLeft;
 }
 
-QRectF Element::box() const { return unrotated(*this).boundingRect(); }
+QRectF Element::box() const { return sharpened(*this).boundingRect(); }
+
+void Element::setBox(const QRectF &box) {
+    json["x"] = box.x();
+    json["y"] = box.y();
+    json["width"] = box.width();
+    json["height"] = box.height();
+}
+
+QTransform turnAbout(QPointF centre, qreal angle) {
+    if (angle == 0) return {};
+    return QTransform::fromTranslate(centre.x(), centre.y()).rotateRadians(angle).translate(-centre.x(), -centre.y());
+}
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};
-    const QPointF center = box().center();
-    return QTransform::fromTranslate(center.x(), center.y()).rotateRadians(angle()).translate(-center.x(), -center.y());
+    return turnAbout(box().center(), angle());
+}
+
+QPointF Element::middleBefore(qsizetype index) const {
+    const QList<QPointF> points = this->points();
+    const QPointF ends = points[index - 1] + points[index];
+    const QPointF beyond = points[std::max<qsizetype>(index - 2, 0)] + points[std::min(index + 1, points.size() - 1)];
+    const qreal bend = json["roundness"].isObject() ? 1 / 16. : 0;
+    return rotation().map(ends / 2 + (ends - beyond) * bend);
+}
+
+std::set<qsizetype> Element::fixedParts() const {
+    std::set<qsizetype> parts;
+    for (const QJsonValue &each : json["fixedSegments"].toArray())
+        parts.insert(each["index"].toInt());
+    return parts;
 }
 
 QPointF Element::labelPoint() const {
     const QList<QPointF> points = this->points();
     if (type() != ElementType::Arrow || points.isEmpty()) return box().center();
     // The middle point, or halfway between the middle two.
-    const qsizetype after = points.size() / 2, before = std::max<qsizetype>(after - 1, 0);
-    if (points.size() % 2 == 1) return rotation().map(points[after]);
-    const QPointF ends = points[before] + points[after];
-    const QPointF beyond = points[std::max<qsizetype>(before - 1, 0)] + points[std::min(after + 1, points.size() - 1)];
-    const qreal bend = json["roundness"].isObject() ? 1 / 16. : 0;
-    return rotation().map(ends / 2 + (ends - beyond) * bend);
+    const qsizetype middle = points.size() / 2;
+    return points.size() % 2 == 1 ? rotation().map(points[middle]) : middleBefore(middle);
 }
 
 QPainterPath Element::outline() const { return rotation().map(unrotated(*this)); }
 
-QColor Scene::background() const { return toColor(rest["appState"]["viewBackgroundColor"].toString(), Qt::white); }
+QRectF Element::bounds() const { return rotation().map(sharpened(*this)).boundingRect(); }
+
+QColor Scene::background() const { return toColor(canvasColor(), Qt::white); }
+
+Grid Scene::storedGrid() const {
+    const QJsonValue appState = rest["appState"];
+    // Excalidraw's own limits.
+    const auto read = [&](const char *key, int fallback) {
+        const QJsonValue value = appState[key];
+        return value.isDouble() ? std::clamp(qRound(value.toDouble()), 1, 100) : fallback;
+    };
+    return {read("gridSize", Grid().size), read("gridStep", Grid().step)};
+}
+
+std::optional<Grid> Scene::grid() const {
+    return rest["appState"]["gridModeEnabled"].toBool() ? std::optional(storedGrid()) : std::nullopt;
+}
 
 QList<Element> Scene::visible() const {
     QList<Element> visible;

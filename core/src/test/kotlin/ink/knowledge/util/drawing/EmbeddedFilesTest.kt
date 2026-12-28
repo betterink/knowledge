@@ -46,6 +46,25 @@ class EmbeddedFilesTest {
     }
 
     @Test
+    fun aTextHoldingTheHeadingIsNoList() {
+        val texts = "## Text Elements\n## Embedded Files\nx1: [[y.png]] ^b0undTxt\n\n"
+        val drawing = note("", title = "", texts = texts)
+        assertEquals(emptyMap(), drawing.links)
+        val saved = checkNotNull(drawing.withScene(shown(picture), images))
+        assertContains(saved, DrawingFactory.HEADER + texts + "## Embedded Files\nabc123: [[A/New picture.png]]\n\n%%\n## Drawing\n")
+    }
+
+    @Test
+    fun aListWithoutTextsAboveIsKept() {
+        val list = "## Embedded Files\na1: [[image.png]]\n\n"
+        val drawing = checkNotNull(DrawingFile.parse("$list## Drawing\n```json\n{\"elements\":[]}\n```"))
+        assertEquals(mapOf("a1" to "image.png"), drawing.links)
+        val saved = checkNotNull(drawing.withScene(shown("a1", picture), images))
+        val listed = "## Embedded Files\nabc123: [[A/New picture.png]]\n\na1: [[image.png]]\n\n"
+        assertEquals("# Excalidraw Data\n\n## Text Elements\n$listed## Drawing\n", saved.substringBefore("```"))
+    }
+
+    @Test
     fun aDeletedImageLeavesTheList() {
         val list = "a1: [[image.png]]\n\nabc123: [[New picture.png]]\n\na3: https://x.org/y\n\n"
         val rest = "## Embedded Files\na1: [[image.png]]\n\na3: https://x.org/y\n\n"

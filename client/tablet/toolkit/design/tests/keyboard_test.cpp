@@ -41,6 +41,17 @@ void layers() {
     check(page.taken() == "a b", "ABC goes back to small letters");
 }
 
+void wikilinks() {
+    KeyTaps page(source);
+    page.type("[[note]]");
+    check(page.taken() == "[[note]]", "a wikilink is typed on one layer");
+    const QPointF opening = page.at("["), closing = page.at("]"), space = page.at("Space");
+    page.tap({"123"});
+    page.type("[[1#2]]");
+    check(page.taken() == "[[1#2]]", "the second layer has square brackets too");
+    check(page.at("[") == opening && page.at("]") == closing && page.at("Space") == space, "in the same place");
+}
+
 void capitals() {
     KeyTaps page(source);
     page.tap({"Shift", "Q", "w"});
@@ -110,6 +121,7 @@ int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     InkDesign::install(app);
     layers();
+    wikilinks();
     capitals();
     commands();
     fingers();

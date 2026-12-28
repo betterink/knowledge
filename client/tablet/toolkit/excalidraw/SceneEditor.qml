@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates as T
 import Ink.Design
 
 // A drawing that the pen changes with one tool.
@@ -7,12 +8,16 @@ Item {
     required property SceneStore store
     property alias tool: canvas.tool
     property alias style: canvas.style
+    readonly property alias styleKeys: canvas.styleKeys
+    property alias snapsToObjects: canvas.snapsToObjects
     readonly property alias view: shown
     property alias pictures: shown.pictures
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
     // A tap with the image tool, in scene coordinates.
     signal imageWanted(at: point)
+    // The writer chose to open what a shape leads to.
+    signal linkWanted(link: string)
     // What the text panel changes while it is open.
     property excalidrawTextTarget target
     // The drawing with what was typed so far, while the text panel is open.
@@ -33,14 +38,19 @@ Item {
     onToolChanged: {
         input.cancelCapture()
         store.clearSelection()
+        // Only the select tool marks what is locked.
+        canvas.update()
     }
     Component.onCompleted: store.clearSelection()
+    // What the pen holds belongs to the store before.
+    onStoreChanged: if (isSelecting) input.cancelCapture()
 
     SceneView {
         id: shown
         anchors.fill: parent
         anchors.topMargin: -editor.lift
         scene: editor.draft?.scene ?? canvas.scene
+        gridColor: Tokens.rule
         onViewportChanged: canvas.update()
         Rectangle {
             readonly property rect box: editor.draft?.box ?? Qt.rect(0, 0, 0, 0)
@@ -70,7 +80,54 @@ Item {
             panel.text = target.text
             panel.open()
         }
-        onImageWanted: at => editor.imageWanted(at)
+        onImageWanted: at => {
+            // As in Excalidraw, whether or not an image follows.
+            editor.tool = SceneCanvas.Tool.Select
+            editor.imageWanted(at)
+        }
+        onLockedChosen: (id, at) => {
+            unlocking.element = id
+            unlocking.x = at.x
+            unlocking.y = at.y
+            unlocking.open()
+        }
+        onLinkChosen: (link, at) => {
+            leading.link = link
+            leading.x = at.x
+            leading.y = at.y
+            leading.open()
+        }
+    }
+    Panel {
+        id: leading
+        property string link
+        contentItem: T.AbstractButton {
+            text: leading.link
+            implicitWidth: Math.min(address.implicitWidth, Tokens.dp(320)) + 2 * padding
+            implicitHeight: Math.max(Tokens.target, address.implicitHeight + 2 * padding)
+            padding: Tokens.space8
+            contentItem: InkText {
+                id: address
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.WrapAnywhere
+                text: leading.link
+            }
+            onClicked: {
+                leading.close()
+                editor.linkWanted(leading.link)
+            }
+        }
+    }
+    Menu {
+        id: unlocking
+        property string element
+        // Keeps the pen off the drawing behind it.
+        modal: true
+        margins: Tokens.space8
+        T.Action {
+            text: "Unlock"
+            onTriggered: editor.store.unlock(unlocking.element)
+        }
     }
     SceneStrokeSurface {
         id: input

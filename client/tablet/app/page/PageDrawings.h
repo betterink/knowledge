@@ -15,6 +15,8 @@ class PageDrawing : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Kept by PageDrawings")
+    // The file's path now; follows renames.
+    Q_PROPERTY(QString path READ path NOTIFY changed)
     Q_PROPERTY(Status status READ status NOTIFY changed)
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
     // Edits the scene; replaced when another program changes it.
@@ -33,7 +35,6 @@ public:
     Q_ENUM(Status)
     PageDrawing(QueryClient *client, DrawingStore *saves, const WorkspaceStore *workspace, const QString &path,
                 QObject *parent);
-    // The file's path now; follows renames.
     QString path() const { return m_path; }
     Status status() const;
     excalidraw::Scene scene() const;
@@ -45,7 +46,7 @@ public:
     // Sends the unsaved scene again, over theirs while Stale.
     Q_INVOKABLE void keepMine();
     // Adds an image of this file; see WorkspaceStore and SceneStore.
-    Q_INVOKABLE void addImage(const QVariantMap &file, const QPointF &center, const QSizeF &size);
+    Q_INVOKABLE void addImage(const QVariantMap &file, const QPointF &center, const QSizeF &size, int opacity = 100);
     // Shows the scene without the room that edits left around it.
     void refit();
     // Drops the unsaved scene for core's.
@@ -71,6 +72,8 @@ private:
     Query m_query;
     // The DrawingStore entry now, and as core last answered.
     QVariantMap m_save, m_answer;
+    // Files of images in scenes shown before, which a paste may show again.
+    QVariantMap m_olderImages;
     // The scene, or why there is none.
     std::variant<Status, Shown> m_state = Status::Loading;
 };
