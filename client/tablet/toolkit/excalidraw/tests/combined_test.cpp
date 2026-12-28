@@ -273,13 +273,13 @@ void linkingCropped() {
 void collecting() {
     Picture page;
     page.root->setProperty("library", QVariant::fromValue(Library{}));
-    check(page.offers("Duplicate") && !page.offers("Add to library"), "as in Excalidraw, no library takes an image");
+    check(page.offers("Duplicate") && page.offers("Add to library"), "a library takes an image");
     page.store.dispatch(AddFrame{{400, 120}, {560, 240}});
     page.store.dispatch(Select{{400, 200}, 2});
     check(topmost(page.store.scene(), ElementType::Image).frameId()
                   == topmost(page.store.scene(), ElementType::Frame).id()
-              && !page.offers("Add to library"),
-          "nor a frame that holds one");
+              && page.offers("Add to library"),
+          "and a frame that holds one");
 
     const Scene item = collected({}, tied().elements, 5, 7).items().first();
     const SceneState placed = act({onGrid({})}, Paste{item.elements, {333, 333}});

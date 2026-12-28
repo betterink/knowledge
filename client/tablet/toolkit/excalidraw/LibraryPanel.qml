@@ -105,6 +105,7 @@ T.Popup {
                         width: parent.width
                         height: parent.height - (name.text ? name.height : 0)
                         scene: item.modelData.scene
+                        pictures: panel.library.pictures
                         onWidthChanged: center(Tokens.scale)
                         onHeightChanged: center(Tokens.scale)
                     }
