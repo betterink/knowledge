@@ -101,10 +101,12 @@ struct AddFreedraw {
     Style style = {};
 };
 // A line or arrow runs between the points; other shapes fill their box.
+// An arrow's end binds to a shape within reach of it.
 struct AddShape {
     Shape shape;
     QPointF from, to;
     Style style = {};
+    qreal reach = 0;
 };
 // Fills its box and takes in the shapes that lie wholly inside.
 struct AddFrame {
@@ -148,15 +150,18 @@ struct SelectInside {
 };
 struct ClearSelection {};
 // Arrows bound to what moves or resizes keep their ends on it.
+// Arrows that leave the reach of a shape that stays let go of it.
 // Frames take their contents along.
 struct MoveSelection {
     qreal dx, dy;
+    qreal reach = 0;
 };
 // Scales away from a corner of selectionBounds(); evenly for text, images and turned elements.
 // Frames leave their contents in place.
 struct ResizeSelection {
     Qt::Corner anchor;
     qreal scaleX, scaleY;
+    qreal reach = 0;
 };
 // Changes these keys of Style wherever the selection shows them; texts are laid out again.
 struct SetStyle {

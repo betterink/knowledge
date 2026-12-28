@@ -31,7 +31,9 @@ SceneState held(const SceneState &state) {
     return held;
 }
 
-Edit edit(const Grab &grab, Middle) { return MoveSelection{grab.to.x() - grab.from.x(), grab.to.y() - grab.from.y()}; }
+Edit edit(const Grab &grab, Middle) {
+    return MoveSelection{grab.to.x() - grab.from.x(), grab.to.y() - grab.from.y(), grab.reach};
+}
 
 Edit edit(const Grab &grab, Qt::Corner corner) {
     const QPointF by = grab.to - grab.from;
@@ -40,7 +42,7 @@ Edit edit(const Grab &grab, Qt::Corner corner) {
     const QPointF sides = cornerOf(box, corner) - cornerOf(box, anchor);
     // A corner stops one unit before the anchor.
     const auto scale = [](qreal side, qreal by) { return side == 0 ? 1 : std::max(1 + by / side, 1 / std::abs(side)); };
-    return ResizeSelection{anchor, scale(sides.x(), by.x()), scale(sides.y(), by.y())};
+    return ResizeSelection{anchor, scale(sides.x(), by.x()), scale(sides.y(), by.y()), grab.reach};
 }
 
 Edit edit(const Grab &grab, Knob) {
@@ -229,7 +231,7 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
     case Tool::Ellipse: return AddShape{Shape::Ellipse, at, at, m_style};
     case Tool::Diamond: return AddShape{Shape::Diamond, at, at, m_style};
     case Tool::Line: return AddShape{Shape::Line, at, at, m_style};
-    case Tool::Arrow: return AddShape{Shape::Arrow, at, at, m_style};
+    case Tool::Arrow: return AddShape{Shape::Arrow, at, at, m_style, tapRadius * m_unit / m_view->zoom()};
     case Tool::Text: return Write{at};
     case Tool::Frame: return AddFrame{at, at, m_style.opacity};
     case Tool::Hand: break;
@@ -239,7 +241,8 @@ Gesture SceneCanvas::begin(QPointF at, qreal pressure) {
 }
 
 Gesture SceneCanvas::beginSelect(QPointF at) {
-    const auto grab = [&](const Grip &grip) { return Grab{at, at, grip, held(m_store->state()), {}}; };
+    const qreal reach = tapRadius * m_unit / m_view->zoom();
+    const auto grab = [&](const Grip &grip) { return Grab{at, at, grip, held(m_store->state()), {}, reach}; };
     if (m_store->hasSelection()) {
         const QPointF position = m_view->toItem().map(at);
         const QRectF frame = this->frame(m_box);
@@ -253,10 +256,10 @@ Gesture SceneCanvas::beginSelect(QPointF at) {
                 return grab(corner);
         if (frame.contains(position)) return grab(Middle{});
     }
-    const Select select{at, tapRadius * m_unit / m_view->zoom()};
+    const Select select{at, reach};
     const SceneState picked = reduce(m_store->state(), {select, 0, 0});
     // A tap adds to the selection and a drag replaces it.
-    if (!picked.selection.empty()) return Grab{at, at, {}, held(picked), {}};
+    if (!picked.selection.empty()) return Grab{at, at, {}, held(picked), {}, reach};
     m_store->dispatch(select);
     return SelectInside{{at}};
 }

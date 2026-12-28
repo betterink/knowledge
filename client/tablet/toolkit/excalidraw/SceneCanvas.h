@@ -17,6 +17,8 @@ struct Grab {
     Grip grip;
     // What the hold changes, as it was and as it shows now.
     SceneState held, now;
+    // How far beside a shape its arrows may end.
+    qreal reach;
     bool isMoved() const { return to != from; }
 };
 

@@ -2,6 +2,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
 #include <algorithm>
+#include <limits>
 
 namespace excalidraw {
 namespace {
@@ -53,6 +54,14 @@ bool touches(const Element &element, const QList<QPointF> &path, qreal radius) {
     // Ink is about six stroke widths wide.
     const qreal half = element.strokeWidth() * (element.type() == ElementType::Freedraw ? 3 : 0.5);
     return passes(path, outline, radius + half);
+}
+
+qreal distanceTo(const Element &element, QPointF point) {
+    qreal nearest = std::numeric_limits<qreal>::infinity();
+    for (const QPolygonF &part : element.outline().toSubpathPolygons())
+        for (const QLineF &line : linesOf(part))
+            nearest = std::min(nearest, distance(point, line));
+    return nearest;
 }
 
 bool encircles(QList<QPointF> loop, const Element &element) {
