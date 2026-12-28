@@ -97,9 +97,9 @@ SceneView {
         return store.selectionBounds
     }
     function write() {
-        store.addText(Qt.point(480, 60), "Core", {}, store.textAt(Qt.point(480, 60), 10).containerId)
+        store.write(store.textAt(Qt.point(480, 60), 10), "Core", {})
         const label = store.textAt(Qt.point(480, 60), 10)
-        store.setText(label.textId, label.text + " API")
+        store.write(label, label.text + " API", {})
     }
 })",
                       {});
@@ -127,6 +127,49 @@ SceneView {
           "the view shows what the store holds");
 }
 
+void drafting() {
+    int saves = 0;
+    SceneStore store(fixture(), [&](const Scene &) { return ++saves; });
+    const SceneState start = store.state();
+    const auto find = [](const Scene &scene, const QString &id) {
+        for (const Element &element : scene.visible())
+            if (element.id() == id) return element;
+        return Element();
+    };
+    const TextTarget blank{{}, {}, {}, {180, 250, 0, 25}};
+    const TextDraft none = store.draft(blank, " ", {}), some = store.draft(blank, "Hi", {}),
+                    more = store.draft(blank, "Hi\nthere", {});
+    check(none.scene == start.scene && none.box == blank.box, "a new text without words is not there yet");
+    const Element text = more.scene.elements.last();
+    check(text.typedText() == "Hi\nthere" && text.id() == some.scene.elements.last().id() && more.box == text.box(),
+          "it is one text while it grows, and framed");
+    const TextTarget shape = textAt(store.scene(), {480, 60}, 10);
+    const TextDraft label = store.draft(shape, "A label that is far too long for it", {});
+    check(label.box == find(label.scene, "Dmnd0001").bounds() && label.box.height() > shape.box.height(),
+          "a shape is framed as its label makes it grow");
+    const TextTarget old = textAt(store.scene(), {300, 250}, 10);
+    const TextDraft shorter = store.draft(old, "Two", {}), gone = store.draft(old, "", {});
+    check(find(shorter.scene, "Text0001").typedText() == "Two" && shorter.box == old.box
+              && find(gone.scene, "Text0001").id().isEmpty() && gone.box == old.box,
+          "a text that shrinks keeps its frame");
+    check(store.state() == start && saves == 0, "a draft stores and saves nothing");
+    store.select({480, 60}, 1);
+    store.deleteSelection();
+    const TextDraft freed = store.draft(shape, "A label that is far too long for it", {});
+    check(freed.box.contains(freed.scene.elements.last().box()),
+          "a label whose shape is gone meanwhile is framed as a text of its own");
+    store.dispatch(SetText{"Text0001", ""});
+    check(store.draft(old, old.text, {}).scene == store.scene(), "a text deleted meanwhile is not drafted as it was");
+    const TextDraft again = store.draft(old, "Again, and longer than it was before", {});
+    check(again.box == (old.box | again.scene.elements.last().box()) && again.box.width() > old.box.width(),
+          "but as a new one once it is changed");
+    store.dispatch(AddFrame{{600, 0}, {900, 100}});
+    const TextTarget name = textAt(store.scene(), {605, -5}, 5);
+    const TextDraft named = store.draft(name, "A longer name", {});
+    check(named.box == nameOf(named.scene.elements.last()).bounds() && named.box.width() > name.box.width(),
+          "a frame's name is framed, not the frame");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -135,5 +178,6 @@ int main(int argc, char **argv) {
     saving();
     dating();
     fromQml();
+    drafting();
     return failures ? 1 : 0;
 }
