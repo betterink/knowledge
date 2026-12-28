@@ -10,6 +10,8 @@ data class DrawingScene(
     val scene: String,
     /** The vault path of each image, by the scene's file ID. */
     val images: Map<String, String> = emptyMap(),
+    /** What the note lists for each other file ID: an equation, URL or link. */
+    val entries: Map<String, String> = emptyMap(),
 )
 
 /** Replaces the scene of the drawing hashing to [baseHash], or creates the drawing when null. */
@@ -20,4 +22,6 @@ data class DrawingSave(
     val scene: String,
     /** The vault path of each image the client knows, by file ID. */
     val images: Map<String, String> = emptyMap(),
+    /** The other entries the client knows, by file ID. */
+    val entries: Map<String, String> = emptyMap(),
 )

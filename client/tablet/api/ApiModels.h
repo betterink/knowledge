@@ -334,6 +334,7 @@ struct DrawingScene {
     QString hash{};
     QString scene{};
     std::map<QString, QString> images{};
+    std::map<QString, QString> entries{};
 };
 
 struct LibraryFile {
@@ -504,6 +505,7 @@ struct DrawingSave {
     std::optional<QString> baseHash{};
     QString scene{};
     std::map<QString, QString> images{};
+    std::map<QString, QString> entries{};
 };
 
 struct LibrarySave {
