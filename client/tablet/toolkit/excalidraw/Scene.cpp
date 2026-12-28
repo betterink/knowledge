@@ -1,5 +1,4 @@
 #include "Scene.h"
-#include "SceneGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -88,7 +87,7 @@ QPainterPath unrotated(const Element &element) {
     case ElementType::Image: return rectangle(box, roundness);
     case ElementType::Diamond: return diamond(box, rounded);
     case ElementType::Arrow:
-        if (json["elbowed"].toBool() && element.points().size() > 2) return elbow(element.points());
+        if (element.isElbowed() && element.points().size() > 2) return elbow(element.points());
         [[fallthrough]];
     case ElementType::Line: return polyline(element.points(), rounded);
     case ElementType::Freedraw: return polyline(element.points(), false);
@@ -147,8 +146,8 @@ FillStyle Element::fillStyle() const {
                                                      : FillStyle::Solid;
 }
 
-QStringList Element::styleKeys() const {
-    switch (type()) {
+QStringList styleKeysOf(ElementType type) {
+    switch (type) {
     case ElementType::Unknown: return {};
     case ElementType::Image: return {"opacity", "edges"};
     case ElementType::Frame: return {"opacity"};
@@ -166,9 +165,10 @@ QStringList Element::styleKeys() const {
 }
 
 QJsonValue Element::style(const QString &key) const {
-    if (key == "arrowType" && json["elbowed"].toBool()) return "elbow";
+    if (key == "arrowType" && isElbowed()) return "elbow";
     if (key == "edges" || key == "arrowType") return json["roundness"].isObject() ? "round" : "sharp";
     if (key == "startArrowhead" || key == "endArrowhead") return json[key].toString("none");
+    if (key == "opacity") return json[key].toDouble(100);
     return json[key];
 }
 
@@ -193,6 +193,18 @@ Qt::Alignment Element::textAlign() const {
 }
 
 QRectF Element::box() const { return sharpened(*this).boundingRect(); }
+
+void Element::setBox(const QRectF &box) {
+    json["x"] = box.x();
+    json["y"] = box.y();
+    json["width"] = box.width();
+    json["height"] = box.height();
+}
+
+QTransform turnAbout(QPointF centre, qreal angle) {
+    if (angle == 0) return {};
+    return QTransform::fromTranslate(centre.x(), centre.y()).rotateRadians(angle).translate(-centre.x(), -centre.y());
+}
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};

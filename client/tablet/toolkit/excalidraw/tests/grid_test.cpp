@@ -11,8 +11,6 @@ using namespace excalidraw;
 
 namespace {
 
-SceneState act(const SceneState &state, const Edit &edit) { return reduce(state, {edit, 5, 7}); }
-
 // The fixture's scene with this app state and the diamond selected.
 SceneState with(const QJsonObject &appState) {
     SceneState state{PenPage::fixture(), {}, {}, {"Dmnd0001"}};
@@ -21,12 +19,6 @@ SceneState with(const QJsonObject &appState) {
 }
 
 const QJsonObject on{{"gridModeEnabled", true}, {"gridSize", 20}, {"gridStep", 5}};
-
-Element find(const SceneState &state, const QString &id) {
-    for (const Element &element : state.scene.elements)
-        if (element.id() == id) return element;
-    return {};
-}
 
 void storing() {
     const auto appState = [](const SceneState &state) { return state.scene.rest["appState"].toObject(); };

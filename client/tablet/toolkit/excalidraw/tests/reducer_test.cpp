@@ -1,7 +1,6 @@
+#include "SceneFixtures.h"
 #include "SceneState.h"
 #include "TestApplication.h"
-#include "TestSupport.h"
-#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
 #include <QtCore/QtMath>
@@ -12,24 +11,7 @@ using namespace excalidraw;
 
 namespace {
 
-constexpr qint64 now = 1767225600000;
-
-SceneState act(const SceneState &state, const Edit &edit, quint32 seed = 7) {
-    const SceneState next = reduce(state, {edit, now, seed});
-    check(next == reduce(state, {edit, now, seed}), "the same action gives the same scene");
-    return next;
-}
-
-SceneState fixture() {
-    QFile file(FIXTURE);
-    if (!file.open(QIODevice::ReadOnly)) qFatal("%s", qPrintable(file.errorString()));
-    return {parseScene(QString::fromUtf8(file.readAll())).value(), {}, {}, {}};
-}
-
-Element find(const SceneState &state, const QString &id) {
-    const QList<Element> &elements = state.scene.elements;
-    return *std::find_if(elements.begin(), elements.end(), [&](const Element &each) { return each.id() == id; });
-}
+SceneState fixture() { return {savedScene(), {}, {}, {}}; }
 
 SceneState with(SceneState state, const QString &id, const char *key, const QJsonValue &value) {
     for (Element &element : state.scene.elements)
@@ -294,6 +276,10 @@ void styling() {
     check(parseScene(toJson(faint.scene)) == faint.scene && drawing(act(faint, Undo{})) == drawing(start)
               && drawing(act(act(faint, Undo{}), Redo{})) == drawing(faint),
           "an opacity survives a save, and undo and redo");
+    SceneState plain = chosen;
+    for (Element &element : plain.scene.elements)
+        element.json.remove("opacity");
+    check(plain.selectionStyle()["opacity"] == 100, "elements without an opacity show the full one");
     const SceneState image = act(act(start, Select{{480, 180}, 2}), SetStyle{{{"opacity", 20}, {"strokeWidth", 4}}});
     check(changed(image, "Imag0001") == "opacity updated version versionNonce", "an image takes only an opacity");
     const SceneState inked = act(act(start, Select{{280, 170}, 2}),
@@ -987,7 +973,9 @@ void shaping() {
         all.selection.insert(element.id());
     const SceneState sharp = act(all, SetStyle{{{"edges", "sharp"}}});
     const SceneState round = act(sharp, SetStyle{{{"edges", "round"}}});
-    const auto roundness = [](const SceneState &state, const char *id) { return find(state, id).json["roundness"]; };
+    const auto roundness = [](const SceneState &state, const char *id) -> QJsonValue {
+        return find(state, id).json["roundness"];
+    };
     check(!roundness(sharp, "Rect0001").isObject() && !roundness(sharp, "Line0001").isObject()
               && roundness(round, "Rect0001") == fixed && roundness(round, "Imag0001") == fixed
               && roundness(round, "Dmnd0001") == relative && roundness(round, "Line0001") == relative,
