@@ -550,14 +550,14 @@ bool isOnArrow(const Scene &scene, const Element &label) {
 }
 
 // Arrows let go of the shapes that stay.
-void letGo(SceneState &state, Stamp &stamp) {
-    for (Element &arrow : state.scene.elements) {
-        if (!state.selection.count(arrow.id())) continue;
+void letGo(Scene &scene, const ElementIds &ids, Stamp &stamp) {
+    for (Element &arrow : scene.elements) {
+        if (!ids.count(arrow.id())) continue;
         for (const char *end : {"startBinding", "endBinding"}) {
             const QString shape = std::as_const(arrow).json[end]["elementId"].toString();
-            if (shape.isEmpty() || state.selection.count(shape)) continue;
+            if (shape.isEmpty() || ids.count(shape)) continue;
             arrow.json[end] = QJsonValue::Null;
-            unbind(state.scene, shape, arrow.id(), stamp);
+            unbind(scene, shape, arrow.id(), stamp);
         }
     }
 }
@@ -565,7 +565,7 @@ void letGo(SceneState &state, Stamp &stamp) {
 void apply(SceneState &state, const RotateSelection &rotate, Stamp &stamp) {
     const std::optional<Pivot> pivot = state.pivot();
     if (!pivot || rotate.angle == 0) return;
-    letGo(state, stamp);
+    letGo(state.scene, state.selection, stamp);
     transform(state.scene, state.selection, turnAbout(pivot->centre, rotate.angle), state.selection, stamp,
               [&](Element &element, const QTransform &by) { turn(element, by, rotate.angle); });
     // Labels stay level on their arrows.
@@ -1124,7 +1124,7 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
     const ElementIds flipped = withFrameContents(scene.visible(), state.selection);
     const QPointF centre = state.selectionBounds().center();
     const bool isAcross = flip.along == Qt::Horizontal;
-    letGo(state, stamp);
+    letGo(scene, flipped, stamp);
     const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
                               .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
                               .translate(-centre.x(), -centre.y());
