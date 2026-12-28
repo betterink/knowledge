@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace api {
-enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
+enum class FileFormat { FOLDER, MARKDOWN, EXCALIDRAW, EXCALIDRAW_LIBRARY, CANVAS, BASE, PDF, EPUB, IMAGE_JPG, IMAGE_PNG, IMAGE_GIF, IMAGE_WEBP, IMAGE_SVG, VIDEO_MP4, VIDEO_MOV, VIDEO_WEBM, UNKNOWN };
 enum class LinkKind { LINK, EMBED };
 enum class RejectionReason { unsupported_target, incompatible_operation, unknown_candidate };
 enum class ProposalState { pending, confirmed, applied, spent, stale, conflict, dismissed, superseded };
@@ -53,6 +53,7 @@ struct SourceTransformation;
 struct OffsetSplice;
 struct MergeConflict;
 struct DrawingScene;
+struct LibraryFile;
 struct VaultIndex;
 struct VaultChange;
 struct Dataview;
@@ -80,6 +81,7 @@ struct CaptureFrame;
 struct PngImage;
 struct ConflictResolution;
 struct DrawingSave;
+struct LibrarySave;
 struct CreatePairingRequest;
 struct PairingDevice;
 struct RedeemPairingCode;
@@ -331,6 +333,13 @@ struct DrawingScene {
     QString path{};
     QString hash{};
     QString scene{};
+    std::map<QString, QString> images{};
+};
+
+struct LibraryFile {
+    QString path{};
+    QString hash{};
+    QString library{};
 };
 
 struct VaultIndex {
@@ -494,6 +503,12 @@ struct DrawingSave {
     QString requestId{};
     std::optional<QString> baseHash{};
     QString scene{};
+    std::map<QString, QString> images{};
+};
+
+struct LibrarySave {
+    QString baseHash{};
+    QString library{};
 };
 
 struct PairingDevice {
@@ -514,6 +529,7 @@ struct RedeemPairingCode {
 QByteArray encode(const ConversionRequest &request);
 QByteArray encode(const ConflictResolution &request);
 QByteArray encode(const DrawingSave &request);
+QByteArray encode(const LibrarySave &request);
 QByteArray encode(const CreatePairingRequest &request);
 QByteArray encode(const RedeemPairingCode &request);
 // Returns nullopt on invalid JSON and sets error to "<path>: <reason>".
@@ -526,6 +542,7 @@ extern template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(cons
 extern template std::optional<NoteChanges> parse<NoteChanges>(const QByteArray &, QString *);
 extern template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
 extern template std::optional<DrawingScene> parse<DrawingScene>(const QByteArray &, QString *);
+extern template std::optional<LibraryFile> parse<LibraryFile>(const QByteArray &, QString *);
 extern template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
@@ -533,6 +550,7 @@ extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntr
 extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
 extern template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 extern template std::optional<DrawingSave> parse<DrawingSave>(const QByteArray &, QString *);
+extern template std::optional<LibrarySave> parse<LibrarySave>(const QByteArray &, QString *);
 extern template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 extern template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }

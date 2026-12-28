@@ -100,6 +100,7 @@ bool read(Reader &, const QJsonValue &, SourceTransformation &);
 bool read(Reader &, const QJsonValue &, OffsetSplice &);
 bool read(Reader &, const QJsonValue &, MergeConflict &);
 bool read(Reader &, const QJsonValue &, DrawingScene &);
+bool read(Reader &, const QJsonValue &, LibraryFile &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
 bool read(Reader &, const QJsonValue &, Dataview &);
@@ -133,6 +134,7 @@ bool read(Reader &, const QJsonValue &, PngImage &);
 bool read(Reader &, const QJsonValue &, ConflictResolution &);
 bool read(Reader &, const QJsonValue &, ResolutionChoice &);
 bool read(Reader &, const QJsonValue &, DrawingSave &);
+bool read(Reader &, const QJsonValue &, LibrarySave &);
 bool read(Reader &, const QJsonValue &, CreatePairingRequest &);
 bool read(Reader &, const QJsonValue &, PairingDevice &);
 bool read(Reader &, const QJsonValue &, RedeemPairingCode &);
@@ -171,6 +173,10 @@ template <typename T> bool field(Reader &r, const QJsonObject &object, const cha
     if (!read(r, object.value(QLatin1String(name)), out)) return false;
     r.path.removeLast();
     return true;
+}
+// Absent from a sender older than the field, as in a cached body.
+template <typename T> bool collection(Reader &r, const QJsonObject &object, const char *name, T &out) {
+    return !object.contains(QLatin1String(name)) || field(r, object, name, out);
 }
 template <typename Subtype, typename Sealed> bool readAs(Reader &r, const QJsonValue &json, Sealed &out) {
     Subtype value;
@@ -245,6 +251,7 @@ bool read(Reader &r, const QJsonValue &json, FileFormat &out) {
         {"FOLDER", FileFormat::FOLDER},
         {"MARKDOWN", FileFormat::MARKDOWN},
         {"EXCALIDRAW", FileFormat::EXCALIDRAW},
+        {"EXCALIDRAW_LIBRARY", FileFormat::EXCALIDRAW_LIBRARY},
         {"CANVAS", FileFormat::CANVAS},
         {"BASE", FileFormat::BASE},
         {"PDF", FileFormat::PDF},
@@ -605,7 +612,16 @@ bool read(Reader &r, const QJsonValue &json, DrawingScene &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "path", out.path)
         && field(r, object, "hash", out.hash)
-        && field(r, object, "scene", out.scene);
+        && field(r, object, "scene", out.scene)
+        && collection(r, object, "images", out.images);
+}
+
+bool read(Reader &r, const QJsonValue &json, LibraryFile &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "path", out.path)
+        && field(r, object, "hash", out.hash)
+        && field(r, object, "library", out.library);
 }
 
 bool read(Reader &r, const QJsonValue &json, VaultIndex &out) {
@@ -906,7 +922,15 @@ bool read(Reader &r, const QJsonValue &json, DrawingSave &out) {
     const QJsonObject object = json.toObject();
     return field(r, object, "requestId", out.requestId)
         && field(r, object, "baseHash", out.baseHash)
-        && field(r, object, "scene", out.scene);
+        && field(r, object, "scene", out.scene)
+        && collection(r, object, "images", out.images);
+}
+
+bool read(Reader &r, const QJsonValue &json, LibrarySave &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "baseHash", out.baseHash)
+        && field(r, object, "library", out.library);
 }
 
 bool read(Reader &r, const QJsonValue &json, CreatePairingRequest &out) {
@@ -949,10 +973,16 @@ QJsonValue write(const PngImage &);
 QJsonValue write(const ConflictResolution &);
 QJsonValue write(const ResolutionChoice &);
 QJsonValue write(const DrawingSave &);
+QJsonValue write(const LibrarySave &);
 QJsonValue write(const CreatePairingRequest &);
 QJsonValue write(const PairingDevice &);
 QJsonValue write(const RedeemPairingCode &);
 QJsonValue write(const QString &value) { return value; }
+QJsonObject write(const std::map<QString, QString> &values) {
+    QJsonObject object;
+    for (const auto &[key, value] : values) object.insert(key, value);
+    return object;
+}
 template <typename T> QJsonValue write(const std::optional<T> &value) {
     return value ? write(*value) : QJsonValue(QJsonValue::Null);
 }
@@ -1115,6 +1145,13 @@ QJsonValue write(const DrawingSave &value) {
         {"requestId", value.requestId},
         {"baseHash", value.baseHash ? QJsonValue(*value.baseHash) : QJsonValue(QJsonValue::Null)},
         {"scene", value.scene},
+        {"images", write(value.images)},
+    };
+}
+QJsonValue write(const LibrarySave &value) {
+    return QJsonObject{
+        {"baseHash", value.baseHash},
+        {"library", value.library},
     };
 }
 QJsonValue write(const CreatePairingRequest &value) {
@@ -1145,6 +1182,9 @@ QByteArray encode(const ConflictResolution &request) {
 QByteArray encode(const DrawingSave &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
+QByteArray encode(const LibrarySave &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
 QByteArray encode(const CreatePairingRequest &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
@@ -1171,6 +1211,7 @@ template std::optional<ApplicationReceipt> parse<ApplicationReceipt>(const QByte
 template std::optional<NoteChanges> parse<NoteChanges>(const QByteArray &, QString *);
 template std::optional<MergeConflict> parse<MergeConflict>(const QByteArray &, QString *);
 template std::optional<DrawingScene> parse<DrawingScene>(const QByteArray &, QString *);
+template std::optional<LibraryFile> parse<LibraryFile>(const QByteArray &, QString *);
 template std::optional<VaultIndex> parse<VaultIndex>(const QByteArray &, QString *);
 template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QString *);
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
@@ -1178,6 +1219,7 @@ template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(con
 template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
 template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 template std::optional<DrawingSave> parse<DrawingSave>(const QByteArray &, QString *);
+template std::optional<LibrarySave> parse<LibrarySave>(const QByteArray &, QString *);
 template std::optional<CreatePairingRequest> parse<CreatePairingRequest>(const QByteArray &, QString *);
 template std::optional<RedeemPairingCode> parse<RedeemPairingCode>(const QByteArray &, QString *);
 }

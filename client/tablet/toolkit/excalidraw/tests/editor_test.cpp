@@ -13,14 +13,6 @@ using Tool = SceneCanvas::Tool;
 
 namespace {
 
-// Ignores the rounding of blended edges.
-bool alike(const QImage &a, const QImage &b) {
-    for (int y = 0; y < a.height(); ++y)
-        for (int x = 0; x < a.width(); ++x)
-            if (std::abs(qGray(a.pixel(x, y)) - qGray(b.pixel(x, y))) > 8) return false;
-    return a.size() == b.size();
-}
-
 struct Editor : PenPage {
     Editor() : PenPage("SceneEditor") {}
     void choose(Tool tool) { root->setProperty("tool", QVariant::fromValue(tool)); }
@@ -50,6 +42,43 @@ void inking() {
     page.stroke({{200, 900}});
     check(page.store.scene().elements.last().pressures() == QList<qreal>{0.5, 0.5}, "a tap is a dot of its pressure");
     page.takeBack("a dot");
+}
+
+void fading() {
+    Editor page;
+    Style faint{"#000000", "transparent", 4};
+    faint.opacity = 40;
+    page.root->setProperty("style", QVariant::fromValue(faint));
+    // Crosses itself at (300, 900).
+    page.press({{200, 900}, {400, 900}, {400, 800}, {300, 800}, {300, 1000}});
+    const QColor once = page.pixel({250, 900});
+    check(std::abs(once.red() - 153) <= 2 && page.pixel({300, 900}) == once && page.pixel({400, 850}) == once,
+          "faint ink is even while the pen is down");
+    const QImage during = page.window.grabWindow();
+    page.lift({300, 1000});
+    check(page.store.scene().elements.last().json["opacity"] == 40 && alike(page.window.grabWindow(), during),
+          "and is stored as it was shown");
+}
+
+void drawingInFrames() {
+    Style wide{"#000000", "transparent", 4};
+    const auto draw = [&](Tool tool, QPointF to) {
+        Editor page;
+        page.store.dispatch(AddFrame{{150, 750}, {450, 1150}, 40});
+        page.choose(tool);
+        page.root->setProperty("style", QVariant::fromValue(wide));
+        page.press({{200, 900}, {300, 950}, to});
+        const QImage during = page.window.grabWindow();
+        page.lift(to);
+        check(alike(page.window.grabWindow(), during),
+              QVariant::fromValue(tool).toString() + " is as faint beside a faint frame as once it is stored");
+        return page.store.scene().elements.last().frameId();
+    };
+    for (const Tool tool : {Tool::Pen, Tool::Rectangle, Tool::Line, Tool::Arrow})
+        check(!draw(tool, {400, 1000}).isEmpty() && draw(tool, {550, 1000}).isEmpty(),
+              "the frame takes only what lies inside");
+    wide.arrowType = "elbow";
+    check(!draw(Tool::Arrow, {400, 1000}).isEmpty(), "also an elbow arrow");
 }
 
 void erasing() {
@@ -91,6 +120,25 @@ void shaping() {
         page.stroke({{300, 900}, {304, 903}});
         check(!page.store.canUndo(), "a tap draws no " + name);
     }
+}
+
+void sketching() {
+    Style sloppy;
+    sloppy.roughness = 2;
+    const auto drawn = [&](Tool tool) {
+        Editor page;
+        page.choose(tool);
+        page.root->setProperty("style", QVariant::fromValue(sloppy));
+        page.press({{300, 900}, {250, 850}, {100, 700}});
+        const QImage during = page.window.grabWindow();
+        page.lift({100, 700});
+        check(alike(page.window.grabWindow(), during),
+              "a sloppy " + QVariant::fromValue(tool).toString() + " keeps its strokes when the pen lifts");
+        return during;
+    };
+    for (const Tool tool : {Tool::Ellipse, Tool::Diamond, Tool::Line, Tool::Arrow})
+        drawn(tool);
+    check(!alike(drawn(Tool::Rectangle), drawn(Tool::Rectangle)), "no two shapes have the same strokes");
 }
 
 void switching() {
@@ -154,8 +202,11 @@ int main(int argc, char **argv) {
     TestApplication app(argc, argv);
     InkDesign::install(app);
     inking();
+    fading();
+    drawingInFrames();
     erasing();
     shaping();
+    sketching();
     switching();
     refusing();
     repainting();

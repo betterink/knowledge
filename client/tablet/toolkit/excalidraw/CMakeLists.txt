@@ -9,9 +9,11 @@ qt_add_qml_module(rm-excalidraw
     # Where qmllint and qmlcachegen find toolkit modules.
     IMPORT_PATH ${CMAKE_CURRENT_BINARY_DIR}/../design ${CMAKE_CURRENT_BINARY_DIR}/../ink
     SOURCES Scene.cpp Scene.h ScenePainter.cpp ScenePainter.h SceneText.cpp SceneText.h SceneView.cpp SceneView.h
-        SceneGeometry.cpp SceneGeometry.h SceneState.cpp SceneState.h
+        SceneGeometry.cpp SceneGeometry.h SceneBinding.cpp SceneBinding.h SceneElbow.cpp SceneElbow.h
+        SceneState.cpp SceneState.h SceneSnap.cpp SceneSnap.h SceneCrop.cpp SceneCrop.h SceneLibrary.cpp SceneLibrary.h
         SceneStore.cpp SceneStore.h SceneCanvas.cpp SceneCanvas.h SceneStrokeSurface.h ScenePinchGesture.h
-    QML_FILES SceneEditor.qml Workspace.qml)
+    QML_FILES SceneEditor.qml Workspace.qml Panel.qml Title.qml Swatch.qml ColorGrid.qml MoreColors.qml CanvasMenu.qml
+        LibraryPanel.qml)
 add_library(rm::excalidraw ALIAS rm-excalidraw)
 target_include_directories(rm-excalidraw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(rm-excalidraw PUBLIC rm::interaction rm::design Qt6::Qml Qt6::Quick)

@@ -1,9 +1,8 @@
 #include "DrawingStore.h"
+#include "SaveError.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QDebug>
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonValue>
 #include <QtCore/QTimer>
 #include <QtCore/QUuid>
 #include <algorithm>
@@ -14,10 +13,8 @@ namespace {
 
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
-QString errorOf(const HttpResponse &response) {
-    if (!response.error.isEmpty()) return response.error;
-    const QString message = QJsonDocument::fromJson(response.body)["message"].toString();
-    return message.isEmpty() ? QString("HTTP %1").arg(response.status) : message;
+QVariantMap describe(const api::DrawingScene &drawing) {
+    return {{"hash", drawing.hash}, {"scene", drawing.scene}, {"images", VaultQueries::toVariantMap(drawing.images)}};
 }
 
 } // namespace
@@ -39,7 +36,7 @@ DrawingStore::DrawingStore(HttpClient *http, QueryClient &client, Database &db, 
         QString error;
         const auto request = api::parse<api::DrawingSave>(row[1].toByteArray(), &error);
         const auto newer = row[2].isNull() ? std::nullopt : std::optional(row[2].toString());
-        if (request) m_saves[fileId] = Draft{*request, newer, Failed{"Not saved yet"}};
+        if (request) m_saves.insert_or_assign(fileId, Draft{*request, newer, Failed{"Not saved yet"}});
         else qCritical().noquote() << "Unsaved drawing of file" << fileId << "left as it is:" << error;
     }
 }
@@ -86,6 +83,8 @@ QString DrawingStore::pathOf(const QString &fileId) const {
     return m_ids.value(path) == fileId ? path : QString();
 }
 
+QString DrawingStore::currentPath(const QString &path) const { return m_paths.value(m_ids.value(path), path); }
+
 void DrawingStore::follow(const WorkspaceStore &workspace) {
     QHash<QString, QString> before, moves;
     for (const QString &fileId : m_paths.keys())
@@ -123,11 +122,13 @@ void DrawingStore::follow(const WorkspaceStore &workspace) {
 }
 
 QVariantMap DrawingStore::describe(const Draft &draft) {
-    QVariantMap map{
-        {"state", int(State::Saving)}, {"hash", draft.request.baseHash.value_or(QString())}, {"scene", draft.scene()}};
+    QVariantMap map{{"state", int(State::Saving)},
+                    {"hash", draft.request.baseHash.value_or(QString())},
+                    {"scene", draft.scene()},
+                    {"images", VaultQueries::toVariantMap(draft.request.images)}};
     if (const auto *stale = std::get_if<Stale>(&draft.state)) {
         map["state"] = int(State::Stale);
-        map["theirs"] = QVariantMap{{"hash", stale->theirs.hash}, {"scene", stale->theirs.scene}};
+        map["theirs"] = ::describe(stale->theirs);
     } else if (const auto *refused = std::get_if<Refused>(&draft.state)) {
         map["state"] = int(State::Refused);
         map["error"] = refused->error;
@@ -139,8 +140,9 @@ QVariantMap DrawingStore::describe(const Draft &draft) {
 }
 
 QVariantMap DrawingStore::describe(const Saved &saved) {
-    QVariantMap map{{"state", int(State::Saved)}, {"hash", saved.drawing.hash}};
-    if (saved.fetching) map["scene"] = saved.drawing.scene;
+    QVariantMap map{{"hash", saved.drawing.hash}};
+    if (saved.fetching) map = ::describe(saved.drawing);
+    map["state"] = int(State::Saved);
     return map;
 }
 
@@ -154,7 +156,7 @@ void DrawingStore::keep(const QString &fileId, Draft draft) {
                    {fileId, api::encode(draft.request), draft.newer ? QVariant(*draft.newer) : QVariant(),
                     m_paths.value(fileId)}))
         qCritical().noquote() << "Unsaved drawing of file" << fileId << "not kept:" << m_db.lastError();
-    m_saves[fileId] = std::move(draft);
+    m_saves.insert_or_assign(fileId, std::move(draft));
 }
 
 void DrawingStore::keepPath(const QString &fileId) {
@@ -167,7 +169,7 @@ void DrawingStore::forget(const QString &fileId) {
         qCritical().noquote() << "Unsaved drawing of file" << fileId << "not forgotten:" << m_db.lastError();
 }
 
-void DrawingStore::save(const QString &path, const QString &baseHash, const QString &scene) {
+void DrawingStore::save(const QString &path, const QString &baseHash, const QString &scene, const QVariantMap &images) {
     const QString fileId = m_ids.value(path);
     if (fileId.isEmpty()) {
         qCritical().noquote() << "Drawing" << path << "not saved: the workspace does not list it";
@@ -179,8 +181,11 @@ void DrawingStore::save(const QString &path, const QString &baseHash, const QStr
     const bool unanswered = sending || (held && std::holds_alternative<Failed>(held->state));
     // Core may have saved an unanswered request, so later scenes wait.
     const bool follows = unanswered && held->request.baseHash == base;
-    Draft next = follows ? *held : Draft{{newId(), base, scene}, {}, Sending{}};
+    Draft next = follows ? *held : Draft{{newId(), base, scene, {}}, {}, Sending{}};
     next.newer = scene == next.request.scene ? std::nullopt : std::optional(scene);
+    // More names than its scene shows change nothing about a repeated request.
+    for (const auto &[image, file] : images.asKeyValueRange())
+        next.request.images[image] = file.toString();
     const bool underway = follows && sending;
     if (!underway) next.state = Sending{};
     keep(fileId, std::move(next));
@@ -205,9 +210,13 @@ void DrawingStore::restore(const QString &fileId) {
     QString path = last;
     for (int i = 1; taken(path, fileId); ++i)
         path = last.left(suffix) + QString(" %1").arg(i) + last.mid(suffix);
+    // Core refuses new files that name missing images.
+    std::map<QString, QString> images;
+    for (const auto &[image, file] : held->request.images)
+        if (m_listed && m_listed->contains(m_ids.value(file))) images[image] = currentPath(file);
     m_paths[fileId] = path;
     m_ids[path] = fileId;
-    keep(fileId, {{newId(), std::nullopt, held->scene()}, {}, Sending{}});
+    keep(fileId, {{newId(), std::nullopt, held->scene(), images}, {}, Sending{}});
     send(fileId);
     emit savesChanged();
 }
@@ -244,7 +253,10 @@ void DrawingStore::send(const QString &fileId) {
         };
         if (path.isEmpty()) return done({0, {}, {}, "The drawing is not in the vault"});
         if (!m_http) return done({0, {}, {}, "No server is configured"});
-        m_http->postJson(VaultQueries::drawingUrl(path), api::encode(draft(fileId)->request), this, done);
+        api::DrawingSave request = draft(fileId)->request;
+        for (auto &[image, file] : request.images)
+            file = currentPath(file);
+        m_http->postJson(VaultQueries::drawingUrl(path), api::encode(request), this, done);
     });
 }
 
@@ -262,17 +274,16 @@ void DrawingStore::receive(const QString &fileId, const HttpResponse &response) 
 void DrawingStore::proceed(const QString &fileId, const HttpResponse &response,
                            const std::optional<api::DrawingScene> &live, const QString &error) {
     const bool answered = response.error.isEmpty();
-    // Another program was writing; any other conflict is final.
-    const bool busy = answered && response.status == 409 && error.contains("send it again");
+    const bool busy = isBusy(response);
     const bool refused = answered && response.status / 100 == 4 && !busy;
     Draft next = *draft(fileId);
     auto &sending = std::get<Sending>(next.state);
     if (live && response.ok()) {
-        next = {{newId(), live->hash, next.scene()}, {}, Sending{}};
+        next = {{newId(), live->hash, next.scene(), next.request.images}, {}, Sending{}};
     } else if (live) {
-        next = {{newId(), next.request.baseHash, next.scene()}, {}, Stale{*live}};
+        next = {{newId(), next.request.baseHash, next.scene(), next.request.images}, {}, Stale{*live}};
     } else if (refused && next.newer) {
-        next = {{newId(), next.request.baseHash, next.scene()}, {}, Sending{}};
+        next = {{newId(), next.request.baseHash, next.scene(), next.request.images}, {}, Sending{}};
     } else if (refused) {
         next.state = Refused{error};
     } else if (!answered && sending.failures < maxRetries) {
@@ -293,7 +304,7 @@ void DrawingStore::accept(const QString &fileId, const api::DrawingScene &live) 
     const auto fetched = [this, fileId] { release(fileId); };
     connect(query.get(), &Query::stateChanged, this, fetched, Qt::QueuedConnection);
     QMetaObject::invokeMethod(this, fetched, Qt::QueuedConnection);
-    m_saves[fileId] = Saved{live, std::move(query)};
+    m_saves.insert_or_assign(fileId, Saved{live, std::move(query)});
 }
 
 // The query now has the save or a later version.

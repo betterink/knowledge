@@ -1,4 +1,5 @@
 #include "ConversionOutbox.h"
+#include "DisplayTestBackend.h"
 #include "DrawingStore.h"
 #include "ConversionRequest.h"
 #include "EpaperDisplayControl.h"
@@ -11,6 +12,7 @@
 #include "InkStore.h"
 #include "InlineLayout.h"
 #include "InstanceCache.h"
+#include "LibraryStore.h"
 #include "PageDrawings.h"
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
@@ -23,6 +25,8 @@
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
+#include "VaultMedia.h"
+#include "MediaProvider.h"
 #include "VaultQueries.h"
 #include "WorkareaState.h"
 #include "WorkspaceStore.h"
@@ -145,13 +149,18 @@ static const QString drawnPath = "Notes/Drawn.md", planPath = "Notes/Plan.excali
 namespace {
 QJsonArray drawnLinks{link("Plan.excalidraw", planPath, "EMBED"), link("Plan.excalidraw|300", planPath, "EMBED"),
                       link("image.png", "Notes/image.png", "EMBED")};
-}
+// What Plan's shapes link to.
+const QJsonArray planLinks{link("linked|elsewhere", "Notes/Linked.md"), link("Missing#There", QJsonValue()),
+                           link("Plan.excalidraw", planPath)};
+} // namespace
 
 // Notes/My Page.md links Other (a page), Missing (unresolved) and embeds image.png.
 static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<QString, QByteArray> &files,
                             const QHash<QString, QByteArray> &drawings) {
     QJsonObject image = file("attachment", "Notes/image.png", "IMAGE_PNG", "png");
     image["metadata"] = QJsonObject{{"kind", "unreadable"}};
+    image["version"] = QJsonObject{
+        {"id", "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}, {"hash", sha256("png")}, {"size", 3}, {"modified", 0}};
     QJsonArray children{
         markdownPage(pagePath, page,
                      {link("Other", "Notes/Other.md"), link("Missing", QJsonValue()),
@@ -165,7 +174,7 @@ static QByteArray workspace(bool archiveRemoved, bool otherRemoved, const QHash<
             children.append(markdownPage(path, body, path == drawnPath ? drawnLinks : QJsonArray()));
     for (const auto &[path, scene] : drawings.asKeyValueRange()) {
         QJsonObject diagram = file("diagram", path, "EXCALIDRAW", scene);
-        diagram["links"] = QJsonArray();
+        diagram["links"] = path == planPath ? planLinks : QJsonArray();
         children.append(diagram);
     }
     const QJsonObject notes{{"kind", "folder"},           {"path", "Notes"},    {"name", "Notes"},     {"parent", ""},
@@ -188,6 +197,7 @@ struct FakeVault {
     QTcpServer server;
     QHash<QString, QByteArray> files;
     QHash<QString, QByteArray> drawings; // Each scene; its hash stands in for the file's.
+    QJsonObject images;                  // The files that every drawing lists.
     QHash<QString, QJsonObject> views;
     QHash<QString, QJsonArray> steps; // Each note's transformations, oldest first.
     QStringList origins;              // The revisions the last changes request named.
@@ -281,6 +291,7 @@ struct FakeVault {
         ++saves;
         if (saveError.isEmpty() && !stale)
             drawings[path] = QJsonDocument::fromJson(sent["scene"].toString().toUtf8()).toJson(QJsonDocument::Indented);
+        if (saveError.isEmpty() && !stale) images = sent["images"].toObject();
         const QByteArray status = stale ? "412 Precondition Failed" : "200 OK";
         const QByteArray body = saveError.isEmpty() ? drawingScene(path) : R"({"message":"Saving is off"})";
         socket->readAll();
@@ -290,7 +301,10 @@ struct FakeVault {
     }
     QByteArray drawingScene(const QString &path) const {
         const QByteArray scene = drawings[path];
-        return QJsonDocument(QJsonObject{{"path", path}, {"hash", sha256(scene)}, {"scene", QString::fromUtf8(scene)}})
+        return QJsonDocument(QJsonObject{{"path", path},
+                                         {"hash", sha256(scene)},
+                                         {"scene", QString::fromUtf8(scene)},
+                                         {"images", images}})
             .toJson(QJsonDocument::Compact);
     }
     void release() {
@@ -1315,6 +1329,86 @@ void drag(QQuickWindow &window, QPointF from, QPointF to) {
     send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
 }
 
+// A display that records its modes and cleanups.
+struct TestDisplay : EpaperDisplayControl {
+    TestDisplay() { attachBackend(&backend); }
+    bool holds(EPScreenMode mode) const { return backend.stack == QVector<EPScreenMode>{mode}; }
+    DisplayTestBackend backend;
+};
+
+// The visible view that scrolls under a named item type.
+QQuickItem *scrollerIn(QQuickWindow &window, const char *type) {
+    for (QQuickItem *item : descendants(window.contentItem()))
+        if (item->isVisible() && QByteArray(item->metaObject()->className()).startsWith(type))
+            for (QQuickItem *each : descendants(item))
+                if (each->isVisible() && each->inherits("QQuickFlickable")
+                    && each->property("contentHeight").toReal() > each->height())
+                    return each;
+    return nullptr;
+}
+
+// Every view of Main reports its scrolling to the display.
+void cleansAfterScrolling(QQuickWindow &window, const TestDisplay &display) {
+    int before = failures;
+    const auto page = window.property("page").value<QQuickItem *>();
+    auto *workarea = page->property("workarea").value<WorkareaState *>();
+    auto *ink = page->findChild<QQuickItem *>("pageInk");
+    const auto &backend = display.backend;
+    const auto scrolls = [&](QQuickItem *view, EPScreenMode rest, const QString &name) {
+        if (!view) return check(false, name + " has something to scroll");
+        const int cleanups = backend.cleanups;
+        const QPointF from = view->mapToScene({view->width() / 2, view->height() * 0.8});
+        finger(window, from, QEventPoint::State::Pressed);
+        for (int i = 1; i <= 10; ++i) {
+            finger(window, from - QPointF(0, i * view->height() * 0.05), QEventPoint::State::Updated);
+            waitUntil([] { return false; }, 20); // Moves wait for a frame.
+        }
+        check(display.holds(EPScreenMode::Animation) && backend.cleanups == cleanups, name + " scrolls in motion mode");
+        finger(window, from - QPointF(0, view->height() * 0.5), QEventPoint::State::Released);
+        check(waitUntil([&] { return display.holds(rest); }), name + " returns to its mode at rest");
+        check(waitUntil([&] { return backend.cleanups > cleanups; }), name + " is cleaned after the scroll");
+        waitUntil([&] { return backend.cleanups > cleanups + 1; }, 900);
+        check(backend.cleanups == cleanups + 1, name + " is cleaned once");
+    };
+    check(waitUntil([&] { return backend.cleanups == 1; }), "the first frame is cleaned");
+    scrolls(markdownView(page), EPScreenMode::UI, "a page under the Pointer");
+    workarea->setTool(WorkareaState::Tool::Pen);
+    check(display.holds(EPScreenMode::Pen), "the Pen holds its mode");
+    scrolls(markdownView(page), EPScreenMode::Pen, "a page under the Pen");
+    pass(before, "a page scrolls in motion mode and is cleaned once, whatever the tool");
+
+    before = failures;
+    const int pushes = backend.pushes, cleanups = backend.cleanups;
+    const qsizetype strokes = recorded(ink).size();
+    penStroke(window, ink, along({200, 300}, {260, 300}), 1000);
+    penStroke(window, ink, along({200, 340}, {260, 340}), 2000);
+    waitUntil([&] { return backend.cleanups > cleanups; }, 900);
+    check(recorded(ink).size() == strokes + 2 && backend.pushes == pushes && backend.cleanups == cleanups,
+          "strokes change no mode and clean nothing");
+    pass(before, "strokes leave the display alone");
+
+    before = failures;
+    workarea->setTool(WorkareaState::Tool::Pointer);
+    waitUntil([&] { return false; }, 900);
+    if (!workarea->contextOpen()) workarea->toggleContext();
+    QQuickItem *outline = nullptr;
+    check(waitUntil([&] { return (outline = showing(window.contentItem(), "Outline, 60")); }), "the outline has a tab");
+    if (outline) tap(window, outline);
+    waitUntil([&] { return scrollerIn(window, "ContextPanel"); });
+    scrolls(scrollerIn(window, "ContextPanel"), EPScreenMode::UI, "the context panel");
+    workarea->toggleContext();
+    window.resize(900, 260);
+    if (!workarea->treeOpen()) workarea->toggleTree();
+    waitUntil([&] { return scrollerIn(window, "VaultSidebar"); });
+    scrolls(scrollerIn(window, "VaultSidebar"), EPScreenMode::UI, "the explorer");
+    QMetaObject::invokeMethod(&window, "openFolder", Q_ARG(QString, "Notes"));
+    waitUntil([&] { return scrollerIn(window, "FolderView"); });
+    scrolls(scrollerIn(window, "FolderView"), EPScreenMode::UI, "a folder's list");
+    window.resize(900, 1200); // The scale outlives this window.
+    check(waitUntil([&] { return window.contentItem()->height() == 1200; }), "the window has its size back");
+    pass(before, "the side panels and folders are cleaned after a scroll too");
+}
+
 // Sizing Plan on Notes/Drawn.md with the Pointer.
 struct Sizing {
     const DrawnPage &page;
@@ -1637,7 +1731,7 @@ struct Desk {
     PageDrawing *plan = page.drawings.at(planPath);
     QQuickItem *ink = page.screen->findChild<QQuickItem *>("pageInk");
     WorkareaState *workarea = page.screen->property("workarea").value<WorkareaState *>();
-    // The open workspace's canvas; null while it is closed.
+    // The open workspace's canvas; null while it is closed or its text panel is open.
     excalidraw::SceneCanvas *canvas() const {
         for (QQuickItem *item : descendants(window.contentItem()))
             if (auto *found = qobject_cast<excalidraw::SceneCanvas *>(item); found && found->isVisible()) return found;
@@ -1930,6 +2024,153 @@ void staysWithRenamedFile(const Desk &desk) {
     pass(before, "the workspace stays open when its file is renamed");
 }
 
+QByteArray redPicture() {
+    QImage image(60, 30, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+void insertsImages(const Desk &desk) {
+    int before = failures;
+    const int errors = qmlErrors;
+    const QString picture = "Notes/image.png";
+    const auto picks = [&](const QString &text) {
+        return waitUntil([&] {
+            desk.window.grabWindow();
+            return showing(desk.window.contentItem(), text) != nullptr;
+        });
+    };
+    desk.open();
+    const qsizetype elements = desk.plan->scene().visible().size();
+    desk.press("Opacity");
+    desk.press("40%");
+    desk.press("Image");
+    desk.draw({200, 160}, {200, 160});
+    check(picks("Insert image") && picks("Newest first") && picks(picture), "a tap lists the vault's images");
+    desk.press("Cancel");
+    check(!showing(desk.window.contentItem(), "Insert image") && desk.plan->scene().visible().size() == elements,
+          "Cancel adds nothing");
+
+    desk.press("Image");
+    desk.page.vault.files[picture] = "no picture";
+    desk.draw({200, 160}, {200, 160});
+    desk.press(picture);
+    check(picks("Couldn't load image") && desk.plan->scene().visible().size() == elements,
+          "a file that is no picture adds nothing");
+    desk.page.vault.files[picture] = redPicture();
+    desk.press(picture);
+    check(waitUntil([&] { return desk.plan->scene().visible().size() == elements + 1; }) && desk.saved()
+              && !showing(desk.window.contentItem(), "Insert image"),
+          "a picture that loads is added");
+    const QJsonObject image = desk.sent("type", "image");
+    const QString fileId = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+    check(image["fileId"] == fileId && image["x"] == 170 && image["y"] == 145 && image["width"] == 60
+              && image["height"] == 30,
+          "it has its own size around the tapped point");
+    check(image["opacity"] == 40, "and the opacity chosen for what comes next");
+    check(desk.page.vault.images == QJsonObject{{fileId, picture}}, "core is told which file it is");
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    check(waitUntil([&] { return view->property("pictures").value<excalidraw::Pictures>().files.contains(fileId); }),
+          "the workspace shows it");
+    desk.press("Undo");
+    check(desk.saved() && desk.plan->scene().visible().size() == elements, "one undo takes it back");
+    desk.press("Done");
+    check(qmlErrors == errors + 2, "Qt reports only the thumbnail and the picture that it could not read");
+    pass(before, "the Image tool inserts a picture from the vault");
+}
+
+void showsPictures(const Desk &desk) {
+    int before = failures;
+    const QJsonObject image{{"id", "Image001"}, {"type", "image"}, {"fileId", "f1"}, {"x", 100},
+                            {"y", 100},         {"width", 180},    {"height", 180}};
+    desk.page.vault.files["Notes/image.png"] = redPicture();
+    desk.page.vault.images = {{"f1", "Notes/image.png"}};
+    desk.page.change(45, QJsonDocument(QJsonObject{{"elements", QJsonArray{image}}}).toJson(QJsonDocument::Compact));
+    check(waitUntil([&] { return desk.plan->images().size() == 1; }), "the drawing has an image");
+    desk.open();
+    const auto shows = [&] {
+        const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+        const QPointF middle = desk.canvas()->mapToScene(view->toItem().map(QPointF(190, 190)));
+        return desk.window.grabWindow().pixelColor(middle.toPoint()) == Qt::red;
+    };
+    check(waitUntil(shows), "the workspace shows its picture");
+    desk.press("Done");
+    pass(before, "the workspace shows the pictures of a drawing");
+}
+
+// Links a shape in the open workspace, then taps its mark and the link that this shows.
+void follow(const Desk &desk, const QString &link) {
+    static int revision = 80;
+    const QJsonObject box{{"id", "Box00001"}, {"type", "rectangle"}, {"x", 100},    {"y", 100},
+                          {"width", 180},     {"height", 180},       {"link", link}};
+    const auto scene = QJsonDocument(QJsonObject{{"elements", QJsonArray{box}}}).toJson(QJsonDocument::Compact);
+    desk.page.change(++revision, scene);
+    check(waitUntil([&] { return desk.plan->scene() == excalidraw::parseScene(QString::fromUtf8(scene)); }),
+          "the drawing links to " + link);
+    const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
+    const QPointF mark =
+        view->toItem().map(QPointF(280, 100)) + QPointF(12, -12) * desk.canvas()->property("unit").toReal();
+    tabletStroke(desk.window, desk.canvas(), {mark, mark});
+    desk.press(link);
+}
+
+void staysAtOtherLinks(const Desk &desk) {
+    const int before = failures;
+    const auto says = [&](const QString &text) {
+        return waitUntil([&] {
+                   desk.window.grabWindow();
+                   return showing(desk.window.contentItem(), text) != nullptr;
+               })
+               && desk.canvas();
+    };
+    desk.open();
+    desk.press("Select");
+    for (const QString &refused : {"javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,<b>x</b>",
+                                   "file:///etc/passwd", "obsidian://open?vault=v", "mailto:a@example.org"}) {
+        follow(desk, refused);
+        check(says("This kind of link can't be opened."), "refuses " + refused);
+        for (QObject *object : desk.window.findChildren<QObject *>())
+            if (object->inherits("QQuickPopup")) object->setProperty("visible", false);
+    }
+    const QString address = "https://example.org/" + QString("a-long-path/").repeated(20) + "?b=1&c=<i>2</i>";
+    follow(desk, address);
+    check(says("Open this link on another device") && says(address), "a web address is shown whole");
+    desk.press("OK");
+    check(!showing(desk.window.contentItem(), address) && desk.canvas(), "and closes");
+    follow(desk, "[[Missing#There]]");
+    check(says("Couldn't find Missing#There."), "a wikilink to no page says so");
+    follow(desk, "Notes/Gone.md");
+    check(says("Couldn't find Notes/Gone.md."), "so does a path");
+    follow(desk, "[[Plan.excalidraw]]");
+    check(says("This file can't be opened on the tablet yet."), "and a file that is no page");
+    desk.press("Done");
+    pass(before, "a link that the tablet cannot open says so and leaves the drawing open");
+}
+
+void opensLinkedNotes(const Desk &desk) {
+    const int before = failures, errors = qmlErrors;
+    const QString note = "Notes/Linked.md";
+    const auto *vault = desk.window.property("workspaceStore").value<WorkspaceStore *>();
+    desk.page.vault.files[note] = "Linked from a drawing.\n";
+    desk.page.vault.change(50, {{note, version(note, desk.page.vault.files[note])}});
+    check(waitUntil([&] { return !vault->file(note).isEmpty(); }), "the vault has another note");
+    const auto shown = [&] { return desk.window.property("page").value<QQuickItem *>()->property("path").toString(); };
+    for (const QString &link : QStringList{"[[linked|elsewhere]]", "[[Notes/Linked]]", note}) {
+        desk.open();
+        desk.press("Select");
+        follow(desk, link);
+        check(waitUntil([&] { return !desk.canvas() && shown() == note; }), link + " opens its note");
+        desk.press("Back");
+        check(waitUntil([&] { return shown() == drawnPath; }), "Back returns to the page with the drawing");
+    }
+    check(qmlErrors == errors, "none of them leaves a QML error");
+    pass(before, "a link to a note opens it");
+}
+
 void returnsWithTrouble(const Desk &desk) {
     int before = failures;
     const DrawnPage &page = desk.page;
@@ -1967,7 +2208,7 @@ void returnsWithTrouble(const Desk &desk) {
     check(desk.panel(), "the panel is open");
     page.vault.drawings.remove(planPath);
     page.vault.change(41, {}, {planPath});
-    check(waitUntil([&] { return !desk.canvas(); }) && page.screen->isVisible(), "a deleted drawing closes it");
+    check(waitUntil([&] { return page.screen->isVisible(); }) && !desk.canvas(), "a deleted drawing closes it");
     check(!desk.panel(), "and its text panel");
     desk.window.grabWindow();
     const QQuickItem *button = showing(page.screen, "Open drawing");
@@ -2557,9 +2798,11 @@ int main(int argc, char **argv) {
     }
     FileInkStates fileInkStates(*inkDatabase);
     DrawingStore saves(&http, queries, *inkDatabase, store, 1);
+    engine.addImageProvider(VaultMedia::provider, VaultMedia::create(&http, store, directory.filePath("media")));
     PageDrawings drawings;
     drawings.setProperty("client", QVariant::fromValue(&queries));
     drawings.setProperty("saves", QVariant::fromValue(&saves));
+    drawings.setProperty("workspace", QVariant::fromValue(&store));
     QQuickWindow window;
     window.resize(600, 800);
     window.show();
@@ -2587,6 +2830,7 @@ int main(int argc, char **argv) {
         return screen;
     };
 
+    LibraryStore libraryStore(nullptr, queries, store);
     const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
@@ -2596,6 +2840,7 @@ int main(int argc, char **argv) {
                                                    {"fileInkStates", QVariant::fromValue(&ink)},
                                                    {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"drawingStore", QVariant::fromValue(&drawingStore)},
+                                                   {"libraryStore", QVariant::fromValue(&libraryStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false},
                                                    {"displayControl", QVariant::fromValue(&display)}}));
@@ -3324,6 +3569,43 @@ int main(int argc, char **argv) {
               "tapping a linked page opens it with the docked panel still on Outgoing");
         check(press("Back") && at(longPath) && shows(root, "Outgoing links, 1"), "Back returns to the linking page");
         pass(before, "an outgoing link opens its page into history, and the chosen tab stays across pages");
+
+        before = failures;
+        // The panel's text below its tabs, top to bottom.
+        const auto listed = [&] {
+            shell.grabWindow();
+            QList<std::pair<QPointF, QString>> found;
+            for (QQuickItem *item : descendants(panel()))
+                if (const QPointF at = item->mapToItem(panel(), QPointF());
+                    item->isVisible() && item->inherits("QQuickText") && at.y() > 56)
+                    found.append({{at.y() + item->height() / 2, at.x()}, item->property("text").toString()});
+            std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
+                return std::abs(a.first.x() - b.first.x()) > 2 ? a.first.x() < b.first.x() : a.first.y() < b.first.y();
+            });
+            QStringList texts;
+            for (const auto &[at, text] : found)
+                texts << text;
+            return texts;
+        };
+        const auto lists = [&](const QStringList &expected, const QString &what) {
+            const bool shown = waitUntil([&] { return listed() == expected; });
+            check(shown, what + "; it lists: " + listed().join(" | "));
+        };
+        check(press("Other", panel()) && at("Notes/Other.md") && press("Backlinks, 2"), "two pages link to Other");
+        lists({"Linked mentions", "[03]", "Long", "2", "My Page", "1"},
+              "Backlinks lists the linking pages by name with their mentions");
+        const QJsonArray linksBefore = longLinks;
+        longLinks = {};
+        store.refresh();
+        lists({"Linked mentions", "[01]", "My Page", "1"}, "a page that no longer links here leaves the list");
+        check(shows(root, "Backlinks, 1"), "the count follows the workspace");
+        longLinks = linksBefore;
+        store.refresh();
+        check(waitUntil([&] { return shows(root, "Backlinks, 2"); }), "a page that links here again is counted");
+        check(press("Long", panel()) && at(longPath) && shows(root, "Backlinks, 0"), "tapping a page opens it");
+        check(press("Back") && at("Notes/Other.md") && shows(root, "Backlinks, 2"), "Back returns to the linked page");
+        check(press("Back") && at(longPath) && press("Outgoing links, 1"), "Back again returns to Long");
+        pass(before, "Backlinks lists the pages linking here, follows the workspace and opens them into history");
 
         before = failures;
         // A heading's offset below the page top; -1 if undrawn.
@@ -4382,7 +4664,29 @@ int main(int argc, char **argv) {
         check(desk.page.draws(1, {400, 200}), "the first drawing is back");
         refitsAfterPageInk(desk);
         staysWithRenamedFile(desk);
+        insertsImages(desk);
+        showsPictures(desk);
+        staysAtOtherLinks(desk);
+        opensLinkedNotes(desk);
         returnsWithTrouble(desk);
+    }
+    {
+        const QString path = "Notes/Long.md";
+        QByteArray source;
+        for (int i = 1; i <= 60; ++i)
+            source += "## Part " + QByteArray::number(i) + "\n\nFiller.\n\n";
+        vault.files[path] = source;
+        const auto longDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates longInk(*longDatabase);
+        DrawingStore longSaves(&http, queries, *longDatabase, store);
+        TestDisplay display;
+        const auto main = openMain(longInk, longSaves, display);
+        auto &shell = *qobject_cast<QQuickWindow *>(main.get());
+        const QVariantMap node{{"format", "MARKDOWN"}, {"path", path}, {"label", "Long"}};
+        QMetaObject::invokeMethod(&shell, "openFile", Q_ARG(QVariant, node));
+        const auto page = [&] { return shell.property("page").value<QQuickItem *>(); };
+        check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the long note opens");
+        cleansAfterScrolling(shell, display);
     }
     {
         int before = failures;

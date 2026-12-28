@@ -1,9 +1,10 @@
 add_executable(workspace-store-test workspace_store_test.cpp ../workspace/stores/WorkspaceStore.cpp
-               ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
+               ../workspace/stores/WorkspaceStore.h ../workspace/stores/VaultMedia.cpp ../workspace/stores/VaultMedia.h
+               ../workspace/stores/VaultEvents.cpp ../workspace/stores/VaultEvents.h
                ../workspace/stores/VaultQueries.cpp ../workspace/stores/VaultQueries.h ../storage/InstanceCache.cpp
                ../storage/InstanceCache.h)
 target_include_directories(workspace-store-test PRIVATE ../workspace/stores ../storage)
-target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::api rm::testing Qt6::Qml)
+target_link_libraries(workspace-store-test PRIVATE rm::query rm::markdown rm::media rm::api rm::testing Qt6::Qml)
 target_compile_definitions(workspace-store-test PRIVATE FIXTURE="${PROJECT_SOURCE_DIR}/api/tests/workspace.json")
 add_test(NAME workspace-store COMMAND workspace-store-test)
 
@@ -23,7 +24,8 @@ target_include_directories(navigation-history-test PRIVATE ../ui)
 target_link_libraries(navigation-history-test PRIVATE rm::testing Qt6::Qml)
 add_test(NAME navigation-history COMMAND navigation-history-test)
 
-add_executable(page-screen-test page_screen_test.cpp)
+add_executable(page-screen-test page_screen_test.cpp ../../toolkit/display/tests/DisplayTestBackend.h)
+target_include_directories(page-screen-test PRIVATE ../../toolkit/display/tests)
 target_link_libraries(page-screen-test PRIVATE knowledge-app rm::testing)
 target_compile_definitions(page-screen-test PRIVATE CORPUS="${PROJECT_SOURCE_DIR}/../../dataset/recognition")
 add_test(NAME page-screen COMMAND page-screen-test)
@@ -55,6 +57,14 @@ add_test(NAME conflict-store COMMAND conflict-store-test)
 add_executable(drawing-store-test drawing_store_test.cpp)
 target_link_libraries(drawing-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME drawing-store COMMAND drawing-store-test)
+
+add_executable(library-store-test library_store_test.cpp)
+target_link_libraries(library-store-test PRIVATE knowledge-app rm::testing)
+add_test(NAME library-store COMMAND library-store-test)
+
+add_executable(drawing-images-test drawing_images_test.cpp)
+target_link_libraries(drawing-images-test PRIVATE knowledge-app rm::testing)
+add_test(NAME drawing-images COMMAND drawing-images-test)
 
 add_executable(deleted-drawings-test deleted_drawings_test.cpp)
 target_link_libraries(deleted-drawings-test PRIVATE knowledge-app rm::testing)

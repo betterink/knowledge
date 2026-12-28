@@ -19,13 +19,16 @@
 #include "InkMarkdown.h"
 #include "InstanceBrowser.h"
 #include "InstanceCache.h"
+#include "MediaProvider.h"
 #include "PairingStore.h"
 #include "TabletNavigation.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
 #include "ConflictStore.h"
 #include "DrawingStore.h"
+#include "LibraryStore.h"
 #include "VaultEvents.h"
+#include "VaultMedia.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #ifdef KNOWLEDGE_THEATRE
@@ -163,6 +166,7 @@ int main(int argc, char **argv) {
     QueryClient queryClient(&http, *cache, 32 * 1024 * 1024);
     VaultQueries::defineFiles(queryClient);
     VaultQueries::defineDrawings(queryClient);
+    VaultQueries::defineLibraries(queryClient);
     VaultQueries::defineChanges(queryClient);
     VaultQueries::defineViews(queryClient);
     VaultQueries::follow(vaultEvents, queryClient);
@@ -173,14 +177,19 @@ int main(int argc, char **argv) {
     ConflictStore conflictStore(&http, queryClient);
     DrawingStore drawingStore(&http, queryClient, *inkDatabase, workspaceStore);
     QObject::connect(&vaultEvents, &VaultEvents::ready, &drawingStore, &DrawingStore::resume);
+    LibraryStore libraryStore(&http, queryClient, workspaceStore);
+    QObject::connect(&vaultEvents, &VaultEvents::ready, &libraryStore, &LibraryStore::resume);
     Ink::registerTypes();
     QQmlApplicationEngine engine;
+    engine.addImageProvider(VaultMedia::provider,
+                            VaultMedia::create(&http, workspaceStore, dataPath + "/media/" + instanceId));
     engine.setInitialProperties({
         {"workspaceStore", QVariant::fromValue(&workspaceStore)},
         {"queryClient", QVariant::fromValue(&queryClient)},
         {"fileInkStates", QVariant::fromValue(&fileInkStates)},
         {"conflictStore", QVariant::fromValue(&conflictStore)},
         {"drawingStore", QVariant::fromValue(&drawingStore)},
+        {"libraryStore", QVariant::fromValue(&libraryStore)},
         {"server", server},
         {"fullscreen", fullscreen},
         {"displayControl", QVariant::fromValue(&displayControl)},

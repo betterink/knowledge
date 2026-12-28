@@ -16,7 +16,7 @@ internal fun parseScene(json: String): JsonObject? =
     }
 
 /** Spells equal numbers alike; the parser also lets bare words through. */
-private fun JsonElement.normalized(): JsonElement =
+internal fun JsonElement.normalized(): JsonElement =
     when (this) {
         is JsonObject -> JsonObject(mapValues { it.value.normalized() })
         is JsonArray -> JsonArray(map { it.normalized() })
@@ -36,3 +36,12 @@ private val tabs =
 
 /** This scene as the plugin lays out an uncompressed one. */
 internal fun JsonObject.indented(): String = tabs.encodeToString(this)
+
+/** This scene's elements that are not deleted. */
+internal fun JsonObject.shown(): List<JsonObject> =
+    (get("elements") as JsonArray).filterIsInstance<JsonObject>().filter { it["isDeleted"] != JsonPrimitive(true) }
+
+/** Those of [type]. */
+internal fun JsonObject.shown(type: String): List<JsonObject> = shown().filter { it.string("type") == type }
+
+internal fun JsonObject.string(key: String): String = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()

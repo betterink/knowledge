@@ -2,6 +2,9 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QLineF>
 #include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <limits>
 
 namespace excalidraw {
 namespace {
@@ -55,6 +58,14 @@ bool touches(const Element &element, const QList<QPointF> &path, qreal radius) {
     return passes(path, outline, radius + half);
 }
 
+qreal distanceTo(const Element &element, QPointF point) {
+    qreal nearest = std::numeric_limits<qreal>::infinity();
+    for (const QPolygonF &part : element.outline().toSubpathPolygons())
+        for (const QLineF &line : linesOf(part))
+            nearest = std::min(nearest, distance(point, line));
+    return nearest;
+}
+
 bool encircles(QList<QPointF> loop, const Element &element) {
     if (loop.isEmpty()) return false;
     loop.append(loop.first());
@@ -66,6 +77,44 @@ QPointF cornerOf(const QRectF &box, Qt::Corner corner) {
     const bool isRight = corner == Qt::TopRightCorner || corner == Qt::BottomRightCorner;
     const bool isBottom = corner == Qt::BottomLeftCorner || corner == Qt::BottomRightCorner;
     return {isRight ? box.right() : box.left(), isBottom ? box.bottom() : box.top()};
+}
+
+QPointF placeOf(const QRectF &box, Qt::Edges edges) {
+    const QPointF centre = box.center();
+    return {edges & Qt::LeftEdge    ? box.left()
+            : edges & Qt::RightEdge ? box.right()
+                                    : centre.x(),
+            edges & Qt::TopEdge      ? box.top()
+            : edges & Qt::BottomEdge ? box.bottom()
+                                     : centre.y()};
+}
+
+QRectF boundsOf(const QList<Element> &together) {
+    QPolygonF corners;
+    for (const Element &element : together) {
+        const QRectF bounds = element.bounds();
+        corners << bounds.topLeft() << bounds.bottomRight();
+    }
+    return corners.boundingRect();
+}
+
+QTransform scaleAbout(QPointF point, qreal x, qreal y) {
+    return QTransform::fromTranslate(point.x(), point.y()).scale(x, y).translate(-point.x(), -point.y());
+}
+
+QTransform between(const QRectF &from, const QRectF &to) {
+    return QTransform::fromTranslate(to.x(), to.y())
+        .scale(to.width() / from.width(), to.height() / from.height())
+        .translate(-from.x(), -from.y());
+}
+
+qreal clampedScale(qreal side, qreal scale) { return side == 0 ? 1 : std::max(scale, 1 / std::abs(side)); }
+
+QList<Element> among(const QList<Element> &elements, const ElementIds &ids) {
+    QList<Element> chosen;
+    std::copy_if(elements.begin(), elements.end(), std::back_inserter(chosen),
+                 [&](const Element &element) { return ids.count(element.id()) > 0; });
+    return chosen;
 }
 
 ElementIds withCompanions(const QList<Element> &visible, ElementIds ids) {
