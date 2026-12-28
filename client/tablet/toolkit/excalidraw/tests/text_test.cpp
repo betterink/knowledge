@@ -270,6 +270,22 @@ void wrapping() {
           "an ellipse grows down just enough to hold its label");
     check(find(ring, "Arrw0001").box().bottom() > 100, "an arrow stays bound to the shape that grew");
     check(grown("Dmnd0001", "Core").height() == (80 - 25) / 2., "a label that fits changes no shape");
+    const auto fitted = [](const QString &type, qreal width, qreal size = 20) {
+        SceneState state = fixture();
+        state.scene.elements[2].json["type"] = type;
+        state.scene.elements[2].json["width"] = width;
+        Style style;
+        style.fontSize = size;
+        state = act(state, AddText{{}, "through", style, "Elps0001"});
+        const bool isKept = std::abs(find(state, "Elps0001").box().width() - width) < 0.01;
+        return isKept ? labelOf(state, "Elps0001").text() : "a wider shape";
+    };
+    // The word is 76.04 wide at size 20.
+    check(fitted("ellipse", 121.7) == "throug\nh" && fitted("ellipse", 122.4) == "through",
+          "the room in an ellipse is rounded as in Excalidraw 0.18.1");
+    check(fitted("ellipse", 122.4, 20.2) == "through", "which a line may fill without widening it");
+    check(fitted("diamond", 172.9) == "throug\nh" && fitted("diamond", 173.2) == "through",
+          "and so is the room in a diamond");
     SceneState narrow = fixture();
     narrow.scene.elements[3].json["type"] = "rectangle";
     narrow.scene.elements[3].json["width"] = 4;
