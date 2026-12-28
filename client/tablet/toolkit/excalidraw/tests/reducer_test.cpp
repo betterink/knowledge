@@ -951,7 +951,9 @@ void shaping() {
         all.selection.insert(element.id());
     const SceneState sharp = act(all, SetStyle{{{"edges", "sharp"}}});
     const SceneState round = act(sharp, SetStyle{{{"edges", "round"}}});
-    const auto roundness = [](const SceneState &state, const char *id) { return find(state, id).json["roundness"]; };
+    const auto roundness = [](const SceneState &state, const char *id) -> QJsonValue {
+        return find(state, id).json["roundness"];
+    };
     check(!roundness(sharp, "Rect0001").isObject() && !roundness(sharp, "Line0001").isObject()
               && roundness(round, "Rect0001") == fixed && roundness(round, "Imag0001") == fixed
               && roundness(round, "Dmnd0001") == relative && roundness(round, "Line0001") == relative,
