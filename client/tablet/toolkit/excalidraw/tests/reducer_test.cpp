@@ -426,13 +426,53 @@ void resizing() {
     check(find(ink, "Free0001").points() == QList<QPointF>{{240, 200}, {320, 170}, {400, 230}, {480, 200}},
           "ink resizes point by point");
     const QRectF turned = resized({90, 270}, {Qt::TopLeftCorner, 1, 2}).selectionBounds();
-    check(std::abs(turned.width() - 80) < 0.01 && std::abs(turned.height() - 200) < 0.01
-              && std::abs(turned.x() - 70) < 0.01 && std::abs(turned.y() - 220) < 0.01,
-          "a turned shape resizes evenly where it shows");
+    check(std::abs(turned.width() - 80) < 0.01 && std::abs(turned.height() - 100) < 0.01
+              && std::abs(turned.right() - 110) < 0.01 && std::abs(turned.y() - 220) < 0.01,
+          "a turned shape resizes along its own sides, away from its own corner");
     check(find(resized({480, 180}, {Qt::TopLeftCorner, 2, 1}), "Imag0001").box() == QRectF(420, 140, 240, 160),
           "an image keeps its proportions");
     const SceneState chosen = act(start, Select{{300, 20}, 2});
     check(act(chosen, ResizeSelection{Qt::TopLeftCorner, -1, 1}) == chosen, "a shape cannot be turned inside out");
+}
+
+void resizingTurned() {
+    const auto choose = [](const SceneState &state, const ElementIds &ids) {
+        return SceneState{state.scene, {}, {}, ids};
+    };
+    const auto corner = [](const SceneState &state) {
+        return find(state, "Elps0001").rotation().map(find(state, "Elps0001").box().topLeft());
+    };
+    const SceneState start = fixture();
+    const SceneState ring = act(choose(start, {"Elps0001"}), RotateSelection{M_PI / 6});
+    check(ring.selectionFrame().box == QRectF(240, 20, 120, 80) && ring.selectionFrame().angle == M_PI / 6,
+          "the frame of a turned shape is turned as far");
+    const SceneState wide = act(ring, ResizeSelection{Qt::TopLeftCorner, 1.5, 0.5});
+    const Element shape = find(wide, "Elps0001");
+    check(isNear({shape.box().width(), shape.box().height()}, {180, 40}) && shape.angle() == M_PI / 6,
+          "each of its sides resizes alone, and it stays turned");
+    check(isNear(corner(wide), corner(ring)), "the opposite corner stays where it shows");
+    check(isNear(find(wide, "Arrw0001").points().last(),
+                 shape.rotation().map(QPointF(shape.box().left(), shape.box().center().y()))),
+          "a bound arrow stays at the same spot");
+    check(wide.undo.size() == 2 && drawing(act(wide, Undo{})) == drawing(ring), "that is one step to undo");
+    const SceneState ink =
+        act(choose(with(start, "Free0001", "angle", 1), {"Free0001"}), ResizeSelection{Qt::BottomRightCorner, 2, 1});
+    const QList<QPointF> points = find(ink, "Free0001").points();
+    check(isNear(points[1] - points[0], {80, -10}) && isNear(points[3] - points[0], {240, 0}),
+          "turned ink resizes along its own sides too");
+
+    const SceneState labelled = act(choose(start, {"Rect0001", "Labl0001"}), RotateSelection{M_PI / 6});
+    const SceneState larger = act(labelled, ResizeSelection{Qt::TopLeftCorner, 2, 1});
+    check(labelled.selectionFrame().box == QRectF(20, 20, 160, 80)
+              && std::abs(find(larger, "Rect0001").box().height() - 160) < 0.01
+              && std::abs(find(larger, "Labl0001").fontSize() - 40) < 0.01
+              && isNear(find(larger, "Labl0001").box().center(), find(larger, "Rect0001").box().center()),
+          "a turned shape with a label resizes evenly with its text");
+    const SceneState both = choose(ring, {"Elps0001", "Dmnd0001"});
+    const QRectF even = find(act(both, ResizeSelection{Qt::TopLeftCorner, 2, 1}), "Elps0001").box();
+    check(both.selectionFrame().box == both.selectionBounds() && both.selectionFrame().angle == 0
+              && isNear({even.width(), even.height()}, {240, 160}),
+          "around several shapes the frame is upright, and a turned one resizes evenly");
 }
 
 QPointF centreOf(const SceneState &state, const QString &id) { return find(state, id).box().center(); }
@@ -1221,6 +1261,7 @@ int main(int argc, char **argv) {
     movingTurnedArrows();
     movingArrowLabels();
     resizing();
+    resizingTurned();
     turning();
     turningSeveral();
     deleting();

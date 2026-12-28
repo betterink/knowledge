@@ -14,6 +14,9 @@ bool encircles(QList<QPointF> loop, const Element &element);
 
 QPointF cornerOf(const QRectF &box, Qt::Corner corner);
 
+// Clockwise by radians; exactly nothing for 0.
+QTransform turnAbout(QPointF centre, qreal angle);
+
 // Adds the labels, labelled shapes and groups that belong with these.
 ElementIds withCompanions(const QList<Element> &visible, ElementIds ids);
 

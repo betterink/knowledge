@@ -76,6 +76,13 @@ struct Pivot {
     qreal angle = 0;
 };
 
+// A box around a selection, turned about its centre.
+struct SelectionFrame {
+    QRectF box;
+    // Clockwise radians.
+    qreal angle = 0;
+};
+
 struct SceneState {
     Scene scene;
     // Scenes before and after this one, the nearest last.
@@ -85,6 +92,8 @@ struct SceneState {
     // Of line(), while it has points to spare.
     std::optional<qsizetype> point = {};
     QRectF selectionBounds() const;
+    // As in Excalidraw, a shape on its own turns it along.
+    SelectionFrame selectionFrame() const;
     // Each style key of the selection, null where elements differ.
     QJsonObject selectionStyle() const;
     // Nothing for frames and lone elbow arrows, which never turn.
@@ -169,7 +178,8 @@ struct MoveSelection {
     qreal dx, dy;
     qreal reach = 0;
 };
-// Scales away from a corner of selectionBounds(); evenly for text, images and turned elements.
+// Scales along selectionFrame(), away from its corner.
+// Evenly for text, images and turned elements among several.
 // Frames leave their contents in place.
 struct ResizeSelection {
     Qt::Corner anchor;

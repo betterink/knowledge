@@ -160,21 +160,19 @@ void turning() {
     check(angle("Dmnd0001") == 0 && page.pixel({480, 112}) == Qt::white && page.pixel({480, 135}) == Qt::white,
           "undo turns it back");
     page.store.redo();
-    // Now 120 high, from 0 to 120.
-    page.stroke({{480, 155}, {412, 128}});
+    // The knob is beside it now, as it turned along.
+    page.stroke({{555, 60}, {533, 113}});
     check(std::abs(angle("Dmnd0001") - 135) < 1e-6, "another turn starts from there");
     page.store.moveSelection(0, 300);
     page.window.grabWindow();
-    const QRectF bounds = page.store.selectionBounds();
-    const QPointF knob(480, bounds.top() - 35);
-    check(page.pixel((knob + QPointF(4, 0)).toPoint()).lightness() < 128, "with room above, the knob is there");
-    page.stroke(
-        {knob, {bounds.center().x() + std::tan(qDegreesToRadians(20.)) * (bounds.center().y() - knob.y()), knob.y()}});
+    const auto knob = [](qreal degrees) {
+        return QPointF(480, 360) + QTransform().rotate(degrees).map(QPointF(0, -75));
+    };
+    check(page.pixel((knob(135) + QPointF(4, 0)).toPoint()).lightness() < 128, "the knob stays above its turned top");
+    page.stroke({knob(135), knob(155)});
     check(std::abs(angle("Dmnd0001") - 155) < 0.5, "between the steps a turn is free");
-    const QRectF tilted = page.store.selectionBounds();
-    const QPointF top(480, tilted.top() - 35), middle = tilted.center();
     // A little past upside down.
-    page.stroke({top, middle + QTransform().rotate(25.5).map(top - middle)});
+    page.stroke({knob(155), knob(180.5)});
     check(std::abs(angle("Dmnd0001") - 180) < 1e-6, "the steps count from upright, not from the last turn");
 }
 
@@ -193,6 +191,34 @@ void turningMore() {
     check(page.store.hasSelection() && page.pixel({654, 465}) == Qt::white, "a frame has no knob");
     page.stroke({{650, 460}, {720, 550}});
     check(page.store.state().undo.size() == 1, "and does not turn");
+}
+
+void holdingTurned() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
+    // 200 by 100 about (700, 550).
+    page.store.addShape(Shape::Rectangle, {600, 500}, {800, 600}, {});
+    const auto shape = [&] { return page.store.scene().elements.last(); };
+    const auto at = [](qreal x, qreal y) { return QPointF(700, 550) + QTransform().rotate(30).map(QPointF(x, y)); };
+    const auto pixel = [&](QPointF at) { return page.pixel(at.toPoint()); };
+    page.stroke({{600, 550}});
+    check(pixel({704, 465}).lightness() < 128 && pixel({700, 465}) == Qt::red, "with room above, the knob is there");
+    page.stroke({{700, 465}, at(0, -85)});
+    check(std::abs(qRadiansToDegrees(shape().angle()) - 30) < 1e-6, "it turns the shape by 30 degrees");
+    for (const QPointF corner : {at(-105, -55), at(105, -55), at(-105, 55), at(105, 55), at(0, -85)})
+        check(pixel(corner) == Qt::red, "the corners and the knob turn along");
+    const QRectF bounds = page.store.selectionBounds();
+    check(pixel(bounds.topLeft() - QPointF(5, 5)) == Qt::white && pixel(at(50, -55)).lightness() < 200,
+          "so does the frame, which was around all of it");
+    page.stroke({at(105, 55), at(155, 75)});
+    const QRectF box = shape().box();
+    check(std::abs(box.width() - 250) < 0.01 && std::abs(box.height() - 120) < 0.01, "a corner moves with the pen");
+    check(QLineF(shape().rotation().map(box.topLeft()), at(-100, -50)).length() < 0.01, "and the opposite one stays");
+    check(pixel(at(155, 75)) == Qt::red && pixel(at(105, 55)) != Qt::red, "the handle goes along");
+    page.stroke({at(20, 10), at(20, 10) + QPointF(30, 0)});
+    check(QLineF(shape().box().center(), box.center() + QPointF(30, 0)).length() < 0.01, "the frame moves the shape");
+    page.stroke({page.store.selectionBounds().topRight() + QPointF(-10, 10)});
+    check(!page.store.hasSelection(), "a tap beside the turned frame lets go");
 }
 
 void binding() {
@@ -391,6 +417,7 @@ int main(int argc, char **argv) {
     resizing();
     turning();
     turningMore();
+    holdingTurned();
     binding();
     outlining();
     outliningNothing();

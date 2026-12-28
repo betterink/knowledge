@@ -77,6 +77,11 @@ QPointF cornerOf(const QRectF &box, Qt::Corner corner) {
     return {isRight ? box.right() : box.left(), isBottom ? box.bottom() : box.top()};
 }
 
+QTransform turnAbout(QPointF centre, qreal angle) {
+    if (angle == 0) return {};
+    return QTransform::fromTranslate(centre.x(), centre.y()).rotateRadians(angle).translate(-centre.x(), -centre.y());
+}
+
 ElementIds withCompanions(const QList<Element> &visible, ElementIds ids) {
     std::set<QString> groups;
     for (size_t known = 0; known != ids.size() + groups.size();) {
