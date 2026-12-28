@@ -176,11 +176,16 @@ void invalidations(const QString &path) {
 }
 
 QByteArray drawing(const QString &hash, const QString &scene, const QString &image = "N/a.png") {
-    return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"},
-                                     {"hash", hash},
-                                     {"scene", scene},
-                                     {"images", QJsonObject{{"f1", image}}},
-                                     {"entries", QJsonObject{{"f2", "https://x.org/b.png"}}}})
+    return QJsonDocument(
+               QJsonObject{{"path", "N/A b.excalidraw.md"},
+                           {"hash", hash},
+                           {"scene", scene},
+                           {"images", QJsonObject{{"f1", image}}},
+                           {"entries", QJsonObject{{"f2", "https://x.org/b.png"}}},
+                           {"pdfPages", QJsonObject{{"f3", QJsonObject{{"path", "N/b.pdf"}, {"page", 2}}},
+                                                    {"f4", QJsonObject{{"path", "N/b.pdf"},
+                                                                       {"page", 3},
+                                                                       {"rect", QJsonArray{0, 10, 90, 60}}}}}}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -195,8 +200,12 @@ void drawings(const QString &path) {
                                     {"hash", "h1"},
                                     {"scene", "{}"},
                                     {"images", QVariantMap{{"f1", "N/a.png"}}},
-                                    {"entries", QVariantMap{{"f2", "https://x.org/b.png"}}}},
-          "a drawing holds its path, file hash, scene, images and other files");
+                                    {"entries", QVariantMap{{"f2", "https://x.org/b.png"}}},
+                                    {"pdfPages",
+                                     QVariantMap{{"f3", QVariantMap{{"path", "N/b.pdf"}, {"query", "page=2"}}},
+                                                 {"f4", QVariantMap{{"path", "N/b.pdf"},
+                                                                    {"query", "page=3&rect=0,10,90,60"}}}}}},
+          "a drawing holds its path, file hash, scene, images, other files and PDF pages");
 
     fixture.server.change(file, "h1");
     fixture.server.answers[file] = drawing("h2", "[]");

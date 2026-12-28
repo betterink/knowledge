@@ -21,7 +21,7 @@ class PageDrawing : public QObject {
     Q_PROPERTY(excalidraw::Scene scene READ scene NOTIFY changed)
     // Edits the scene; replaced when another program changes it.
     Q_PROPERTY(excalidraw::SceneStore *store READ store NOTIFY changed)
-    // The picture of each image that the vault has, by file ID; see WorkspaceStore.
+    // The picture of each image and PDF page that the vault has, by file ID; see VaultMedia.
     Q_PROPERTY(QVariantMap images READ images NOTIFY changed)
     // What embeds show, in scene coordinates; edits only grow it until refit().
     Q_PROPERTY(QRectF extent READ extent NOTIFY changed)
@@ -70,6 +70,8 @@ private:
     const WorkspaceStore *m_workspace;
     QString m_path;
     Query m_query;
+    // As the query last had them; saves do not change them.
+    QVariantMap m_pdfPages;
     // The DrawingStore entry now, and as core last answered.
     QVariantMap m_save, m_answer;
     // Files of images in scenes shown before, which a paste may show again.
