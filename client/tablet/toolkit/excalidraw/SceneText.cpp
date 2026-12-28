@@ -43,7 +43,8 @@ qreal inscribed(const Element &shape) {
 QFont textFont(int fontFamily) {
     // Excalidraw's own numbers.
     const bool isHandwriting = fontFamily == 1 || fontFamily == 5, isCode = fontFamily == 3 || fontFamily == 8;
-    QFont font(isHandwriting ? "Excalifont" : isCode ? "OpenMono" : "Geist");
+    // Excalifont lacks arrows and signs such as those for at least and about.
+    QFont font(isHandwriting ? QStringList{"Excalifont", "Geist"} : QStringList{isCode ? "OpenMono" : "Geist"});
     // Bold stands in for its headings.
     font.setBold(fontFamily == 7);
     font.setPixelSize(textEm);

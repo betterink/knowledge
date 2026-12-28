@@ -192,6 +192,11 @@ void handwriting() {
     }
 }
 
+void substituting() {
+    check(textWidth("→←≥", textFont(5)) == textWidth("→←≥", textFont(6)),
+          "characters that the handwriting lacks come from the app's own font");
+}
+
 void framing() {
     SceneState framed = fixture();
     const QJsonObject frame{{"id", "Fram0001"}, {"type", "frame"}, {"x", 600},
@@ -489,6 +494,7 @@ int main(int argc, char **argv) {
     measuring();
     typefaces();
     handwriting();
+    substituting();
     framing();
     labelling();
     wrapping();
