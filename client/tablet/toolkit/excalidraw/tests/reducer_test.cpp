@@ -294,6 +294,10 @@ void styling() {
     check(parseScene(toJson(faint.scene)) == faint.scene && drawing(act(faint, Undo{})) == drawing(start)
               && drawing(act(act(faint, Undo{}), Redo{})) == drawing(faint),
           "an opacity survives a save, and undo and redo");
+    SceneState plain = chosen;
+    for (Element &element : plain.scene.elements)
+        element.json.remove("opacity");
+    check(plain.selectionStyle()["opacity"] == 100, "elements without an opacity show the full one");
     const SceneState image = act(act(start, Select{{480, 180}, 2}), SetStyle{{{"opacity", 20}, {"strokeWidth", 4}}});
     check(changed(image, "Imag0001") == "opacity updated version versionNonce", "an image takes only an opacity");
     const SceneState inked = act(act(start, Select{{280, 170}, 2}),
@@ -987,7 +991,9 @@ void shaping() {
         all.selection.insert(element.id());
     const SceneState sharp = act(all, SetStyle{{{"edges", "sharp"}}});
     const SceneState round = act(sharp, SetStyle{{{"edges", "round"}}});
-    const auto roundness = [](const SceneState &state, const char *id) { return find(state, id).json["roundness"]; };
+    const auto roundness = [](const SceneState &state, const char *id) -> QJsonValue {
+        return find(state, id).json["roundness"];
+    };
     check(!roundness(sharp, "Rect0001").isObject() && !roundness(sharp, "Line0001").isObject()
               && roundness(round, "Rect0001") == fixed && roundness(round, "Imag0001") == fixed
               && roundness(round, "Dmnd0001") == relative && roundness(round, "Line0001") == relative,
