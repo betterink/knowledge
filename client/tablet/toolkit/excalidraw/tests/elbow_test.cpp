@@ -295,6 +295,35 @@ void parting() {
           "only elbow arrows have such parts");
 }
 
+// Excalidraw 0.18.1 stores the same after these double clicks.
+void freeing() {
+    const SceneState start = drawing({"Elbo"}), middle = act(start, MovePart{2, {450, 0}});
+    const SceneState freed = act(middle, FreePart{2});
+    check(isNear(wayFixedAt(freed, {}), points(start)), "the only fixed part gives the arrow its own way back");
+    check(freed.undo.size() == 2 && wayFixedAt(act(freed, Undo{}), {2}) == points(middle)
+              && wayFixedAt(act(act(freed, Undo{}), Redo{}), {}) == points(freed),
+          "that is one step to undo and to do again");
+    for (const int index : {0, 1, 3, 4})
+        check(act(middle, FreePart{index}) == middle, "a part that is not fixed stays as it is");
+    const SceneState first = act(start, MovePart{1, {999, 60}}), both = act(first, MovePart{5, {0, 450}});
+    check(isNear(wayFixedAt(act(both, FreePart{3}), {3}),
+                 {{305, 150}, {400, 150}, {400, 450}, {455, 450}, {455, 350}, {495, 350}}),
+          "the way from its shape to the next fixed part is led anew");
+    check(isNear(wayFixedAt(act(both, FreePart{5}), {3}),
+                 {{305, 150}, {345, 150}, {345, 60}, {400, 60}, {400, 350}, {495, 350}}),
+          "so is the way from a fixed part to the other shape");
+    const SceneState next = act(first, MovePart{4, {430, 0}});
+    check(isNear(wayFixedAt(act(next, FreePart{3}), {4}),
+                 {{305, 150}, {364, 150}, {364, 60}, {430, 60}, {430, 350}, {495, 350}}),
+          "a part keeps its place while the one before it is free");
+    check(isNear(wayFixedAt(act(next, FreePart{4}), {3}), points(next)), "or the one after it");
+    const SceneState step = act(act(start, MovePart{2, {450, 0}}), MovePart{3, {0, 250}});
+    check(isNear(wayFixedAt(act(step, FreePart{3}), {2}), {{305, 150}, {450, 150}, {450, 350}, {495, 350}}),
+          "a part stays fixed when the new way goes on in its line");
+    check(isNear(wayFixedAt(act(act(next, FreePart{4}), FreePart{3}), {}), points(start)),
+          "without the last one the arrow has its own way again");
+}
+
 void partingSpecial() {
     const SceneState below = act(act(drawing({"Elbo"}), MovePart{2, {450, 0}}), MovePoint{0, {200, 206}});
     check(find(below, "Elbo").json["startIsSpecial"] == true
@@ -327,6 +356,12 @@ void partingLoose() {
     for (const int index : {1, 3})
         check(isNear(wayFixedAt(act(loose, MovePart{index, {0, index == 1 ? 0. : 50.}}), {}), points(loose)),
               "one that stays in its line is not fixed");
+    SceneState hooked =
+        between({{0, 0}, {30, 0}, {30, 60}, {100, 60}, {100, 120}, {180, 120}, {180, 200}, {100, 200}}, 0);
+    hooked.scene.elements[1].json["fixedSegments"] =
+        QJsonArray{QJsonObject{{"index", 2}}, QJsonObject{{"index", 4}}, QJsonObject{{"index", 6}}};
+    check(isNear(wayFixedAt(act(hooked, FreePart{6}), {2}), {{0, 0}, {30, 0}, {30, 60}, {100, 60}, {100, 200}}),
+          "a part that becomes the last one is free too");
     const SceneState straight = between({{305, 150.01}, {495, 150.01}}, 500);
     check(isNear(wayFixedAt(act(straight, MovePart{1, {0, 60}}), {3}),
                  {{305, 150}, {345, 150}, {345, 60}, {455, 60}, {455, 150}, {495, 150}}),
@@ -400,6 +435,7 @@ int main(int argc, char **argv) {
     dragging();
     fixing();
     parting();
+    freeing();
     partingSpecial();
     partingLoose();
     adding();
