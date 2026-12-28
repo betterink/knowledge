@@ -49,6 +49,26 @@ class FileServicePathPolicyTest {
         assertTrue(violations.isEmpty(), "Served outside policy:\n" + violations.take(20).joinToString("\n"))
     }
 
+    @Test
+    fun createsOnlyInAllowedVaultFolders() {
+        val violations =
+            paths()
+                .mapNotNull { path ->
+                    val file =
+                        try {
+                            service.newFile(path) ?: return@mapNotNull null
+                        } catch (_: IllegalArgumentException) {
+                            return@mapNotNull null
+                        }
+                    val folder = generateSequence(file.parent) { it.parent }.first { Files.exists(it, LinkOption.NOFOLLOW_LINKS) }
+                    val inside = folder.toRealPath() == folder && folder.startsWith(service.root)
+                    val named = service.root.relativize(file).toString() == path && FileFormat.of(path) != FileFormat.UNKNOWN
+                    val excluded = path.split('/').any { segment -> properties.excluded.any { it.equals(segment, ignoreCase = true) } }
+                    path.takeUnless { inside && named && !excluded && !Files.exists(file, LinkOption.NOFOLLOW_LINKS) }
+                }.toList()
+        assertTrue(violations.isEmpty(), "Would create outside policy:\n" + violations.take(20).joinToString("\n"))
+    }
+
     /** Regular non-symlink files under the vault, outside excluded folders, in a known format. */
     private fun allowedFiles(): List<Path> =
         Files.walk(root).use { stream ->
