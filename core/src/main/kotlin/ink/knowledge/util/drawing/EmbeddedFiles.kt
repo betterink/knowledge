@@ -1,8 +1,12 @@
 package ink.knowledge.util.drawing
 
+import ink.knowledge.enums.vault.FileFormat
+import ink.knowledge.util.LinkUtils
 import kotlinx.serialization.json.JsonObject
 
+private const val MATH = "$$"
 private val titles = listOf("\n## Embedded Files\n", "\n# Embedded files\n")
+private val schemes = listOf("https://", "http://", "file://", "ftps://", "ftp://")
 
 /** One line of the list; [link] is null for a URL or an equation. */
 private class FileEntry(
@@ -18,24 +22,36 @@ private class FileEntry(
 
     /** An alias or a colour map could not be written back. */
     val restorable = link != null && link.isLinkable() && line == entry(id, link)
-
-    private fun linkText(value: String): String? = value.removePrefix("[[").substringBefore(']').takeIf { value.startsWith("[[$it]]") }
 }
 
 /** Link text of each vault file listed in this note, by file ID. */
 internal fun String.embeddedLinks(): Map<String, String> = fileEntries().mapNotNull { entry -> entry.link?.let { entry.id to it } }.toMap()
 
-/** Those of [images] that [scene] shows and this note does not list. */
+/** Each equation, URL and link to no image listed in this note, by file ID. */
+internal fun String.embeddedEntries(): Map<String, String> =
+    filesStart()
+        ?.let { start -> substring(start).lines() }
+        ?.let { lines -> lines.indices.mapNotNull { lines.entryAt(it) }.toMap() }
+        .orEmpty()
+
+/** Whether [entry] is one that [embeddedEntries] reads back. */
+internal fun isFileEntry(
+    id: String,
+    entry: String,
+): Boolean = "${titles.first()}$id: $entry\n".embeddedEntries() == mapOf(id to entry)
+
+/** Those of [files] that [scene] shows and this note does not list. */
 internal fun String.unlisted(
     scene: JsonObject,
-    images: Map<String, String>,
-): Map<String, String> = (scene.imageFiles() - fileEntries().map { it.id }.toSet()).let { missing -> images.filterKeys { it in missing } }
+    files: Map<String, String>,
+): Map<String, String> = (scene.imageFiles() - fileEntries().map { it.id }.toSet()).let { missing -> files.filterKeys { it in missing } }
 
-/** Lists the [images] that [scene] shows and drops those it does not. */
+/** Lists the [images] and [entries] that [scene] shows and drops the images it does not. */
 internal fun updateEmbeddedFiles(
     head: String,
     scene: JsonObject,
     images: Map<String, String>,
+    entries: Map<String, String>,
 ): String {
     val hidden = images.keys - scene.imageFiles()
     val start = head.filesStart() ?: head.dataEnd()
@@ -43,7 +59,9 @@ internal fun updateEmbeddedFiles(
     val dropped = lines.map(::FileEntry).map { it.restorable && it.id in hidden }
     // The blank line after an entry goes with it
     val kept = lines.filterIndexed { i, line -> !dropped[i] && !(line.isEmpty() && dropped.getOrElse(i - 1) { false }) }
-    val added = head.unlisted(scene, images).map { (id, path) -> entry(id, path) + "\n\n" }.joinToString("")
+    val links = head.unlisted(scene, images).map { (id, path) -> entry(id, path) }
+    val others = head.unlisted(scene, entries - images.keys).map { (id, entry) -> "$id: $entry" }
+    val added = (links + others).joinToString("") { "$it\n\n" }
     val title = if (added.isEmpty() || head.filesStart() != null) "" else titles.first().drop(1)
     return head.substring(0, start) + title + added + kept.joinToString("\n")
 }
@@ -61,6 +79,37 @@ private fun entry(
     id: String,
     path: String,
 ): String = "$id: [[$path]]"
+
+private fun linkText(value: String): String? = value.removePrefix("[[").substringBefore(']').takeIf { value.startsWith("[[$it]]") }
+
+/** The entry starting on the line [at], or null when the plugin reads none. */
+private fun List<String>.entryAt(at: Int): Pair<String, String>? {
+    val id = this[at].substringBefore(':', "")
+    val value = this[at].substringAfter(':').trim()
+    val entry = if (value.startsWith(MATH)) equation(listOf(value) + drop(at + 1)) else value.takeIf { it.isUrl() || it.isFileLink() }
+    return entry?.takeIf { id.isFileId() }?.let { id to it }
+}
+
+/** The equation [lines] start with, which may span several. */
+private fun equation(lines: List<String>): String? =
+    lines.indices
+        .firstOrNull { i -> lines[i].trimEnd().endsWith(MATH) && (i > 0 || lines[i].length >= 2 * MATH.length) }
+        ?.let { last -> lines.take(last + 1) }
+        ?.takeIf { equation -> equation.none { it.startsWith("#") || it.startsWith("%%") } }
+        ?.joinToString("\n")
+        ?.trimEnd()
+
+private fun String.isUrl(): Boolean = schemes.any(::startsWith) && none(Char::isWhitespace)
+
+/** Whether this links no image, which goes by its path instead. */
+private fun String.isFileLink(): Boolean =
+    removePrefix("!").let { value ->
+        linkText(value)?.let { link ->
+            val colours = value.removePrefix("[[$link]]").trim()
+            val mapped = colours.startsWith("{") && colours.indexOf('}') == colours.lastIndex
+            !FileFormat.of(LinkUtils.linkpath(link)).isImage && (colours.isEmpty() || mapped)
+        } ?: false
+    }
 
 private fun String.fileEntries(): List<FileEntry> =
     filesStart()?.let { start -> substring(start).lines().map(::FileEntry).filter { it.id.isFileId() } }.orEmpty()

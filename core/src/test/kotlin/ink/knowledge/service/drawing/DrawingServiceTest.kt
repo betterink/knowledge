@@ -158,6 +158,35 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun aDeletedDrawingIsCreatedAgainWithEveryEntry() {
+        val entries = mapOf("e1" to "$\$x^2$$", "u1" to "https://x.org/y.png", "p1" to "[[Book.pdf#page=2]]")
+        val list = entries.map { (id, entry) -> "$id: $entry\n\n" }.joinToString("")
+        val scene = pictures("a1b2c3", "e1", "u1", "p1")
+        Files.writeString(drawing, DrawingFactory.plain(scene, files = DrawingFactory.FILES + list))
+        val served = drawings.read(path)
+        assertEquals(entries, served.entries)
+        Files.delete(drawing)
+        val create = DrawingSave("request", null, scene, served.images, served.entries)
+        val created = drawings.save(path, create)
+        assertEquals(served.images to entries, created.images to created.entries)
+        assertContains(Files.readString(drawing), "## Embedded Files\na1b2c3: [[Projects/image.png]]\n\n$list%%\n## Drawing\n")
+        assertEquals(created, drawings.save(path, create.copy(requestId = "resent")))
+    }
+
+    @Test
+    fun listsOnlyEntriesThePluginReads() {
+        Files.write(drawing, original)
+        val bad = save.copy(scene = pictures("e1"), entries = mapOf("e1" to "$\$x$$\ne2: [[Home]]"))
+        assertFailsWith<IllegalArgumentException> { drawings.save(path, bad) }
+        assertContentEquals(original, Files.readAllBytes(drawing))
+        Files.delete(drawing)
+        listOf(bad, bad.copy(entries = mapOf("e1" to "[[../image.png]]"))).forEach {
+            assertFailsWith<IllegalArgumentException> { drawings.save(path, it.copy(baseHash = null)) }
+        }
+        assertEquals(false, Files.exists(drawing))
+    }
+
+    @Test
     fun createsNothingWithAnImageItCannotLink() {
         Files.delete(drawing)
         val create = save.copy(baseHash = null, scene = pictures("abc123"))

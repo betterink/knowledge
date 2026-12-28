@@ -13,6 +13,7 @@ import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.service.vault.VaultStateService
 import ink.knowledge.util.LinkUtils
 import ink.knowledge.util.drawing.DrawingFile
+import ink.knowledge.util.drawing.isFileEntry
 import ink.knowledge.util.drawing.isFileId
 import ink.knowledge.util.drawing.isLinkable
 import ink.knowledge.util.drawing.parseScene
@@ -45,8 +46,8 @@ class DrawingService(
         if (!publisher.enabled) throw ConflictException("Publication is disabled")
         return journal.settled(path) {
             try {
-                if (creates) create(path, scene, save.images)
-                replace(path, scene, save.images, save.baseHash?.lowercase())
+                if (creates) create(path, scene, save)
+                replace(path, scene, save)
             } finally {
                 state.reconcile()
             }
@@ -56,25 +57,25 @@ class DrawingService(
     private fun create(
         path: String,
         scene: JsonObject,
-        images: Map<String, String>,
+        save: DrawingSave,
     ) {
         val empty = DrawingFile.empty()
-        empty.unlisted(scene, images).forEach { (id, image) -> requireImage(id, image) }
-        exchanges.create(path, checkNotNull(empty.withScene(scene, images)).encodeToByteArray())
+        requireListable(empty, scene, save)
+        exchanges.create(path, checkNotNull(empty.withScene(scene, save.images, save.entries)).encodeToByteArray())
     }
 
     private fun replace(
         path: String,
         scene: JsonObject,
-        images: Map<String, String>,
-        base: String?,
+        save: DrawingSave,
     ): DrawingScene {
         exchanges.settle(path)
+        val base = save.baseHash?.lowercase()
         val bytes = files.read(path)
         val drawing = parsed(bytes) ?: throw exchanges.unsaved(path)
-        val candidate = drawing.withScene(scene, images)?.encodeToByteArray() ?: return served(path, bytes, drawing)
+        val candidate = drawing.withScene(scene, save.images, save.entries)?.encodeToByteArray() ?: return served(path, bytes, drawing)
         if (sha256(bytes) == base) {
-            drawing.unlisted(scene, images).forEach { (id, image) -> requireImage(id, image) }
+            requireListable(drawing, scene, save)
             exchanges.exchange(path, bytes, candidate) { parsed(it) != null }
         }
         val live = files.read(path)
@@ -89,6 +90,18 @@ class DrawingService(
     private fun requireDrawing(path: String) {
         files.existingFile(path)
         requireFormat(path)
+    }
+
+    /** Checks each file that [save] would add to the list of [drawing]. */
+    private fun requireListable(
+        drawing: DrawingFile,
+        scene: JsonObject,
+        save: DrawingSave,
+    ) {
+        drawing.unlisted(scene, save.images).forEach { (id, image) -> requireImage(id, image) }
+        drawing.unlisted(scene, save.entries - save.images.keys).forEach { (id, entry) ->
+            require(isFileEntry(id, entry)) { "A drawing cannot list $id as $entry" }
+        }
     }
 
     /** Accepts what `/v1/files` serves as an image and a link can name. */
@@ -114,7 +127,7 @@ class DrawingService(
         path: String,
         bytes: ByteArray,
         drawing: DrawingFile,
-    ) = DrawingScene(path, sha256(bytes), drawing.scene.toString(), images(path, drawing.links))
+    ) = DrawingScene(path, sha256(bytes), drawing.scene.toString(), images(path, drawing.links), drawing.entries)
 
     /** The [links] that lead to an indexed image. */
     private fun images(
