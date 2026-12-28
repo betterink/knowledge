@@ -24,6 +24,9 @@ Side towards(QPointF by) {
     return by.y() > 0 ? Bottom : Top;
 }
 
+// Whether a part of a way is level rather than upright.
+bool isLevel(QPointF part) { return isLevel(towards(part)); }
+
 Box around(const QRectF &box, qreal margin) {
     return {box.left() - margin, box.top() - margin, box.right() + margin, box.bottom() + margin};
 }
@@ -217,10 +220,7 @@ QList<QPointF> cornersOf(const QList<QPointF> &way) {
     for (const QPointF at : way.mid(1, way.size() - 2))
         if (QLineF(clear.last(), at).length() > 1) clear.append(at);
     if (clear.last() != way.last()) clear.append(way.last());
-    const auto isLevelTo = [&](qsizetype i) {
-        const QPointF by = clear[i] - clear[i - 1];
-        return std::abs(by.y()) < std::abs(by.x());
-    };
+    const auto isLevelTo = [&](qsizetype i) { return isLevel(clear[i] - clear[i - 1]); };
     QList<QPointF> corners{way.first()};
     for (qsizetype i = 1; i + 1 < clear.size(); ++i)
         if (isLevelTo(i) != isLevelTo(i + 1)) corners.append(clear[i]);
@@ -231,8 +231,8 @@ QList<QPointF> cornersOf(const QList<QPointF> &way) {
 // Joins a way's first point to the first part that stays.
 void join(QList<QPointF> &points, bool &isSpecial, const ElbowEnd &end, QPointF other) {
     if (isSpecial) points.remove(1);
-    const QPointF second = points[1], part = points[2] - second;
-    const bool isPartLevel = std::abs(part.y()) < std::abs(part.x());
+    const QPointF second = points[1];
+    const bool isPartLevel = isLevel(points[2] - second);
     const Side side = sideOf(end, other);
     // The way cannot turn into a part that lies the way it leaves.
     isSpecial = end.shape && isLevel(side) == isPartLevel;
@@ -255,7 +255,7 @@ QList<QPointF> stubOf(const ElbowEnd &end, QPointF next) {
 // Joins parts in one line, also those with one too short to show between them.
 PartedWay joined(const PartedWay &way) {
     const QList<QPointF> &from = way.points;
-    const auto isLevelTo = [&](qsizetype i) { return isLevel(towards(from[i] - from[i - 1])); };
+    const auto isLevelTo = [&](qsizetype i) { return isLevel(from[i] - from[i - 1]); };
     PartedWay joined;
     QList<QPointF> &points = joined.points;
     for (qsizetype i = 0; i < from.size(); ++i) {
@@ -279,7 +279,7 @@ PartedWay joined(const PartedWay &way) {
 
 PartedWay withPartAt(const PartedWay &way, qsizetype index, QPointF to, const ElbowEnd &start, const ElbowEnd &end) {
     const QPointF first = way.points[index - 1], last = way.points[index];
-    const bool isPartLevel = isLevel(towards(last - first));
+    const bool isPartLevel = isLevel(last - first);
     QPointF from = first, till = last;
     QList<QPointF> before = way.points.mid(0, index - 1), after = way.points.mid(index + 1);
     if (before.isEmpty()) {
