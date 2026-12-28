@@ -9,6 +9,7 @@ description: Bounded exhaustive check that core's FileService never serves a fil
 
 1. **Containment.** If `FileService.read(path)` returns bytes, the file it read is a regular file inside the vault, not under an excluded folder (`.git`, `.obsidian`, `.claude`, `.trash`, `.write-recovery`), and in a known `FileFormat`.
 2. **No 500s.** Every path either returns bytes or throws `NotFoundException` (404) or `IllegalArgumentException` (400).
+3. **Creation.** If `FileService.newFile(path)` returns a place, nothing exists there, its nearest existing folder is a real folder of the vault, no segment is excluded, and the format is known.
 
 Harm if broken: `GET /v1/files/...` leaks host files, or `.git`/`.claude` contents, to any client.
 
@@ -31,17 +32,17 @@ Not covered:
 
 | Check | Code |
 | --- | --- |
-| Both properties | `core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt`: `read`, `existingFile`, `resolve`, `isAllowed` |
+| All properties | `core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt`: `read`, `existingFile`, `newFile`, `resolve`, `isAllowed` |
 | Format filter | `core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt`: `of` |
 | Excluded set | `core/src/main/resources/application.conf`: `vault.excluded` |
 | The check | `core/src/test/kotlin/ink/knowledge/service/vault/FileServicePathPolicyTest.kt` |
 
-Last confirmed in sync: commit `f1f1922` on 2026-12-28. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
+Last confirmed in sync: commit `11a224f` on 2026-12-28. Move this forward only after rerunning the check and confirming that the model still matches the code at the new commit.
 
 ## Does a change touch this?
 
 ```sh
-git diff f1f1922 --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
+git diff 11a224f --stat -- core/src/main/kotlin/ink/knowledge/service/vault/FileService.kt core/src/main/kotlin/ink/knowledge/enums/vault/FileFormat.kt core/src/main/resources/application.conf core/src/main/kotlin/ink/knowledge/controller/workspace/WorkspaceController.kt
 ```
 
 Any output means rerun the check.
