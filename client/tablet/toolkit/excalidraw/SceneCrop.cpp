@@ -43,6 +43,25 @@ QRectF shownPart(const Element &image, QSizeF size) {
             QRectF(crop["x"].toDouble(), crop["y"].toDouble(), crop["width"].toDouble(), crop["height"].toDouble()));
 }
 
+QSizeF originalSize(const Element &image, const Pictures &pictures) {
+    const QJsonValue crop = image.json["crop"];
+    if (!crop.isObject()) return pictures.sizes.value(image.fileId());
+    return {crop["naturalWidth"].toDouble(), crop["naturalHeight"].toDouble()};
+}
+
+Element uncropped(const Element &image, QSizeF original) {
+    QRectF box = placement(image, original).mapRect(QRectF({}, original));
+    // It turns about its own centre.
+    box.moveCenter(image.rotation().map(box.center()));
+    Element whole = image;
+    whole.json["x"] = box.x();
+    whole.json["y"] = box.y();
+    whole.json["width"] = box.width();
+    whole.json["height"] = box.height();
+    whole.json["crop"] = QJsonValue::Null;
+    return whole;
+}
+
 Crop cropped(const Element &image, QSizeF original, Qt::Edges edges, QPointF by) {
     const QTransform place = placement(image, original);
     const QRectF all({}, original), whole = place.mapRect(all), box = image.box();

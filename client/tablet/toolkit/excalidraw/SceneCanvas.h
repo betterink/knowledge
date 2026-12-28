@@ -16,7 +16,11 @@ struct LinePoint {
     qsizetype index;
     bool isNew;
 };
-using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint>;
+// The same as those of CropImage.
+struct CropEdges {
+    Qt::Edges edges;
+};
+using Grip = std::variant<Middle, Qt::Corner, Knob, LinePoint, CropEdges>;
 
 struct Handle {
     Grip grip;
@@ -115,6 +119,8 @@ private:
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
+    // Shows the whole picture behind a crop.
+    void uncover(const SceneState &state);
     // The frame around a box in item coordinates, before it turns.
     QRectF frame(const QRectF &box) const;
     // Turns what belongs to a frame into place.
@@ -142,6 +148,8 @@ private:
     std::optional<Element> m_line;
     // The chosen one of them.
     std::optional<qsizetype> m_point;
+    // The whole picture of the image being cropped, as shown.
+    std::optional<Element> m_whole;
     // The outlined shape, as the store has it.
     std::optional<Element> m_target;
     // The elbow arrow being drawn, led around the shapes in the store.
