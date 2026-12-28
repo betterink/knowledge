@@ -801,6 +801,72 @@ QString order(const SceneState &state) {
     return ids;
 }
 
+void pasting() {
+    const SceneState start = fixture();
+    const auto selected = [](const SceneState &from, const QString &type) {
+        for (const Element &element : from.scene.elements)
+            if (from.selection.count(element.id()) && element.json["type"] == type) return element;
+        return Element{};
+    };
+    const QList<Element> box = act(start, Select{{100, 60}, 2}).copied();
+    const SceneState once = act(start, Paste{box, {500, 400}});
+    const Element rectangle = selected(once, "rectangle"), label = selected(once, "text");
+    const QStringList dated{"created", "id", "seed", "updated", "version", "versionNonce", "x", "y"};
+    check(box.size() == 2 && rectangle.box() == QRectF(420, 360, 160, 80)
+              && label.box().topLeft() == QPointF(470, 387.5),
+          "copies lie around the given point as their originals lay");
+    check(changedKeys(find(start, "Rect0001"), rectangle) == QStringList{"boundElements"} + dated
+              && label.containerId() == rectangle.id() && rectangle.json.value("boundElements")[0]["id"] == label.id()
+              && rectangle.json.value("boundElements").toArray().size() == 1,
+          "a pasted label belongs to the pasted shape, which has no arrow");
+    check(once.selection == ElementIds{rectangle.id(), label.id()} && once.scene.elements.last() == label
+              && once.scene.elements.mid(0, start.scene.elements.size()) == start.scene.elements,
+          "they are selected on top of all others, which stay");
+    check(drawing(act(once, Undo{})) == drawing(start) && once.undo.size() == 1, "that is one step to undo");
+    const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
+    const SceneState twice = act(act(gone, Paste{box, {500, 400}}, 8), Paste{box, {500, 500}}, 9);
+    check(twice.scene.visible().size() == start.scene.visible().size() + 2, "a copy outlives its original, any times");
+    check(start.copied().isEmpty() && act(once, Paste{{}, {0, 0}}) == once, "nothing copied is nothing to paste");
+
+    SceneState tied = start;
+    tied.selection = {"Arrw0001", "Rect0001", "Labl0001"};
+    const SceneState arrows = act(start, Paste{tied.copied(), {500, 400}});
+    check(selected(arrows, "arrow").json.value("startBinding")["elementId"] == selected(arrows, "rectangle").id()
+              && selected(arrows, "arrow").json.value("endBinding").isNull(),
+          "an arrow is bound to the pasted shape, but not to one that was not copied");
+    SceneState grouped = start;
+    for (const char *id : {"Elps0001", "Dmnd0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"group"});
+    const SceneState group = act(grouped, Paste{act(grouped, Select{{300, 20}, 2}).copied(), {500, 400}});
+    check(!selected(group, "ellipse").groupId().isEmpty() && selected(group, "ellipse").groupId() != "group"
+              && selected(group, "ellipse").groupId() == selected(group, "diamond").groupId(),
+          "a pasted group is a group of its own");
+}
+
+void pastingFrames() {
+    const SceneState start = framed();
+    const auto holds = [](const SceneState &state, const QString &frame) {
+        QStringList types;
+        for (const Element &element : state.scene.elements)
+            if (element.frameId() == frame) types << element.json["type"].toString();
+        return types.join(' ');
+    };
+    const SceneState frame = act(start, Paste{act(start, frameEdge).copied(), {900, 900}});
+    check(frame.selection.size() == 1 && holds(frame, *frame.selection.begin()) == "rectangle text arrow"
+              && holds(frame, "Fram0001") == holds(start, "Fram0001"),
+          "a frame is pasted with what it holds and selected alone");
+    const QList<Element> box = act(start, Select{{120, 125}, 2}).copied();
+    const SceneState outside = act(start, Paste{box, {900, 900}}), inside = act(start, Paste{box, {240, 150}});
+    check(outside.selection.size() == 2 && outside.scene.elements.last().frameId().isEmpty()
+              && inside.scene.elements.last().frameId() == "Fram0001",
+          "what was copied from a frame belongs to the one it lands in, if any");
+    const SceneState elsewhere = act(act(fixture(), Select{{480, 60}, 2}), Paste{box, {900, 900}});
+    check(elsewhere.selection.size() == 2 && !elsewhere.selection.count("Dmnd0001"),
+          "what was selected before the paste is not any more");
+    for (const Element &element : elsewhere.scene.elements)
+        check(element.frameId().isEmpty(), "a frame that is not there holds nothing");
+}
+
 void ordering() {
     const auto put = [](const ElementIds &ids, Order to, int times = 1) {
         SceneState state = stacked();
@@ -1138,6 +1204,8 @@ int main(int argc, char **argv) {
     deletingFrames();
     duplicating();
     duplicatingTogether();
+    pasting();
+    pastingFrames();
     ordering();
     orderingAgain();
     shaping();

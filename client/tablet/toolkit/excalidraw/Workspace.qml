@@ -133,6 +133,8 @@ Rectangle {
         startArrowhead: "none",
         endArrowhead: "arrow"
     })
+    // What was copied last, as a scene.
+    property var clipboard: null
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
     readonly property real barHeight: Tokens.headerHeight + Tokens.target + Tokens.space8
@@ -141,6 +143,12 @@ Rectangle {
     function choose(key: string, value: var) {
         nextStyle = Object.assign({}, nextStyle, { [key]: value })
         if (store.hasSelection) store.setStyle({ [key]: value })
+    }
+
+    function paste() {
+        // Another tool shows no selection.
+        editor.tool = SceneCanvas.Tool.Select
+        store.pasteScene(clipboard, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
     }
 
     // An edit under a held selection would misplace it.
@@ -263,7 +271,8 @@ Rectangle {
             id: arrange
             text: "Arrange"
             icon.name: "more-horizontal"
-            enabled: workspace.canEdit && (workspace.store.hasSelection || workspace.store.hasLocked)
+            enabled: workspace.canEdit
+                     && (workspace.store.hasSelection || workspace.store.hasLocked || workspace.clipboard !== null)
             onClicked: arrangements.open()
             Menu {
                 id: arrangements
@@ -273,6 +282,15 @@ Rectangle {
                 // It lists only what can be done.
                 onAboutToShow: actions = choices.filter(each => each.enabled)
                 readonly property list<T.Action> choices: [
+                    Arrangement {
+                        text: "Copy"
+                        onTriggered: workspace.clipboard = workspace.store.copySelection()
+                    },
+                    T.Action {
+                        text: "Paste"
+                        enabled: workspace.clipboard !== null
+                        onTriggered: workspace.paste()
+                    },
                     Arrangement {
                         text: "Duplicate"
                         onTriggered: workspace.store.duplicateSelection()

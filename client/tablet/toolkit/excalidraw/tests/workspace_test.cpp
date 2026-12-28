@@ -201,6 +201,36 @@ void arranging() {
           "a copy of it is selected");
 }
 
+void pasting() {
+    Workspace page;
+    const auto choose = [&](const QString &text) {
+        page.tap("Arrange");
+        page.tap(text);
+        page.window.grabWindow();
+    };
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    page.tap("Arrange");
+    page.window.grabWindow();
+    check(!Workspace::find(page.window.contentItem(), "Paste"), "there is nothing to paste at first");
+    page.tap("Copy");
+    page.tap("Delete");
+    page.tap("Zoom in");
+    page.tap("Hand");
+    page.stroke({{300, 300}, {330, 330}, {400, 350}});
+    choose("Paste");
+    const SceneView *view = page.view();
+    const QPointF middle = view->toScene({view->width() / 2, view->height() / 2});
+    check(page.last().type() == ElementType::Diamond && page.last().box().center() == middle,
+          "a copy is pasted in the middle of the view, also once its original is gone");
+    check(page.isChecked("Select") && page.store.state().selection == ElementIds{page.last().id()},
+          "it is selected and the pen can move it");
+    page.stroke({page.at(middle), page.at(middle + QPointF(0, 50))});
+    check(page.last().box().center() == middle + QPointF(0, 50), "which it does");
+    choose("Paste");
+    check(page.last().box().center() == middle && page.store.state().undo.size() == 4, "it can be pasted again");
+}
+
 void shaping() {
     Workspace page;
     const auto close = [&] {
@@ -326,20 +356,21 @@ void groupingAndLocking() {
         page.tap("Arrange");
         page.window.grabWindow();
         QStringList texts;
-        for (const char *text : {"Duplicate", "Group", "Ungroup", "Bring to front", "Lock", "Unlock all"})
+        for (const char *text :
+             {"Copy", "Paste", "Duplicate", "Group", "Ungroup", "Bring to front", "Lock", "Unlock all"})
             if (Workspace::find(page.window.contentItem(), text)) texts << text;
         return texts.join(", ");
     };
     const ElementIds &selection = page.store.state().selection;
     page.tap("Select");
     page.stroke({page.at({480, 60})});
-    check(listed() == "Duplicate, Bring to front, Lock", "one shape cannot be grouped");
+    check(listed() == "Copy, Duplicate, Bring to front, Lock", "one shape cannot be grouped");
     page.touch(QEventPoint::Pressed, {600, 900});
     page.touch(QEventPoint::Released, {600, 900});
     page.stroke({page.at({480, 180})});
-    check(listed() == "Duplicate, Group, Bring to front, Lock", "two shapes can");
+    check(listed() == "Copy, Duplicate, Group, Bring to front, Lock", "two shapes can");
     page.tap("Group");
-    check(listed() == "Duplicate, Ungroup, Bring to front, Lock", "a group can be taken apart");
+    check(listed() == "Copy, Duplicate, Ungroup, Bring to front, Lock", "a group can be taken apart");
     page.tap("Ungroup");
     page.stroke({page.at({480, 300})});
     page.stroke({page.at({480, 60})});
@@ -526,6 +557,7 @@ int main(int argc, char **argv) {
     undoing();
     deleting();
     arranging();
+    pasting();
     shaping();
     lining();
     fitting({1620, 2160});

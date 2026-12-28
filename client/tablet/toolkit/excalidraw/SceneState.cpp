@@ -700,9 +700,23 @@ void apply(SceneState &state, const DeleteSelection &, Stamp &stamp) {
 // How far right and down of what they copy Excalidraw puts copies.
 constexpr qreal copyShift = 10;
 
-// Under new ids and without ties to what is not copied.
-Element copyOf(Element element, const QHash<QString, QString> &renamed, Stamp &stamp) {
-    place(element, QTransform::fromTranslate(copyShift, copyShift));
+// New names for copies of these and for their groups.
+QHash<QString, QString> namesFor(const QList<Element> &copied, const Scene &scene, Stamp &stamp) {
+    QHash<QString, QString> renamed;
+    const auto rename = [&](const QString &id) {
+        if (!renamed.contains(id)) renamed.insert(id, stamp.id(scene));
+    };
+    for (const Element &element : copied) {
+        rename(element.id());
+        for (const QJsonValue &group : element.json["groupIds"].toArray())
+            rename(group.toString());
+    }
+    return renamed;
+}
+
+// Moved, under new ids and without ties to what is not copied.
+Element copyOf(Element element, const QHash<QString, QString> &renamed, QPointF by, Stamp &stamp) {
+    place(element, QTransform::fromTranslate(by.x(), by.y()));
     QJsonObject &json = element.json;
     const auto follow = [&](const QJsonValue &id) {
         const QString name = renamed.value(id.toString());
@@ -740,17 +754,10 @@ void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
     const QList<Element> visible = scene.visible();
     const QHash<QString, Element> known = byId(visible);
     const ElementIds chosen = withFrameContents(visible, state.selection);
-    QHash<QString, QString> renamed;
-    const auto rename = [&](const QString &id) {
-        if (!renamed.contains(id)) renamed.insert(id, stamp.id(scene));
-        return renamed[id];
-    };
+    const QHash<QString, QString> renamed = namesFor(state.copied(), scene, stamp);
     ElementIds copied, selection;
-    for (const QString &id : chosen) {
-        copied.insert(rename(id));
-        for (const QJsonValue &group : known[id].json["groupIds"].toArray())
-            rename(group.toString());
-    }
+    for (const QString &id : chosen)
+        copied.insert(renamed[id]);
     for (const QString &id : state.selection)
         selection.insert(renamed[id]);
     // The copies of a whole group, frame or labelled shape lie together right above it.
@@ -760,7 +767,7 @@ void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
         if (!chosen.count(element.id())) continue;
         const Element shape = known.value(element.containerId(), element);
         const QString unit = unitOf(known.value(chosen.count(shape.frameId()) ? shape.frameId() : shape.id()), known);
-        copies[unit].append(copyOf(element, renamed, stamp));
+        copies[unit].append(copyOf(element, renamed, {copyShift, copyShift}, stamp));
         tops[unit] = element.id();
     }
     for (auto top = tops.cbegin(); top != tops.cend(); ++top)
@@ -771,6 +778,26 @@ void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
     scene.elements = stack;
     reframe(scene, copied, stamp);
     state.selection = selection;
+}
+
+void apply(SceneState &state, const Paste &paste, Stamp &stamp) {
+    if (paste.elements.isEmpty()) return;
+    const QHash<QString, QString> renamed = namesFor(paste.elements, state.scene, stamp);
+    const QHash<QString, Element> known = byId(paste.elements);
+    const QPointF by = paste.middle - Scene{paste.elements, {}}.bounds().center();
+    ElementIds copied;
+    state.selection.clear();
+    for (const Element &element : paste.elements) {
+        Element copy = copyOf(element, renamed, by, stamp);
+        copied.insert(copy.id());
+        // A label is as framed as its shape.
+        if (!known.contains(known.value(element.containerId(), element).frameId())) {
+            state.selection.insert(copy.id());
+            copy.json["frameId"] = QJsonValue::Null;
+        }
+        state.scene.elements.append(copy);
+    }
+    reframe(state.scene, copied, stamp);
 }
 
 struct Stacked {
@@ -1158,6 +1185,13 @@ std::optional<Element> SceneState::line() const {
     if (chosen.size() != 1 || isElbowed(chosen.first()) || chosen.first().points().size() < 2) return std::nullopt;
     const ElementType type = chosen.first().type();
     return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
+}
+
+QList<Element> SceneState::copied() const {
+    QList<Element> visible = scene.visible();
+    const ElementIds chosen = withFrameContents(visible, selection);
+    visible.removeIf([&](const Element &element) { return !chosen.count(element.id()); });
+    return visible;
 }
 
 bool SceneState::canGroup() const {

@@ -99,6 +99,11 @@ public:
     Q_INVOKABLE void setStyle(const QJsonObject &style) { dispatch(SetStyle{style}); }
     Q_INVOKABLE void deleteSelection() { dispatch(DeleteSelection{}); }
     Q_INVOKABLE void duplicateSelection() { dispatch(DuplicateSelection{}); }
+    // What pasteScene can add later, also once the originals are gone.
+    Q_INVOKABLE excalidraw::Scene copySelection() const { return {m_state.copied(), {}}; }
+    Q_INVOKABLE void pasteScene(const excalidraw::Scene &copied, QPointF middle) {
+        dispatch(Paste{copied.elements, middle});
+    }
     Q_INVOKABLE void orderSelection(excalidraw::Order to) { dispatch(OrderSelection{to}); }
     Q_INVOKABLE void groupSelection() { dispatch(GroupSelection{}); }
     Q_INVOKABLE void ungroupSelection() { dispatch(UngroupSelection{}); }
