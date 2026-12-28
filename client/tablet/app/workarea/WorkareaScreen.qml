@@ -19,14 +19,16 @@ Item {
     required property int convertible
     // The shown page's ink; null with none.
     required property InkStore inkStore
+    // The pen is down on the shown page.
+    required property bool drawing
     // Pages fill the pane between the rail and docked panels.
     default property alias content: pane.data
     readonly property alias pane: pane
+    readonly property bool scrolling: sidebar.scrolling || contextPanel.scrolling
     signal fileOpened(var node)
     signal headingChosen(string heading)
     signal convertRequested()
     signal rotateRequested()
-    signal aboutRequested()
     signal exitRequested()
 
     // Paper side panel, ruled on the edge facing the page.
@@ -52,10 +54,32 @@ Item {
         }
     }
 
+    // A tool's settings, beside the rail button that toggles them.
+    component ToolSettings: T.Popup {
+        id: settings
+        readonly property bool current: (parent as IconButton).checked
+        function toggle() { visible = current && !visible }
+        onCurrentChanged: close()
+        x: parent.width + Tokens.space8
+        implicitWidth: contentItem.implicitWidth
+        implicitHeight: contentItem.implicitHeight
+        contentItem: Column {}
+        closePolicy: T.Popup.CloseOnPressOutsideParent
+        Connections {
+            target: screen
+            function onPathChanged() { settings.close() }
+        }
+        Connections {
+            target: menu
+            function onAboutToShow() { settings.close() }
+        }
+    }
+
     Rectangle {
         id: rail
         x: tree.mode === WorkareaState.PanelMode.Docked ? tree.width : 0
-        enabled: !screen.workarea.scrim
+        // A palm here during a stroke does nothing.
+        enabled: !screen.workarea.scrim && !screen.drawing
         color: Tokens.paper
         width: Tokens.railWidth
         height: screen.height
@@ -83,7 +107,18 @@ Item {
                 text: "Pen"
                 icon.name: "pen-line"
                 checked: screen.workarea.tool === WorkareaState.Tool.Pen
-                onClicked: screen.workarea.tool = WorkareaState.Tool.Pen
+                onClicked: {
+                    penSettings.toggle()
+                    screen.workarea.tool = WorkareaState.Tool.Pen
+                }
+                ToolSettings {
+                    id: penSettings
+                    PenMenu {
+                        unit: Tokens.scale
+                        pen: screen.workarea.pen
+                        onPicked: pen => screen.workarea.pen = pen
+                    }
+                }
             }
             IconButton {
                 text: "Select"
@@ -95,7 +130,22 @@ Item {
                 text: "Eraser"
                 icon.name: "eraser"
                 checked: screen.workarea.tool === WorkareaState.Tool.Eraser
-                onClicked: screen.workarea.tool = WorkareaState.Tool.Eraser
+                onClicked: {
+                    eraserSettings.toggle()
+                    screen.workarea.tool = WorkareaState.Tool.Eraser
+                }
+                ToolSettings {
+                    id: eraserSettings
+                    EraserMenu {
+                        unit: Tokens.scale
+                        eraser: screen.workarea.eraser
+                        onPicked: eraser => screen.workarea.eraser = eraser
+                        onEraseAll: {
+                            eraserSettings.close()
+                            screen.workarea.eraseAllRequested()
+                        }
+                    }
+                }
             }
             Item {
                 width: Tokens.target
@@ -105,7 +155,7 @@ Item {
                 IconButton {
                     text: "Convert"
                     icon.name: "scan-text"
-                    icon.color: enabled ? Tokens.ink : Tokens.ink3
+                    icon.color: screen.convertible > 0 ? Tokens.ink : Tokens.ink3
                     enabled: screen.convertible > 0
                     onClicked: screen.convertRequested()
                 }
@@ -147,10 +197,6 @@ Item {
                     onTriggered: screen.rotateRequested()
                 }
                 T.Action {
-                    text: "About"
-                    onTriggered: screen.aboutRequested()
-                }
-                T.Action {
                     text: "Exit"
                     onTriggered: screen.exitRequested()
                 }
@@ -164,7 +210,7 @@ Item {
     }
     Item {
         id: pane
-        enabled: !screen.workarea.scrim && !menu.visible
+        enabled: !screen.workarea.scrim && !menu.visible && !penSettings.visible && !eraserSettings.visible
         x: rail.x + rail.width
         width: (context.mode === WorkareaState.PanelMode.Docked ? context.x : screen.width) - x
         height: screen.height
@@ -184,6 +230,7 @@ Item {
         mode: screen.workarea.treeMode
         width: screen.workspace.treeWidth
         VaultSidebar {
+            id: sidebar
             width: tree.width
             height: tree.height
             store: screen.workspace.store
@@ -198,7 +245,6 @@ Item {
             }
             onToggled: path => screen.workspace.toggle(path)
             onRotateRequested: screen.rotateRequested()
-            onAboutRequested: screen.aboutRequested()
             onExitRequested: screen.exitRequested()
         }
         Rule {
@@ -213,6 +259,7 @@ Item {
         x: screen.width - width
         width: mode === WorkareaState.PanelMode.Overlay ? Tokens.contextOverlayWidth : Tokens.contextDockedWidth
         ContextPanel {
+            id: contextPanel
             width: context.width
             height: context.height
             store: screen.workspace.store

@@ -19,7 +19,7 @@ export const RevokeDevice: FC<Props> = ({ id }) => {
         <>
           <span role="status" className="body">
             {step === "failed"
-              ? "Core did not answer. Try again."
+              ? "The server did not answer. Try again."
               : "It disconnects now and must pair again."}
           </span>
           <Button

@@ -7,6 +7,7 @@ enum class FileFormat(
     FOLDER(emptyList(), ""),
     MARKDOWN(listOf(".md"), "text/markdown"),
     EXCALIDRAW(listOf(".excalidraw.md"), "text/markdown"),
+    EXCALIDRAW_LIBRARY(listOf(".excalidrawlib"), "application/json"),
     CANVAS(listOf(".canvas"), "application/json"),
     BASE(listOf(".base"), "application/yaml"),
     PDF(listOf(".pdf"), "application/pdf"),
@@ -21,6 +22,8 @@ enum class FileFormat(
     VIDEO_WEBM(listOf(".webm"), "video/webm"),
     UNKNOWN(emptyList(), "application/octet-stream"),
     ;
+
+    val isImage = mimeType.startsWith("image/")
 
     companion object {
         // Longest first so .excalidraw.md wins over .md

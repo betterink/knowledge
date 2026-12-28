@@ -20,6 +20,12 @@ fun Application.configureExceptionHandling() {
         exception<StaleReviewException> { call, cause ->
             call.respond(HttpStatusCode.PreconditionFailed, cause.conflict)
         }
+        exception<StaleDrawingException> { call, cause ->
+            call.respond(HttpStatusCode.PreconditionFailed, cause.current)
+        }
+        exception<StaleLibraryException> { call, cause ->
+            call.respond(HttpStatusCode.PreconditionFailed, cause.current)
+        }
         exception<IllegalArgumentException> { call, cause ->
             call.respond(HttpStatusCode.BadRequest, ErrorResponse(400, cause.message.orEmpty()))
         }

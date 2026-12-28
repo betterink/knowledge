@@ -8,13 +8,13 @@ Obsidian-backed knowledge base for the reMarkable Paper Pro.
 | `client/tablet/app/ui/` | `Main.qml` window shell and app-wide overlays |
 | `client/tablet/app/<feature>/` | One domain: `screens/` QML views, `stores/` C++ state exposed to QML |
 | `client/tablet/toolkit/` | Reusable tablet modules; `rm::toolkit` links all of them |
-| `client/tablet/toolkit/interaction/` | Ink, pen navigation and QML components (`rm::interaction`) |
+| `client/tablet/toolkit/interaction/` | Ink, pen navigation, pinch gesture and QML components (`rm::interaction`) |
 | `client/tablet/toolkit/display/` | Panel drawing modes and ghost cleanup, tied to a verified vendor library (`rm::display`) |
-| `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist and OpenMono fonts, Lucide icons and controls; `InkDesign::install` registers it |
+| `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist, OpenMono and Excalifont fonts, Lucide icons and controls; `InkDesign::install` registers it |
 | `client/tablet/toolkit/network/` | HTTP(S) client over Qt Network (`rm::network`) |
 | `client/tablet/toolkit/discovery/` | Core instances on the LAN, found over multicast DNS (`rm::discovery`) |
 | `client/tablet/toolkit/storage/` | SQLite database with versioned migrations, statically linked (`rm::storage`) |
-| `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag and pen test app for comparing display modes |
+| `client/tablet/toolkit/examples/interaction-benchmark/` | Scroll, drag, pen and typing test app for comparing display modes |
 | `client/tablet/api/` | C++ API models generated from core's serializers (`rm::api`). Regenerate with `cd core && ./gradlew generateClientModels` |
 | `client/tablet/deploy/` | SDK container, SDK candidate and on-device launcher |
 | `client/workspace/` | Next.js workspace client for managing paired devices and inspecting recognition evaluation runs; `src/shared/ui/` holds its design system |
@@ -125,13 +125,13 @@ The tablet accepts only the certificate of the instance it is paired with. `just
 
 ### Writing to the vault
 
-By default, applied conversions stay pending and the vault is never changed. To let them edit notes:
+By default, applied conversions stay pending, drawing saves answer 409 and the vault is never changed. To allow writes:
 
 1. Back up the vault and try a copy of it first. Publication needs a filesystem that can atomically exchange two files. Notes stay pending where it cannot.
 2. Set `CONTAINER_USER` to the vault owner's `UID:GID`, `VAULT_READ_ONLY=false` and `CONVERSION_PUBLICATION_HELPER=/usr/local/bin/vault-exchange` in `.env`.
 3. Run `docker compose up -d --build --wait`.
 
-The backend keeps each replaced version in `.write-recovery` inside the vault and writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
+The backend keeps each replaced version in `.write-recovery` inside the vault, except that copies of drawing and library versions it wrote itself go after 10 minutes. It writes unresolved conflicts to `<note>.conflict-<id>.md`. Exclude `.write-recovery` from sync. Keep it while any conflict is open.
 
 To return to read-only:
 

@@ -4,6 +4,8 @@ import ink.knowledge.controller.conflict.conflictController
 import ink.knowledge.controller.conversion.conversionController
 import ink.knowledge.controller.device.deviceController
 import ink.knowledge.controller.device.pairingController
+import ink.knowledge.controller.drawing.drawingController
+import ink.knowledge.controller.library.libraryController
 import ink.knowledge.controller.vault.eventsController
 import ink.knowledge.controller.workspace.viewsController
 import ink.knowledge.controller.workspace.workspaceController
@@ -12,6 +14,8 @@ import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
 import ink.knowledge.service.device.DeviceService
 import ink.knowledge.service.device.PairingService
+import ink.knowledge.service.drawing.DrawingService
+import ink.knowledge.service.library.LibraryService
 import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
 import ink.knowledge.service.vault.NoteService
@@ -33,6 +37,8 @@ suspend fun Application.configureRouting(instanceId: String) {
     val state = dependencies.resolve<VaultStateService>()
     val fileService = dependencies.resolve<FileService>()
     val notes = dependencies.resolve<NoteService>()
+    val drawings = dependencies.resolve<DrawingService>()
+    val libraries = dependencies.resolve<LibraryService>()
 
     val conversions = dependencies.resolve<ConversionService>()
     val applications = dependencies.resolve<ApplicationService>()
@@ -58,6 +64,8 @@ suspend fun Application.configureRouting(instanceId: String) {
             conversionController(conversions, applications)
             conflictController(conflicts)
             workspaceController(state, fileService, notes)
+            drawingController(drawings)
+            libraryController(libraries)
             viewsController(state)
             eventsController(state, journal, devices)
         }

@@ -16,11 +16,11 @@ Item {
     readonly property real barHeight: Tokens.headerHeight
     readonly property real treeWidth: screen.width > screen.height ? Tokens.landscapeTreeWidth : Tokens.portraitTreeWidth
     readonly property alias pane: pane
+    readonly property bool scrolling: sidebar.scrolling || folderView.scrolling
     readonly property var crumbs: breadcrumbs(screen.folderPath)
     signal fileOpened(var node)
     signal folderOpened(string path)
     signal rotateRequested()
-    signal aboutRequested()
     signal exitRequested()
     function breadcrumbs(path: string): var {
         const parts = path === "" ? [] : path.split("/")
@@ -54,7 +54,6 @@ Item {
         onFileOpened: node => screen.fileOpened(node)
         onToggled: path => screen.toggle(path)
         onRotateRequested: screen.rotateRequested()
-        onAboutRequested: screen.aboutRequested()
         onExitRequested: screen.exitRequested()
     }
     Rule {
@@ -103,10 +102,6 @@ Item {
                 T.Action {
                     text: "Rotate"
                     onTriggered: screen.rotateRequested()
-                }
-                T.Action {
-                    text: "About"
-                    onTriggered: screen.aboutRequested()
                 }
                 T.Action {
                     text: "Exit"

@@ -11,6 +11,10 @@ import ink.knowledge.models.device.CreatePairingRequest
 import ink.knowledge.models.device.PairResponse
 import ink.knowledge.models.device.PairingReceipt
 import ink.knowledge.models.device.RedeemPairingCode
+import ink.knowledge.models.drawing.DrawingSave
+import ink.knowledge.models.drawing.DrawingScene
+import ink.knowledge.models.library.LibraryFile
+import ink.knowledge.models.library.LibrarySave
 import ink.knowledge.models.vault.NoteChanges
 import ink.knowledge.models.vault.VaultChange
 import ink.knowledge.models.vault.VaultIndex
@@ -22,6 +26,8 @@ val requestRoots: List<KSerializer<*>> =
     listOf(
         ConversionRequest.serializer(),
         ConflictResolution.serializer(),
+        DrawingSave.serializer(),
+        LibrarySave.serializer(),
         CreatePairingRequest.serializer(),
         RedeemPairingCode.serializer(),
     )
@@ -35,6 +41,8 @@ val clientRoots: List<KSerializer<*>> =
         ApplicationReceipt.serializer(),
         NoteChanges.serializer(),
         MergeConflict.serializer(),
+        DrawingScene.serializer(),
+        LibraryFile.serializer(),
         VaultIndex.serializer(),
         VaultChange.serializer(),
         Dataview.serializer(),

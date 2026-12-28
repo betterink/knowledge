@@ -15,7 +15,8 @@
 
 namespace {
 
-// Answers GET /v1/changes after delayMs with answers[path] as it was when asked, or 404; holds /v1/events open.
+// Answers GET /v1/changes and /v1/drawings after delayMs with answers[path] as it was when asked, or 404; holds
+// /v1/events open.
 struct ChangesServer {
     QTcpServer server;
     QHash<QString, QByteArray> answers;
@@ -39,7 +40,7 @@ struct ChangesServer {
     }
     void answer(QTcpSocket *socket, const QByteArray &target) {
         requests << target;
-        const QByteArray path = target.split('?').first().mid(QByteArray("/v1/changes/").size());
+        const QByteArray path = target.split('?').first().split('/').mid(3).join('/');
         const QByteArray body = answers.value(QUrl::fromPercentEncoding(path));
         const QByteArray response = (body.isEmpty() ? "HTTP/1.1 404 Not Found" : "HTTP/1.1 200 OK")
                                     + QByteArray("\r\nContent-Length: ") + QByteArray::number(body.size())
@@ -51,7 +52,8 @@ struct ChangesServer {
     }
     void ready() const { events->write("event: ready\r\ndata: 0\r\n\r\n"); }
     void change(const QString &path, const QString &hash) const {
-        const QJsonObject upserted{{path, QJsonObject{{"hash", hash}, {"size", 1}, {"modified", 0}}}};
+        const QJsonObject version{{"id", path}, {"hash", hash}, {"size", 1}, {"modified", 0}};
+        const QJsonObject upserted{{path, version}};
         send("change", {{"revision", 1}, {"upserted", upserted}, {"removed", QJsonArray()}});
     }
     void remove(const QString &path) const {
@@ -90,6 +92,7 @@ struct Fixture {
     explicit Fixture(const QString &path)
         : db(Database::open(path, AppSchema::migrations, &error)), client(&http, *db, 1 << 20), events(&http) {
         VaultQueries::defineChanges(client);
+        VaultQueries::defineDrawings(client);
         VaultQueries::follow(events, client);
         // A ready event would refetch a query observed before it.
         check(waitUntil([this] { return server.events; }), "the event stream opens");
@@ -172,6 +175,56 @@ void invalidations(const QString &path) {
           "a removed note reports 404 and keeps its last answer");
 }
 
+QByteArray drawing(const QString &hash, const QString &scene, const QString &image = "N/a.png") {
+    return QJsonDocument(QJsonObject{{"path", "N/A b.excalidraw.md"},
+                                     {"hash", hash},
+                                     {"scene", scene},
+                                     {"images", QJsonObject{{"f1", image}}}})
+        .toJson(QJsonDocument::Compact);
+}
+
+void drawings(const QString &path) {
+    Fixture fixture(path);
+    const QString file = "N/A b.excalidraw.md";
+    fixture.server.answers[file] = drawing("h1", "{}");
+    const Query query(&fixture.client, {"drawing", file});
+    check(fixture.shows(query, "h1") && fixture.server.requests == QByteArrayList{"/v1/drawings/N/A%20b.excalidraw.md"}
+              && query.data()
+                     == QVariantMap{{"path", file},
+                                    {"hash", "h1"},
+                                    {"scene", "{}"},
+                                    {"images", QVariantMap{{"f1", "N/a.png"}}}},
+          "a drawing holds its path, file hash, scene and images");
+
+    fixture.server.change(file, "h1");
+    fixture.server.answers[file] = drawing("h2", "[]");
+    fixture.server.change(file, "h2");
+    check(fixture.shows(query, "h2") && query.data().toMap()["scene"] == "[]" && fixture.server.requests.size() == 2,
+          "only a version not held is fetched");
+
+    const auto leadsTo = [&](const QString &image) {
+        return waitUntil([&] { return query.data().toMap()["images"] == QVariantMap{{"f1", image}}; })
+               && fixture.shows(query, "h2");
+    };
+    fixture.server.answers[file] = drawing("h2", "[]", "N/b.png");
+    fixture.server.change("N/b.png", "p1");
+    check(leadsTo("N/b.png"), "an image file that appears is found without a change of the drawing");
+    fixture.server.answers[file] = drawing("h2", "[]", "c.png");
+    fixture.server.remove("N/b.png");
+    check(leadsTo("c.png"), "so is what is left when one goes");
+    const qsizetype asked = fixture.server.requests.size();
+    fixture.server.change("Other.md", "m1");
+    fixture.server.answers[file] = drawing("h3", "[]");
+    fixture.server.change(file, "h3");
+    check(fixture.shows(query, "h3") && fixture.server.requests.size() == asked + 1,
+          "another note's change asks for no drawing");
+
+    fixture.server.answers.remove(file);
+    fixture.server.remove(file);
+    check(waitUntil([&] { return query.httpStatus() == 404; }) && query.data().toMap()["hash"] == "h3",
+          "a removed drawing reports 404 and keeps its last scene");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -179,8 +232,9 @@ int main(int argc, char **argv) {
     const QTemporaryDir directory;
     answers(directory.filePath("answers.db"));
     invalidations(directory.filePath("invalidations.db"));
+    drawings(directory.filePath("drawings.db"));
     if (failures) return 1;
     qInfo() << "PASS: a note's transformations and conflicts are refetched after a change, source event or"
-               " reconnect, and late answers never replace the note opened since";
+               " reconnect, late answers never replace the note opened since, and a drawing's scene follows its file";
     return 0;
 }

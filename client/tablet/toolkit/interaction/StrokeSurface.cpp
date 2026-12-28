@@ -1,4 +1,5 @@
 #include "StrokeSurface.h"
+#include "Popups.h"
 #include <QtQuick/QQuickWindow>
 #include <QtGui/QTabletEvent>
 #include <QtGui/QMouseEvent>
@@ -231,20 +232,6 @@ void StrokeSurface::finish() {
     }
     emit inputSummaryChanged();
 }
-namespace {
-// Popups and their scrims are drawn above every surface.
-bool underPopup(const QQuickWindow *window, const QPointF &scenePoint) {
-    const auto covered = [&](const QQuickItem *item) {
-        return item->isVisible() && item->contains(item->mapFromScene(scenePoint));
-    };
-    const auto layers = window->contentItem()->childItems();
-    return std::any_of(layers.cbegin(), layers.cend(), [&](const QQuickItem *layer) {
-        const auto popups = layer->childItems();
-        return layer->inherits("QQuickOverlay") && layer->isVisible()
-               && std::any_of(popups.cbegin(), popups.cend(), covered);
-    });
-}
-} // namespace
 bool StrokeSurface::eventFilter(QObject *watched, QEvent *event) {
     if (watched != window() || !isVisible() || !isEnabled()) return false;
     const auto type = event->type();

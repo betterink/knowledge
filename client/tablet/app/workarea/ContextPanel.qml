@@ -20,6 +20,7 @@ Item {
     enum Tab { Backlinks, Outgoing, Outline, Changes }
     property int tab: ContextPanel.Tab.Backlinks
     readonly property real inset: Tokens.dp(20)
+    readonly property bool scrolling: (body.item as Flickable)?.moving ?? false
     readonly property var headings: panel.blocks.filter(block => block.kind === "heading")
     readonly property var conflicts: changes.data?.conflicts ?? []
     // The conflict under review; empty lists them.

@@ -12,6 +12,7 @@ Item {
     required property var expanded
     required property real barHeight
     readonly property real footerTop: footer.y
+    readonly property alias scrolling: tree.moving
     // Footer status per sync state, given the sync time.
     readonly property var statusText: ({
         [WorkspaceStore.SyncState.NotSynced]: time => "NOT SYNCED",
@@ -24,7 +25,6 @@ Item {
     signal fileOpened(var node)
     signal toggled(string path)
     signal rotateRequested()
-    signal aboutRequested()
     signal exitRequested()
     // The time when it is today, otherwise the date.
     function stamp(time: date): string {
@@ -93,10 +93,6 @@ Item {
             id: menu
             x: Tokens.space8
             y: -height - Tokens.space8
-            T.Action {
-                text: "About"
-                onTriggered: sidebar.aboutRequested()
-            }
             T.Action {
                 text: "Exit"
                 onTriggered: sidebar.exitRequested()

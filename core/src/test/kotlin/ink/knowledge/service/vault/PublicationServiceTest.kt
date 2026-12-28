@@ -41,6 +41,13 @@ class PublicationServiceTest {
     }
 
     @Test
+    fun drawingsAreExchanged() {
+        val drawing = "Projects/Diagram.excalidraw.md"
+        assertEquals(PUBLISHED, service.publish(drawing, id, files.read(drawing), candidate))
+        assertContentEquals(candidate, files.read(drawing))
+    }
+
+    @Test
     fun slotsStayPrivateAndOutsideTheVaultIndex() {
         val before = files.scan().folders
         val permissions = PosixFilePermissions.fromString("rw-r-----")
@@ -93,11 +100,11 @@ class PublicationServiceTest {
     }
 
     @Test
-    fun refusesLinksExcludedPathsAndNonMarkdown() {
+    fun refusesLinksExcludedPathsAndOtherFormats() {
         Files.createSymbolicLink(files.root.resolve("alias"), note.parent)
         Files.createSymbolicLink(files.root.resolve("alias.md"), note)
         Files.write(files.root.resolve(".obsidian/hidden.md"), old)
-        listOf("alias/Same.md", "alias.md", ".obsidian/hidden.md", "Projects/Diagram.excalidraw.md").forEach {
+        listOf("alias/Same.md", "alias.md", ".obsidian/hidden.md", "Projects/image.png", "Notes.base").forEach {
             assertFailsWith<IllegalArgumentException> { service.publish(it, id, old, candidate) }
         }
         assertFailsWith<IllegalArgumentException> { service.slot("../A/Same.md") }
