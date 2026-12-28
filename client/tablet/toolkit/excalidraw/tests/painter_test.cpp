@@ -45,7 +45,10 @@ int marked(const QImage &image, const QRect &area) {
 int column(const QImage &image, int x, int top, int height) { return marked(image, {x, top, 1, height}); }
 
 void shapes() {
-    const QImage image = painted(read(FIXTURE));
+    Scene scene = read(FIXTURE);
+    // Its dashes are looked for on the very line.
+    scene.elements[3].json["roughness"] = 0;
+    const QImage image = painted(scene);
     const auto at = [&](int x, int y) { return image.pixelColor(x, y); };
     check(at(30, 80) == QColor("#a5d8ff") && at(100, 20) == QColor("#1e1e1e"), "a rectangle has its fill and stroke");
     check(at(21, 21) == QColor(Qt::white), "a rounded rectangle has round corners");
@@ -346,6 +349,113 @@ void opacities() {
     check(isBlack(framed.pixelColor(150, 140), 20), "a faint frame fades its contents too");
 }
 
+// Paint farther than reach pixels from any paint of the other image.
+int stray(const QImage &image, const QImage &other, int reach) {
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            count += image.pixelColor(x, y) != Qt::white
+                     && marked(other, QRect(x - reach, y - reach, 2 * reach + 1, 2 * reach + 1) & other.rect()) == 0;
+    return count;
+}
+
+// How much paint there is, however it falls on the pixels.
+qreal amount(const QImage &image) {
+    qreal sum = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            sum += 255 - image.pixelColor(x, y).lightness();
+    return sum;
+}
+
+// Pixels that clearly differ, more than the edges of the same lines do.
+int unlike(const QImage &a, const QImage &b) {
+    int count = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x)
+            count += std::abs(a.pixelColor(x, y).lightness() - b.pixelColor(x, y).lightness()) > 100;
+    return count;
+}
+
+Scene sketch(const QString &type, int roughness, int seed = 1168441347, const QString &keys = {}) {
+    return drawn(QString(R"({"id": "Shap0001", "type": "%1", "x": 100, "y": 100, "width": 200, "height": 140,
+        "strokeColor": "#1e1e1e", "points": [[0, 0], [120, 140], [200, 0]], "roughness": %2, "seed": %3%4})")
+                     .arg(type)
+                     .arg(roughness)
+                     .arg(seed)
+                     .arg(keys));
+}
+
+void sketches() {
+    for (const char *type : {"rectangle", "diamond", "ellipse", "line", "arrow"}) {
+        const QString name = type;
+        const QImage clean = painted(sketch(type, 0)), artist = painted(sketch(type, 1)),
+                     cartoonist = painted(sketch(type, 2));
+        check(clean == painted(sketch(type, 0, 5)) && artist != clean, name + " shows its sloppiness");
+        check(amount(artist) > 1.2 * amount(clean) && amount(cartoonist) > 1.4 * amount(clean),
+              name + " has a second stroke beside the first");
+        check(stray(artist, clean, 5) == 0 && stray(cartoonist, clean, 10) == 0, name + " has both near its lines");
+        check(stray(cartoonist, clean, 2) > stray(artist, clean, 2),
+              name + " strays farther when drawn by a cartoonist");
+        check(artist == painted(sketch(type, 1)) && unlike(artist, painted(sketch(type, 1, 5))) > 20,
+              name + " has the strokes its seed gives it");
+        const QString dashed = R"(, "strokeStyle": "dashed")";
+        const QImage once = painted(sketch(type, 0, 1, dashed)), rough = painted(sketch(type, 2, 1, dashed));
+        check(rough != once && std::abs(amount(rough) / amount(once) - 1) < 0.05,
+              name + " has its dashes drawn once, as in Excalidraw");
+    }
+    check(painted(sketch("frame", 2)) == painted(sketch("frame", 0)), "a frame is always clean");
+    // Around the top left corner; ten seeds, as some strokes meet it by chance.
+    const auto missed = [](int roughness) {
+        int count = 0;
+        for (int seed = 1; seed <= 10; ++seed)
+            count += stray(painted(sketch("rectangle", roughness, seed * 71993)).copy(90, 90, 14, 14),
+                           painted(sketch("rectangle", 0)).copy(90, 90, 14, 14), 1);
+        return count;
+    };
+    check(missed(1) == 0 && missed(2) > 50, "only a cartoonist misses the corners");
+}
+
+void sketchedHatches() {
+    const QString hatched = R"(, "strokeColor": "transparent", "backgroundColor": "#1e1e1e", "fillStyle": "%1")";
+    for (const char *style : {"hachure", "cross-hatch"}) {
+        const QString keys = hatched.arg(style);
+        const QImage clean = painted(sketch("ellipse", 0, 1, keys)), rough = painted(sketch("ellipse", 1, 1, keys));
+        check(unlike(rough, clean) > 100 && amount(rough) > 1.3 * amount(clean),
+              QString("a sloppy %1 is drawn twice").arg(style));
+        check(stray(rough, painted(sketch("ellipse", 0, 1, R"(, "backgroundColor": "#1e1e1e")")), 5) == 0,
+              "it stays near the shape");
+    }
+    const QString faint =
+        R"(, "strokeColor": "transparent", "backgroundColor": "#00000080", "fillStyle": "cross-hatch")";
+    const QImage image = painted(sketch("rectangle", 2, 1, faint));
+    int darkest = 255;
+    for (int x = 100; x < 300; ++x)
+        for (int y = 100; y < 240; ++y)
+            darkest = std::min(darkest, image.pixelColor(x, y).lightness());
+    check(std::abs(darkest - 127) <= 2, "a translucent one is even where its lines cross");
+}
+
+void steadySketches() {
+    // Pixels cut its curve into other lines at some zooms.
+    const QString hatched = R"(, "width": 284, "height": 198.8, "strokeWidth": 1, "backgroundColor": "#1e1e1e",
+        "fillStyle": "cross-hatch")";
+    const auto shown = [&](const QTransform &toPainter, int seed, const QString &angle = {}) {
+        const QTransform zoomed = toPainter * QTransform::fromScale(4, 4);
+        return painted(sketch("ellipse", 2, seed, hatched + angle), zoomed, {}, {2240, 1360})
+            .scaled(560, 340, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    };
+    const QImage plain = shown({}, 77123);
+    const int other = unlike(plain, shown({}, 5));
+    const auto isSame = [&](const QImage &image) { return unlike(image, plain) < other / 10; };
+    Scene scene = sketch("ellipse", 2, 77123, hatched);
+    check(isSame(painted(scene)), "a preview shows the strokes of the workspace");
+    scene.elements[0].json["x"] = 133.3;
+    check(isSame(painted(scene, QTransform::fromTranslate(-33.3, 0))), "a moved shape keeps its strokes");
+    const QTransform back = QTransform::fromTranslate(242, 199.4).rotate(-30).translate(-242, -199.4);
+    check(isSame(shown(back, 77123, R"(, "angle": 0.5235987755982988)")), "so does a turned one");
+}
+
 void bounds() {
     Scene scene = read(FIXTURE);
     scene.elements[0].json["opacity"] = 60;
@@ -360,6 +470,16 @@ void bounds() {
         check(marked(image, image.rect()) == marked(image, inside & image.rect()),
               element.id() + " paints inside its painted bounds");
     }
+    for (const char *type : {"rectangle", "ellipse", "line", "arrow"})
+        for (int seed = 1; seed < 30; ++seed) {
+            const QString loop = R"(, "points": [[0, 0], [200, 0], [100, 140], [0, 0]], "fillStyle": "cross-hatch",
+                "backgroundColor": "#b2f2bb", "startArrowhead": "bar", "endArrowhead": "circle", "strokeWidth": 0.5)";
+            const Scene sloppy = sketch(type, 2, seed * 71993, loop);
+            const QImage image = painted(sloppy);
+            const QRect inside = paintedBounds(sloppy.elements[0]).toAlignedRect();
+            check(marked(image, image.rect()) == marked(image, inside),
+                  QString("a sloppy %1 paints inside its painted bounds").arg(type));
+        }
     const QRect clip(150, 40, 200, 150);
     check(painted(scene, {}, clip).copy(clip) == painted(scene).copy(clip), "a clipped repaint matches a full one");
 }
@@ -389,6 +509,9 @@ int main(int argc, char **argv) {
     elbows();
     arrowLabels();
     opacities();
+    sketches();
+    sketchedHatches();
+    steadySketches();
     bounds();
     return failures ? 1 : 0;
 }

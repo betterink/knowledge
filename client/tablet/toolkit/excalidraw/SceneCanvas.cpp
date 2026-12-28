@@ -2,11 +2,13 @@
 #include "SceneGeometry.h"
 #include "ScenePainter.h"
 #include <QtCore/QLineF>
+#include <QtCore/QRandomGenerator>
 #include <QtCore/QtMath>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtGui/QStyleHints>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <utility>
 
@@ -461,6 +463,8 @@ void SceneCanvas::addSample(QPointF position, qreal pressure) {
     const QRectF before = latestBounds(placed(m_store->state(), m_gesture));
     if (std::holds_alternative<std::monostate>(m_gesture)) {
         m_gesture = begin(at, pressure);
+        // The stored shape keeps the strokes that the pen showed.
+        if (auto *shape = std::get_if<AddShape>(&m_gesture)) shape->seed = QRandomGenerator::global()->bounded(INT_MAX);
         if (auto *grab = std::get_if<Grab>(&m_gesture);
             grab && m_snapsToObjects && std::holds_alternative<Middle>(grab->grip))
             grab->snapping =
