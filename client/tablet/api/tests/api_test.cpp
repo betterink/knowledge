@@ -75,6 +75,25 @@ int checkMergeContracts() {
     if (!conflict || conflict->currentExcerpt != "desk" || conflict->proposedExcerpt != "pen") return 16;
     return 0;
 }
+
+int checkDrawingContracts() {
+    const auto cached = parse<DrawingScene>(R"({"path":"D.excalidraw.md","hash":"h","scene":"{}"})");
+    if (!cached || !cached->images.empty()) return 17;
+    const auto drawing =
+        parse<DrawingScene>(R"({"path":"D.excalidraw.md","hash":"h","scene":"{}","images":{"a1":"A/b.png"}})");
+    if (!drawing || drawing->images != std::map<QString, QString>{{"a1", "A/b.png"}}) return 18;
+    if (QJsonDocument::fromJson(encode(DrawingSave{"r", "h", "{}", drawing->images}))
+        != QJsonDocument::fromJson(R"({"requestId":"r","baseHash":"h","scene":"{}","images":{"a1":"A/b.png"}})"))
+        return 19;
+    return 0;
+}
+
+int checkDrawingCreation() {
+    const QByteArray creates = encode(DrawingSave{"r", std::nullopt, "{}"});
+    if (creates != R"({"baseHash":null,"images":{},"requestId":"r","scene":"{}"})") return 23;
+    const auto create = parse<DrawingSave>(creates), replace = parse<DrawingSave>(encode(DrawingSave{"r", "h", "{}"}));
+    return create && !create->baseHash && replace && replace->baseHash == "h" ? 0 : 24;
+}
 } // namespace
 
 int main() {
@@ -148,6 +167,8 @@ int main() {
     const auto *animation = gif ? std::get_if<Animation>(&gif->metadata) : nullptr;
     if (!animation || animation->width != 20 || animation->height != 10 || animation->frames != 3) return 10;
     if (const int failureCode = checkMergeContracts()) return failureCode;
+    if (const int failureCode = checkDrawingContracts()) return failureCode;
+    if (const int failureCode = checkDrawingCreation()) return failureCode;
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;
 }

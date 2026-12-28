@@ -9,6 +9,7 @@ import ink.knowledge.models.vault.VaultScan
 import ink.knowledge.util.hash.sha256
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
@@ -94,6 +95,19 @@ class FileService(
         val real = file.toRealPath()
         require(real.startsWith(realRoot)) { "Path escapes the vault: $path" }
         require(realRoot.relativize(real).none { it.toString() in properties.excluded }) { "Path is excluded: $path" }
+        return file
+    }
+
+    /** Applies the path policy and returns where a missing file can be created, or null when it exists. */
+    fun newFile(path: String): Path? {
+        val file = resolve(path)
+        require(root.relativize(file).toString() == path && isAllowed(file.fileName.toString())) { "Not a file path: $path" }
+        require(path.split('/').none { segment -> properties.excluded.any { it.equals(segment, ignoreCase = true) } }) {
+            "Path is excluded: $path"
+        }
+        if (Files.exists(file, NOFOLLOW_LINKS)) return null
+        val folder = generateSequence(file.parent) { it.parent }.first { Files.exists(it, NOFOLLOW_LINKS) }
+        require(Files.isDirectory(folder, NOFOLLOW_LINKS) && folder.toRealPath() == folder) { "Not a vault folder: $path" }
         return file
     }
 
