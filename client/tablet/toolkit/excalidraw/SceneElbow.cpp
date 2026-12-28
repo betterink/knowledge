@@ -155,7 +155,7 @@ Lattice gridOf(const Exit &from, const Exit &to, const Box &first, const Box &se
     Lattice grid{qsizetype(xs.size()), {}};
     for (const qreal y : ys)
         for (const qreal x : xs)
-            grid.crossings.append({{x, y}});
+            grid.crossings.append(Crossing{{x, y}});
     return grid;
 }
 
