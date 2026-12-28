@@ -14,6 +14,7 @@ Window {
     required property FileInkStates fileInkStates
     required property ConflictStore conflictStore
     required property DrawingStore drawingStore
+    required property LibraryStore libraryStore
     required property string server
     required property bool fullscreen
     required property DisplayControl displayControl
@@ -209,6 +210,8 @@ Window {
                 id: editor
                 store: window.editing.store
                 pictures: loaded.pictures
+                library: window.libraryStore.library
+                onLibraryEdited: library => window.libraryStore.save(library)
                 onClosed: window.closeDrawing()
                 onLinkWanted: link => window.openLink(link)
                 onImageWanted: at => {
@@ -261,6 +264,12 @@ Window {
         duration: 0x7fffffff
         parent: toast.parent
     }
+    DeletedDrawings {
+        saves: window.drawingStore
+        parent: toast.parent
+        // Above the notice about ink.
+        y: parent.height - height - Tokens.space32 - (unsavedToast.visible ? unsavedToast.height + Tokens.space8 : 0)
+    }
     Connections {
         target: window.fileInkStates
         function onSavesSettled() {
@@ -270,6 +279,15 @@ Window {
             else unsavedToast.close()
         }
         function onUnreadable() { toast.show("Couldn't read a page's saved ink, so its pen is off.", null) }
+    }
+    T.Action {
+        id: resend
+        text: "Retry"
+        onTriggered: window.libraryStore.resume()
+    }
+    Connections {
+        target: window.libraryStore
+        function onFailed(error: string) { toast.show("Couldn't save the library: " + error, resend) }
     }
     Connections {
         target: window.workspaceStore

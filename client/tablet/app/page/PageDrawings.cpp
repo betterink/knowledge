@@ -106,6 +106,7 @@ void PageDrawing::read() {
     }
     const auto scene = excalidraw::parseScene(json);
     if (shown && !scene) emit lost();
+    if (shown) m_olderImages.insert(shown->images);
     std::variant<Status, Shown> next = drawing.isEmpty() ? why : Status::Missing;
     if (scene) next = show(drawing, *scene);
     // Outlives changed(), when its users let go of the old store.
@@ -117,6 +118,9 @@ PageDrawing::Shown PageDrawing::show(const QVariantMap &drawing, const excalidra
     const auto save = [this](const excalidraw::Scene &edited) {
         // First, as save() calls read() before it returns.
         auto &shown = std::get<Shown>(m_state);
+        for (const excalidraw::Element &element : edited.visible())
+            if (const QString id = element.fileId(); m_olderImages.contains(id) && !shown.images.contains(id))
+                shown.images[id] = m_olderImages[id];
         shown.json = excalidraw::toJson(edited);
         m_saves->save(m_path, shown.hash, shown.json, shown.images);
         return true;

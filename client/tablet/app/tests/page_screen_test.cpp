@@ -11,6 +11,7 @@
 #include "InkStore.h"
 #include "InlineLayout.h"
 #include "InstanceCache.h"
+#include "LibraryStore.h"
 #include "PageDrawings.h"
 #include "PageEvidence.h"
 #include "PageInkCanvas.h"
@@ -2748,6 +2749,7 @@ int main(int argc, char **argv) {
         return screen;
     };
 
+    LibraryStore libraryStore(nullptr, queries, store);
     const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
@@ -2757,6 +2759,7 @@ int main(int argc, char **argv) {
                                                    {"fileInkStates", QVariant::fromValue(&ink)},
                                                    {"conflictStore", QVariant::fromValue(&conflictStore)},
                                                    {"drawingStore", QVariant::fromValue(&drawingStore)},
+                                                   {"libraryStore", QVariant::fromValue(&libraryStore)},
                                                    {"server", vault.url().toString()},
                                                    {"fullscreen", false},
                                                    {"displayControl", QVariant::fromValue(&display)}}));
@@ -3458,11 +3461,11 @@ int main(int argc, char **argv) {
         const QByteArray longRequest = "/v1/files/Notes/Long.md";
         const int longFetches = vault.requests[longRequest];
         check(press("Long") && at(longPath) && press("Files") && press("Context panel")
-                  && shows(root, "No comments on this page."),
-              "the context panel opens docked on Comments with its empty text");
-        check(shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
+                  && shows(root, "No pages link here."),
+              "the context panel opens docked on Backlinks with its empty text");
+        check(!shows(root, "Comments, 0") && shows(root, "Backlinks, 0") && shows(root, "Outgoing links, 1")
                   && shows(root, "Outline, 2") && shows(root, "Changes, 0"),
-              "the tabs count no comments, backlinks or changes, one linked page and two headings");
+              "the tabs count no backlinks or changes, one linked page and two headings");
         check(vault.requests[longRequest] == longFetches, "the panel does not refetch the page");
         vault.files[longPath] = longPage + "\n## Added\n";
         vault.change(12, {{longPath, version(longPath, vault.files[longPath])}});
@@ -3477,7 +3480,7 @@ int main(int argc, char **argv) {
         check(press("Backlinks, 0") && shows(root, "No pages link here.") && press("Changes, 0")
                   && shows(root, "No changes on this page."),
               "Backlinks and Changes say they have nothing");
-        pass(before, "the context panel counts the page under five tabs; an empty tab says so");
+        pass(before, "the context panel counts the page under four tabs; an empty tab says so");
 
         before = failures;
         check(press("Outgoing links, 1") && press("Other", panel()) && at("Notes/Other.md")

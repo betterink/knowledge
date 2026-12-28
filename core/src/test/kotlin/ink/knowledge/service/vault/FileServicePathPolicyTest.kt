@@ -23,6 +23,7 @@ class FileServicePathPolicyTest {
         Files.writeString(root.resolve(".claude/CLAUDE.md"), "excluded")
         Files.createDirectories(root.resolve(".write-recovery"))
         Files.writeString(root.resolve(".write-recovery/secret.md"), "displaced")
+        listOf(outside, root.resolve("A"), root.resolve(".claude")).forEach { Files.writeString(it.resolve("Set.excalidrawlib"), "$it") }
         Files.createSymbolicLink(root.resolve("Escape.md"), outside.resolve("secret.md"))
         Files.createSymbolicLink(root.resolve("LinkDir"), outside)
         Files.createSymbolicLink(root.resolve("Hidden"), root.resolve(".claude"))
@@ -47,6 +48,26 @@ class FileServicePathPolicyTest {
                     if (allowed.none { Files.isSameFile(it, served) }) "$path -> ${served.toRealPath()} (${bytes.size} bytes)" else null
                 }.toList()
         assertTrue(violations.isEmpty(), "Served outside policy:\n" + violations.take(20).joinToString("\n"))
+    }
+
+    @Test
+    fun createsOnlyInAllowedVaultFolders() {
+        val violations =
+            paths()
+                .mapNotNull { path ->
+                    val file =
+                        try {
+                            service.newFile(path) ?: return@mapNotNull null
+                        } catch (_: IllegalArgumentException) {
+                            return@mapNotNull null
+                        }
+                    val folder = generateSequence(file.parent) { it.parent }.first { Files.exists(it, LinkOption.NOFOLLOW_LINKS) }
+                    val inside = folder.toRealPath() == folder && folder.startsWith(service.root)
+                    val named = service.root.relativize(file).toString() == path && FileFormat.of(path) != FileFormat.UNKNOWN
+                    val excluded = path.split('/').any { segment -> properties.excluded.any { it.equals(segment, ignoreCase = true) } }
+                    path.takeUnless { inside && named && !excluded && !Files.exists(file, LinkOption.NOFOLLOW_LINKS) }
+                }.toList()
+        assertTrue(violations.isEmpty(), "Would create outside policy:\n" + violations.take(20).joinToString("\n"))
     }
 
     /** Regular non-symlink files under the vault, outside excluded folders, in a known format. */
@@ -75,6 +96,7 @@ class FileServicePathPolicyTest {
                 "..",
                 "A",
                 "Same.md",
+                "Set.excalidrawlib",
                 ".claude",
                 ".CLAUDE",
                 "CLAUDE.md",
