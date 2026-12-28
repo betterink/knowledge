@@ -621,9 +621,7 @@ void apply(SceneState &state, const ResizeSelection &resize, Stamp &stamp) {
     if (isRigid) x = y = std::abs(std::log(x)) > std::abs(std::log(y)) ? x : y;
     const QPointF anchor = cornerOf(frame.box, resize.anchor);
     const QTransform turned = turnAbout(frame.box.center(), frame.angle);
-    const QTransform by =
-        turned.inverted()
-        * QTransform::fromTranslate(anchor.x(), anchor.y()).scale(x, y).translate(-anchor.x(), -anchor.y()) * turned;
+    const QTransform by = turned.inverted() * scaleAbout(anchor, x, y) * turned;
     if (by.isIdentity()) return;
     transform(state.scene, state.selection, by, holdsFrame ? all : state.selection, stamp, stretch);
     letGoBeside(state, state.selection, resize.reach, stamp);
@@ -639,13 +637,8 @@ void apply(SceneState &state, const CropImage &crop, Stamp &stamp) {
     if (!state.cropping) return;
     const Element before = state.image().value_or(Element{});
     const auto [box, json] = cropped(before, state.cropping->original, crop.edges, crop.by);
-    const QRectF old = before.box();
     const QTransform turned = before.rotation();
-    const QTransform by = turned.inverted()
-                          * QTransform::fromTranslate(box.x(), box.y())
-                                .scale(box.width() / old.width(), box.height() / old.height())
-                                .translate(-old.x(), -old.y())
-                          * turned;
+    const QTransform by = turned.inverted() * between(before.box(), box) * turned;
     Element &image = state.scene.elements[indexOf(state.scene, before.id())];
     image.json["crop"] = json;
     if (by.isIdentity() && image != before) stamp.touch(image);
@@ -691,17 +684,10 @@ void layOut(Scene &scene, Element &text, Stamp &stamp) {
     const std::optional<Element> container = index < 0 ? std::nullopt : std::optional(scene.elements[index]);
     const TextLayout laid = layOut(text, container);
     text.json["text"] = laid.text;
-    text.json["x"] = laid.box.x();
-    text.json["y"] = laid.box.y();
-    text.json["width"] = laid.box.width();
-    text.json["height"] = laid.box.height();
+    text.setBox(laid.box);
     if (!container || laid.container == container->box().size()) return;
     const QRectF box = container->box();
-    transform(scene, {container->id()},
-              QTransform::fromTranslate(box.x(), box.y())
-                  .scale(laid.container.width() / box.width(), laid.container.height() / box.height())
-                  .translate(-box.x(), -box.y()),
-              {container->id()}, stamp);
+    transform(scene, {container->id()}, between(box, {box.topLeft(), laid.container}), {container->id()}, stamp);
 }
 
 void settleLabels(Scene &scene, const Element &before, const Element &line, Stamp &stamp) {
@@ -1150,16 +1136,6 @@ void apply(SceneState &state, const Unlock &unlock, Stamp &stamp) {
     setLocked(state.scene, withFrameContents(visible, state.selection), false, stamp);
 }
 
-QRectF boundsOf(const QList<Element> &visible, const ElementIds &ids) {
-    QPolygonF corners;
-    for (const Element &element : visible) {
-        if (!ids.count(element.id())) continue;
-        const QRectF bounds = element.bounds();
-        corners << bounds.topLeft() << bounds.bottomRight();
-    }
-    return corners.boundingRect();
-}
-
 // The selected groups and shapes, but not the arrows between them.
 QList<ElementIds> alignableIn(const SceneState &state) {
     const QList<Element> visible = state.scene.visible();
@@ -1201,9 +1177,10 @@ void apply(SceneState &state, const AlignSelection &align, Stamp &stamp) {
     ElementIds all;
     for (const ElementIds &unit : units)
         all.insert(unit.begin(), unit.end());
-    const qreal line = placeOf(boundsOf(visible, all), align.along, align.at);
+    const qreal line = placeOf(boundsOf(among(visible, all)), align.along, align.at);
     for (const ElementIds &unit : units)
-        shift(state.scene, unit, align.along, line - placeOf(boundsOf(visible, unit), align.along, align.at), stamp);
+        shift(state.scene, unit, align.along, line - placeOf(boundsOf(among(visible, unit)), align.along, align.at),
+              stamp);
 }
 
 void apply(SceneState &state, const DistributeSelection &distribute, Stamp &stamp) {
@@ -1216,7 +1193,7 @@ void apply(SceneState &state, const DistributeSelection &distribute, Stamp &stam
     QList<Unit> units;
     qreal filled = 0;
     for (const ElementIds &ids : alignableIn(state)) {
-        const QRectF box = boundsOf(visible, ids);
+        const QRectF box = boundsOf(among(visible, ids));
         units.append({ids, placeOf(box, distribute.along, 0), placeOf(box, distribute.along, 1)});
         filled += units.last().last - units.last().first;
     }
@@ -1263,9 +1240,7 @@ void apply(SceneState &state, const FlipSelection &flip, Stamp &stamp) {
     const QPointF centre = state.selectionBounds().center();
     const bool isAcross = flip.along == Qt::Horizontal;
     letGo(scene, flipped, stamp);
-    const QTransform by = QTransform::fromTranslate(centre.x(), centre.y())
-                              .scale(isAcross ? -1 : 1, isAcross ? 1 : -1)
-                              .translate(-centre.x(), -centre.y());
+    const QTransform by = scaleAbout(centre, isAcross ? -1 : 1, isAcross ? 1 : -1);
     transform(scene, flipped, by, flipped, stamp);
     // A label keeps to the side of its shape that it is aligned to.
     for (Element &label : scene.elements) {
@@ -1384,7 +1359,7 @@ QList<Element> unlabelled(const SceneState &state) {
 }
 
 void apply(SceneState &state, const SetLink &set, Stamp &stamp) {
-    const std::optional<Element> linked = state.linkable();
+    const std::optional<Element> linked = state.alone();
     const QString link = QString(set.link).remove('\n').trimmed();
     if (!linked || linked->link() == link) return;
     for (Element &element : state.scene.elements) {
@@ -1412,13 +1387,13 @@ void deselectPoint(SceneState &state, const ElementIds &before) {
 
 QRectF SceneState::selectionBounds() const {
     // Without names, which keep their size when frames are resized.
-    return boundsOf(scene.visible(), selection);
+    return boundsOf(among(scene.visible(), selection));
 }
 
 SelectionFrame SceneState::selectionFrame() const {
-    const QList<Element> chosen = unlabelled(*this);
-    if (chosen.size() != 1 || chosen.first().angle() == 0) return {selectionBounds()};
-    return {chosen.first().box(), chosen.first().angle()};
+    const std::optional<Element> only = alone();
+    if (!only || only->angle() == 0) return {selectionBounds()};
+    return {only->box(), only->angle()};
 }
 
 QJsonObject SceneState::selectionStyle() const {
@@ -1444,28 +1419,24 @@ std::optional<Pivot> SceneState::pivot() const {
 }
 
 std::optional<Element> SceneState::line() const {
-    const QList<Element> chosen = unlabelled(*this);
-    if (chosen.size() != 1 || chosen.first().points().size() < 2) return std::nullopt;
-    const ElementType type = chosen.first().type();
-    return type == ElementType::Line || type == ElementType::Arrow ? std::optional(chosen.first()) : std::nullopt;
+    const std::optional<Element> only = alone();
+    const bool isLine = only && (only->type() == ElementType::Line || only->type() == ElementType::Arrow);
+    return isLine && only->points().size() > 1 ? only : std::nullopt;
 }
 
-std::optional<Element> SceneState::linkable() const {
+std::optional<Element> SceneState::alone() const {
     const QList<Element> chosen = unlabelled(*this);
     return chosen.size() == 1 ? std::optional(chosen.first()) : std::nullopt;
 }
 
 std::optional<Element> SceneState::image() const {
-    const QList<Element> chosen = unlabelled(*this);
-    const bool isImage = chosen.size() == 1 && chosen.first().type() == ElementType::Image;
-    return isImage ? std::optional(chosen.first()) : std::nullopt;
+    const std::optional<Element> only = alone();
+    return only && only->type() == ElementType::Image ? only : std::nullopt;
 }
 
 QList<Element> SceneState::copied() const {
-    QList<Element> visible = scene.visible();
-    const ElementIds chosen = withFrameContents(visible, selection);
-    visible.removeIf([&](const Element &element) { return !chosen.count(element.id()); });
-    return visible;
+    const QList<Element> visible = scene.visible();
+    return among(visible, withFrameContents(visible, selection));
 }
 
 bool SceneState::canGroup() const {

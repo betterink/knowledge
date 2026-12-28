@@ -34,7 +34,7 @@ void linking() {
           "the same again is none");
     check(linkOf(act(linked, SetLink{""}), 0) == QJsonValue::Null, "an empty one takes it away, as Excalidraw does");
     const SceneState two{start.scene, {}, {}, {"Dmnd0001", "Elps0001"}};
-    check(act(two, SetLink{link}) == two && !two.linkable(), "two shapes take none");
+    check(act(two, SetLink{link}) == two && !two.alone(), "two shapes take none");
 }
 
 void showing() {
