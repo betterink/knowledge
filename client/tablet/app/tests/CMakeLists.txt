@@ -58,6 +58,10 @@ add_executable(drawing-store-test drawing_store_test.cpp)
 target_link_libraries(drawing-store-test PRIVATE knowledge-app rm::testing)
 add_test(NAME drawing-store COMMAND drawing-store-test)
 
+add_executable(library-store-test library_store_test.cpp)
+target_link_libraries(library-store-test PRIVATE knowledge-app rm::testing)
+add_test(NAME library-store COMMAND library-store-test)
+
 add_executable(drawing-images-test drawing_images_test.cpp)
 target_link_libraries(drawing-images-test PRIVATE knowledge-app rm::testing)
 add_test(NAME drawing-images COMMAND drawing-images-test)
