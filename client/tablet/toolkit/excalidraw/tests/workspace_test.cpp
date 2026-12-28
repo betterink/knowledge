@@ -1,6 +1,7 @@
 #include "InkDesign.h"
 #include "TestApplication.h"
 #include "WorkspacePage.h"
+#include <QtCore/QJsonArray>
 #include <QtCore/QTimer>
 #include <QtQml/QQmlExtensionPlugin>
 #include <algorithm>
@@ -244,6 +245,42 @@ void pasting() {
     check(page.last().box().center() == middle + QPointF(10, 10) && page.isChecked("Select")
               && page.store.state().selection == ElementIds{page.last().id()},
           "and once more beside that, also after another tool");
+}
+
+void cutting() {
+    Workspace page;
+    const auto choose = [&](const QString &text) {
+        page.tap("Arrange");
+        page.tap(text);
+        page.window.grabWindow();
+    };
+    const auto find = [&](const QString &id) {
+        for (const Element &element : page.store.scene().elements)
+            if (element.id() == id) return element;
+        return Element();
+    };
+    page.tap("Select");
+    page.stroke({page.at({300, 20})});
+    choose("Cut");
+    check(find("Elps0001").isDeleted() && !page.store.hasSelection() && page.store.state().undo.size() == 1,
+          "a cut takes the shape away in one step");
+    check(find("Arrw0001").json["endBinding"].isNull() && find("Arrw0001").json["startBinding"].isObject(),
+          "its arrow lets go of it alone");
+    choose("Paste");
+    check(page.last().type() == ElementType::Ellipse && page.last().json["boundElements"].toArray().isEmpty()
+              && page.store.state().selection == ElementIds{page.last().id()},
+          "what was cut can be pasted");
+    page.tap("Undo");
+    page.tap("Undo");
+    check(!find("Elps0001").isDeleted() && find("Arrw0001").json.value("endBinding")["elementId"] == "Elps0001",
+          "undo brings the first one back with its arrow");
+    page.store.addShape(Shape::Line, {600, 500}, {800, 500}, {});
+    page.stroke({page.at({640, 500})});
+    page.stroke({page.at({700, 500}), page.at({700, 600})});
+    page.stroke({page.at({700, 600})});
+    check(page.store.hasPoint(), "a point of a line is chosen");
+    choose("Cut");
+    check(page.last().type() == ElementType::Line && page.last().isDeleted(), "a cut still takes the whole line");
 }
 
 void shaping() {
@@ -633,6 +670,7 @@ int main(int argc, char **argv) {
     deleting();
     arranging();
     pasting();
+    cutting();
     shaping();
     lining();
     fitting({1620, 2160});
