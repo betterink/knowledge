@@ -294,6 +294,23 @@ void naming(const QString &directory) {
           "and later saves name its images only");
 }
 
+void duplicating(const QString &directory) {
+    Vault vault;
+    Page page(vault, directory);
+    const auto isSaved = [&] {
+        return waitUntil([&] { return vault.scene == excalidraw::toJson(page.plan()->scene()); })
+               && vault.saves.last().images
+                      == std::map<QString, QString>{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}};
+    };
+    page.plan()->store()->select({50, 50}, 1);
+    page.plan()->store()->duplicateSelection();
+    page.plan()->store()->moveSelection(190, 0);
+    check(isSaved() && page.plan()->scene().visible().size() == 3, "a copied image adds no file to the save");
+    check(page.shows(200, Qt::red) && vault.asked(redRequest) == 1, "it shows the picture that was fetched once");
+    page.deleteAt({50, 50});
+    check(isSaved() && page.shows(200, Qt::red), "and keeps it when the first is deleted");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -306,5 +323,6 @@ int main(int argc, char **argv) {
     loading(directory.filePath("loading"));
     adding(directory.filePath("adding"));
     naming(directory.filePath("naming"));
+    duplicating(directory.filePath("duplicating"));
     return failures ? 1 : 0;
 }
