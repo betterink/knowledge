@@ -102,6 +102,13 @@ int checkLibraryContracts() {
         return 22;
     return 0;
 }
+
+int checkDrawingCreation() {
+    const QByteArray creates = encode(DrawingSave{"r", std::nullopt, "{}"});
+    if (creates != R"({"baseHash":null,"images":{},"requestId":"r","scene":"{}"})") return 23;
+    const auto create = parse<DrawingSave>(creates), replace = parse<DrawingSave>(encode(DrawingSave{"r", "h", "{}"}));
+    return create && !create->baseHash && replace && replace->baseHash == "h" ? 0 : 24;
+}
 } // namespace
 
 int main() {
@@ -177,6 +184,7 @@ int main() {
     if (const int failureCode = checkMergeContracts()) return failureCode;
     if (const int failureCode = checkDrawingContracts()) return failureCode;
     if (const int failureCode = checkLibraryContracts()) return failureCode;
+    if (const int failureCode = checkDrawingCreation()) return failureCode;
     qInfo() << "PASS: every node kind selected by kind, links, enums, manifest map, located errors";
     return 0;
 }

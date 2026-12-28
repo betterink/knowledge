@@ -4,6 +4,7 @@
 #include <QtCore/QLocale>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <algorithm>
 
 namespace {
 
@@ -185,6 +186,12 @@ void VaultQueries::follow(VaultEvents &events, QueryClient &client) {
     QObject::connect(&events, &VaultEvents::changed, &client,
                      [&client, workspaceDelay, everything](const std::optional<api::VaultChange> &change) {
                          if (!change) return everything();
+                         // Drawings hold the paths of other files.
+                         const auto linked = [](const QString &path) { return !path.endsWith(".md"); };
+                         if (std::any_of(change->upserted.begin(), change->upserted.end(),
+                                         [&](const auto &file) { return linked(file.first); })
+                             || std::any_of(change->removed.begin(), change->removed.end(), linked))
+                             client.invalidate({"drawing"});
                          for (const auto &[path, version] : change->upserted) {
                              client.setVersion({"file", path}, version.hash);
                              client.setVersion({"drawing", path}, version.hash);
