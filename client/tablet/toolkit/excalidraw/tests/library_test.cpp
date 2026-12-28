@@ -5,6 +5,7 @@
 #include "WorkspacePage.h"
 #include <QtCore/QJsonArray>
 #include <QtQml/QQmlExtensionPlugin>
+#include <algorithm>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -221,6 +222,13 @@ void picking() {
     page.takeBack("an item");
 }
 
+bool isLabelled(const QQuickItem *item, const QString &text) {
+    if (!item->isVisible()) return false;
+    const QList<QQuickItem *> parts = item->childItems();
+    return item->property("text") == text
+           || std::any_of(parts.begin(), parts.end(), [&](const QQuickItem *part) { return isLabelled(part, text); });
+}
+
 void editing() {
     Workspace page;
     page.root->setProperty("library", QVariant::fromValue(shapes()));
@@ -248,6 +256,8 @@ void editing() {
     page.tap("Name");
     write("egg");
     check(names() == QStringList{"one:Box", "two:egg"}, "an item takes the name that is written");
+    page.window.grabWindow();
+    check(isLabelled(page.window.contentItem(), "egg"), "which is shown under it at once");
 
     page.tap("Find by name");
     write("eg");
