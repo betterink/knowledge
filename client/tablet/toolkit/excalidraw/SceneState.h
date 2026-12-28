@@ -153,6 +153,7 @@ struct AddImage {
     QPointF center;
     // Of the picture, in pixels.
     QSizeF size;
+    int opacity = 100;
 };
 // Clockwise radians about pivot(). Arrows let go of the shapes that stay.
 struct RotateSelection {

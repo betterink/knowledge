@@ -1961,6 +1961,8 @@ void insertsImages(const Desk &desk) {
     };
     desk.open();
     const qsizetype elements = desk.plan->scene().visible().size();
+    desk.press("Opacity");
+    desk.press("40%");
     desk.press("Image");
     desk.draw({200, 160}, {200, 160});
     check(picks("Insert image") && picks("Newest first") && picks(picture), "a tap lists the vault's images");
@@ -1983,6 +1985,7 @@ void insertsImages(const Desk &desk) {
     check(image["fileId"] == fileId && image["x"] == 170 && image["y"] == 145 && image["width"] == 60
               && image["height"] == 30,
           "it has its own size around the tapped point");
+    check(image["opacity"] == 40, "and the opacity chosen for what comes next");
     check(desk.page.vault.images == QJsonObject{{fileId, picture}}, "core is told which file it is");
     const auto *view = desk.canvas()->property("view").value<excalidraw::SceneView *>();
     check(waitUntil([&] { return view->property("pictures").value<excalidraw::Pictures>().files.contains(fileId); }),

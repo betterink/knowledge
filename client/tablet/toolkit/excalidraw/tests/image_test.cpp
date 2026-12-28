@@ -5,6 +5,7 @@
 #include <QtCore/QJsonArray>
 #include <QtGui/QPainter>
 #include <QtQml/QQmlExtensionPlugin>
+#include <cmath>
 
 Q_IMPORT_QML_PLUGIN(Ink_ExcalidrawPlugin)
 Q_IMPORT_QML_PLUGIN(Ink_StrokesPlugin)
@@ -48,6 +49,7 @@ void adding() {
     check(boxOf({fileId, {0, 0}, {4000, 2000}}) == QRectF(-250, -125, 500, 250)
               && boxOf({fileId, {0, 0}, {500, 1000}}) == QRectF(-125, -250, 250, 500),
           "a larger one shrinks evenly until its longer side is 500");
+    check(with({fileId, {0, 0}, {40, 30}, 40}).scene.elements.value(0).json["opacity"] == 40, "it can start out faint");
     for (const char *id : {"", "a-1", "a b", "a]1", "\u00e91"})
         check(with({id, {0, 0}, {40, 30}}).scene.elements.isEmpty(), QString("the id '%1' adds nothing").arg(id));
     check(with({"A_z9", {0, 0}, {40, 30}}).scene.elements.size() == 1, "letters, digits and _ make an id");
@@ -91,6 +93,32 @@ void cropping() {
     check(painted("null", {400, 100}) == "#ff0000 #0000ff", "a supplied picture fills its image");
     check(painted(right, {400, 100}) == "#0000ff #0000ff", "a crop takes a part of it");
     check(painted(right, {40, 10}) == "#0000ff #0000ff", "the same part of a smaller copy");
+}
+
+// Over white paper; percent is how much of the colour shows.
+bool isFaded(const QColor &shown, const QColor &colour, int percent) {
+    const auto isNear = [&](int channel, int full) {
+        return std::abs(channel - (255 - (255 - full) * percent / 100)) <= 2;
+    };
+    return isNear(shown.red(), colour.red()) && isNear(shown.green(), colour.green())
+           && isNear(shown.blue(), colour.blue());
+}
+
+void framing() {
+    // On its side it covers 120 to 160 across and 80 to 160 down.
+    const Scene scene = parseScene(R"({"elements": [
+        {"type": "image", "x": 100, "y": 100, "width": 80, "height": 40, "angle": 1.5707963267948966, "opacity": 50,
+         "fileId": "f1", "frameId": "Fram0001"},
+        {"id": "Fram0001", "type": "frame", "x": 80, "y": 100, "width": 200, "height": 120, "opacity": 40}]})")
+                            .value();
+    QImage image(300, 240, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    paintScene(painter, scene, {}, {{{"f1", halves({400, 200})}}});
+    check(isFaded(image.pixelColor(140, 110), Qt::red, 20) && isFaded(image.pixelColor(140, 150), Qt::blue, 20)
+              && image.pixelColor(110, 120) == Qt::white,
+          "a loaded picture turns, and fades with its frame");
+    check(image.pixelColor(140, 90) == Qt::white, "which cuts it off");
 }
 
 // Records where each repaint reaches.
@@ -152,6 +180,39 @@ void placing() {
     check(at({70, 280}) == Qt::red && page.last().box().center() == QPointF(150, 260), "and where it is dropped");
 }
 
+void styling() {
+    Workspace page;
+    page.root->setProperty("pictures", QVariant::fromValue(Pictures{{{fileId, halves({400, 100})}}}));
+    page.tap("Text");
+    check(Workspace::find(page.window.contentItem(), "Code text"), "the Text tool has fonts");
+    page.tap("Image");
+    check(!Workspace::find(page.window.contentItem(), "Code text"), "the Image tool has none");
+    page.tap("Select");
+    page.stroke({page.at({480, 180})});
+    page.tap("Opacity");
+    page.tap("40%");
+    const auto shows = [&](QPointF point, const QColor &colour) {
+        return isFaded(page.pixel(page.at(point).toPoint()), colour, 40);
+    };
+    check(shows({430, 180}, Qt::red) && shows({530, 180}, Qt::blue), "a selected image fades with its picture");
+    const QPointF knob = page.at({480, 140}) - QPointF(0, 35), centre = page.at({480, 180});
+    const QPointF beside = centre + QPointF(centre.y() - knob.y(), 0);
+    page.press({knob, centre + QPointF(30, -60), beside});
+    const auto isTurned = [&] { return shows({480, 130}, Qt::red) && shows({480, 230}, Qt::blue); };
+    check(isTurned() && page.pixel(page.at({430, 180}).toPoint()) == Qt::white, "it turns with the pen, still faint");
+    page.lift(beside);
+    check(isTurned(), "and stays as it was shown");
+    const Scene saved = parseScene(toJson(page.store.scene())).value();
+    const Element image = saved.elements[7];
+    check(saved == page.store.scene() && image.json["opacity"] == 40 && std::abs(image.angle() - M_PI / 2) < 1e-9
+              && image.fileId() == fileId && image.box() == QRectF(420, 140, 120, 80),
+          "both are saved with the image");
+    page.store.undo();
+    check(shows({430, 180}, Qt::red), "undo turns it back");
+    page.store.undo();
+    check(page.pixel(page.at({430, 180}).toPoint()) == Qt::red && !page.store.canUndo(), "and then shows it in full");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -160,8 +221,10 @@ int main(int argc, char **argv) {
     adding();
     undoing();
     cropping();
+    framing();
     loading();
     placing();
+    styling();
     return failures ? 1 : 0;
 }
 
