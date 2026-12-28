@@ -82,6 +82,9 @@ void snapping() {
           "a point of a line snaps");
     const SceneState pasted = act(start, Paste{{find(start, "Dmnd0001")}, {700, 333}});
     check(pasted.scene.elements.last().box() == QRectF(640, 300, 120, 80), "so does what is pasted");
+    check(act(pasted, Paste{{find(start, "Dmnd0001")}, {700, 333}}).scene.elements.last().box()
+              == QRectF(660, 320, 120, 80),
+          "and what is pasted beside it");
     check(added(Paste{{added(AddFrame{{0, 0}, {40, 40}})}, {707, 333}}).box().topLeft() == QPointF(680, 320),
           "a frame snaps by its box, not by its name");
     check(find(act(with({}), MoveSelection{13, -4}), "Dmnd0001").box().topLeft() == QPointF(433, 16),
