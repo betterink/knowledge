@@ -8,6 +8,7 @@ static const QStringList migrations{
     "CREATE INDEX unsettled_ink ON ink(file_id) WHERE unsettled",
     "CREATE TABLE drawing(file_id TEXT PRIMARY KEY, request BLOB NOT NULL, newer TEXT)",
     "ALTER TABLE drawing ADD COLUMN path TEXT",
+    "CREATE TABLE library(file_id TEXT PRIMARY KEY, request BLOB NOT NULL, base TEXT NOT NULL)",
 };
 
 std::unique_ptr<Database> openInkDatabase(const QString &dataPath, const QString &instanceId, QString *error) {

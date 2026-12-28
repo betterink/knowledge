@@ -1,4 +1,5 @@
 #include "FakeCore.h"
+#include "InkDatabase.h"
 #include "InstanceCache.h"
 #include "LibraryStore.h"
 #include "SceneLibrary.h"
@@ -7,6 +8,7 @@
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -60,8 +62,11 @@ struct Vault {
     int lost = 0;
     // Runs once, while the next save is with core.
     std::function<void()> during;
+    // Leaves every request unanswered.
+    bool isDown = false;
     Vault() {
         core.answer = [this](const CoreRequest &request) {
+            if (isDown) return CoreAnswer{};
             if (request.path == "/v1/workspace") return CoreAnswer{200, listing()};
             const QString path = QString::fromUtf8(QByteArray::fromPercentEncoding(request.path)).mid(14);
             if (request.method == "POST") return save(path, request.body);
@@ -113,26 +118,43 @@ struct Vault {
     }
 };
 
-// The app with the vault open.
+// One run of the app with the vault open.
 struct Run {
-    QTemporaryDir directory;
+    const QTemporaryDir own;
+    // Runs that share one follow each other.
+    const QString directory;
     QString error;
-    std::unique_ptr<Database> cache = openInstanceCache(directory.path(), "aa11", &error);
+    std::unique_ptr<Database> cache, ink;
     QueryClient client;
     WorkspaceStore workspace;
     LibraryStore store;
     QStringList failures;
-    explicit Run(Vault &vault)
-        : client(&vault.http, *cache, 1 << 20, 5), workspace(client), store(&vault.http, client, workspace, 5) {
-        VaultQueries::defineLibraries(client);
+    explicit Run(Vault &vault, const QString &shared = {})
+        : directory(shared.isEmpty() ? own.path() : shared), cache(openInstanceCache(directory, "aa11", &error)),
+          ink(openInkDatabase(directory, "aa11", &error)), client(&vault.http, *cache, 1 << 20, 5),
+          workspace(defined(client)), store(&vault.http, client, *ink, workspace, 5) {
         QObject::connect(&store, &LibraryStore::failed, [this](const QString &why) { failures << why; });
-        refresh();
+        if (!vault.isDown) refresh();
+    }
+    // Before a store asks for one.
+    static QueryClient &defined(QueryClient &client) {
+        VaultQueries::defineLibraries(client);
+        return client;
     }
     void refresh() {
         workspace.refresh();
         waitUntil([this] { return workspace.syncState() == WorkspaceStore::SyncState::Synced; });
     }
+    // As main.cpp does once core answers.
+    void reconnect() {
+        client.invalidate({});
+        store.resume();
+    }
     Library library() const { return store.library().value<Library>(); }
+    // Whether no edit is left for another run.
+    bool settles() const {
+        return waitUntil([this] { return ink->query("SELECT 1 FROM library")->isEmpty(); });
+    }
     bool shows(const QString &names) const {
         return waitUntil([&] { return namesOf(library()) == names; }, 2000);
     }
@@ -168,7 +190,8 @@ void loading() {
     const auto cache = openInstanceCache(unused.path(), "bb22", &run.error);
     QueryClient offline(nullptr, *cache, 1 << 20, 5);
     const WorkspaceStore unlisted(offline);
-    check(LibraryStore(nullptr, offline, unlisted).library().isNull(), "nor is there one before core lists the vault");
+    check(LibraryStore(nullptr, offline, *run.ink, unlisted).library().isNull(),
+          "nor is there one before core lists the vault");
 }
 
 // A vault without a library.
@@ -352,6 +375,110 @@ void vanishing() {
     check(run.shows("box arrow") && run.failures.isEmpty(), "an edit goes with its deleted file");
 }
 
+void restarting() {
+    Vault vault;
+    const QTemporaryDir directory;
+    QString made;
+    {
+        Run run(vault, directory.path());
+        run.shows("box arrow");
+        vault.isDown = true;
+        run.store.save(run.library().renamed("arrow", "Up"));
+        run.store.save(adding(run.library(), 1));
+        made = run.library().items()[0].id;
+        check(waitUntil([&] { return run.failures.size() == 2; }), "edits of two files are not saved");
+    }
+    {
+        Run run(vault, directory.path());
+        check(namesOf(run.library()) == made + " box arrow=Up", "unsaved edits survive a restart without core");
+        check(waitUntil([&] { return run.failures.size() == 2; }), "which are sent again");
+        run.store.save(run.library().without("box"));
+        check(waitUntil([&] { return run.failures.size() == 4; }), "nor is a later one saved");
+    }
+    vault.isDown = false;
+    vault.write(arrows, libraryOf({"star", "arrow", "box"}));
+    {
+        Run run(vault, directory.path());
+        run.reconnect();
+        check(waitUntil([&] { return vault.names(arrows) == "star arrow=Up" && vault.names(local) == made; }),
+              "once core answers they are merged into what changed since");
+        check(run.shows(made + " star arrow=Up") && run.settles() && run.failures.isEmpty(), "and shown with it");
+        check(vault.saves.count(local) == 1, "a file that did not change takes them at once");
+    }
+    vault.saves.clear();
+    vault.write(arrows, libraryOf({"star"}));
+    Run run(vault, directory.path());
+    run.reconnect();
+    check(run.shows(made + " star") && vault.saves.isEmpty(), "a saved edit is not kept");
+}
+
+void restartingWithoutFile() {
+    Bare vault;
+    const QTemporaryDir directory;
+    QString made;
+    {
+        Run run(vault, directory.path());
+        vault.isDown = true;
+        run.store.save(adding(run.library(), 1));
+        made = namesOf(run.library());
+        check(waitUntil([&] { return !run.failures.isEmpty(); }), "the first library is not made");
+    }
+    {
+        Run run(vault, directory.path());
+        check(!made.isEmpty() && namesOf(run.library()) == made, "its item survives a restart");
+    }
+    vault.isDown = false;
+    vault.files[first] = {"desktop-id", libraryOf({"star"})};
+    {
+        Run run(vault, directory.path());
+        run.reconnect();
+        check(waitUntil([&] { return vault.names(first) == made + " star"; }) && run.shows(made + " star")
+                  && run.settles(),
+              "and joins the library made there meanwhile");
+    }
+    const Run run(vault, directory.path());
+    check(run.shows(made + " star") && vault.names(first) == made + " star", "once");
+}
+
+void restartingWithoutListing() {
+    Vault vault;
+    const QTemporaryDir directory;
+    {
+        Run run(vault, directory.path());
+        run.shows("box arrow");
+        vault.isDown = true;
+        run.store.save(run.library().without("arrow"));
+        check(waitUntil([&] { return !run.failures.isEmpty(); }), "an edit is not saved");
+    }
+    check(QDir(directory.filePath("cache")).removeRecursively(), "the cached vault is lost");
+    vault.isDown = false;
+    {
+        Run run(vault, directory.path());
+        check(waitUntil([&] { return vault.names(arrows) == "box"; }) && run.settles(),
+              "the edit is sent once the vault is listed");
+    }
+    vault.write(arrows, libraryOf({"arrow", "box"}));
+    {
+        Run run(vault, directory.path());
+        run.reconnect();
+        run.shows("box arrow");
+        vault.isDown = true;
+        run.store.save(run.library().without("arrow"));
+        check(waitUntil([&] { return !run.failures.isEmpty(); }), "another is not saved");
+    }
+    vault.isDown = false;
+    const Vault::File file = vault.files[arrows];
+    vault.files.erase(arrows);
+    {
+        const Run run(vault, directory.path());
+        check(run.settles(), "an edit kept for a deleted file goes with it");
+    }
+    vault.files[arrows] = file;
+    Run run(vault, directory.path());
+    run.reconnect();
+    check(run.shows("box arrow") && vault.names(arrows) == "arrow box", "also when the file is back");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -365,5 +492,8 @@ int main(int argc, char **argv) {
     failing();
     refetching();
     vanishing();
+    restarting();
+    restartingWithoutFile();
+    restartingWithoutListing();
     return failures ? 1 : 0;
 }

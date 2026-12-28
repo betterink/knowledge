@@ -1,5 +1,4 @@
 #include "LibraryStore.h"
-#include "ApiModels.h"
 #include "SaveError.h"
 #include "VaultQueries.h"
 #include "WorkspaceStore.h"
@@ -13,9 +12,10 @@ static constexpr int maxRetries = 3;
 // Where the Obsidian plugin keeps its own by default.
 static const QString newPath = "Excalidraw/Libraries/local-library.excalidrawlib";
 
-LibraryStore::LibraryStore(HttpClient *http, QueryClient &client, const WorkspaceStore &workspace, int retryDelayMs,
-                           QObject *parent)
-    : QObject(parent), m_http(http), m_client(client), m_workspace(workspace), m_retryDelayMs(retryDelayMs) {
+LibraryStore::LibraryStore(HttpClient *http, QueryClient &client, Database &db, const WorkspaceStore &workspace,
+                           int retryDelayMs, QObject *parent)
+    : QObject(parent), m_http(http), m_client(client), m_db(db), m_workspace(workspace), m_retryDelayMs(retryDelayMs) {
+    restore();
     follow();
     connect(&workspace, &WorkspaceStore::listed, this, &LibraryStore::follow);
 }
@@ -27,10 +27,41 @@ std::optional<LibraryStore::Version> LibraryStore::parse(const QByteArray &body,
     return Version{file->hash, *library};
 }
 
+api::LibrarySave LibraryStore::requestFor(const File &file) {
+    const QString &hash = file.live->hash;
+    return {hash.isEmpty() ? std::nullopt : std::optional(hash), toJson(file.edit->mine)};
+}
+
+void LibraryStore::restore() {
+    const auto rows = m_db.query("SELECT file_id, request, base FROM library");
+    if (!rows) qCritical().noquote() << "Unsaved libraries unreadable:" << m_db.lastError();
+    for (const QVariantList &row : rows.value_or(QList<QVariantList>())) {
+        const auto request = api::parse<api::LibrarySave>(row[1].toByteArray());
+        const auto mine = request ? excalidraw::parseLibrary(request->library) : std::nullopt;
+        const auto base = excalidraw::parseLibrary(row[2].toString());
+        if (mine && base)
+            m_files[row[0].toString()] = {
+                {}, Version{request->baseHash.value_or(QString()), *base}, Edit{*base, *mine}};
+        else qCritical().noquote() << "Unsaved library of file" << row[0].toString() << "left as it is";
+    }
+}
+
+void LibraryStore::keep(const QString &fileId) {
+    const File &file = m_files.at(fileId);
+    if (!m_db.exec("REPLACE INTO library(file_id, request, base) VALUES(?, ?, ?)",
+                   {fileId, api::encode(requestFor(file)), toJson(file.edit->base)}))
+        qCritical().noquote() << "Unsaved library of file" << fileId << "not kept:" << m_db.lastError();
+}
+
+void LibraryStore::forget(const QString &fileId) {
+    if (!m_db.exec("DELETE FROM library WHERE file_id = ?", {fileId}))
+        qCritical().noquote() << "Unsaved library of file" << fileId << "not forgotten:" << m_db.lastError();
+}
+
 QStringList LibraryStore::readable() const {
     QStringList ids;
     for (const auto &[fileId, file] : m_files)
-        if (file.live) ids << fileId;
+        if (file.live && file.query) ids << fileId;
     const auto order = [this](const QString &fileId) {
         const QString path = m_files.at(fileId).query->key().value(1);
         return std::pair(path.section('/', -1) != "local-library.excalidrawlib", path);
@@ -63,11 +94,19 @@ void LibraryStore::follow() {
             paths.remove(fileId);
             paths[newPath] = newPath;
         } else if (!fileId.isEmpty()) {
-            m_files[fileId] = {{}, std::move(made->second.live), std::move(made->second.edit)};
+            m_files[fileId] = {{}, std::move(made->second.live), edit};
+            if (edit) keep(fileId);
         }
     }
-    for (auto file = m_files.begin(); file != m_files.end();)
-        file = paths.contains(file->first) ? std::next(file) : m_files.erase(file);
+    const bool isListed = m_workspace.syncedAt().isValid();
+    for (auto file = m_files.begin(); file != m_files.end();) {
+        if (!isListed || paths.contains(file->first)) {
+            ++file;
+            continue;
+        }
+        forget(file->first);
+        file = m_files.erase(file);
+    }
     for (const auto &[fileId, path] : paths.asKeyValueRange()) {
         File &file = m_files[fileId];
         if (file.query) {
@@ -78,6 +117,7 @@ void LibraryStore::follow() {
         const auto fetched = [this, fileId = fileId] { take(fileId); };
         connect(file.query.get(), &Query::stateChanged, this, fetched);
         fetched();
+        if (file.edit) send(fileId);
     }
     emit libraryChanged();
 }
@@ -109,6 +149,7 @@ void LibraryStore::save(const Library &library) {
         File &file = m_files.at(ids[i]);
         if (!file.edit) file.edit = Edit{file.live->library, {}};
         file.edit->mine = after[i];
+        keep(ids[i]);
         if (!file.edit->sending) send(ids[i]);
     }
     emit libraryChanged();
@@ -116,7 +157,7 @@ void LibraryStore::save(const Library &library) {
 
 void LibraryStore::resume() {
     for (auto &[fileId, file] : m_files) {
-        if (!file.edit || file.edit->sending) continue;
+        if (!file.query || !file.edit || file.edit->sending) continue;
         file.edit->failures = 0;
         send(fileId);
     }
@@ -134,9 +175,8 @@ void LibraryStore::send(const QString &fileId) {
             receive(fileId, sent, response);
         };
         if (!m_http) return done({0, {}, {}, "No server is configured"});
-        const QString &hash = file.live->hash;
-        const api::LibrarySave request{hash.isEmpty() ? std::nullopt : std::optional(hash), toJson(file.edit->mine)};
-        m_http->postJson(VaultQueries::libraryUrl(file.query->key().value(1)), api::encode(request), this, done);
+        m_http->postJson(VaultQueries::libraryUrl(file.query->key().value(1)), api::encode(requestFor(file)), this,
+                         done);
     });
 }
 
@@ -153,8 +193,13 @@ void LibraryStore::receive(const QString &fileId, const Library &sent, const Htt
     if (live) {
         edit = {live->library, merged(response.ok() ? sent : edit.base, edit.mine, live->library)};
         file.live = live;
-        if (edit.mine == edit.base) file.edit.reset();
-        else send(fileId);
+        if (edit.mine == edit.base) {
+            file.edit.reset();
+            forget(fileId);
+        } else {
+            keep(fileId);
+            send(fileId);
+        }
         m_client.setVersion(file.query->key(), live->hash);
     } else if ((!answered || isBusy(response)) && edit.failures < maxRetries) {
         ++edit.failures;
