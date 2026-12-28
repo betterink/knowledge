@@ -183,6 +183,17 @@ Window {
                 store: window.editing.store
                 pictures: loaded.pictures
                 onClosed: window.closeDrawing()
+                onImageWanted: at => {
+                    picker.at = at
+                    picker.open()
+                }
+                ImagePicker {
+                    id: picker
+                    // Where the image goes, in the scene.
+                    property point at
+                    store: window.workspaceStore
+                    onChosen: (file, size) => window.editing.addImage(file, at, size)
+                }
                 DrawingPictures {
                     id: loaded
                     images: window.editing.images

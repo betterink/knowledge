@@ -161,6 +161,21 @@ QVariantList WorkspaceStore::backlinks(const QString &path) const {
     return nodes;
 }
 
+QVariantList WorkspaceStore::images() const {
+    // A wikilink ends or changes at these.
+    const auto breaksLink = [](QChar each) {
+        return QStringView(u"[]|#^").contains(each) || each.category() == QChar::Other_Control;
+    };
+    QVariantList images;
+    const QVariantMap files = workspace().value("files").toMap();
+    for (const auto &[path, file] : files.asKeyValueRange())
+        if (file.toMap().contains("picture") && std::none_of(path.begin(), path.end(), breaksLink)) images << file;
+    const auto modified = [](const QVariant &file) { return file.toMap().value("modified").toLongLong(); };
+    std::stable_sort(images.begin(), images.end(),
+                     [&](const QVariant &a, const QVariant &b) { return modified(a) > modified(b); });
+    return images;
+}
+
 QVariantMap WorkspaceStore::file(const QString &path) const {
     return workspace().value("files").toMap().value(path).toMap();
 }

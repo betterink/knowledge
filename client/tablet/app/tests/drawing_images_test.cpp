@@ -99,7 +99,9 @@ struct Vault {
         return QJsonDocument(QJsonObject{{"name", "vault"}, {"root", root}}).toJson(QJsonDocument::Compact);
     }
     QJsonObject file(const QString &path, const QString &kind, const QString &format) const {
-        const QJsonObject version{{"id", "id-" + path.left(3)}, {"hash", ""}, {"size", 1}, {"modified", modified}};
+        // Blue.png is the newest.
+        const QJsonObject version{
+            {"id", "id-" + path.left(3)}, {"hash", ""}, {"size", 1}, {"modified", modified + int(path == "Blue.png")}};
         return {{"kind", kind}, {"path", path},     {"name", path},
                 {"parent", ""}, {"format", format}, {"version", version}};
     }
@@ -233,6 +235,29 @@ void loading(const QString &directory) {
           "an image that left while it loaded is not held");
 }
 
+void adding(const QString &directory) {
+    Vault vault;
+    vault.pictures << "Odd [1].png";
+    Page page(vault, directory);
+    QStringList listed;
+    for (const QVariant &file : page.workspace.images())
+        listed << file.toMap()["path"].toString();
+    check(listed == QStringList{"Blue.png", "Gone.png", "Media/Red square.png"},
+          "the images that a link can name are listed, newest first");
+
+    page.plan()->addImage(page.workspace.file("Blue.png"), {50, 200}, {40, 40});
+    page.plan()->addImage(page.workspace.file("Gone.png"), {150, 200}, {40, 40});
+    const auto visible = page.plan()->scene().visible();
+    check(visible[2].fileId() == "blue" && visible[3].fileId() == "idGon",
+          "an image of a file in the drawing shares its file ID, and another gets its own");
+    check(waitUntil([&] { return vault.scene == excalidraw::toJson(page.plan()->scene()); })
+              && vault.saves.last().images
+                     == std::map<QString, QString>{{"red", "Media/Red square.png"},
+                                                   {"blue", "Blue.png"},
+                                                   {"idGon", "Gone.png"}},
+          "core is told the file of a new image");
+}
+
 void naming(const QString &directory) {
     using State = DrawingStore::State;
     using Images = std::map<QString, QString>;
@@ -279,6 +304,7 @@ int main(int argc, char **argv) {
     showing(directory.filePath("showing"));
     reconnecting(directory.filePath("reconnecting"));
     loading(directory.filePath("loading"));
+    adding(directory.filePath("adding"));
     naming(directory.filePath("naming"));
     return failures ? 1 : 0;
 }

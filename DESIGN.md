@@ -338,6 +338,7 @@ Label role: Graphite text, then a Pencil bracket count, 8dp apart.
 ### Menu, Dialog, Toast
 - **Menu:** 200dp, Paper, one-hairline Ink border, 40dp Body rows; closes on choice.
 - **Dialog:** up to 480dp, 24dp padding, Title, Graphite Body message, actions right-aligned (primary rightmost, secondary reject).
+- **Image picker:** up to 640dp by 720dp, Title and Cancel, one line of Graphite Body state, then 64dp rows: 48dp thumbnail, Body name, Meta path in Pencil. Tapping a row loads that picture and closes.
 - **Toast:** bottom-centred, 32dp above the pane edge, Paper with one-hairline Ink border, Body text, optional ghost action. Shown for failures with a Retry action; closes after 6 s.
 
 ### Sync Status
