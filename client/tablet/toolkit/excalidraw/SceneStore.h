@@ -46,6 +46,7 @@ class SceneStore : public QObject {
     Q_PROPERTY(int alignable READ alignable NOTIFY changed)
     // As the file names it.
     Q_PROPERTY(QString canvasColor READ canvasColor NOTIFY changed)
+    Q_PROPERTY(bool hasGrid READ hasGrid WRITE setGrid NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     // Whether an edit would be kept; false from a failed save until one succeeds.
@@ -64,6 +65,8 @@ public:
     bool hasLocked() const { return m_state.hasLocked(); }
     int alignable() const { return m_state.alignable(); }
     QString canvasColor() const { return m_state.scene.canvasColor(); }
+    bool hasGrid() const { return m_state.scene.grid().has_value(); }
+    void setGrid(bool isOn) { dispatch(SetGrid{isOn}); }
     bool canUndo() const { return !m_state.undo.isEmpty(); }
     bool canRedo() const { return !m_state.redo.isEmpty(); }
     bool writable() const { return !m_unsaved; }

@@ -265,11 +265,15 @@ struct Unlock {
 struct SetCanvasColor {
     QString color;
 };
+// Shows the grid that drawing, moving and resizing snap to; no step to undo.
+struct SetGrid {
+    bool isOn;
+};
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
                           OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
                           DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
-                          SelectPoint, RemovePoint, Paste, Unlock, SetCanvasColor>;
+                          SelectPoint, RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid>;
 
 struct SceneAction {
     Edit edit;
