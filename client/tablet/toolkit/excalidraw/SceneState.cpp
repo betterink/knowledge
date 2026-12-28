@@ -697,6 +697,29 @@ void apply(SceneState &state, const Undo &, Stamp &stamp) { travel(state, state.
 
 void apply(SceneState &state, const Redo &, Stamp &stamp) { travel(state, state.redo, state.undo, stamp); }
 
+// A note lists its files under names of these characters.
+bool isFileId(const QString &id) {
+    return !id.isEmpty() && std::all_of(id.begin(), id.end(), [](QChar each) {
+        return each == '_' || (each.unicode() < 128 && each.isLetterOrNumber());
+    });
+}
+
+void apply(SceneState &state, const AddImage &added, Stamp &stamp) {
+    if (!isFileId(added.fileId) || added.size.isEmpty()) return;
+    const qreal longest = std::max(added.size.width(), added.size.height());
+    QRectF box({}, added.size * std::min(1., longestImage / longest));
+    box.moveCenter(added.center);
+    Style style{"transparent"};
+    style.opacity = added.opacity;
+    QJsonObject json = created("image", box, style, state.scene, stamp);
+    json["fileId"] = added.fileId;
+    // The vault has the file already.
+    json["status"] = "saved";
+    json["scale"] = QJsonArray{1, 1};
+    json["crop"] = QJsonValue::Null;
+    add(state.scene, json, stamp);
+}
+
 // Any edit can delete what is selected.
 void deselectDeleted(SceneState &state) {
     for (const Element &element : std::as_const(state.scene.elements))

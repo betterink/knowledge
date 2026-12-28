@@ -1,10 +1,12 @@
 #pragma once
+#include <QtCore/QHash>
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
 #include <QtCore/QPointF>
 #include <QtCore/QRectF>
 #include <QtCore/QString>
 #include <QtGui/QColor>
+#include <QtGui/QImage>
 #include <QtGui/QPainterPath>
 #include <QtGui/QTransform>
 #include <QtQml/qqmlregistration.h>
@@ -65,6 +67,8 @@ struct Element {
     Qt::Alignment textAlign() const;
     // The shape or arrow a text labels, or empty.
     QString containerId() const { return json["containerId"].toString(); }
+    // Names the file of an image.
+    QString fileId() const { return json["fileId"].toString(); }
 
     // The extent before rotation.
     QRectF box() const;
@@ -100,6 +104,15 @@ public:
     QRectF bounds() const;
     friend bool operator==(const Scene &a, const Scene &b) { return a.elements == b.elements && a.rest == b.rest; }
     friend bool operator!=(const Scene &a, const Scene &b) { return !(a == b); }
+};
+
+// Files that a scene names but does not hold, loaded by its host.
+struct Pictures {
+    Q_GADGET
+    QML_VALUE_TYPE(excalidrawPictures)
+public:
+    // By file ID; any may be a smaller copy.
+    QHash<QString, QImage> files;
 };
 
 // Nothing when the text is not an Excalidraw scene.

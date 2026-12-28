@@ -93,6 +93,10 @@ public:
     Q_INVOKABLE void orderSelection(excalidraw::Order to) { dispatch(OrderSelection{to}); }
     Q_INVOKABLE void undo() { dispatch(Undo{}); }
     Q_INVOKABLE void redo() { dispatch(Redo{}); }
+    // size: of the picture, in pixels.
+    Q_INVOKABLE void addImage(const QString &fileId, QPointF center, QSizeF size, int opacity = 100) {
+        dispatch(AddImage{fileId, center, size, opacity});
+    }
 signals:
     void changed();
     // A save failed, or succeeded after one that did.
