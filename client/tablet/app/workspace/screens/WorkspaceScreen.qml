@@ -16,6 +16,7 @@ Item {
     readonly property real barHeight: Tokens.headerHeight
     readonly property real treeWidth: screen.width > screen.height ? Tokens.landscapeTreeWidth : Tokens.portraitTreeWidth
     readonly property alias pane: pane
+    readonly property bool scrolling: sidebar.scrolling || folderView.scrolling
     readonly property var crumbs: breadcrumbs(screen.folderPath)
     signal fileOpened(var node)
     signal folderOpened(string path)
