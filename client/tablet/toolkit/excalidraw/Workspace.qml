@@ -8,7 +8,7 @@ Rectangle {
     id: workspace
     required property SceneStore store
     // Of the images in the drawing.
-    property alias pictures: editor.view.pictures
+    property alias pictures: editor.pictures
     signal closed
     // The writer tapped where store.addImage should put one, as faint as nextStyle.
     signal imageWanted(at: point)
