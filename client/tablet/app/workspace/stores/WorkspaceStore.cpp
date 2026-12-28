@@ -15,6 +15,7 @@ static QString formatName(api::FileFormat format) {
     case api::FileFormat::FOLDER: return "FOLDER";
     case api::FileFormat::MARKDOWN: return "MARKDOWN";
     case api::FileFormat::EXCALIDRAW: return "EXCALIDRAW";
+    case api::FileFormat::EXCALIDRAW_LIBRARY: return "EXCALIDRAW_LIBRARY";
     case api::FileFormat::CANVAS: return "CANVAS";
     case api::FileFormat::BASE: return "BASE";
     case api::FileFormat::PDF: return "PDF";
