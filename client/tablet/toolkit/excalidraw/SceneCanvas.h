@@ -86,6 +86,8 @@ signals:
     void textChosen(const excalidraw::TextTarget &target);
     // The pen chose where the next image goes, in scene coordinates.
     void imageWanted(QPointF at);
+    // The pen tapped a locked element where nothing else lies, in item coordinates.
+    void lockedChosen(const QString &id, QPointF at);
 protected:
     // Moves what the pen holds, once a frame.
     void updatePolish() override;
@@ -94,6 +96,8 @@ private:
     Gesture beginSelect(QPointF at);
     // Adds what lies there to the selection, takes it out or opens its text.
     void tap(const Select &select);
+    // The locked element that a gesture tapped, or empty.
+    QString tappedLock(const Gesture &done) const;
     Gesture drop();
     // Brings the view and the frame up to date.
     void settle();
@@ -117,6 +121,8 @@ private:
     bool m_canTurn = false;
     // Whose points can be moved, as shown.
     std::optional<Element> m_line;
+    // Where locked elements are marked, in scene coordinates.
+    QList<QPointF> m_locks;
     Gesture m_gesture;
 };
 

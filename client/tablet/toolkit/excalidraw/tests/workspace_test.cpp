@@ -379,9 +379,68 @@ void groupingAndLocking() {
     page.tap("Lock");
     page.stroke({page.at({480, 60})});
     check(selection.empty() && !page.button("Delete")->isEnabled(), "a locked shape is not selected");
+    // Closes the menu of the locked shape.
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
     check(listed() == "Unlock all", "it can be unlocked without a selection");
     page.tap("Unlock all");
     check(selection == ElementIds{"Dmnd0001"} && !page.store.hasLocked(), "which selects it");
+}
+
+void unlocking() {
+    Workspace page;
+    const auto offers = [&] {
+        page.window.grabWindow();
+        return Workspace::find(page.window.contentItem(), "Unlock") != nullptr;
+    };
+    const auto around = [&](QPointF corner) {
+        return page.window.grabWindow().copy(QRect(page.at(corner).toPoint() - QPoint(8, 8), QSize(16, 16)));
+    };
+    const QImage unmarked = around({540, 20});
+    const auto isMarked = [&] { return around({540, 20}) != unmarked; };
+    page.tap("Select");
+    page.stroke({page.at({480, 60})});
+    page.tap("Arrange");
+    page.tap("Lock");
+    check(isMarked(), "a locked shape is marked");
+    page.tap("Undo");
+    check(!isMarked(), "until that is undone");
+    page.tap("Redo");
+    page.tap("Pen");
+    check(!isMarked(), "but not for a tool that cannot unlock it");
+    page.tap("Select");
+    check(isMarked(), "the mark is back with the select tool");
+    page.stroke({page.at({700, 700})});
+    check(!offers(), "a tap on blank paper offers nothing");
+    page.stroke({page.at({430, 60}), page.at({480, 60}), page.at({520, 60})});
+    check(!offers(), "nor does a loop that starts on it");
+    page.stroke({page.at({480, 60})});
+    check(offers() && page.store.hasLocked(), "a tap on it offers to unlock it");
+    const QPointF away = page.button("Unlock")->mapToScene({0, 0}) - page.at({480, 60});
+    check(away.manhattanLength() < 4, "right there");
+    page.stroke({page.at({300, 20})});
+    check(page.store.state().selection.empty(), "the pen reaches nothing behind the offer");
+    page.touch(QEventPoint::Pressed, {600, 900});
+    page.touch(QEventPoint::Released, {600, 900});
+    check(!offers(), "a finger beside it closes it");
+    page.stroke({page.at({480, 60})});
+    page.tap("Unlock");
+    check(!offers() && !page.store.hasLocked() && page.store.state().selection == ElementIds{"Dmnd0001"},
+          "which selects it");
+    page.stroke({page.at({700, 700})});
+    check(!isMarked(), "the mark is gone");
+    const Element label = *std::find_if(page.store.scene().elements.begin(), page.store.scene().elements.end(),
+                                        [](const Element &each) { return each.id() == "Labl0001"; });
+    const QImage before = around(label.bounds().topRight());
+    page.stroke({page.at({100, 60})});
+    page.tap("Arrange");
+    page.tap("Lock");
+    check(page.store.hasLocked() && around(label.bounds().topRight()) == before, "a label has no mark of its own");
+    const QImage above = around({110, 220}), below = around({110, 320});
+    page.stroke({page.at({90, 270})});
+    page.tap("Arrange");
+    page.tap("Lock");
+    check(around({110, 220}) == above && around({110, 320}) != below, "the mark turns with its shape");
 }
 
 void holding() {
@@ -563,6 +622,7 @@ int main(int argc, char **argv) {
     fitting({1620, 2160});
     fitting({2160, 1620});
     groupingAndLocking();
+    unlocking();
     holding();
     zooming();
     panning();

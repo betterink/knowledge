@@ -95,6 +95,8 @@ struct SceneState {
     bool canGroup() const;
     bool canUngroup() const;
     bool hasLocked() const;
+    // The topmost locked element within radius, or empty.
+    QString lockedAt(QPointF point, qreal radius) const;
     // How many whole groups and shapes can be aligned; none beside a frame.
     int alignable() const;
     friend bool operator==(const SceneState &a, const SceneState &b) {
@@ -236,10 +238,15 @@ struct Paste {
     QList<Element> elements;
     QPointF middle;
 };
-using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, Paste>;
+// Unlocks an element with its group and what it holds, and selects them.
+struct Unlock {
+    QString id;
+};
+using Edit =
+    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                 OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                 DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, Paste, Unlock>;
 
 struct SceneAction {
     Edit edit;

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates as T
 import Ink.Design
 
 // A drawing that the pen changes with one tool.
@@ -33,6 +34,8 @@ Item {
     onToolChanged: {
         input.cancelCapture()
         store.clearSelection()
+        // Only the select tool marks what is locked.
+        canvas.update()
     }
     Component.onCompleted: store.clearSelection()
     // What the pen holds belongs to the store before.
@@ -73,6 +76,23 @@ Item {
             panel.open()
         }
         onImageWanted: at => editor.imageWanted(at)
+        onLockedChosen: (id, at) => {
+            unlocking.element = id
+            unlocking.x = at.x
+            unlocking.y = at.y
+            unlocking.open()
+        }
+    }
+    Menu {
+        id: unlocking
+        property string element
+        // Keeps the pen off the drawing behind it.
+        modal: true
+        margins: Tokens.space8
+        T.Action {
+            text: "Unlock"
+            onTriggered: editor.store.unlock(unlocking.element)
+        }
     }
     SceneStrokeSurface {
         id: input

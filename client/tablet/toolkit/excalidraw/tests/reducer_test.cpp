@@ -1077,6 +1077,30 @@ void locking() {
           "a frame is locked with what it holds");
 }
 
+void unlocking() {
+    SceneState both = fixture();
+    for (const char *id : {"Rect0001", "Labl0001", "Dmnd0001"})
+        both = with(both, id, "locked", true);
+    check(both.lockedAt({480, 20}, 2) == "Dmnd0001" && both.lockedAt({300, 20}, 2).isEmpty()
+              && both.lockedAt({700, 700}, 2).isEmpty(),
+          "a locked shape is found where it lies");
+    const SceneState open = act(both, Unlock{both.lockedAt({100, 60}, 2)});
+    check(open.selection == ElementIds{"Labl0001", "Rect0001"} && !find(open, "Labl0001").isLocked()
+              && !find(open, "Rect0001").isLocked() && find(open, "Dmnd0001") == find(both, "Dmnd0001"),
+          "it is unlocked with its label and selected, and others stay locked");
+    check(drawing(act(open, Undo{})) == drawing(both) && open.undo.size() == 1, "that is one step to undo");
+    check(act(both, Unlock{"Gone0001"}) == both, "what is deleted is not there to unlock");
+    const SceneState unseen = with(with(fixture(), "Imag0001", "type", "embeddable"), "Imag0001", "locked", true);
+    check(unseen.lockedAt(find(unseen, "Imag0001").box().center(), 2).isEmpty(), "what is never drawn is not found");
+    const SceneState frame = act(act(act(framed(), frameEdge), LockSelection{}), Unlock{"Fram0001"});
+    check(!frame.hasLocked() && frame.selection == ElementIds{"Fram0001"},
+          "a frame is unlocked with what it holds and selected alone");
+    const SceneState grouped =
+        with(with(both, "Dmnd0001", "groupIds", QJsonArray{"group"}), "Elps0001", "groupIds", QJsonArray{"group"});
+    check(act(grouped, Unlock{"Dmnd0001"}).selection == ElementIds{"Dmnd0001", "Elps0001"},
+          "a shape is selected with its group");
+}
+
 // Two shapes with an arrow between them and a group of two.
 SceneState scattered() {
     const Scene scene = parseScene(R"({"elements": [
@@ -1215,5 +1239,6 @@ int main(int argc, char **argv) {
     grouping();
     groupingInFrames();
     locking();
+    unlocking();
     return failures ? 1 : 0;
 }
