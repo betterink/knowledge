@@ -7,6 +7,7 @@ import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
 import ink.knowledge.models.drawing.DrawingSave
 import ink.knowledge.repository.drawing.DrawingRepository
+import ink.knowledge.service.publication.ExchangeService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.factory.ApplicationFixture
@@ -380,7 +381,7 @@ class DrawingServiceTest : ApplicationFixture() {
     private fun drawings(
         exchange: PublicationService,
         database: Database = this.database,
-    ) = DrawingService(files, DrawingRepository(database), journal(database, exchange), exchange, state)
+    ) = DrawingService(files, ExchangeService(files, DrawingRepository(database), exchange), journal(database, exchange), exchange, state)
 
     /** Saves [count] scenes in a row. */
     private fun saves(count: Int) =
