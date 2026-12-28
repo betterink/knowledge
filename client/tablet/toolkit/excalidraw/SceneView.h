@@ -12,6 +12,8 @@ class SceneView : public QQuickPaintedItem {
     Q_PROPERTY(excalidraw::Scene scene READ scene WRITE setScene NOTIFY sceneChanged)
     // Images show grey until their picture is here.
     Q_PROPERTY(excalidraw::Pictures pictures READ pictures WRITE setPictures NOTIFY picturesChanged)
+    // Of the scene's grid, which shows only in a color.
+    Q_PROPERTY(QColor gridColor MEMBER m_gridColor NOTIFY gridColorChanged)
     // Item pixels per scene unit.
     Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY viewportChanged)
     // The scene point at the item's top left corner.
@@ -47,6 +49,7 @@ public:
 signals:
     void sceneChanged();
     void picturesChanged();
+    void gridColorChanged();
     void viewportChanged();
 protected:
     void geometryChange(const QRectF &next, const QRectF &old) override;
@@ -60,6 +63,7 @@ private:
     void updateHeight() { setImplicitHeight((m_scene.bounds().height() + 2 * padding) * m_zoom); }
     Scene m_scene;
     Pictures m_pictures;
+    QColor m_gridColor = Qt::transparent;
     qreal m_zoom = 1;
     QPointF m_offset;
     Viewport m_beforePinch;

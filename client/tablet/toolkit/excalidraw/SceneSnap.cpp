@@ -1,0 +1,168 @@
+#include "SceneSnap.h"
+#include "SceneGeometry.h"
+#include <QtCore/QHash>
+#include <QtCore/QMap>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace excalidraw {
+namespace {
+
+// Halves go up, as in Excalidraw.
+QPointF onGrid(QPointF at, qreal size) {
+    return {std::floor(at.x() / size + 0.5) * size, std::floor(at.y() / size + 0.5) * size};
+}
+
+template <class Other> Other snap(const SceneState &, const Other &edit, qreal) { return edit; }
+
+AddShape snap(const SceneState &, AddShape shape, qreal size) {
+    shape.from = onGrid(shape.from, size);
+    shape.to = onGrid(shape.to, size);
+    return shape;
+}
+
+AddFrame snap(const SceneState &, AddFrame frame, qreal size) {
+    frame.from = onGrid(frame.from, size);
+    frame.to = onGrid(frame.to, size);
+    return frame;
+}
+
+AddImage snap(const SceneState &, AddImage image, qreal size) {
+    image.center = onGrid(image.center, size);
+    return image;
+}
+
+MovePoint snap(const SceneState &, MovePoint move, qreal size) {
+    move.to = onGrid(move.to, size);
+    return move;
+}
+
+// The upper left corner of all of these, without the names of frames.
+QPointF firstCorner(const Scene &scene, const ElementIds &ids) {
+    return SceneState{scene, {}, {}, ids}.selectionBounds().topLeft();
+}
+
+MoveSelection snap(const SceneState &state, MoveSelection move, qreal size) {
+    const QPointF corner = firstCorner(state.scene, withFrameContents(state.scene.visible(), state.selection));
+    const QPointF by = onGrid(corner + QPointF(move.dx, move.dy), size) - corner;
+    move.dx = by.x();
+    move.dy = by.y();
+    return move;
+}
+
+Paste snap(const SceneState &, Paste paste, qreal size) {
+    ElementIds all;
+    for (const Element &element : std::as_const(paste.elements))
+        all.insert(element.id());
+    const Scene copied{paste.elements, {}};
+    const QPointF fromMiddle = firstCorner(copied, all) - copied.bounds().center();
+    paste.middle = onGrid(paste.middle + fromMiddle, size) - fromMiddle;
+    return paste;
+}
+
+ResizeSelection snap(const SceneState &state, ResizeSelection resize, qreal size) {
+    const auto [box, angle] = state.selectionFrame();
+    const QPointF anchor = cornerOf(box, resize.anchor);
+    const QPointF side = cornerOf(box, Qt::Corner(Qt::BottomRightCorner - resize.anchor)) - anchor;
+    const QTransform turned = turnAbout(box.center(), angle);
+    const QPointF pulled = turned.map(anchor + QPointF(side.x() * resize.scaleX, side.y() * resize.scaleY));
+    const QPointF to = turned.inverted().map(onGrid(pulled, size)) - anchor;
+    // A corner stops one unit before the anchor.
+    const auto scale = [](qreal side, qreal to) { return side == 0 ? 1 : std::max(to / side, 1 / std::abs(side)); };
+    resize.scaleX = scale(side.x(), to.x());
+    resize.scaleY = scale(side.y(), to.y());
+    return resize;
+}
+
+// As in Excalidraw, a diamond or an ellipse on its own has no corners.
+QList<QPointF> pointsOf(const QList<Element> &together) {
+    const bool isAlone = together.size() == 1;
+    QPolygonF corners;
+    for (const Element &element : together) {
+        const QRectF box = isAlone ? element.box() : element.bounds();
+        corners << box.topLeft() << box.bottomRight();
+    }
+    const QRectF box = corners.boundingRect();
+    const QPointF centre = box.center();
+    QPolygonF points{box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft(), centre};
+    if (!isAlone) return points;
+    const Element &only = together.first();
+    if (only.type() == ElementType::Diamond || only.type() == ElementType::Ellipse)
+        points = {{centre.x(), box.top()},
+                  {box.right(), centre.y()},
+                  {centre.x(), box.bottom()},
+                  {box.left(), centre.y()},
+                  centre};
+    return only.rotation().map(points);
+}
+
+using Coordinate = qreal (*)(QPointF);
+qreal xOf(QPointF at) { return at.x(); }
+qreal yOf(QPointF at) { return at.y(); }
+
+qreal nearestShift(const Snapping &snapping, QPointF by, Coordinate along) {
+    std::optional<qreal> nearest;
+    for (const QPointF from : snapping.moved)
+        for (const QPointF to : snapping.still) {
+            const qreal shift = along(to) - along(from + by);
+            if (std::abs(shift) <= snapping.reach && (!nearest || std::abs(shift) < std::abs(*nearest)))
+                nearest = shift;
+        }
+    return nearest.value_or(0);
+}
+
+// The lines that points share with those that stay, sorted along each.
+QList<QList<QPointF>> guidesThrough(const QList<QPointF> &moved, const QList<QPointF> &still, Coordinate at,
+                                    Coordinate along) {
+    QMap<qint64, QList<QPointF>> lines, guides;
+    const auto key = [&](QPointF point) { return qRound64(at(point) * 1e6); };
+    for (const QPointF point : moved)
+        lines[key(point)].append(point);
+    for (const QPointF point : still)
+        if (const auto line = lines.constFind(key(point)); line != lines.constEnd()) guides[key(point)].append(point);
+    for (auto guide = guides.begin(); guide != guides.end(); ++guide) {
+        *guide += lines[guide.key()];
+        std::sort(guide->begin(), guide->end(), [&](QPointF a, QPointF b) { return along(a) < along(b); });
+    }
+    return guides.values();
+}
+
+} // namespace
+
+Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &shown, qreal reach) {
+    ElementIds changing;
+    for (const Element &element : held.scene.elements)
+        changing.insert(element.id());
+    QList<Element> moved;
+    QHash<QString, QList<Element>> still;
+    for (const Element &element : scene.visible()) {
+        const QString container = element.containerId(), group = element.groupId();
+        if (held.selection.count(element.id()) && container.isEmpty()) moved.append(element);
+        // Level lines have no height, and such rectangles meet nothing.
+        const bool isShown = shown.intersects(element.bounds().adjusted(-0.5, -0.5, 0.5, 0.5));
+        if (changing.count(element.id()) || changing.count(container)) continue;
+        if (!isShown || element.type() == ElementType::Unknown) continue;
+        still[!group.isEmpty() ? group : !container.isEmpty() ? container : element.id()].append(element);
+    }
+    Snapping snapping{moved.isEmpty() ? QList<QPointF>() : pointsOf(moved), {}, reach};
+    for (const QList<Element> &together : std::as_const(still))
+        snapping.still += pointsOf(together);
+    return snapping;
+}
+
+Alignment align(const Snapping &snapping, QPointF by) {
+    const QPointF shift(nearestShift(snapping, by, xOf), nearestShift(snapping, by, yOf));
+    QList<QPointF> moved = snapping.moved;
+    for (QPointF &point : moved)
+        point += by + shift;
+    return {shift, guidesThrough(moved, snapping.still, xOf, yOf) + guidesThrough(moved, snapping.still, yOf, xOf)};
+}
+
+Edit snapped(const SceneState &state, const Edit &edit) {
+    const std::optional<Grid> grid = state.scene.grid();
+    if (!grid) return edit;
+    return std::visit([&](const auto &each) -> Edit { return snap(state, each, grid->size); }, edit);
+}
+
+} // namespace excalidraw
