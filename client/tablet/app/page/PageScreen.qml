@@ -32,6 +32,7 @@ Rectangle {
     readonly property int unplaced: pageInk.inkStore.strokeCount - pageInk.strokeCount
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
+    readonly property alias scrolling: markdown.moving
     readonly property alias conversion: conversion
     readonly property alias inkStore: pageInk.inkStore
     readonly property alias drawing: pageInk.drawing
