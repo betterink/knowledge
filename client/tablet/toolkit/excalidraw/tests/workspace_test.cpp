@@ -436,6 +436,11 @@ void fitting(const QSize &screen) {
     page.tap("Transparent");
     page.tap("Canvas");
     fits("the Canvas panel", true);
+    page.tap("Close");
+    const Library library = collected({}, PenPage::fixture().visible(), 0, 0);
+    page.root->setProperty("library", QVariant::fromValue(library));
+    page.tap("Library");
+    fits("the library", true);
 }
 
 void groupingAndLocking() {
