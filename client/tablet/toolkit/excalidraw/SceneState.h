@@ -144,13 +144,23 @@ struct SetStyle {
 struct DeleteSelection {};
 struct Undo {};
 struct Redo {};
+// Obsidian's plugin adds images no longer than this.
+constexpr qreal longestImage = 500;
+// Shows a file around a point, at its own size or shrunk to longestImage.
+struct AddImage {
+    // Ids the plugin cannot read back add nothing.
+    QString fileId;
+    QPointF center;
+    // Of the picture, in pixels.
+    QSizeF size;
+};
 // Clockwise radians about pivot(). Arrows let go of the shapes that stay.
 struct RotateSelection {
     qreal angle;
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, Undo, Redo,
-                          RotateSelection>;
+                          RotateSelection, AddImage>;
 
 struct SceneAction {
     Edit edit;
