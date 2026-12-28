@@ -1,4 +1,5 @@
 #include "ConversionOutbox.h"
+#include "DisplayTestBackend.h"
 #include "DrawingStore.h"
 #include "ConversionRequest.h"
 #include "EpaperDisplayControl.h"
@@ -1322,6 +1323,86 @@ void drag(QQuickWindow &window, QPointF from, QPointF to) {
     for (int i = 1; i <= 10; ++i)
         send(QEvent::MouseMove, from + (to - from) * i / 10, Qt::NoButton, Qt::LeftButton);
     send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+}
+
+// A display that records its modes and cleanups.
+struct TestDisplay : EpaperDisplayControl {
+    TestDisplay() { attachBackend(&backend); }
+    bool holds(EPScreenMode mode) const { return backend.stack == QVector<EPScreenMode>{mode}; }
+    DisplayTestBackend backend;
+};
+
+// The visible view that scrolls under a named item type.
+QQuickItem *scrollerIn(QQuickWindow &window, const char *type) {
+    for (QQuickItem *item : descendants(window.contentItem()))
+        if (item->isVisible() && QByteArray(item->metaObject()->className()).startsWith(type))
+            for (QQuickItem *each : descendants(item))
+                if (each->isVisible() && each->inherits("QQuickFlickable")
+                    && each->property("contentHeight").toReal() > each->height())
+                    return each;
+    return nullptr;
+}
+
+// Every view of Main reports its scrolling to the display.
+void cleansAfterScrolling(QQuickWindow &window, const TestDisplay &display) {
+    int before = failures;
+    const auto page = window.property("page").value<QQuickItem *>();
+    auto *workarea = page->property("workarea").value<WorkareaState *>();
+    auto *ink = page->findChild<QQuickItem *>("pageInk");
+    const auto &backend = display.backend;
+    const auto scrolls = [&](QQuickItem *view, EPScreenMode rest, const QString &name) {
+        if (!view) return check(false, name + " has something to scroll");
+        const int cleanups = backend.cleanups;
+        const QPointF from = view->mapToScene({view->width() / 2, view->height() * 0.8});
+        finger(window, from, QEventPoint::State::Pressed);
+        for (int i = 1; i <= 10; ++i) {
+            finger(window, from - QPointF(0, i * view->height() * 0.05), QEventPoint::State::Updated);
+            waitUntil([] { return false; }, 20); // Moves wait for a frame.
+        }
+        check(display.holds(EPScreenMode::Animation) && backend.cleanups == cleanups, name + " scrolls in motion mode");
+        finger(window, from - QPointF(0, view->height() * 0.5), QEventPoint::State::Released);
+        check(waitUntil([&] { return display.holds(rest); }), name + " returns to its mode at rest");
+        check(waitUntil([&] { return backend.cleanups > cleanups; }), name + " is cleaned after the scroll");
+        waitUntil([&] { return backend.cleanups > cleanups + 1; }, 900);
+        check(backend.cleanups == cleanups + 1, name + " is cleaned once");
+    };
+    check(waitUntil([&] { return backend.cleanups == 1; }), "the first frame is cleaned");
+    scrolls(markdownView(page), EPScreenMode::UI, "a page under the Pointer");
+    workarea->setTool(WorkareaState::Tool::Pen);
+    check(display.holds(EPScreenMode::Pen), "the Pen holds its mode");
+    scrolls(markdownView(page), EPScreenMode::Pen, "a page under the Pen");
+    pass(before, "a page scrolls in motion mode and is cleaned once, whatever the tool");
+
+    before = failures;
+    const int pushes = backend.pushes, cleanups = backend.cleanups;
+    const qsizetype strokes = recorded(ink).size();
+    penStroke(window, ink, along({200, 300}, {260, 300}), 1000);
+    penStroke(window, ink, along({200, 340}, {260, 340}), 2000);
+    waitUntil([&] { return backend.cleanups > cleanups; }, 900);
+    check(recorded(ink).size() == strokes + 2 && backend.pushes == pushes && backend.cleanups == cleanups,
+          "strokes change no mode and clean nothing");
+    pass(before, "strokes leave the display alone");
+
+    before = failures;
+    workarea->setTool(WorkareaState::Tool::Pointer);
+    waitUntil([&] { return false; }, 900);
+    if (!workarea->contextOpen()) workarea->toggleContext();
+    QQuickItem *outline = nullptr;
+    check(waitUntil([&] { return (outline = showing(window.contentItem(), "Outline, 60")); }), "the outline has a tab");
+    if (outline) tap(window, outline);
+    waitUntil([&] { return scrollerIn(window, "ContextPanel"); });
+    scrolls(scrollerIn(window, "ContextPanel"), EPScreenMode::UI, "the context panel");
+    workarea->toggleContext();
+    window.resize(900, 260);
+    if (!workarea->treeOpen()) workarea->toggleTree();
+    waitUntil([&] { return scrollerIn(window, "VaultSidebar"); });
+    scrolls(scrollerIn(window, "VaultSidebar"), EPScreenMode::UI, "the explorer");
+    QMetaObject::invokeMethod(&window, "openFolder", Q_ARG(QString, "Notes"));
+    waitUntil([&] { return scrollerIn(window, "FolderView"); });
+    scrolls(scrollerIn(window, "FolderView"), EPScreenMode::UI, "a folder's list");
+    window.resize(900, 1200); // The scale outlives this window.
+    check(waitUntil([&] { return window.contentItem()->height() == 1200; }), "the window has its size back");
+    pass(before, "the side panels and folders are cleaned after a scroll too");
 }
 
 // Sizing Plan on Notes/Drawn.md with the Pointer.
@@ -4473,6 +4554,24 @@ int main(int argc, char **argv) {
         insertsImages(desk);
         showsPictures(desk);
         returnsWithTrouble(desk);
+    }
+    {
+        const QString path = "Notes/Long.md";
+        QByteArray source;
+        for (int i = 1; i <= 60; ++i)
+            source += "## Part " + QByteArray::number(i) + "\n\nFiller.\n\n";
+        vault.files[path] = source;
+        const auto longDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates longInk(*longDatabase);
+        DrawingStore longSaves(&http, queries, *longDatabase, store);
+        TestDisplay display;
+        const auto main = openMain(longInk, longSaves, display);
+        auto &shell = *qobject_cast<QQuickWindow *>(main.get());
+        const QVariantMap node{{"format", "MARKDOWN"}, {"path", path}, {"label", "Long"}};
+        QMetaObject::invokeMethod(&shell, "openFile", Q_ARG(QVariant, node));
+        const auto page = [&] { return shell.property("page").value<QQuickItem *>(); };
+        check(waitUntil([&] { return page() && status(page()) == "shown"; }), "the long note opens");
+        cleansAfterScrolling(shell, display);
     }
     {
         int before = failures;
