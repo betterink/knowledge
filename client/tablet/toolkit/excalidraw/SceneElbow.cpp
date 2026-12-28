@@ -228,7 +228,35 @@ QList<QPointF> cornersOf(const QList<QPointF> &way) {
     return corners;
 }
 
+// Joins a way's first point to the first part that stays.
+void join(QList<QPointF> &points, bool &isSpecial, const ElbowEnd &end, QPointF other) {
+    if (isSpecial) points.remove(1);
+    const QPointF second = points[1], part = points[2] - second;
+    const bool isPartLevel = std::abs(part.y()) < std::abs(part.x());
+    const Side side = sideOf(end, other);
+    // The way cannot turn into a part that lies the way it leaves.
+    isSpecial = end.shape && isLevel(side) == isPartLevel;
+    QPointF corner = end.at;
+    if (isSpecial) (isPartLevel ? corner.rx() : corner.ry()) += outward(side) * clearance;
+    points[0] = end.at;
+    points[1] = isPartLevel ? QPointF(corner.x(), second.y()) : QPointF(second.x(), corner.y());
+    if (isSpecial) points.insert(1, corner);
+}
+
 } // namespace
+
+std::optional<FixedWay> elbowRouteAlong(FixedWay way, const ElbowEnd &start, const ElbowEnd &end) {
+    QList<QPointF> &points = way.points;
+    if (points.size() - way.isStartSpecial - way.isEndSpecial < 4) return std::nullopt;
+    for (qsizetype i = 2; i + 1 < points.size(); ++i)
+        if (const QPointF by = points[i] - points[i - 1]; std::min(std::abs(by.x()), std::abs(by.y())) > 1)
+            return std::nullopt;
+    join(points, way.isStartSpecial, start, end.at);
+    std::reverse(points.begin(), points.end());
+    join(points, way.isEndSpecial, end, start.at);
+    std::reverse(points.begin(), points.end());
+    return way;
+}
 
 QList<QPointF> elbowRoute(const ElbowEnd &start, const ElbowEnd &end) {
     const auto isBeside = [](const ElbowEnd &a, const ElbowEnd &b) {

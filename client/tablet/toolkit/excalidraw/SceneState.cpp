@@ -247,9 +247,24 @@ void reroute(const Scene &scene, Element &arrow, const ElementIds &resized = {})
     };
     const ElbowEnd start = endAt(true), end = endAt(false);
     json["angle"] = 0;
-    setPoints(json, elbowRoute(start, end));
-    for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
-        json[key] = QJsonValue::Null;
+    const bool wasSpecial = json["startIsSpecial"].toBool();
+    const auto way = elbowRouteAlong({points, wasSpecial, json["endIsSpecial"].toBool()}, start, end);
+    QJsonArray fixed = json["fixedSegments"].toArray();
+    if (fixed.isEmpty() || !way) {
+        setPoints(json, elbowRoute(start, end));
+        for (const char *key : {"fixedSegments", "startIsSpecial", "endIsSpecial"})
+            json[key] = QJsonValue::Null;
+        return;
+    }
+    setPoints(json, way->points);
+    // Excalidraw counts them by their last point.
+    for (QJsonValueRef each : fixed) {
+        const int index = each.toObject()["index"].toInt() + way->isStartSpecial - wasSpecial;
+        each = QJsonObject{{"index", index}, {"start", json["points"][index - 1]}, {"end", json["points"][index]}};
+    }
+    json["fixedSegments"] = fixed;
+    json["startIsSpecial"] = way->isStartSpecial;
+    json["endIsSpecial"] = way->isEndSpecial;
 }
 
 // As in Excalidraw, what was an elbow arrow keeps only its ends.
@@ -573,9 +588,23 @@ void letGoBeside(SceneState &state, const ElementIds &moved, qreal reach, Stamp 
     }
 }
 
+// As in Excalidraw, elbow arrows between shapes that do not both move stay, with their labels.
+ElementIds withoutHeldElbows(const QList<Element> &visible, ElementIds ids) {
+    ElementIds held;
+    for (const Element &arrow : visible) {
+        const QString start = boundTo(arrow, true), end = boundTo(arrow, false);
+        if (isElbowed(arrow) && !start.isEmpty() && !end.isEmpty() && !(ids.count(start) && ids.count(end)))
+            held.insert(arrow.id());
+    }
+    for (const Element &element : visible)
+        if (held.count(element.id()) || held.count(element.containerId())) ids.erase(element.id());
+    return ids;
+}
+
 void apply(SceneState &state, const MoveSelection &move, Stamp &stamp) {
     if (move.dx == 0 && move.dy == 0) return;
-    const ElementIds moved = withFrameContents(state.scene.visible(), state.selection);
+    const QList<Element> visible = state.scene.visible();
+    const ElementIds moved = withoutHeldElbows(visible, withFrameContents(visible, state.selection));
     transform(state.scene, moved, QTransform::fromTranslate(move.dx, move.dy), moved, stamp);
     letGoBeside(state, moved, move.reach, stamp);
 }
