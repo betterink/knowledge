@@ -215,6 +215,69 @@ void binding() {
     check(end() == "Elps0001", "its end binds again where the pen leaves it");
 }
 
+void outlining() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("trailColor", QColor(Qt::blue));
+    const auto isBlue = [&](QPoint at) { return page.pixel(at) == Qt::blue; };
+    const auto move = [&](QPointF at) { page.send(QEvent::TabletMove, at); };
+    // Just below the image and just above the ring.
+    const QPoint image(480, 229), ring(300, 11);
+    page.choose(Tool::Arrow);
+    page.press({{600, 500}, {600, 400}});
+    check(!isBlue(image), "an arrow that ends on blank paper outlines nothing");
+    move({550, 180});
+    check(isBlue(image) && !isBlue({480, 222}) && !isBlue({480, 236}) && !isBlue(ring),
+          "the shape that would take the end has an outline around it");
+    move({300, 105});
+    check(isBlue(ring) && !isBlue(image), "it goes to the next shape along with the pen");
+    move({300, 300});
+    check(!isBlue(ring), "and away with it");
+    move({550, 180});
+    page.lift({550, 180});
+    check(!isBlue(image) && page.store.scene().elements.last().json["endBinding"]["elementId"] == "Imag0001",
+          "the outlined shape is the one that the arrow binds to, and the outline goes");
+
+    page.choose(Tool::Select);
+    page.stroke({{590, 420}});
+    page.press({{550, 180}, {560, 60}, {518, 36}});
+    check(isBlue({445, 32}) && !isBlue(image), "an end that moves to a diamond outlines its slanted sides");
+    move({115, 270});
+    check(isBlue({61, 270}) && isBlue({90, 211}), "a turned shape has a turned outline");
+    page.choose(Tool::Pen);
+    check(!isBlue({61, 270}), "another tool drops it");
+    page.choose(Tool::Select);
+    page.stroke({{590, 420}});
+    page.press({{600, 500}, {500, 400}, {300, 105}});
+    check(isBlue(ring), "so does the first end");
+    move({560, 200});
+    check(!isBlue(image), "but not on the shape at the other end of a straight arrow");
+    page.lift({600, 500});
+    page.view()->setZoom(0.5);
+    page.choose(Tool::Arrow);
+    page.press({{300, 300}, {300, 200}, {275, 90}});
+    check(isBlue({240, 119}), "a small drawing has as wide an outline");
+    page.lift({275, 90});
+}
+
+void outliningNothing() {
+    Editor page;
+    page.root->findChild<SceneCanvas *>()->setProperty("trailColor", QColor(Qt::blue));
+    const auto isBlue = [&] { return page.pixel({480, 229}) == Qt::blue; };
+    page.choose(Tool::Line);
+    page.press({{600, 500}, {600, 400}, {550, 180}});
+    check(!isBlue(), "a line outlines nothing, as it binds to nothing");
+    page.lift({550, 180});
+    page.store.addShape(Shape::Arrow, {600, 500}, {800, 500}, {});
+    page.choose(Tool::Select);
+    page.stroke({{640, 500}});
+    page.press({{700, 500}, {600, 400}, {550, 180}});
+    check(!isBlue(), "nor does a new point between the ends");
+    page.lift({550, 180});
+    page.press({{550, 180}, {560, 200}, {552, 182}});
+    check(!isBlue(), "nor that point once it is there");
+    page.lift({552, 182});
+}
+
 void bending() {
     Editor page;
     page.root->findChild<SceneCanvas *>()->setProperty("handleColor", QColor(Qt::red));
@@ -329,6 +392,8 @@ int main(int argc, char **argv) {
     turning();
     turningMore();
     binding();
+    outlining();
+    outliningNothing();
     bending();
     thinning();
     naming();
