@@ -11,6 +11,10 @@ QML_NAMED_ELEMENT(Excalidraw)
 enum class Shape { Rectangle, Ellipse, Diamond, Line, Arrow };
 Q_ENUM_NS(Shape)
 
+// Where an element goes among those above and below it.
+enum class Order { ToBack, Backward, Forward, ToFront };
+Q_ENUM_NS(Order)
+
 // Excalidraw's number for the font it starts with.
 constexpr int excalifont = 5;
 
@@ -144,6 +148,11 @@ struct SetStyle {
 struct DeleteSelection {};
 // Selects copies, which lie right above what they copy.
 struct DuplicateSelection {};
+// One step passes a whole group, frame or labelled shape.
+// What moves without its frame stays among the frame's contents.
+struct OrderSelection {
+    Order to;
+};
 struct Undo {};
 struct Redo {};
 // Obsidian's plugin adds images no longer than this.
@@ -163,7 +172,7 @@ struct RotateSelection {
 };
 using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
                           ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                          Undo, Redo, RotateSelection, AddImage>;
+                          OrderSelection, Undo, Redo, RotateSelection, AddImage>;
 
 struct SceneAction {
     Edit edit;

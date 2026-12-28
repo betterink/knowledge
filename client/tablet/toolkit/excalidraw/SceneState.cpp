@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <utility>
 
 namespace excalidraw {
 namespace {
@@ -581,6 +582,76 @@ void apply(SceneState &state, const DuplicateSelection &, Stamp &stamp) {
     state.selection = selection;
 }
 
+struct Stacked {
+    Element element;
+    // The frame it is in or is itself, or empty.
+    QString frame;
+    QString unit;
+    bool isMoved;
+    // The frame it cannot leave, or empty.
+    QString within;
+};
+
+// The end of the topmost that fits.
+template <class Fits> QList<Stacked>::iterator above(QList<Stacked> &stack, const Fits &fits) {
+    return std::find_if(stack.rbegin(), stack.rend(), fits).base();
+}
+
+void raiseByOne(QList<Stacked> &stack) {
+    for (qsizetype i = stack.size() - 1; i >= 0; --i) {
+        const Stacked moved = stack[i];
+        if (!moved.isMoved) continue;
+        const auto next = std::find_if(stack.begin() + i + 1, stack.end(), [&](const Stacked &each) {
+            return !each.element.isDeleted() && (moved.within.isEmpty() || each.element.frameId() == moved.within);
+        });
+        if (next == stack.end() || next->isMoved) continue;
+        const Stacked passed = *next;
+        const bool isFramed = moved.within.isEmpty() && !passed.frame.isEmpty();
+        std::rotate(stack.begin() + i, stack.begin() + i + 1, above(stack, [&](const Stacked &each) {
+                        return isFramed ? each.frame == passed.frame : each.unit == passed.unit;
+                    }));
+    }
+}
+
+void raiseToTop(QList<Stacked> &stack) {
+    std::set<QString> frames;
+    for (const Stacked &each : std::as_const(stack))
+        if (each.isMoved) frames.insert(each.within);
+    for (const QString &frame : frames) {
+        const auto top = above(stack, [&](const Stacked &each) { return frame.isEmpty() || each.frame == frame; });
+        std::stable_partition(stack.begin(), top,
+                              [&](const Stacked &each) { return !each.isMoved || each.within != frame; });
+    }
+}
+
+void apply(SceneState &state, const OrderSelection &order, Stamp &stamp) {
+    QList<Element> &elements = state.scene.elements;
+    const QList<Element> visible = state.scene.visible();
+    const QHash<QString, Element> known = byId(visible);
+    const ElementIds moved = withFrameContents(visible, state.selection);
+    QList<Stacked> stack;
+    for (const Element &element : std::as_const(elements)) {
+        const bool isFrame = element.type() == ElementType::Frame;
+        const QString frame = isFrame ? element.id() : known.value(element.containerId(), element).frameId();
+        stack.append({element, frame, unitOf(element, known), moved.count(element.id()) > 0,
+                      isFrame || moved.count(frame) ? QString() : frame});
+    }
+    const bool isUp = order.to == Order::Forward || order.to == Order::ToFront;
+    if (!isUp) std::reverse(stack.begin(), stack.end());
+    order.to == Order::Forward || order.to == Order::Backward ? raiseByOne(stack) : raiseToTop(stack);
+    if (!isUp) std::reverse(stack.begin(), stack.end());
+    QList<Element> ordered;
+    for (const Stacked &each : std::as_const(stack))
+        ordered.append(each.element);
+    if (ordered == elements) return;
+    elements = ordered;
+    for (Element &element : elements) {
+        if (!moved.count(element.id())) continue;
+        element.json["index"] = QJsonValue::Null;
+        stamp.touch(element);
+    }
+}
+
 // The element without what every edit changes.
 QJsonObject content(const Element &element) {
     QJsonObject json = element.json;
@@ -589,23 +660,36 @@ QJsonObject content(const Element &element) {
     return json;
 }
 
+// What each of these lies right above, leaving out all others.
+QHash<QString, QString> underEach(const QList<Element> &elements, const QHash<QString, Element> &these) {
+    QHash<QString, QString> under;
+    QString last;
+    for (const Element &element : elements)
+        if (these.contains(element.id())) under.insert(element.id(), std::exchange(last, element.id()));
+    return under;
+}
+
 // Takes the last of from, under newer versions, as a merge ignores older ones.
 void travel(SceneState &state, QList<Scene> &from, QList<Scene> &to, Stamp &stamp) {
     if (from.isEmpty()) return;
     to.append(state.scene);
-    QHash<QString, Element> wanted;
-    for (const Element &element : from.takeLast().elements)
-        wanted.insert(element.id(), element);
+    const QList<Element> wanted = from.takeLast().elements;
+    const QHash<QString, Element> kept = byId(wanted), known = byId(state.scene.elements);
+    const QHash<QString, QString> under = underEach(state.scene.elements, kept), underWanted = underEach(wanted, kept);
+    auto next = wanted.begin();
     for (Element &element : state.scene.elements) {
-        const auto found = wanted.constFind(element.id());
-        if (found == wanted.constEnd()) {
+        if (!kept.contains(element.id())) {
             if (!element.isDeleted()) remove(element, stamp);
-        } else if (*found != element && content(*found) != content(element)) {
-            const QJsonValue version = element.json["version"];
-            element = *found;
-            element.json["version"] = version;
-            stamp.touch(element);
+            continue;
         }
+        const Element then = *next++;
+        element = known[then.id()];
+        const bool isPlaced = under[then.id()] == underWanted[then.id()];
+        if (isPlaced && (then == element || content(then) == content(element))) continue;
+        const QJsonValue version = element.json["version"];
+        element = then;
+        element.json["version"] = version;
+        stamp.touch(element);
     }
 }
 

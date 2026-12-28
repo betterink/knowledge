@@ -118,6 +118,11 @@ Rectangle {
         onTriggered: workspace.choose("opacity", value)
     }
 
+    component Reorder: T.Action {
+        required property int to
+        onTriggered: workspace.store.orderSelection(to)
+    }
+
     // Keeps touches from what lies under the workspace.
     MouseArea {
         anchors.fill: parent
@@ -162,6 +167,22 @@ Rectangle {
                 T.Action {
                     text: "Duplicate"
                     onTriggered: workspace.store.duplicateSelection()
+                }
+                Reorder {
+                    text: "Bring to front"
+                    to: Excalidraw.ToFront
+                }
+                Reorder {
+                    text: "Bring forward"
+                    to: Excalidraw.Forward
+                }
+                Reorder {
+                    text: "Send backward"
+                    to: Excalidraw.Backward
+                }
+                Reorder {
+                    text: "Send to back"
+                    to: Excalidraw.ToBack
                 }
             }
         }

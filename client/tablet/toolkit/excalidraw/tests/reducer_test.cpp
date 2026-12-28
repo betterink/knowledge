@@ -776,6 +776,76 @@ void duplicatingTogether() {
     check(copyOf(box, "Boxx0001").frameId() == "Fram0001", "a copy of what it holds stays in it");
 }
 
+// From back to front: two shapes, a group, a labelled shape, a frame that holds two, and a shape.
+SceneState stacked() {
+    return {parseScene(R"({"elements": [
+        {"id": "A", "type": "ellipse", "index": "a1", "version": 1}, {"id": "gone", "type": "ellipse", "isDeleted": true},
+        {"id": "B", "type": "ellipse", "index": "a2", "version": 1}, {"id": "C", "type": "ellipse", "groupIds": ["g"]},
+        {"id": "D", "type": "ellipse", "groupIds": ["g"]}, {"id": "E", "type": "rectangle"},
+        {"id": "e", "type": "text", "containerId": "E"}, {"id": "F", "type": "ellipse", "frameId": "H"},
+        {"id": "G", "type": "ellipse", "frameId": "H"}, {"id": "H", "type": "frame", "width": 90, "height": 90},
+        {"id": "I", "type": "ellipse", "x": 200}]})")
+                .value(),
+            {},
+            {},
+            {}};
+}
+
+QString order(const SceneState &state) {
+    QString ids;
+    for (const Element &element : state.scene.visible())
+        ids += element.id();
+    return ids;
+}
+
+void ordering() {
+    const auto put = [](const ElementIds &ids, Order to, int times = 1) {
+        SceneState state = stacked();
+        state.selection = ids;
+        for (int i = 0; i < times; ++i)
+            state = act(state, OrderSelection{to});
+        return order(state);
+    };
+    check(order(stacked()) == "ABCDEeFGHI", "the scene starts from back to front");
+    check(put({"A"}, Order::Forward) == "BACDEeFGHI" && put({"A"}, Order::Forward, 2) == "BCDAEeFGHI"
+              && put({"A"}, Order::Forward, 3) == "BCDEeAFGHI" && put({"A"}, Order::Forward, 4) == "BCDEeFGHAI",
+          "a step forward passes a shape, a group, a labelled shape or a frame");
+    check(put({"I"}, Order::Backward) == "ABCDEeIFGH" && put({"I"}, Order::Backward, 2) == "ABCDIEeFGH"
+              && put({"I"}, Order::Backward, 3) == "ABICDEeFGH",
+          "so does a step backward");
+    check(put({"A"}, Order::ToFront) == "BCDEeFGHIA" && put({"I"}, Order::ToBack) == "IABCDEeFGH",
+          "a shape goes over or under everything");
+    check(put({"C", "D"}, Order::Backward) == "ACDBEeFGHI" && put({"E", "e"}, Order::ToBack) == "EeABCDFGHI"
+              && put({"H"}, Order::ToBack) == "FGHABCDEeI" && put({"H"}, Order::ToFront) == "ABCDEeIFGH"
+              && put({"A", "I"}, Order::Backward) == "ABCDEeIFGH",
+          "what is selected keeps its own order, and a frame takes its contents along");
+    check(put({"F"}, Order::Forward, 3) == "ABCDEeGFHI" && put({"G"}, Order::ToBack) == "ABCDEeGFHI"
+              && put({"F"}, Order::ToFront) == "ABCDEeGHFI" && put({"A", "F"}, Order::ToFront) == "BCDEeGHFIA",
+          "what a frame holds moves among its contents");
+    check(put({"H", "I"}, Order::Forward) == "ABCDEeFGHI" && put({"A", "B"}, Order::Forward) == "CDABEeFGHI",
+          "what is selected never passes itself");
+}
+
+void orderingAgain() {
+    SceneState start = stacked();
+    start.selection = {"A"};
+    const SceneState moved = act(start, OrderSelection{Order::Forward});
+    check(find(moved, "A").json["index"].isNull() && version(moved, "A") == 2 && find(moved, "B") == find(start, "B"),
+          "only what moved is numbered again");
+    check(moved.selection == start.selection && moved.undo.size() == 1, "it stays selected");
+    const SceneState back = act(moved, Undo{}), again = act(back, Redo{});
+    check(order(back) == order(start) && find(back, "A").json["index"] == "a1" && order(again) == order(moved),
+          "undo and redo restore the order");
+    // As if Obsidian had numbered neither.
+    const SceneState unnumbered = act(with(start, "A", "index", QJsonValue::Null), OrderSelection{Order::Forward});
+    check(version(act(unnumbered, Undo{}), "A") == 3, "an open Obsidian takes a step back only when it is newer");
+    SceneState top = start;
+    top.selection = {"I"};
+    check(act(top, OrderSelection{Order::ToFront}) == top && act(top, OrderSelection{Order::Forward}) == top
+              && act(start, OrderSelection{Order::ToBack}) == start,
+          "what is at an end already is no step to undo");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -804,5 +874,7 @@ int main(int argc, char **argv) {
     deletingFrames();
     duplicating();
     duplicatingTogether();
+    ordering();
+    orderingAgain();
     return failures ? 1 : 0;
 }
