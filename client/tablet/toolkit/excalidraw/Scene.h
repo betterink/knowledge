@@ -85,6 +85,7 @@ struct Element {
 
     // The extent before rotation.
     QRectF box() const;
+    void setBox(const QRectF &box);
     // Turns the unrotated element into place.
     QTransform rotation() const;
     // Halfway along a line to this point from the one before.
@@ -146,6 +147,9 @@ public:
     // How large each known file is, in pixels.
     QHash<QString, QSizeF> sizes;
 };
+
+// Clockwise by radians; exactly nothing for 0.
+QTransform turnAbout(QPointF centre, qreal angle);
 
 // A colour as Excalidraw's files name it.
 QColor toColor(const QString &css, const QColor &fallback);

@@ -107,9 +107,8 @@ Edit edit(const Grab &grab, Qt::Corner corner) {
     const QPointF by = QTransform().rotateRadians(-angle).map(pulled + align(grab.snapping, pulled).shift);
     const auto anchor = Qt::Corner(Qt::BottomRightCorner - corner);
     const QPointF sides = cornerOf(box, corner) - cornerOf(box, anchor);
-    // A corner stops one unit before the anchor.
-    const auto scale = [](qreal side, qreal by) { return side == 0 ? 1 : std::max(1 + by / side, 1 / std::abs(side)); };
-    return ResizeSelection{anchor, scale(sides.x(), by.x()), scale(sides.y(), by.y()), grab.reach};
+    return ResizeSelection{anchor, clampedScale(sides.x(), 1 + by.x() / sides.x()),
+                           clampedScale(sides.y(), 1 + by.y() / sides.y()), grab.reach};
 }
 
 Edit edit(const Grab &grab, Knob) {
@@ -198,10 +197,7 @@ QPainterPath around(Element shape, qreal by) {
     const qreal side = std::hypot(box.width(), box.height());
     // The corners of a diamond move further than its sides.
     const qreal x = isDiamond ? by * side / box.height() : by, y = isDiamond ? by * side / box.width() : by;
-    shape.json["x"] = box.x() - x;
-    shape.json["y"] = box.y() - y;
-    shape.json["width"] = box.width() + 2 * x;
-    shape.json["height"] = box.height() + 2 * y;
+    shape.setBox(box.adjusted(-x, -y, x, y));
     return shape.outline();
 }
 

@@ -1,5 +1,4 @@
 #include "Scene.h"
-#include "SceneGeometry.h"
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -194,6 +193,18 @@ Qt::Alignment Element::textAlign() const {
 }
 
 QRectF Element::box() const { return sharpened(*this).boundingRect(); }
+
+void Element::setBox(const QRectF &box) {
+    json["x"] = box.x();
+    json["y"] = box.y();
+    json["width"] = box.width();
+    json["height"] = box.height();
+}
+
+QTransform turnAbout(QPointF centre, qreal angle) {
+    if (angle == 0) return {};
+    return QTransform::fromTranslate(centre.x(), centre.y()).rotateRadians(angle).translate(-centre.x(), -centre.y());
+}
 
 QTransform Element::rotation() const {
     if (angle() == 0) return {};
