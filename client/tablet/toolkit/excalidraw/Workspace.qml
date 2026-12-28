@@ -76,6 +76,10 @@ Rectangle {
         { value: "sharp", text: "Sharp corners", path: "M5 20 V5 H20" },
         { value: "round", text: "Round corners", path: "M5 20 V15 A10 10 0 0 1 15 5 H20" }
     ]
+    readonly property var arrowTypes: [
+        { value: "sharp", text: "Sharp arrow", path: "M4 20 V10 L20 6 M14 3 L20 6 L16 12" },
+        { value: "round", text: "Curved arrow", path: "M4 20 C4 11 10 7 20 7 M15 2 L20 7 L15 12" }
+    ]
     readonly property var sloppiness: [
         { value: 0, text: "Architect", path: "M3 12 H21" },
         { value: 1, text: "Artist", path: "M3 12 C6 8.5 9 8.5 12 12 S18 15.5 21 12" },
@@ -94,8 +98,24 @@ Rectangle {
         [SceneCanvas.Tool.Ellipse]: ["roughness"],
         [SceneCanvas.Tool.Diamond]: ["edges", "roughness"],
         [SceneCanvas.Tool.Line]: ["edges", "roughness"],
-        [SceneCanvas.Tool.Arrow]: ["roughness", "startArrowhead", "endArrowhead"]
+        [SceneCanvas.Tool.Arrow]: ["roughness", "arrowType", "startArrowhead", "endArrowhead"]
     })
+    readonly property var acrossMoves: [
+        { text: "Left edges", path: "M4 3 V21 M8 8 H20 M8 16 H14", run: () => store.alignSelection(Qt.Horizontal, 0) },
+        { text: "Centres across", path: "M12 3 V21 M5 8 H19 M8 16 H16", run: () => store.alignSelection(Qt.Horizontal, 0.5) },
+        { text: "Right edges", path: "M20 3 V21 M4 8 H16 M10 16 H16", run: () => store.alignSelection(Qt.Horizontal, 1) },
+        { text: "Even gaps across", path: "M4 4 V20 M20 4 V20 M10 8 H14 V16 H10 Z", least: 3, run: () => store.distributeSelection(Qt.Horizontal) }
+    ]
+    readonly property var downMoves: [
+        { text: "Top edges", path: "M3 4 H21 M8 8 V20 M16 8 V14", run: () => store.alignSelection(Qt.Vertical, 0) },
+        { text: "Centres down", path: "M3 12 H21 M8 5 V19 M16 8 V16", run: () => store.alignSelection(Qt.Vertical, 0.5) },
+        { text: "Bottom edges", path: "M3 20 H21 M8 4 V16 M16 10 V16", run: () => store.alignSelection(Qt.Vertical, 1) },
+        { text: "Even gaps down", path: "M4 4 H20 M4 20 H20 M8 10 H16 V14 H8 Z", least: 3, run: () => store.distributeSelection(Qt.Vertical) }
+    ]
+    readonly property var flips: [
+        { text: "Flip across", path: "M12 3 V21 M8 7 V17 H3 Z M16 7 V17 H21 Z", run: () => store.flipSelection(Qt.Horizontal) },
+        { text: "Flip down", path: "M3 12 H21 M7 8 H17 V3 Z M7 16 H17 V21 Z", run: () => store.flipSelection(Qt.Vertical) }
+    ]
     // Of the next element, under Excalidraw's names.
     property var nextStyle: ({
         strokeColor: "#1e1e1e",
@@ -109,9 +129,12 @@ Rectangle {
         textAlign: "left",
         edges: "round",
         roughness: 0,
+        arrowType: "round",
         startArrowhead: "none",
         endArrowhead: "arrow"
     })
+    // What was copied last, as a scene.
+    property var clipboard: null
     // What the style buttons show; a mixed selection checks none.
     readonly property var shownStyle: store.hasSelection ? store.selectionStyle : nextStyle
     readonly property real barHeight: Tokens.headerHeight + Tokens.target + Tokens.space8
@@ -120,6 +143,12 @@ Rectangle {
     function choose(key: string, value: var) {
         nextStyle = Object.assign({}, nextStyle, { [key]: value })
         if (store.hasSelection) store.setStyle({ [key]: value })
+    }
+
+    function paste() {
+        // Another tool shows no selection.
+        editor.tool = SceneCanvas.Tool.Select
+        store.pasteScene(clipboard, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
     }
 
     // An edit under a held selection would misplace it.
@@ -155,11 +184,7 @@ Rectangle {
                                         : workspace.drawnKeys[editor.tool]?.includes(key) ?? false
         visible: applies
         spacing: Tokens.space4
-        InkText {
-            leftPadding: Tokens.space8
-            variant: "small"
-            text: choices.title
-        }
+        Title { text: choices.title }
         Row {
             Repeater {
                 model: choices.options
@@ -175,6 +200,27 @@ Rectangle {
             }
         }
     }
+
+    component Moves: Row {
+        id: moves
+        required property var options
+        Repeater {
+            model: moves.options
+            Command {
+                id: move
+                required property var modelData
+                text: modelData.text
+                enabled: workspace.canEdit && workspace.store.alignable >= (modelData.least ?? 0)
+                contentItem: VectorPath {
+                    path: move.modelData.path
+                    color: move.icon.color
+                }
+                onClicked: modelData.run()
+            }
+        }
+    }
+
+    component Title: InkText { leftPadding: Tokens.space8; variant: "small" }
 
     component OpacityStep: T.Action {
         required property int value
@@ -225,7 +271,8 @@ Rectangle {
             id: arrange
             text: "Arrange"
             icon.name: "more-horizontal"
-            enabled: workspace.canEdit && (workspace.store.hasSelection || workspace.store.hasLocked)
+            enabled: workspace.canEdit
+                     && (workspace.store.hasSelection || workspace.store.hasLocked || workspace.clipboard !== null)
             onClicked: arrangements.open()
             Menu {
                 id: arrangements
@@ -235,6 +282,15 @@ Rectangle {
                 // It lists only what can be done.
                 onAboutToShow: actions = choices.filter(each => each.enabled)
                 readonly property list<T.Action> choices: [
+                    Arrangement {
+                        text: "Copy"
+                        onTriggered: workspace.clipboard = workspace.store.copySelection()
+                    },
+                    T.Action {
+                        text: "Paste"
+                        enabled: workspace.clipboard !== null
+                        onTriggered: workspace.paste()
+                    },
                     Arrangement {
                         text: "Duplicate"
                         onTriggered: workspace.store.duplicateSelection()
@@ -280,7 +336,7 @@ Rectangle {
         Command {
             id: outline
             text: "Shape"
-            enabled: workspace.canEdit && (corners.applies || sloppiness.applies)
+            enabled: workspace.canEdit && (workspace.store.hasSelection || corners.applies || sloppiness.applies)
             contentItem: VectorPath {
                 path: "M4 8 H20 M4 16 H20 M9 5 V11 M15 13 V19"
                 color: outline.icon.color
@@ -309,6 +365,11 @@ Rectangle {
                             options: workspace.corners
                         }
                         Choices {
+                            key: "arrowType"
+                            title: "Bends of the arrow"
+                            options: workspace.arrowTypes
+                        }
+                        Choices {
                             key: "startArrowhead"
                             title: "Start of the arrow"
                             options: workspace.heads
@@ -326,6 +387,19 @@ Rectangle {
                             key: "roughness"
                             title: "Sloppiness in Obsidian"
                             options: workspace.sloppiness
+                        }
+                        Column {
+                            visible: workspace.store.alignable > 1
+                            spacing: Tokens.space4
+                            Title { text: "Align" }
+                            Moves { options: workspace.acrossMoves }
+                            Moves { options: workspace.downMoves }
+                        }
+                        Column {
+                            visible: workspace.store.hasSelection
+                            spacing: Tokens.space4
+                            Title { text: "Flip" }
+                            Moves { options: workspace.flips }
                         }
                     }
                     IconButton {

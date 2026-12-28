@@ -130,7 +130,7 @@ void adding() {
     arrow["elbowed"] = false;
     arrow["endArrowhead"] = "arrow";
     adds(AddShape{Shape::Line, {60, 20}, {10, 50}, red}, expected("line", {60, 20, 50, 30}, line), "a line");
-    adds(AddShape{Shape::Arrow, {60, 20}, {10, 50}, red}, expected("arrow", {60, 20, 50, 30}, arrow), "an arrow");
+    adds(AddShape{Shape::Arrow, {60, 420}, {10, 450}, red}, expected("arrow", {60, 420, 50, 30}, arrow), "an arrow");
 
     const Style hatched{"#e03131", "#b2f2bb", 4, "dotted", "cross-hatch"};
     QJsonObject styled = box;
@@ -801,6 +801,72 @@ QString order(const SceneState &state) {
     return ids;
 }
 
+void pasting() {
+    const SceneState start = fixture();
+    const auto selected = [](const SceneState &from, const QString &type) {
+        for (const Element &element : from.scene.elements)
+            if (from.selection.count(element.id()) && element.json["type"] == type) return element;
+        return Element{};
+    };
+    const QList<Element> box = act(start, Select{{100, 60}, 2}).copied();
+    const SceneState once = act(start, Paste{box, {500, 400}});
+    const Element rectangle = selected(once, "rectangle"), label = selected(once, "text");
+    const QStringList dated{"created", "id", "seed", "updated", "version", "versionNonce", "x", "y"};
+    check(box.size() == 2 && rectangle.box() == QRectF(420, 360, 160, 80)
+              && label.box().topLeft() == QPointF(470, 387.5),
+          "copies lie around the given point as their originals lay");
+    check(changedKeys(find(start, "Rect0001"), rectangle) == QStringList{"boundElements"} + dated
+              && label.containerId() == rectangle.id() && rectangle.json.value("boundElements")[0]["id"] == label.id()
+              && rectangle.json.value("boundElements").toArray().size() == 1,
+          "a pasted label belongs to the pasted shape, which has no arrow");
+    check(once.selection == ElementIds{rectangle.id(), label.id()} && once.scene.elements.last() == label
+              && once.scene.elements.mid(0, start.scene.elements.size()) == start.scene.elements,
+          "they are selected on top of all others, which stay");
+    check(drawing(act(once, Undo{})) == drawing(start) && once.undo.size() == 1, "that is one step to undo");
+    const SceneState gone = act(act(start, Select{{100, 60}, 2}), DeleteSelection{});
+    const SceneState twice = act(act(gone, Paste{box, {500, 400}}, 8), Paste{box, {500, 500}}, 9);
+    check(twice.scene.visible().size() == start.scene.visible().size() + 2, "a copy outlives its original, any times");
+    check(start.copied().isEmpty() && act(once, Paste{{}, {0, 0}}) == once, "nothing copied is nothing to paste");
+
+    SceneState tied = start;
+    tied.selection = {"Arrw0001", "Rect0001", "Labl0001"};
+    const SceneState arrows = act(start, Paste{tied.copied(), {500, 400}});
+    check(selected(arrows, "arrow").json.value("startBinding")["elementId"] == selected(arrows, "rectangle").id()
+              && selected(arrows, "arrow").json.value("endBinding").isNull(),
+          "an arrow is bound to the pasted shape, but not to one that was not copied");
+    SceneState grouped = start;
+    for (const char *id : {"Elps0001", "Dmnd0001"})
+        grouped = with(grouped, id, "groupIds", QJsonArray{"group"});
+    const SceneState group = act(grouped, Paste{act(grouped, Select{{300, 20}, 2}).copied(), {500, 400}});
+    check(!selected(group, "ellipse").groupId().isEmpty() && selected(group, "ellipse").groupId() != "group"
+              && selected(group, "ellipse").groupId() == selected(group, "diamond").groupId(),
+          "a pasted group is a group of its own");
+}
+
+void pastingFrames() {
+    const SceneState start = framed();
+    const auto holds = [](const SceneState &state, const QString &frame) {
+        QStringList types;
+        for (const Element &element : state.scene.elements)
+            if (element.frameId() == frame) types << element.json["type"].toString();
+        return types.join(' ');
+    };
+    const SceneState frame = act(start, Paste{act(start, frameEdge).copied(), {900, 900}});
+    check(frame.selection.size() == 1 && holds(frame, *frame.selection.begin()) == "rectangle text arrow"
+              && holds(frame, "Fram0001") == holds(start, "Fram0001"),
+          "a frame is pasted with what it holds and selected alone");
+    const QList<Element> box = act(start, Select{{120, 125}, 2}).copied();
+    const SceneState outside = act(start, Paste{box, {900, 900}}), inside = act(start, Paste{box, {240, 150}});
+    check(outside.selection.size() == 2 && outside.scene.elements.last().frameId().isEmpty()
+              && inside.scene.elements.last().frameId() == "Fram0001",
+          "what was copied from a frame belongs to the one it lands in, if any");
+    const SceneState elsewhere = act(act(fixture(), Select{{480, 60}, 2}), Paste{box, {900, 900}});
+    check(elsewhere.selection.size() == 2 && !elsewhere.selection.count("Dmnd0001"),
+          "what was selected before the paste is not any more");
+    for (const Element &element : elsewhere.scene.elements)
+        check(element.frameId().isEmpty(), "a frame that is not there holds nothing");
+}
+
 void ordering() {
     const auto put = [](const ElementIds &ids, Order to, int times = 1) {
         SceneState state = stacked();
@@ -859,6 +925,7 @@ void shaping() {
     Style style;
     style.edges = "sharp";
     style.roughness = 2;
+    style.arrowType = "sharp";
     style.startArrowhead = "bar";
     style.endArrowhead = "none";
     const auto added = [&](Shape shape) {
@@ -868,8 +935,9 @@ void shaping() {
               && added(Shape::Line)["roundness"].isNull() && added(Shape::Ellipse)["roughness"] == 2,
           "a new shape has the corners and the sloppiness chosen");
     const QJsonObject relative{{"type", 2}}, fixed{{"type", 3}}, arrow = added(Shape::Arrow);
-    check(arrow["startArrowhead"] == "bar" && arrow["endArrowhead"].isNull() && arrow["roundness"] == relative,
-          "a new arrow has the heads chosen and bends as before");
+    check(arrow["startArrowhead"] == "bar" && arrow["endArrowhead"].isNull() && arrow["roundness"].isNull()
+              && arrow["elbowed"] == false,
+          "a new arrow has the heads and the bends chosen");
     check(added(Shape::Line)["startArrowhead"].isNull(), "a line has none");
 
     SceneState all = start;
@@ -903,16 +971,19 @@ void shaping() {
           "another sloppiness is drawn anew");
     check(find(rough, "Text0001") == find(start, "Text0001") && act(rough, SetStyle{{{"roughness", 2}}}) == rough,
           "a text has none, and the same choice changes nothing");
+}
 
+void readingShapes() {
+    const SceneState round = act(selecting(fixture(), {"Rect0001", "Turn0001"}), SetStyle{{{"edges", "round"}}});
     const auto shown = [&](const ElementIds &ids, const QString &key) {
-        SceneState state = round;
-        state.selection = ids;
-        return state.selectionStyle().value(key);
+        return selecting(round, ids).selectionStyle().value(key);
     };
     check(shown({"Rect0001"}, "edges") == "round" && shown({"Rect0001", "Turn0001"}, "edges") == "round"
-              && shown({"Arrw0001"}, "startArrowhead") == "none" && shown({"Arrw0001"}, "endArrowhead") == "triangle",
-          "the selection tells its corners and heads");
-    check(shown({"Arrw0001"}, "edges").isUndefined() && shown({"Rect0001"}, "endArrowhead").isUndefined(),
+              && shown({"Arrw0001"}, "startArrowhead") == "none" && shown({"Arrw0001"}, "endArrowhead") == "triangle"
+              && shown({"Arrw0001"}, "arrowType") == "round",
+          "the selection tells its corners, bends and heads");
+    check(shown({"Arrw0001"}, "edges").isUndefined() && shown({"Rect0001"}, "endArrowhead").isUndefined()
+              && shown({"Line0001"}, "arrowType").isUndefined(),
           "but not those it cannot have");
 }
 
@@ -1006,6 +1077,129 @@ void locking() {
           "a frame is locked with what it holds");
 }
 
+void unlocking() {
+    SceneState both = fixture();
+    for (const char *id : {"Rect0001", "Labl0001", "Dmnd0001"})
+        both = with(both, id, "locked", true);
+    check(both.lockedAt({480, 20}, 2) == "Dmnd0001" && both.lockedAt({300, 20}, 2).isEmpty()
+              && both.lockedAt({700, 700}, 2).isEmpty(),
+          "a locked shape is found where it lies");
+    const SceneState open = act(both, Unlock{both.lockedAt({100, 60}, 2)});
+    check(open.selection == ElementIds{"Labl0001", "Rect0001"} && !find(open, "Labl0001").isLocked()
+              && !find(open, "Rect0001").isLocked() && find(open, "Dmnd0001") == find(both, "Dmnd0001"),
+          "it is unlocked with its label and selected, and others stay locked");
+    check(drawing(act(open, Undo{})) == drawing(both) && open.undo.size() == 1, "that is one step to undo");
+    check(act(both, Unlock{"Gone0001"}) == both, "what is deleted is not there to unlock");
+    const SceneState unseen = with(with(fixture(), "Imag0001", "type", "embeddable"), "Imag0001", "locked", true);
+    check(unseen.lockedAt(find(unseen, "Imag0001").box().center(), 2).isEmpty(), "what is never drawn is not found");
+    const SceneState frame = act(act(act(framed(), frameEdge), LockSelection{}), Unlock{"Fram0001"});
+    check(!frame.hasLocked() && frame.selection == ElementIds{"Fram0001"},
+          "a frame is unlocked with what it holds and selected alone");
+    const SceneState grouped =
+        with(with(both, "Dmnd0001", "groupIds", QJsonArray{"group"}), "Elps0001", "groupIds", QJsonArray{"group"});
+    check(act(grouped, Unlock{"Dmnd0001"}).selection == ElementIds{"Dmnd0001", "Elps0001"},
+          "a shape is selected with its group");
+}
+
+// Two shapes with an arrow between them and a group of two.
+SceneState scattered() {
+    const Scene scene = parseScene(R"({"elements": [
+        {"id": "A", "type": "rectangle", "width": 20, "height": 20},
+        {"id": "B", "type": "rectangle", "x": 50, "y": 10, "width": 20, "height": 20, "groupIds": ["g"]},
+        {"id": "C", "type": "ellipse", "x": 80, "y": 40, "width": 20, "height": 20, "groupIds": ["g"]},
+        {"id": "D", "type": "ellipse", "x": 200, "y": 30, "width": 40, "height": 10},
+        {"id": "E", "type": "arrow", "x": 20, "y": 10, "points": [[0, 0], [180, 25]],
+         "startBinding": {"elementId": "A"}, "endBinding": {"elementId": "D"}}]})")
+                            .value();
+    return selecting({scene, {}, {}, {}}, {"A", "B", "C", "D", "E"});
+}
+
+void aligning() {
+    const SceneState start = scattered();
+    const auto corners = [](const SceneState &state) {
+        QList<QPointF> corners;
+        for (const char *id : {"A", "B", "C", "D"})
+            corners << find(state, id).box().topLeft();
+        return corners;
+    };
+    const auto aligned = [&](Qt::Orientation along, qreal at) { return act(start, AlignSelection{along, at}); };
+    const SceneState left = aligned(Qt::Horizontal, 0);
+    check(corners(left) == QList<QPointF>{{0, 0}, {0, 10}, {30, 40}, {0, 30}}, "left edges meet, a group as a whole");
+    check(find(left, "E").points() == QList<QPointF>{{20, 10}, {0, 35}}, "an arrow between them follows");
+    check(corners(aligned(Qt::Horizontal, 1)) == QList<QPointF>{{220, 0}, {190, 10}, {220, 40}, {200, 30}}
+              && corners(aligned(Qt::Vertical, 0.5)) == QList<QPointF>{{0, 20}, {50, 5}, {80, 35}, {200, 25}},
+          "so do right edges, and centres from top to bottom");
+    check(left.undo.size() == 1 && act(left, AlignSelection{Qt::Horizontal, 0}) == left, "that is one step, once");
+    const SceneState round = with(with(start, "A", "type", "diamond"), "A", "roundness", QJsonObject{{"type", 2}});
+    check(corners(act(round, AlignSelection{Qt::Horizontal, 0})) == corners(left),
+          "round corners line up where sharp ones would");
+    check(start.alignable() == 3 && selecting(framed(), {"Disk0001", "Dott0001", "Fram0001"}).alignable() == 0,
+          "a frame cannot be aligned");
+
+    const DistributeSelection across{Qt::Horizontal};
+    check(corners(act(start, across)) == QList<QPointF>{{0, 0}, {85, 10}, {115, 40}, {200, 30}}, "the gaps are even");
+    check(act(act(with(start, "A", "width", 20.2), across), across).undo.size() == 1, "even gaps stay as they are");
+    SceneState tight = start;
+    for (const auto &[id, x, width] : {std::tuple{"A", 0, 100}, {"B", 10, 25}, {"C", 35, 25}, {"D", 50, 70}})
+        tight = with(with(tight, id, "x", x), id, "width", width);
+    check(corners(act(tight, across)) == QList<QPointF>{{0, 0}, {42.5, 10}, {67.5, 40}, {50, 30}},
+          "without room the centres are evenly apart");
+    check(corners(act(with(start, "D", "x", -10), across)) == QList<QPointF>{{-10, 0}, {50, 10}, {80, 40}, {10, 30}},
+          "of two on one centre the lower comes first");
+    check(act(selecting(tight, {"A", "B", "C"}), across).undo.isEmpty(), "two shapes have but one gap");
+}
+
+void flipping() {
+    const SceneState start = fixture();
+    const FlipSelection across{Qt::Horizontal};
+    const auto flipped = [&](SceneState state, const ElementIds &ids) { return act(selecting(state, ids), across); };
+    const auto spot = [](const SceneState &state, const char *end) {
+        return find(state, "Arrw0001").json.value(end)["fixedPoint"].toArray();
+    };
+    const SceneState all = flipped(start, {"Arrw0001", "Elps0001", "Labl0001", "Rect0001"});
+    check(find(all, "Rect0001").box() == QRectF(200, 20, 160, 80)
+              && find(all, "Elps0001").box() == QRectF(20, 20, 120, 80)
+              && find(all, "Labl0001").box().center().x() == 280,
+          "shapes change sides with their labels");
+    check(find(all, "Arrw0001").points() == QList<QPointF>{{200, 60}, {140, 60}}
+              && spot(all, "startBinding") == QJsonArray{0, 0.5} && spot(all, "endBinding") == QJsonArray{1, 0.5},
+          "an arrow keeps to the same spots of them");
+    check(all.undo.size() == 1 && find(act(all, across), "Rect0001").box() == QRectF(20, 20, 160, 80),
+          "that is one step, and another flip takes it back");
+    const SceneState aside = with(start, "Labl0001", "x", 25), turned = with(aside, "Rect0001", "angle", M_PI_2);
+    const SceneState alone = flipped(aside, {"Labl0001", "Rect0001"});
+    check(find(alone, "Labl0001").box().x() == 25
+              && isNear(centreOf(flipped(turned, {"Labl0001", "Rect0001"}), "Labl0001"), {110, 60}),
+          "a label stays where it is aligned");
+    const SceneState far = flipped(start, {"Dmnd0001", "Labl0001", "Rect0001"});
+    check(find(alone, "Arrw0001").points() == find(start, "Arrw0001").points()
+              && find(far, "Arrw0001").points() == QList<QPointF>{{380, 60}, {240, 60}}
+              && spot(far, "startBinding") == QJsonArray{0, 0.5},
+          "an arrow from a flipped shape leaves on the nearer side");
+    const SceneState labelled = with(start, "Labl0001", "containerId", "Arrw0001");
+    const Element arrow = find(flipped(labelled, {"Arrw0001", "Labl0001"}), "Arrw0001");
+    check(arrow.startArrowhead() == "triangle" && arrow.endArrowhead().isEmpty()
+              && arrow.points() == find(start, "Arrw0001").points(),
+          "an arrow between shapes only swaps its heads");
+    const SceneState whole = flipped(labelled, {"Arrw0001", "Elps0001", "Labl0001", "Rect0001"});
+    check(isNear(centreOf(whole, "Labl0001"), {280, 60}), "its label goes to the mirrored spot");
+    check(find(flipped(start, {"Arrw0001", "Dmnd0001"}), "Arrw0001").json["startBinding"].isNull(),
+          "flipped with others it lets go of those that stay");
+    const SceneState image = act(flipped(start, {"Imag0001"}), FlipSelection{Qt::Vertical});
+    check(find(image, "Imag0001").json["scale"].toArray() == QJsonArray{-1, -1}, "an image is mirrored");
+    const qreal angle = find(start, "Turn0001").angle();
+    check(angle > 0 && qFuzzyCompare(find(flipped(start, {"Turn0001"}), "Turn0001").angle(), 2 * M_PI - angle),
+          "a turned shape leans the other way");
+    const SceneState frame = flipped(framed(), {"Fram0001"});
+    check(find(frame, "Boxx0001").box().x() == 220 && find(frame, "Fram0001").box().x() == 100,
+          "a frame flips what it holds");
+    check(find(frame, "Arrw0001").json["startBinding"].isObject()
+              && find(frame, "Arrw0001").json["endBinding"].isNull(),
+          "an arrow in it lets go of a shape outside only");
+    const SceneState beside = flipped(with(framed(), "Arrw0001", "frameId", {}), {"Arrw0001", "Fram0001"});
+    check(find(beside, "Arrw0001").json["startBinding"].isObject(), "one beside it keeps a shape inside");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1034,11 +1228,17 @@ int main(int argc, char **argv) {
     deletingFrames();
     duplicating();
     duplicatingTogether();
+    pasting();
+    pastingFrames();
     ordering();
     orderingAgain();
     shaping();
+    readingShapes();
+    aligning();
+    flipping();
     grouping();
     groupingInFrames();
     locking();
+    unlocking();
     return failures ? 1 : 0;
 }
