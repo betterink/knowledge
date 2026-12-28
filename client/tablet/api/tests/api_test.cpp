@@ -78,7 +78,7 @@ int checkMergeContracts() {
 
 int checkDrawingContracts() {
     const auto cached = parse<DrawingScene>(R"({"path":"D.excalidraw.md","hash":"h","scene":"{}"})");
-    if (!cached || !cached->images.empty() || !cached->entries.empty()) return 17;
+    if (!cached || !cached->images.empty() || !cached->entries.empty() || !cached->pdfPages.empty()) return 17;
     const auto drawing = parse<DrawingScene>(
         R"({"path":"D.excalidraw.md","hash":"h","scene":"{}","images":{"a1":"A/b.png"},"entries":{"e1":"$$x$$"}})");
     if (!drawing || drawing->images != std::map<QString, QString>{{"a1", "A/b.png"}}) return 18;
@@ -87,7 +87,13 @@ int checkDrawingContracts() {
         != QJsonDocument::fromJson(
             R"({"requestId":"r","baseHash":"h","scene":"{}","images":{"a1":"A/b.png"},"entries":{"e1":"$$x$$"}})"))
         return 19;
-    return 0;
+    const auto pages = parse<DrawingScene>(R"({"path":"D.excalidraw.md","hash":"h","scene":"{}","pdfPages":{)"
+                                           R"("p1":{"path":"A/b.pdf","page":2},)"
+                                           R"("p2":{"path":"A/b.pdf","page":3,"rect":[1,2,30,40]}}})");
+    if (!pages || pages->pdfPages.size() != 2) return 27;
+    const PdfPage &whole = pages->pdfPages.at("p1"), &part = pages->pdfPages.at("p2");
+    if (whole.path != "A/b.pdf" || whole.page != 2 || !whole.rect.empty()) return 28;
+    return part.page == 3 && part.rect == std::vector<int>{1, 2, 30, 40} ? 0 : 29;
 }
 
 int checkLibraryContracts() {
