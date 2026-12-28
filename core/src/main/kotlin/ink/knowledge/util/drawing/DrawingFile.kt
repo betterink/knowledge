@@ -23,13 +23,22 @@ internal fun String.drawingStart(): Int = headings.maxOf { lastIndexOf(it) } + 1
 /** Offset where the sections above the Drawing heading end. */
 internal fun String.dataEnd(): Int = drawingStart().let { if (startsWith("%%\n", it - 3)) it - 3 else it }
 
+/** Offset of the first of [titles] after [from], or null without one. */
+internal fun String.heading(
+    titles: List<String>,
+    from: Int,
+): Int? = titles.firstNotNullOfOrNull { title -> indexOf(title, from - 1).takeIf { it >= 0 }?.plus(1) }
+
 /** The scene an Excalidraw plugin note keeps under its Drawing heading. */
 internal class DrawingFile private constructor(
     private val lines: String,
     private val block: TextRange,
-    val scene: JsonObject,
+    stored: JsonObject,
 ) {
     private val above = lines.substring(0, block.start)
+
+    /** The scene with the element links that the note lists. */
+    val scene: JsonObject = stored.withElementLinks(above)
 
     /** Link text of each vault file listed, by file ID. */
     val links: Map<String, String> = above.embeddedLinks()
@@ -48,7 +57,7 @@ internal class DrawingFile private constructor(
         val next = JsonObject(edited + ("source" to (edited["source"] ?: scene["source"] ?: JsonPrimitive(SOURCE))))
         val listed = updateEmbeddedFiles(above, next, images)
         if (next == scene && listed == above) return null
-        val head = updateTextElements(listed, scene, next)
+        val head = updateElementLinks(updateTextElements(listed, scene, next), next)
         // The plugin needs a line break after the closing fence
         val tail = lines.substring(block.end).ifEmpty { "\n" }
         return "$head```json\n${next.indented()}\n```$tail".drop(1)
