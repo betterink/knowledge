@@ -369,11 +369,13 @@ void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPaint
 
 QRectF paintedBounds(const Element &element) {
     const qreal width = element.strokeWidth();
+    // Slanted letters lean out of their box.
+    const qreal lean = element.type() == ElementType::Text ? 0.15 * element.fontSize() : 0;
     // Half the widest ink, the widest arrowhead or a label's gap.
     const qreal reach = element.type() == ElementType::Freedraw ? 4.25 * width
                         : element.type() == ElementType::Arrow  ? 15 + width
-                        : !element.containerId().isEmpty()      ? std::max(width, labelGap)
-                                                                : width;
+                        : !element.containerId().isEmpty()      ? std::max({width, labelGap, lean})
+                                                                : std::max(width, lean);
     const qreal name = element.type() == ElementType::Frame ? frameNameHeight : 0;
     // A corner that strays, and between corners a bow that strays twice.
     const qreal sloppy = 2.5 * stray * roughnessOf(element);

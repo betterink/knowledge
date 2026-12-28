@@ -43,6 +43,9 @@ qreal inscribed(const Element &shape) {
 QFont textFont(int fontFamily) {
     // Excalidraw numbers its code fonts 3 and 8.
     QFont font(fontFamily == 3 || fontFamily == 8 ? "OpenMono" : "Geist");
+    // Slanted for its handwriting, 1 and 5, and bold for its headings.
+    font.setItalic(fontFamily == 1 || fontFamily == 5);
+    font.setBold(fontFamily == 7);
     font.setPixelSize(textEm);
     return font;
 }
