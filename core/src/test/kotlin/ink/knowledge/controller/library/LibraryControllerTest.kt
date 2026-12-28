@@ -44,14 +44,27 @@ class LibraryControllerTest {
             val stale = client.save(save.copy(library = empty))
             assertEquals(HttpStatusCode.PreconditionFailed, stale.status)
             assertEquals(saved.bodyAsText(), stale.bodyAsText())
-            listOf(save.copy(library = "[]"), save.copy(baseHash = null)).forEach {
-                assertEquals(HttpStatusCode.BadRequest, client.save(it).status)
-            }
+            assertEquals(HttpStatusCode.BadRequest, client.save(save.copy(library = "[]")).status)
         }
 
-    private suspend fun HttpClient.save(save: LibrarySave) =
-        post(library) {
-            contentType(ContentType.Application.Json)
-            setBody(ApiJson.encodeToString(save))
+    @Test
+    fun createsALibraryThatIsMissing() =
+        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+            val first = "/v1/libraries/Excalidraw/Libraries/local-library.excalidrawlib"
+            assertEquals(HttpStatusCode.NotFound, client.save(save, first).status)
+            val create = save.copy(baseHash = null)
+            val created = client.save(create, first)
+            assertEquals(HttpStatusCode.OK, created.status)
+            assertEquals(client.get(first).bodyAsText(), created.bodyAsText())
+            assertEquals(HttpStatusCode.PreconditionFailed, client.save(LibrarySave(null, empty), first).status)
+            assertEquals(HttpStatusCode.BadRequest, client.save(create, "/v1/libraries/.trash/New.excalidrawlib").status)
         }
+
+    private suspend fun HttpClient.save(
+        save: LibrarySave,
+        path: String = library,
+    ) = post(path) {
+        contentType(ContentType.Application.Json)
+        setBody(ApiJson.encodeToString(save))
+    }
 }

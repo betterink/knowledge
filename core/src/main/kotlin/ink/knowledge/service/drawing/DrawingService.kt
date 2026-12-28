@@ -60,8 +60,7 @@ class DrawingService(
     ) {
         val empty = DrawingFile.empty()
         empty.unlisted(scene, images).forEach { (id, image) -> requireImage(id, image) }
-        val created = publisher.create(path, checkNotNull(empty.withScene(scene, images)).encodeToByteArray())
-        if (!created && files.newFile(path) != null) throw exchanges.unsaved(path)
+        exchanges.create(path, checkNotNull(empty.withScene(scene, images)).encodeToByteArray())
     }
 
     private fun replace(

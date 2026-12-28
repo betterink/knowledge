@@ -91,6 +91,56 @@ class LibraryServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun createsTheFirstLibraryOnce() {
+        root.resolve("Excalidraw").toFile().deleteRecursively()
+        val create = save.copy(baseHash = null)
+        val created = libraries.save(path, create)
+        assertEquals("{\n  \"type\": \"excalidrawlib\",\n  \"version\": 2,", Files.readString(file).substringBefore("\n  \"libraryItems\""))
+        val indexed = state.snapshot.value.index.files[path]
+        assertEquals(created.hash, indexed?.hash)
+        assertEquals(libraries.read(path), created)
+        assertEquals(Json.parseToJsonElement(save.library), Json.parseToJsonElement(created.library))
+        assertEquals(created, libraries.save(path, create))
+        assertEquals(emptyList(), Files.list(root.resolve(".write-recovery")).use { it.toList() })
+        libraries.save(path, LibrarySave(created.hash, original))
+    }
+
+    @Test
+    fun creatingNeverReplacesALibrary() {
+        val stale = assertFailsWith<StaleLibraryException> { libraries.save(path, save.copy(baseHash = null)) }
+        assertEquals(libraries.read(path), stale.current)
+        assertEquals(original, Files.readString(file))
+    }
+
+    @Test
+    fun createsOnlyWhereItMay() {
+        val create = save.copy(baseHash = null)
+        val outside = Files.createTempDirectory("outside")
+        Files.createSymbolicLink(root.resolve("Linked"), outside)
+        Files.createSymbolicLink(root.resolve("Dangling.excalidrawlib"), outside.resolve("Nowhere.excalidrawlib"))
+        listOf(
+            "New.md",
+            "New.excalidraw.md",
+            "New.json",
+            ".obsidian/New.excalidrawlib",
+            ".OBSIDIAN/New.excalidrawlib",
+            ".trash/New.excalidrawlib",
+            "../New.excalidrawlib",
+            "$outside/New.excalidrawlib",
+            "Linked/New.excalidrawlib",
+            "Tasks.md/New.excalidrawlib",
+            "A//New.excalidrawlib",
+        ).forEach { assertFailsWith<IllegalArgumentException>(it) { libraries.save(it, create) } }
+        assertFailsWith<NotFoundException> { libraries.save("Dangling.excalidrawlib", create) }
+        assertFailsWith<NotFoundException> { libraries.save("New.excalidrawlib", save) }
+        assertFailsWith<IllegalArgumentException> { libraries.save("New.excalidrawlib", create.copy(library = "[]")) }
+        assertFailsWith<ConflictException> { libraries(exchange("")).save("New.excalidrawlib", create) }
+        assertFailsWith<ConflictException> { libraries(exchange("/usr/bin/false")).save("New.excalidrawlib", create) }
+        assertEquals(emptyList(), Files.list(outside).use { it.toList() })
+        assertEquals(false, Files.exists(root.resolve("New.excalidrawlib")))
+    }
+
+    @Test
     fun copiesOfItsOwnVersionsExpire() {
         listOf("a", "b", "c").forEach { libraries.save(path, LibrarySave(libraries.read(path).hash, library(it))) }
         publisher.sweep(Duration.ZERO)
