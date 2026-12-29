@@ -40,7 +40,7 @@ export VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch "$vault")"
 
 1. Write every file before `launch`, so the startup index includes it. Files written later arrive through the watcher; assert on `/v1/events` before trusting them.
 2. Generate binary fixtures with a script, and keep that script in your scratch folder, not in the vault.
-3. `just demo "$vault"` previews the same vault in the tablet window.
+3. `just dev "$vault" --on mac` opens the same vault in the tablet app.
 
 Each launch gets its own port and vault, so parallel runs are safe. Never drive port 8080 or a server this run did not start.
 
@@ -81,7 +81,7 @@ For each `req`, `$VERIFY_RUN/evidence/` gets `<label>.request`, `<label>.headers
 1. Drive the real HTTP route. Never call services directly or use `testApplication` as proof.
 2. Assert status, headers and body together. A 200 alone proves nothing.
 3. For a change to file reading, compare the body and ETag against the seeded file (`shasum -a 256`).
-4. The service is read-only today. If a write route is added, also check the vault file on disk after the call.
+4. For a write route, also check the vault file on disk after the call. A launch on a real vault can change it.
 
 ## Cleanup
 

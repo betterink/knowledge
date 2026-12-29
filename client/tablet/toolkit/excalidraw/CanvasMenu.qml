@@ -9,6 +9,8 @@ IconButton {
     // As in Excalidraw, never together with the grid.
     readonly property bool snapsToObjects: wantsObjects && !store.hasGrid
     property bool wantsObjects: false
+    // This palette waits for a colour of the drawing.
+    signal pickWanted(palette: MoreColors)
     // Excalidraw's own quick picks.
     readonly property var colors: [
         { value: "#ffffff", text: "White paper" },
@@ -45,11 +47,16 @@ IconButton {
                         }
                     }
                     MoreColors {
+                        id: papers
                         text: "More paper colours"
                         picks: menu.colors
                         current: menu.store.canvasColor
                         color: menu.store.colorOf(current)
                         onChosen: color => menu.store.setCanvasColor(color)
+                        onPickWanted: {
+                            panel.close()
+                            menu.pickWanted(papers)
+                        }
                     }
                 }
                 Title { text: "Snap to" }
