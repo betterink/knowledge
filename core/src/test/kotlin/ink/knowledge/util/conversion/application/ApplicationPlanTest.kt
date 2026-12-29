@@ -136,6 +136,43 @@ class ApplicationPlanTest {
     }
 
     @Test
+    fun holdsTheLaterOfTwoOverlappingEdits() {
+        val line = leaf("line", Splice(0, 11, ""))
+        val result = plan(listOf(ship, line, test))
+        assertEquals(ticked("ship", "test"), result.source)
+        assertEquals(listOf(ship, test) to listOf(line), result.applied to result.held.single().leaves)
+    }
+
+    @Test
+    fun countsAnEditReviewedTwiceOnce() {
+        val again = ship.copy(editId = "again")
+        val result = plan(listOf(ship, again, test))
+        assertEquals(ApplicationPlan(ticked("ship", "test"), listOf(ship, test), listOf(again), emptyList()), result)
+        val next = plan(listOf(deploy), result.source, listOf(ship, again, test))
+        val splices = publishedSplices(tasks, listOf(ship, again, test), listOf(deploy), result.source, next.source)
+        assertEquals(next.source, applySplices(result.source, checkNotNull(splices)))
+    }
+
+    @Test
+    fun plansJobsCapturedApartIntoOneNote() {
+        val later = "# Today\n" + ticked("deploy")
+        val row = later.indexOf("[ ] test")
+        val jobs =
+            listOf(
+                JobEdits("early", tasks, listOf(deploy), listOf(ship, line(0, "same"))),
+                JobEdits("late", later, emptyList(), listOf(leaf("late", Splice(row, row + 3, "[x]")), leaf("title", Splice(2, 7, "Now")))),
+            )
+        val plans = planApplications(jobs, later.encodeToByteArray())
+        val written = "# Now\n" + ticked("ship", "test", "deploy") + "\nsame\n"
+        assertEquals(written, plans.last().source)
+        assertEquals(listOf(listOf("ship", "same0"), listOf("late", "title")), plans.map { plan -> plan.applied.map(Leaf::editId) })
+        assertEquals(
+            listOf(Splice(2, 7, "Now"), Splice(10, 13, "[x]"), Splice(row, row + 3, "[x]"), Splice(later.length, later.length, "\nsame\n")),
+            publishedSplices(jobs, later, written),
+        )
+    }
+
+    @Test
     fun rejectsACurrentNoteThatIsNotUtf8() {
         assertFailsWith<CharacterCodingException> { planApplication(tasks, emptyList(), listOf(ship), byteArrayOf(-1)) }
     }
@@ -162,3 +199,12 @@ class ApplicationPlanTest {
 
     private fun ticked(vararg labels: String) = labels.fold(tasks) { note, label -> note.replace("[ ] $label", "[x] $label") }
 }
+
+/** The edits of one job on their own. */
+internal fun publishedSplices(
+    captured: String,
+    published: List<Leaf>,
+    applied: List<Leaf>,
+    expected: String,
+    candidate: String,
+) = publishedSplices(listOf(JobEdits("job", captured, published, applied)), expected, candidate)
