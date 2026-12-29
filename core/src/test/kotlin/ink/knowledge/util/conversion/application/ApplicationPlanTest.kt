@@ -69,10 +69,7 @@ class ApplicationPlanTest {
     @Test
     fun fillsAnEmptyNoteOneAcceptedLineAtATime() {
         val lines =
-            listOf("one\n", "\ntwo\n").mapIndexed {
-                at,
-                text,
-                ->
+            listOf("one\n", "\ntwo\n").mapIndexed { at, text ->
                 leaf(text, Splice(0, 0, text)).run { copy(proposal = proposal.copy(position = at)) }
             }
         val (one, two) = lines

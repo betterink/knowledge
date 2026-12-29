@@ -11,7 +11,6 @@ import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
 import org.commonmark.node.Code
 import org.commonmark.node.Document
-import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.Image
@@ -96,20 +95,20 @@ internal class SourceBlocks(
     /** Offsets where the inline content of a line or a markup ends. */
     val contentEnds: Set<Int> = (contentLines.values.flatten().map { it.end } + markup.map { it.content.end }).toSet()
 
-    /** Whether the note ends inside a code fence that never closes. */
-    val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
-
-    /** Block insertion gaps: the note's end, top-level heading or paragraph content ends, list item content starts and ends. */
+    /** Block insertion gaps: top-level heading or paragraph content ends, list item content starts and ends. */
     val blockGaps: Map<Int, Placement> =
-        listOfNotNull((markdown.length to Placement(markdown.length, null)).takeUnless { endsInOpenFence }).toMap() +
-            nodes.flatMap { node ->
+        nodes
+            .flatMap { node ->
                 when {
                     node is ListItem -> node.siblings()
                     node.parent is Document ->
                         listOfNotNull(contentLines[node]?.lastOrNull()?.let { node.placeAfter(null)?.let { at -> it.end to at } })
                     else -> emptyList()
                 }
-            }
+            }.toMap()
+
+    /** Whether an unclosed fence or HTML block takes in added paragraphs. */
+    val endsOpen by lazy { parser.parse(markdown.substring(bodyStart) + "\n\na").lastChild !is Paragraph }
 
     /** Heading and paragraph text per line within [start, end). */
     fun textLines(
