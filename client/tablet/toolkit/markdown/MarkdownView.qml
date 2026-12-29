@@ -9,6 +9,8 @@ BlockView {
     property var blocks: []
     // Whether the right margin has room for footnotes; without it they follow the last block.
     readonly property bool roomy: margin.width >= Tokens.dp(160)
+    // Empty space to scroll into after the last block.
+    property real room: 0
     // Markdown text; setting it replaces blocks, whose offsets index into it.
     property string source
     builtins: ({
@@ -29,7 +31,7 @@ BlockView {
     leftMargin: Tokens.space24
     rightMargin: Tokens.space24
     topMargin: Tokens.space16
-    bottomMargin: Tokens.space24 + margin.overhang
+    bottomMargin: Math.max(Tokens.space24 + margin.overhang, markdown.room)
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     boundsMovement: Flickable.StopAtBounds
@@ -46,9 +48,12 @@ BlockView {
 
     function lay() {
         const column = markdown.roomy ? markdown.blocks.filter(block => block.kind !== "footnote") : markdown.blocks
-        const top = markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
+        const end = markdown.originY + markdown.contentHeight
+        const past = markdown.contentY > end
+        const top = past ? markdown.count - 1 : markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
         const item = top >= 0 ? markdown.itemAtIndex(top) : null
-        const anchor = item ? { id: markdown.model[top].id, index: top, offset: markdown.contentY - item.y } : null
+        const anchor = item ? { id: markdown.model[top].id, index: top, offset: markdown.contentY - item.y }
+                            : past ? { index: 0, offset: markdown.contentY - end } : null
         markdown.model = column
         notes.model = markdown.roomy ? markdown.blocks.filter(block => block.kind === "footnote") : []
         if (!anchor || markdown.count === 0) return

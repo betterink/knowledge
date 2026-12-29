@@ -137,6 +137,18 @@ Page laidOut(const QQuickItem *content) {
     return page;
 }
 
+qreal rise(const Anchor &anchor) {
+    return std::visit([](const auto &each) { return each.dy; }, anchor);
+}
+
+// What the laid-out blocks cover.
+QRectF extentOf(const Page &page) {
+    QRectF extent;
+    for (const Slot &slot : page)
+        extent |= slot.rect;
+    return extent;
+}
+
 // Where every block and text lies.
 QList<QRectF> rectsOf(const Page &page) {
     QList<QRectF> rects;
@@ -392,8 +404,10 @@ void PageInkCanvas::readStrokes() {
         PageStroke read = known.take(id);
         if (read.id.isEmpty() || read.capture != stroke.capture || read.anchors != stroke.anchors) {
             const InkPen::Style pen = InkPen::toStyle(stroke.capture["pen"].toObject());
-            read = {id, {}, {}, 0, pen, toSamples(stroke, pen), stroke.capture, stroke.anchors};
+            read = {id, {}, {}, 0, 0, pen, toSamples(stroke, pen), stroke.capture, stroke.anchors};
             if (!read.samples.isEmpty()) read.endMs = read.samples.last().point.elapsedMs;
+            for (const geometry::Sample &sample : read.samples)
+                if (sample.anchor) read.reach = std::max(read.reach, std::abs(rise(*sample.anchor)));
         }
         read.groupId = stroke.groupId.uuid.toString(QUuid::WithoutBraces);
         read.accepts = accepts(ink, stroke.groupId);
@@ -406,6 +420,11 @@ void PageInkCanvas::readStrokes() {
     std::stable_sort(m_strokes.begin(), m_strokes.end(),
                      [&](const PageStroke &a, const PageStroke &b) { return startMs(a) < startMs(b); });
     emit strokesChanged();
+}
+
+qreal PageInkCanvas::inkReach() const {
+    return std::accumulate(m_strokes.begin(), m_strokes.end(), 0.0,
+                           [](qreal reach, const PageStroke &stroke) { return std::max(reach, stroke.reach); });
 }
 
 void PageInkCanvas::setContent(QQuickItem *content) {
@@ -543,13 +562,10 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
         for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
             paths.append(positions(path));
     }
-    QRectF extent;
-    for (const Slot &slot : page)
-        extent |= slot.rect;
     const QHash<QString, api::BlockKind> kinds = blockKinds(page);
     std::vector<api::TargetCandidate> candidates;
     // The wire has no field for safe.
-    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), extent, m_source, m_unit)) {
+    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), extentOf(page), m_source, m_unit)) {
         const auto [start, end] = target.span;
         const auto [kind, name] = onWire(target.kind);
         std::vector<api::ContentRect> bounds;
@@ -624,6 +640,7 @@ void PageInkCanvas::updatePolish() {
     const QList<InkPath> faded = m_faded;
     QList<InkPath> samplePaths;
     QRectF dirty;
+    qreal below = m_inkBelow;
     // Table columns move without a change signal.
     const QList<QRectF> layout = rectsOf(page);
     const bool moved = std::exchange(m_layout, layout) != layout || m_repaint;
@@ -642,6 +659,13 @@ void PageInkCanvas::updatePolish() {
         }
         dirty = changedInk(m_paths, paths, m_unit);
         m_paths = paths;
+        // A new layout may not hold the ink's blocks yet.
+        if (!paths.isEmpty() || m_strokes.isEmpty()) {
+            const qreal text = extentOf(page).bottom();
+            below = std::accumulate(paths.begin(), paths.end(), 0.0, [text](qreal lowest, const InkPath &path) {
+                return std::max(lowest, path.area.bottom() - text);
+            });
+        }
     }
     for (const auto &points : placed(m_samples, page, m_unit))
         samplePaths.append({{}, m_pen, m_stroke, points, bounds(points, m_unit)});
@@ -659,6 +683,8 @@ void PageInkCanvas::updatePolish() {
     dirty |= changedInk(faded, m_faded, m_unit);
     if (std::exchange(m_repaint, false)) update();
     else if (!dirty.isNull()) update(dirty.translated(-m_offset).toAlignedRect());
+    // Last, as the page may scroll now.
+    if (std::exchange(m_inkBelow, below) != below) emit inkBelowChanged();
 }
 
 void PageInkCanvas::fade(const QList<QPointF> &eraser) {
