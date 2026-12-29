@@ -244,6 +244,28 @@ void creatingLater() {
           "once, though the answer is lost");
 }
 
+void creatingAgain() {
+    for (const bool renamed : {false, true}) {
+        Bare vault;
+        Run run(vault);
+        run.store.save(adding(run.library(), 1));
+        const QString made = namesOf(run.library());
+        check(waitUntil([&] { return vault.names(first) == made; }), "a library is made");
+        // Gone before core lists it.
+        vault.during = [&] {
+            if (renamed) vault.files["Moved.excalidrawlib"] = {"moved-id", vault.files[first].library};
+            vault.files.erase(first);
+        };
+        run.store.save(adding(run.library(), 2));
+        const QString added = namesOf(run.library()).section(' ', 0, 0);
+        check(waitUntil([&] { return vault.names(first) == added; }) && run.failures.isEmpty(),
+              "a new item makes the file again when it is gone, without the items that went with it");
+        run.refresh();
+        check(run.shows(renamed ? added + " " + made : added), "beside the file if it was renamed");
+        check(vault.saves.size() == 3, "with one more save");
+    }
+}
+
 void saving() {
     Vault vault;
     Run run(vault);
@@ -360,6 +382,7 @@ int main(int argc, char **argv) {
     creating();
     creatingAgainstOthers();
     creatingLater();
+    creatingAgain();
     saving();
     merging();
     failing();

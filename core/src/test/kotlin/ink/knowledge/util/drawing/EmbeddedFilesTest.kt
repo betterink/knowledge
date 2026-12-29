@@ -109,6 +109,8 @@ class EmbeddedFilesTest {
             "$\$x$$\ne3: $\$y$$",
             "$\$x\n## Drawing\ny$$",
             "$\$x\n%%\ny$$",
+            "$\$x\nabc123: [[../image.png]]\n$$",
+            "$\$x ^{2n+1}$$",
             "javascript://x",
             "https://x.org/a b",
             "https://x.org\ne3: [[y]]",
