@@ -100,6 +100,7 @@ bool read(Reader &, const QJsonValue &, SourceTransformation &);
 bool read(Reader &, const QJsonValue &, OffsetSplice &);
 bool read(Reader &, const QJsonValue &, MergeConflict &);
 bool read(Reader &, const QJsonValue &, DrawingScene &);
+bool read(Reader &, const QJsonValue &, PdfPage &);
 bool read(Reader &, const QJsonValue &, LibraryFile &);
 bool read(Reader &, const QJsonValue &, VaultIndex &);
 bool read(Reader &, const QJsonValue &, VaultChange &);
@@ -614,7 +615,16 @@ bool read(Reader &r, const QJsonValue &json, DrawingScene &out) {
         && field(r, object, "hash", out.hash)
         && field(r, object, "scene", out.scene)
         && collection(r, object, "images", out.images)
-        && collection(r, object, "entries", out.entries);
+        && collection(r, object, "entries", out.entries)
+        && collection(r, object, "pdfPages", out.pdfPages);
+}
+
+bool read(Reader &r, const QJsonValue &json, PdfPage &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "path", out.path)
+        && field(r, object, "page", out.page)
+        && collection(r, object, "rect", out.rect);
 }
 
 bool read(Reader &r, const QJsonValue &json, LibraryFile &out) {
