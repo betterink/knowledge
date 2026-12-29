@@ -106,7 +106,7 @@ class ConversionServiceTest {
         )
     private val tickRequest = ConversionRequest("tick", "Todo.md", files.version("Todo.md").hash, listOf(tick))
     private val none = """{"edits":[],"unsupported":[]}"""
-    private val toggle = reading("toggle_task", "tick", "box", "", "s1" to "MARK")
+    private val toggle = reading("toggle_task", "g1", "box", "", "s1" to "MARK")
 
     @Test
     fun concurrentRetriesReturnOnePollableJob() =
@@ -358,7 +358,7 @@ class ConversionServiceTest {
         val friday = fridayDelete.actions.single().candidates
         val mark = group.copy(groupId = "mark", candidates = friday)
         val words = group.copy(groupId = "words", strokes = listOf(Stroke("late", listOf(PenSample(0.0, 0.0, 9, 0.5)))))
-        val joining = answering { reading("replace_range", "mark", "friday", "Monday", "stroke" to "MARK", "late" to "CONTENT") }
+        val joining = answering { reading("replace_range", "g2", "friday", "Monday", "s2" to "MARK", "s1" to "CONTENT") }
         val job = joining.submit(fridayDelete.copy(requestId = "joint", actions = listOf(words, mark)))
         assertTrue(runBlocking { joining.recognizeNext() })
         val (merged, carried) = joining.status(job.jobId).outcomes()
@@ -370,7 +370,7 @@ class ConversionServiceTest {
 
     @Test
     fun remarksOfSeparateRequestsGetTheirOwnFootnotes() {
-        val remarking = answering { (id) -> reading("add_comment", id, "friday", "why?", "stroke" to "CONTENT") }
+        val remarking = answering { reading("add_comment", "g1", "friday", "why?", "s1" to "CONTENT") }
         val jobs =
             listOf("first", "second").map { id ->
                 val ink = group.copy(groupId = id, candidates = fridayDelete.actions.single().candidates)
@@ -385,7 +385,7 @@ class ConversionServiceTest {
 
     @Test
     fun invalidModelAnswerIsUnresolvedWithNoProposal() {
-        val inventing = answering { reading("toggle_task", "tick", "missing", "", "s1" to "MARK") }
+        val inventing = answering { reading("toggle_task", "g1", "missing", "", "s1" to "MARK") }
         val job = inventing.submit(tickRequest)
         assertTrue(runBlocking { inventing.recognizeNext() })
         assertEquals(listOf(Unresolved(listOf("s1"))), inventing.status(job.jobId).outcomes())
@@ -509,7 +509,7 @@ class ConversionServiceTest {
 
     private fun restarted() = answering()
 
-    /** A service whose model answers [reply] to the group IDs of each call. */
+    /** A service whose model answers [reply] to each call's groups, "tick" with a task box and "ink" without. */
     private fun answering(reply: suspend (List<String>) -> String = { if ("tick" in it) toggle else none }) =
         AiProperties.Route(AiProperties.Provider.ANTHROPIC, "model").let { route ->
             val backend =
@@ -523,7 +523,7 @@ class ConversionServiceTest {
                             .mapNotNull { (it as? Part.Text)?.text }
                             .also { prompts += it.first() }
                             .filter { it.startsWith("Group ") }
-                            .map { it.lines().first().removePrefix("Group ") },
+                            .map { if ("box TASK_BOX" in it) "tick" else "ink" },
                     )
                 }
             val properties =
