@@ -34,11 +34,14 @@ internal fun String.embeddedEntries(): Map<String, String> =
         ?.let { lines -> lines.indices.mapNotNull { lines.entryAt(it) }.toMap() }
         .orEmpty()
 
-/** Whether [entry] is one that [embeddedEntries] reads back. */
+/** Whether a note listing [entry] reads back that entry and no other. */
 internal fun isFileEntry(
     id: String,
     entry: String,
-): Boolean = "${titles.first()}$id: $entry\n".embeddedEntries() == mapOf(id to entry)
+): Boolean =
+    "\n## Text Elements${titles.first()}$id: $entry\n".let { note ->
+        note.embeddedEntries() == mapOf(id to entry) && (note.embeddedLinks() - id).isEmpty()
+    }
 
 /** Those of [files] that [scene] shows and this note does not list. */
 internal fun String.unlisted(
