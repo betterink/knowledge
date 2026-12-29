@@ -170,12 +170,12 @@ class RecognitionServiceTest {
         }
 
     @Test
-    fun anIdThePromptDidNotGiveIsKeptForTheVerifierToDrop() =
+    fun anIdThePromptDidNotGiveMatchesNoRealOne() =
         runTest {
             val reply =
-                """{"edits":[{"readings":[{"operation":"wrap_range","groupId":"g9","targetId":"monday","text":"",
-                "strokes":[{"strokeId":"s9","role":"MARK"}]}]}],"unsupported":[]}"""
-            val reading = Reading("g9", WrapRange("monday"), listOf(StrokeUse("s9", StrokeRole.MARK)))
+                """{"edits":[{"readings":[{"operation":"wrap_range","groupId":"mark","targetId":"monday","text":"",
+                "strokes":[{"strokeId":"m1","role":"MARK"}]}]}],"unsupported":[]}"""
+            val reading = Reading("unknown mark", WrapRange("monday"), listOf(StrokeUse("unknown m1", StrokeRole.MARK)))
             assertEquals(
                 Recognition(listOf(RecognizedEdit(listOf(reading)))),
                 service(FakeBackend { reply }).recognize(groups, source),

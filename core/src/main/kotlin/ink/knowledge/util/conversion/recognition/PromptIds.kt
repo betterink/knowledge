@@ -3,12 +3,14 @@ package ink.knowledge.util.conversion.recognition
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.ink.Stroke
 
-/** Short IDs for [groups] and their strokes, as the model repeats one for every stroke. */
+/** Short IDs for [groups] and their strokes in one prompt. */
 internal class PromptIds(
     private val groups: List<InkGroup>,
 ) {
     private val groupIds = groups.map(InkGroup::groupId).numbered("g")
     private val strokeIds = groups.flatMap { it.strokes.map(Stroke::id) }.numbered("s")
+    private val groupsByShort = groupIds.inverted()
+    private val strokesByShort = strokeIds.inverted()
 
     fun shortened() =
         groups.map { group ->
@@ -18,14 +20,13 @@ internal class PromptIds(
             )
         }
 
-    private val groupsByShort = groupIds.inverted()
-    private val strokesByShort = strokeIds.inverted()
+    /** An ID not in the prompt must match no real one. */
+    fun group(id: String) = groupsByShort[id] ?: unknown(id)
 
-    /** An ID the prompt did not give stays as it is, for the verifier to drop. */
-    fun group(id: String) = groupsByShort[id] ?: id
-
-    fun stroke(id: String) = strokesByShort[id] ?: id
+    fun stroke(id: String) = strokesByShort[id] ?: unknown(id)
 }
+
+private fun unknown(id: String) = "unknown $id"
 
 private fun List<String>.numbered(prefix: String) = distinct().withIndex().associate { (index, id) -> id to "$prefix${index + 1}" }
 
