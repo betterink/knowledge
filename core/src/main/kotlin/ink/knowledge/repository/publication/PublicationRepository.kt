@@ -2,9 +2,13 @@ package ink.knowledge.repository.publication
 
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.enums.conversion.ReceiptState
+import ink.knowledge.models.ApiJson
+import ink.knowledge.models.conversion.ApplicationReceipt
+import ink.knowledge.models.conversion.ApplyRequest
 import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredReceipt
+import ink.knowledge.models.conversion.StoredRequest
 import ink.knowledge.repository.conflict.Conflicts
 import ink.knowledge.repository.conversion.ConversionJobs
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -16,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
@@ -115,6 +120,29 @@ class PublicationRepository(
                 )
             }
         }
+
+    /** Keeps the first request under its ID and returns it. */
+    fun admit(request: ApplyRequest): StoredRequest =
+        transaction {
+            ApplicationRequests.insertIgnore {
+                it[requestId] = request.requestId
+                it[ApplicationRequests.request] = ApiJson.encodeToString(request)
+            }
+            ApplicationRequests.selectAll().where { ApplicationRequests.requestId eq request.requestId }.single().let {
+                StoredRequest(
+                    ApiJson.decodeFromString(it[ApplicationRequests.request]),
+                    it[ApplicationRequests.receipt]?.let<String, ApplicationReceipt>(ApiJson::decodeFromString),
+                )
+            }
+        }
+
+    /** Records the answer every repeat of the request gets. */
+    fun answer(receipt: ApplicationReceipt) =
+        transaction {
+            ApplicationRequests.update({ ApplicationRequests.requestId eq receipt.applicationId }) {
+                it[ApplicationRequests.receipt] = ApiJson.encodeToString(receipt)
+            }
+        }
 }
 
 private fun publication(row: ResultRow) =
@@ -163,4 +191,12 @@ internal object EditReceipts : Table("edit_receipts") {
     init {
         index("edit_receipts_job", false, jobId)
     }
+}
+
+internal object ApplicationRequests : Table("application_requests") {
+    val requestId = text("request_id")
+    val request = text("request")
+    val receipt = text("receipt").nullable()
+
+    override val primaryKey = PrimaryKey(requestId)
 }

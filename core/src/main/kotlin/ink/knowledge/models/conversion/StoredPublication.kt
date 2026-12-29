@@ -15,6 +15,12 @@ data class StoredPublication(
     val state: PublicationState = PublicationState.PREPARED,
 )
 
+/** An accepted list and its [receipt] once nothing stays pending. */
+data class StoredRequest(
+    val request: ApplyRequest,
+    val receipt: ApplicationReceipt?,
+)
+
 /** The proposal chosen for an edit. */
 data class SelectedEdit(
     val editId: String,
