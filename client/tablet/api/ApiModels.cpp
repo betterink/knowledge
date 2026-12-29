@@ -613,7 +613,8 @@ bool read(Reader &r, const QJsonValue &json, DrawingScene &out) {
     return field(r, object, "path", out.path)
         && field(r, object, "hash", out.hash)
         && field(r, object, "scene", out.scene)
-        && collection(r, object, "images", out.images);
+        && collection(r, object, "images", out.images)
+        && collection(r, object, "entries", out.entries);
 }
 
 bool read(Reader &r, const QJsonValue &json, LibraryFile &out) {
@@ -923,7 +924,8 @@ bool read(Reader &r, const QJsonValue &json, DrawingSave &out) {
     return field(r, object, "requestId", out.requestId)
         && field(r, object, "baseHash", out.baseHash)
         && field(r, object, "scene", out.scene)
-        && collection(r, object, "images", out.images);
+        && collection(r, object, "images", out.images)
+        && collection(r, object, "entries", out.entries);
 }
 
 bool read(Reader &r, const QJsonValue &json, LibrarySave &out) {
@@ -1146,6 +1148,7 @@ QJsonValue write(const DrawingSave &value) {
         {"baseHash", value.baseHash ? QJsonValue(*value.baseHash) : QJsonValue(QJsonValue::Null)},
         {"scene", value.scene},
         {"images", write(value.images)},
+        {"entries", write(value.entries)},
     };
 }
 QJsonValue write(const LibrarySave &value) {
