@@ -113,7 +113,7 @@ Item {
                 anchors: canvas.sampleAnchors(),
                 pen: canvas.strokePen()
             }, groupId, localOnly)
-            console.info("Ink group:", groupId, canvas.candidateIds(groupId).join(" "))
+            console.info("Ink group:", groupId)
         }
     }
 

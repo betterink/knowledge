@@ -4491,12 +4491,7 @@ int main(int argc, char **argv) {
         clock -= 59000;
         check(draw(above, above + QPointF(30, 0)) == edit && named(touched(ink, edit), "WORD") == "WORD:10:16",
               "writing above a strike keeps the struck word");
-        QStringList logged = loggedGroup.split(' '), ids{"Ink", "group:", edit};
-        for (const auto &[id, candidate] : touched(ink, edit))
-            ids.append(id);
-        logged.sort();
-        ids.sort();
-        check(logged == ids, "pen-up logs the group and its candidate ids only: " + loggedGroup);
+        check(loggedGroup == "Ink group: " + edit, "pen-up logs the group only: " + loggedGroup);
         workarea.setTool(WorkareaState::Tool::Eraser);
         tabletStroke(window, ink, along({word.left(), word.center().y() + 6}, {word.right(), word.center().y() + 6}));
         workarea.setTool(WorkareaState::Tool::Pen);
@@ -4615,6 +4610,39 @@ int main(int argc, char **argv) {
         check(nested != under.end() && nested->second.blockKind == Kind::PARAGRAPH,
               "a quote's paragraph keeps its own block type");
         pass(before, "each candidate names the type of its block");
+    }
+    {
+        const int before = failures;
+        const QString path = "Notes/Columns.md";
+        const QString source = "| Left | Right |\n|---|---|\n| one | it |\n";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        const qsizetype at = source.indexOf("it");
+        check(waitUntil([&] { return status(screen.get()) == "shown" && labelOver(screen.get(), at); }),
+              "a note with a table is shown");
+        workarea.setTool(WorkareaState::Tool::Pen);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const auto word = [&] { return wordIn(labelOver(screen.get(), at), ink, at, at + 2); };
+        // Shows the page at a width once its column has moved there.
+        const auto widen = [&](qreal width) {
+            const qreal from = word().left();
+            screen->setWidth(width);
+            check(waitUntil([&] { return std::abs(word().left() - from) > 20; }), "the column moves with the width");
+            window.grabWindow();
+        };
+        quint64 clock = 0;
+        const auto strike = [&] {
+            const QRectF on = word();
+            const auto points = along({on.left(), on.center().y()}, {on.right(), on.center().y()});
+            return penStroke(window, ink, points, clock += 60000).value("groupId").toString();
+        };
+        screen->setWidth(600);
+        window.grabWindow();
+        const QString first = strike();
+        widen(450);
+        widen(600);
+        check(!first.isEmpty() && strike() == first, "ink stays on a table's word when its columns move");
+        pass(before, "ink follows a table's columns");
     }
     {
         vault.files[drawnPath] = DrawnPage::body;

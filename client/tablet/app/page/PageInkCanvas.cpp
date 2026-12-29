@@ -137,6 +137,17 @@ Page laidOut(const QQuickItem *content) {
     return page;
 }
 
+// Where every block and text lies.
+QList<QRectF> rectsOf(const Page &page) {
+    QList<QRectF> rects;
+    for (const Slot &slot : page) {
+        rects.append(slot.rect);
+        for (const Label &label : slot.labels)
+            rects.append({label.origin, label.layout->size()});
+    }
+    return rects;
+}
+
 qreal distance(const QRectF &rect, QPointF point) {
     return std::hypot(std::max({rect.left() - point.x(), point.x() - rect.right(), 0.0}),
                       std::max({rect.top() - point.y(), point.y() - rect.bottom(), 0.0}));
@@ -511,14 +522,14 @@ void PageInkCanvas::eraseAll() {
     m_inkStore->dispatch(erase);
 }
 
-QString PageInkCanvas::groupFor(bool localOnly) const {
-    const Page page = laidOut(m_content);
+QString PageInkCanvas::groupFor(bool localOnly) {
+    ensurePolished();
     const Accepts wanted = localOnly ? Accepts::LocalOnly : Accepts::Convertible;
     QList<geometry::GroupedStroke> joinable;
     for (const PageStroke &stroke : m_strokes) {
         if (stroke.accepts != wanted) continue;
-        for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
-            joinable.append({stroke.groupId, positions(path), stroke.endMs, textRange(stroke.samples)});
+        for (const InkPath &path : *stroke.paths)
+            joinable.append({stroke.groupId, positions(path.points), stroke.endMs, textRange(stroke.samples)});
     }
     const geometry::NewStroke stroke{samplePoints(), m_samples.first().point.elapsedMs, textRange(m_samples)};
     return geometry::groupFor(stroke, joinable, m_source, m_unit).value_or(QString());
@@ -593,13 +604,6 @@ QSet<QString> PageInkCanvas::strokeIds(const QString &groupId) const {
     return ids;
 }
 
-QStringList PageInkCanvas::candidateIds(const QString &groupId) const {
-    QStringList ids;
-    for (const api::TargetCandidate &candidate : candidates(groupId))
-        ids.append(candidate.id);
-    return ids;
-}
-
 QVariantList PageInkCanvas::sampleAnchors() const {
     QVariantList result;
     for (const geometry::Sample &sample : m_samples)
@@ -618,21 +622,31 @@ bool PageInkCanvas::touches(const QString &kind) const {
 void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
     const QList<InkPath> faded = m_faded;
-    QList<InkPath> paths = m_paths, samplePaths;
-    if (std::exchange(m_place, false)) {
+    QList<InkPath> samplePaths;
+    QRectF dirty;
+    // Table columns move without a change signal.
+    const QList<QRectF> layout = rectsOf(page);
+    const bool moved = std::exchange(m_layout, layout) != layout || m_repaint;
+    if (std::exchange(m_place, false) || moved) {
         m_rubbed = 0;
         m_faded.clear();
-        paths.clear();
-        for (const PageStroke &stroke : m_strokes)
-            for (const auto &points : placed(stroke.samples, page, m_unit))
-                paths.append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
-                              bounds(points, m_unit)});
+        QList<InkPath> paths;
+        for (PageStroke &stroke : m_strokes) {
+            if (moved || !stroke.paths) {
+                stroke.paths.emplace();
+                for (const auto &points : placed(stroke.samples, page, m_unit))
+                    stroke.paths->append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
+                                          bounds(points, m_unit)});
+            }
+            paths += *stroke.paths;
+        }
+        dirty = changedInk(m_paths, paths, m_unit);
+        m_paths = paths;
     }
     for (const auto &points : placed(m_samples, page, m_unit))
         samplePaths.append({{}, m_pen, m_stroke, points, bounds(points, m_unit)});
     // Repaint only new ink, as e-paper is slow to refresh a whole page.
-    QRectF dirty = changedInk(m_paths, paths, m_unit) | changedInk(m_samplePaths, samplePaths, m_unit);
-    m_paths = paths;
+    dirty |= changedInk(m_samplePaths, samplePaths, m_unit);
     m_samplePaths = samplePaths;
     if (m_eraser.type == InkPen::Eraser::Rubber) {
         // Rubs with each piece alone, from its last rubbed sample.
