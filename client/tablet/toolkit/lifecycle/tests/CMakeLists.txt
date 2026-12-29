@@ -1,3 +1,6 @@
 add_executable(watchdog-test watchdog_test.cpp)
 target_link_libraries(watchdog-test PRIVATE rm::lifecycle rm::testing)
 add_test(NAME watchdog COMMAND watchdog-test)
+add_executable(power-button-test power_button_test.cpp)
+target_link_libraries(power-button-test PRIVATE rm::lifecycle rm::testing)
+add_test(NAME power-button COMMAND power-button-test)
