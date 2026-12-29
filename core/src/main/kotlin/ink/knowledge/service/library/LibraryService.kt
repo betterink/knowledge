@@ -30,18 +30,19 @@ class LibraryService(
         return served(path, files.read(path)) ?: throw NotFoundException("No readable library in $path")
     }
 
-    /** Replaces the library once; an external change since the base wins. */
+    /** Replaces the library once, or creates a missing one; an external change since the base wins. */
     fun save(
         path: String,
         save: LibrarySave,
     ): LibraryFile {
-        requireLibrary(path)
+        val creates = save.baseHash == null && files.newFile(path) != null
+        if (creates) requireFormat(path) else requireLibrary(path)
         val library = requireNotNull(parseLibrary(save.library)) { "Not an Excalidraw library" }
-        val base = requireNotNull(save.baseHash) { "Libraries cannot be created yet" }
         if (!publisher.enabled) throw ConflictException("The vault is read-only")
         return journal.settled(path) {
             try {
-                replace(path, library, base.lowercase())
+                if (creates) exchanges.create(path, library.laidOut().encodeToByteArray())
+                replace(path, library, save.baseHash?.lowercase())
             } finally {
                 state.reconcile()
             }
@@ -51,7 +52,7 @@ class LibraryService(
     private fun replace(
         path: String,
         library: JsonObject,
-        base: String,
+        base: String?,
     ): LibraryFile {
         exchanges.settle(path)
         val bytes = files.read(path)
@@ -70,8 +71,11 @@ class LibraryService(
 
     private fun requireLibrary(path: String) {
         files.existingFile(path)
-        require(FileFormat.of(path) == FileFormat.EXCALIDRAW_LIBRARY) { "Not an Excalidraw library: $path" }
+        requireFormat(path)
     }
+
+    private fun requireFormat(path: String) =
+        require(FileFormat.of(path) == FileFormat.EXCALIDRAW_LIBRARY) { "Not an Excalidraw library: $path" }
 
     /** Null when [bytes] hold no readable library. */
     private fun served(
