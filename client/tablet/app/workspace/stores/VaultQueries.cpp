@@ -46,7 +46,8 @@ void VaultQueries::defineDrawings(QueryClient &client) {
                                   return QVariant(QVariantMap{{"path", drawing->path},
                                                               {"hash", drawing->hash},
                                                               {"scene", drawing->scene},
-                                                              {"images", toVariantMap(drawing->images)}});
+                                                              {"images", toVariantMap(drawing->images)},
+                                                              {"entries", toVariantMap(drawing->entries)}});
                               },
                               {},
                               [](const QVariant &drawing) { return drawing.toMap()["hash"].toString(); }});

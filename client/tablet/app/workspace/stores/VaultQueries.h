@@ -9,8 +9,8 @@ QString fileUrl(const QString &path);
 void defineFiles(QueryClient &client);
 QString drawingUrl(const QString &path);
 QVariantMap toVariantMap(const std::map<QString, QString> &map);
-// {"drawing", path}: path, the file's hash, its Excalidraw scene as JSON text and the vault path of each image by file
-// ID.
+// {"drawing", path}: path, the file's hash, its Excalidraw scene as JSON text, and by file ID the vault path of each
+// image and the note's entry for each other file.
 void defineDrawings(QueryClient &client);
 QString libraryUrl(const QString &path);
 // {"library", path}: the file's hash and its library's JSON.
