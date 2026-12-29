@@ -553,6 +553,119 @@ void recovering() {
     check(apply(one, Erase{{B}}) == InkState{}, "erasing the last stroke over deleted text withdraws its group");
 }
 
+Strike strike(GroupId group, qsizetype start, qsizetype end, const QString &placedOn = "s1") {
+    return {group, start, end, placedOn};
+}
+
+// Group G striking source characters 3 to 7.
+InkState struck() { return apply({}, Restrike{{}, {strike(G, 3, 7)}}); }
+
+void striking() {
+    const GroupId K = id<GroupId>("k");
+    const InkState ink = struck();
+    check(in<Drafting>(ink) && revision(ink) == 1 && ink.strikes == std::map<GroupId, Strike>{{G, strike(G, 3, 7)}},
+          "a strike starts its own group Drafting at revision 1");
+    check(reduce(ink, Restrike{{}, {strike(G, 1, 2)}}) == ink, "a strike naming a known group is ignored");
+    check(reduce(ink, draw("a")) == ink && accepts(ink, G) == Accepts::Nothing, "a strike's group takes no stroke");
+    const InkState drawn = apply({}, draw("a"));
+    check(reduce(drawn, Restrike{{G}, {strike(G, 1, 2)}}) == drawn, "a stroke's group is neither struck nor unstruck");
+    check(apply(ink, Restrike{{G}}) == InkState{}, "unstriking withdraws the group");
+
+    const Restrike trim{{G}, {strike(H, 3, 4), strike(K, 6, 7)}};
+    const InkState trimmed = apply(ink, trim);
+    check(trimmed.strikes == std::map<GroupId, Strike>{{H, trim.added[0]}, {K, trim.added[1]}}
+              && trimmed.groups.size() == 2 && in<Drafting>(trimmed, H) && in<Drafting>(trimmed, K),
+          "trimming replaces a strike with what is left of it");
+    const InkState pending = apply(trimmed, queue({{H, 1}, {K, 1}}));
+    const InkState voided = apply(pending, Restrike{{H}});
+    check(in<Queued>(pending, K) && in<Drafting>(voided, K) && voided.outbox.empty(),
+          "unstriking a Pending member voids the submission and returns the other member");
+}
+
+// Strike G and stroke b in group H, answered with edits E and F.
+InkState struckAndDrawn() {
+    const InkState sent = send(apply(apply(struck(), draw("b", H)), queue({{G, 1}, {H, 1}})));
+    const Recognised inked{key<ResultId>("h"), {{F, {proposal("q", {B})}}}, {}};
+    return apply(sent, Deliver{S, {{G, 1, recognised({})}, {H, 1, inked}}});
+}
+
+void strikesConverted() {
+    const InkState ink = struckAndDrawn();
+    check(in<Delivered>(ink) && ink.edits.at(E) == Edit{E, "note.md", "s1", {{G, 1}}, {proposal("p", {})}, Open{}}
+              && ink.edits.at(F).contributors == std::vector<Member>{{H, 1}} && ink.outbox.empty(),
+          "a strike's result opens an edit that its group alone contributes to");
+    check(!apply(ink, Restrike{{G}}).edits.count(E), "unstriking drops the strike's edit");
+    const InkState sent = send(apply(struck(), queue({{G, 1}})));
+    const Deliver result{S, {{G, 1, recognised({})}}};
+    check(apply(apply(sent, Restrike{{G}}), result) == InkState{}, "a result for a withdrawn strike is ignored");
+
+    const InkState applying = apply(ink, Apply{E, P});
+    check(reduce(applying, Retry{G, 1}) == applying, "a strike being applied cannot be retried");
+    const InkState done = apply(applying, applied({}));
+    check(done.strikes.empty() && !done.groups.count(G) && !done.edits.count(E) && done.strokes == ink.strokes
+              && in<Delivered>(done, H) && done.edits.count(F),
+          "an applied receipt removes the strike and leaves other edits");
+    const InkState other =
+        apply(apply(ink, Apply{F, key<ProposalId>("q")}), Receipt{key<ProposalId>("q"), ProposalState::Applied, {B}});
+    check(other.strikes == ink.strikes && in<Delivered>(other) && other.edits.count(E),
+          "applying another edit keeps the strike");
+
+    const InkState dismissed = apply(ink, Dismiss{E});
+    const InkState conflicted = apply(applying, Receipt{P, ProposalState::Conflict, {}});
+    const InkState rejected = apply(sent, Deliver{S, {{G, 1, Rejected{"unsupported_target"}}}});
+    for (const InkState &closed : {dismissed, conflicted, rejected}) {
+        const InkState retried = apply(closed, Retry{G, 1});
+        check(closed.strikes == ink.strikes && retried.strikes == ink.strikes && !retried.edits.count(E)
+                  && in<Queued>(apply(retried, queue({{G, 2}}, id<SubmissionId>("again")))),
+              "a strike that did not land stays and can be queued at the next revision");
+    }
+}
+
+void strikesRebased() {
+    const auto rebased = [](const std::vector<Splice> &splices) {
+        return apply(struck(), Rebase{"s1", "s2", splices});
+    };
+    const auto kept = [&](const std::vector<Splice> &splices, qsizetype start, qsizetype end) {
+        const InkState ink = rebased(splices);
+        return in<Drafting>(ink) && ink.strikes.at(G) == strike(G, start, end, "s2");
+    };
+    check(kept({{0, 0, 2}, {1, 2, 0}, {9, 12, 5}}, 4, 8), "a strike moves with the text before it only");
+    check(kept({{1, 3, 0}, {7, 9, 4}}, 1, 5), "a change up to either edge leaves the struck text alone");
+    check(kept({{3, 3, 2}}, 5, 9) && kept({{7, 7, 2}}, 3, 7), "an insertion at either edge is not struck");
+    check(reduce(struck(), Rebase{"unknown", "s2", replacement}) == struck(),
+          "a strike on another source is untouched");
+
+    const auto left = [&](const std::vector<Splice> &splices, const Phase &phase, qsizetype start, qsizetype end) {
+        const InkState ink = rebased(splices);
+        return ink.groups.at(G).phase == phase && ink.strikes.at(G) == strike(G, start, end, "s2");
+    };
+    check(left({{4, 6, 0}}, deleted, 3, 5) && left({{6, 9, 0}}, deleted, 3, 6) && left({{2, 8, 0}}, deleted, 2, 2),
+          "deleting any struck text stales the strike over what is left");
+    check(left({{4, 6, 1}}, rewritten, 3, 6) && left({{3, 4, 2}, {5, 6, 0}}, rewritten, 3, 7),
+          "rewriting any struck text makes the strike TextRewritten");
+    check(left({{5, 5, 1}}, rewritten, 3, 8), "text inserted between struck characters stales the strike");
+    const InkState gone = apply(rebased({{2, 8, 0}}), Rebase{"s2", "s3", {{2, 2, 4}}});
+    check(gone.strikes.at(G) == strike(G, 6, 6, "s3"), "a strike left with no text stays empty");
+    check(apply(gone, Restrike{{G}}) == InkState{}, "a stale strike can be unstruck");
+}
+
+// Strike G's deletion takes the space before it too.
+void strikesLanding() {
+    const InkState ink = apply(struckAndDrawn(), Apply{E, P});
+    const Rebase landed{"s1", "s2", {{2, 7, 0}}, {P}}, external{"s1", "s2", {{2, 7, 0}}};
+    const InkState rebasedFirst = apply(ink, landed);
+    check(in<Delivered>(rebasedFirst) && rebasedFirst.edits == ink.edits, "a strike's own deletion does not stale it");
+    const InkState done = apply(rebasedFirst, applied({}));
+    check(done.strikes.empty() && done == apply(apply(ink, applied({})), landed),
+          "a strike's receipt and rebase reach one state in either order");
+    check(phase(apply(ink, external)) == deleted && apply(apply(ink, external), applied({})) == done,
+          "a strike deleted elsewhere is Stale and still awaits its receipt");
+    check(phase(apply(ink, Rebase{"s1", "s2", {{2, 7, 0}}, {key<ProposalId>("q")}})) == deleted,
+          "another applied proposal stales the strike it cuts");
+    const InkState open = apply(struckAndDrawn(), external);
+    check(phase(open) == deleted && !open.edits.count(E) && open.edits.count(F), "a stale strike drops its open edit");
+}
+
 } // namespace
 
 int main() {
@@ -575,9 +688,13 @@ int main() {
     applications();
     residue();
     recovering();
+    striking();
+    strikesConverted();
+    strikesRebased();
+    strikesLanding();
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
                "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, residue, recovery, clock restarts";
+            << "revisions, applications, residue, recovery, clock restarts, strikes";
     return 0;
 }

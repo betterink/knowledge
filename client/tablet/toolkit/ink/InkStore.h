@@ -22,6 +22,8 @@ class InkStore : public QObject {
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
     // {id, revision, phase, retryable}, with reason or refusal when the phase has one.
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    // {groupId, start, end, placedOn, phase}, with reason or refusal when the phase has one.
+    Q_PROPERTY(QVariantList strikes READ strikes NOTIFY changed)
     // {id, state, contributors, proposals}, with proposalId while applying and reason once outdated.
     Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
     // Whether new ink would be kept; false from a failed save until one succeeds.
@@ -45,6 +47,7 @@ public:
     void clear();
     QVariantList strokes() const;
     QVariantList groups() const;
+    QVariantList strikes() const;
     QVariantList edits() const;
     QVariant originMs() const { return m_originMs ? QVariant(*m_originMs) : QVariant(); }
     // The revisions ink is placed on, once each.
@@ -52,6 +55,8 @@ public:
     Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
     Q_INVOKABLE void erase(const QStringList &strokeIds);
+    // Adds {groupId, start, end, placedOn} strikes as it removes others.
+    Q_INVOKABLE void restrike(const QStringList &removed, const QJsonArray &added);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
     Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
