@@ -43,19 +43,23 @@ internal class DrawingFile private constructor(
     /** Link text of each vault file listed, by file ID. */
     val links: Map<String, String> = above.embeddedLinks()
 
-    /** Those of [images] that [edited] shows and the note does not list. */
+    /** Each equation, URL and link to no image listed, by file ID. */
+    val entries: Map<String, String> = above.embeddedEntries()
+
+    /** Those of [files] that [edited] shows and the note does not list. */
     fun unlisted(
         edited: JsonObject,
-        images: Map<String, String>,
-    ): Map<String, String> = above.unlisted(edited, images)
+        files: Map<String, String>,
+    ): Map<String, String> = above.unlisted(edited, files)
 
-    /** The note's text holding [edited] and its [images], or null when it already does. */
+    /** The note's text holding [edited], its [images] and [entries], or null when it already does. */
     fun withScene(
         edited: JsonObject,
         images: Map<String, String> = emptyMap(),
+        entries: Map<String, String> = emptyMap(),
     ): String? {
         val next = JsonObject(edited + ("source" to (edited["source"] ?: scene["source"] ?: JsonPrimitive(SOURCE))))
-        val listed = updateEmbeddedFiles(above, next, images)
+        val listed = updateEmbeddedFiles(above, next, images, entries)
         if (next == scene && listed == above) return null
         val head = updateElementLinks(updateTextElements(listed, scene, next), next)
         // The plugin needs a line break after the closing fence
