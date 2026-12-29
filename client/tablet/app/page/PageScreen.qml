@@ -175,6 +175,10 @@ Rectangle {
         width: screen.width
         leftMargin: Tokens.pagePad
         rightMargin: markdown.width - Tokens.pagePad - screen.textWidth
+        // Ink draws only while the block it is anchored to is loaded.
+        cacheBuffer: Math.max(320, pageInk.inkReach)
+        // Leaves room to write below the text and ink.
+        room: pageInk.inkBelow + markdown.height * 2 / 3
         visible: screen.status === "shown" || screen.status === "saved"
         // Drops a leading H1 that repeats the title above.
         blocks: {

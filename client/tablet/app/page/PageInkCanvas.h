@@ -39,6 +39,10 @@ class PageInkCanvas : public QQuickPaintedItem {
     // The revision whose strokes are drawn.
     Q_PROPERTY(QString sourceHash READ sourceHash WRITE setSourceHash NOTIFY strokesChanged)
     Q_PROPERTY(int strokeCount READ strokeCount NOTIFY strokesChanged)
+    // How far ink lies from the text it is anchored to.
+    Q_PROPERTY(qreal inkReach READ inkReach NOTIFY strokesChanged)
+    // How far the lowest stroke reaches below the blocks.
+    Q_PROPERTY(qreal inkBelow READ inkBelow NOTIFY inkBelowChanged)
     // The view's content item, whose block slots hold the labels.
     Q_PROPERTY(QQuickItem *content READ content WRITE setContent NOTIFY changed)
     Q_PROPERTY(QVariantList selection MEMBER m_selection NOTIFY changed)
@@ -58,6 +62,8 @@ public:
     QString sourceHash() const { return m_sourceHash; }
     void setSourceHash(const QString &hash);
     int strokeCount() const { return int(m_strokes.size()); }
+    qreal inkReach() const;
+    qreal inkBelow() const { return m_inkBelow; }
     QQuickItem *content() const { return m_content; }
     void setContent(QQuickItem *content);
     int sampleCount() const { return static_cast<int>(m_samples.size()); }
@@ -83,7 +89,7 @@ public:
     // A typed anchor or null per sample.
     Q_INVOKABLE QVariantList sampleAnchors() const;
     // The accepting group the samples join; empty starts one.
-    Q_INVOKABLE QString groupFor(bool localOnly) const;
+    Q_INVOKABLE QString groupFor(bool localOnly);
     // Source a group's ink touches now; none for local-only ink.
     std::vector<api::TargetCandidate> candidates(const QString &groupId) const;
     // A group's ink and candidates now; none unless all its ink is laid out.
@@ -91,13 +97,13 @@ public:
     PageLayout layout() const;
     QStringList groupIds() const;
     QSet<QString> strokeIds(const QString &groupId) const;
-    Q_INVOKABLE QStringList candidateIds(const QString &groupId) const;
     // Whether a sample lies on a block of kind.
     Q_INVOKABLE bool touches(const QString &kind) const;
     void paint(QPainter *painter) override;
 signals:
     void changed();
     void strokesChanged();
+    void inkBelowChanged();
     void samplesChanged();
 
 protected:
@@ -114,11 +120,14 @@ private:
         QString id, groupId;
         Accepts accepts;
         qreal endMs;
+        qreal reach; // From its anchors.
         InkPen::Style pen;
         QList<geometry::Sample> samples;
         // What samples were read from.
         QJsonObject capture;
         std::vector<std::optional<Anchor>> anchors;
+        // Where it draws; none until placed in this layout.
+        std::optional<QList<InkPath>> paths = std::nullopt;
     };
     void readStrokes();
     // Moves what this eraser path takes from m_paths to m_faded.
@@ -139,8 +148,10 @@ private:
     // Placed paths of the strokes, then of the samples.
     QList<InkPath> m_paths, m_samplePaths;
     QList<InkPath> m_faded; // Ink that goes when the eraser lifts.
-    bool m_repaint = true;  // More than ink changed.
+    qreal m_inkBelow = 0;
+    bool m_repaint = true;  // More than ink changed, maybe the layout.
     bool m_place = true;    // Strokes may draw elsewhere now.
+    QList<QRectF> m_layout; // Where the strokes were placed.
     QVariantList m_selection;
     QPointF m_offset;
     QString m_source;

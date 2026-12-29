@@ -8,6 +8,7 @@ import ink.knowledge.models.conversion.recognition.Recognition
 import ink.knowledge.models.conversion.recognition.RecognizedEdit
 import ink.knowledge.models.conversion.recognition.StrokeUse
 import ink.knowledge.service.ai.AiService
+import ink.knowledge.util.conversion.recognition.PromptIds
 import ink.knowledge.util.conversion.recognition.recognitionPrompt
 
 class RecognitionService(
@@ -19,25 +20,27 @@ class RecognitionService(
     internal suspend fun recognize(
         groups: List<InkGroup>,
         source: String,
-    ): Recognition =
-        ai
+    ): Recognition {
+        val ids = PromptIds(groups)
+        return ai
             .structured<ProposedRecognition>(
                 ModelRole.MULTIMODAL,
-                recognitionPrompt(groups, source),
+                recognitionPrompt(ids.shortened(), source),
             ).let { answer ->
                 Recognition(
                     answer.edits.map { edit ->
                         RecognizedEdit(
                             edit.readings.map { reading ->
                                 Reading(
-                                    reading.groupId,
+                                    ids.group(reading.groupId),
                                     reading.operation.build(reading.targetId, reading.text),
-                                    reading.strokes.map { StrokeUse(it.strokeId, it.role) },
+                                    reading.strokes.map { StrokeUse(ids.stroke(it.strokeId), it.role) },
                                 )
                             },
                         )
                     },
-                    answer.unsupported,
+                    answer.unsupported.map { it.copy(strokeIds = it.strokeIds.map(ids::stroke)) },
                 )
             }
+    }
 }

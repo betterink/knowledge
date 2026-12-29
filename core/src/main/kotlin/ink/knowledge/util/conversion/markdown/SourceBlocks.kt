@@ -11,7 +11,6 @@ import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.Block
 import org.commonmark.node.Code
 import org.commonmark.node.Document
-import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.Image
@@ -108,8 +107,8 @@ internal class SourceBlocks(
                 }
             }.toMap()
 
-    /** Whether the note ends inside a code fence that never closes. */
-    val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
+    /** Whether an unclosed fence or HTML block takes in added paragraphs. */
+    val endsOpen by lazy { parser.parse(markdown.substring(bodyStart) + "\n\na").lastChild !is Paragraph }
 
     /** Heading and paragraph text per line within [start, end). */
     fun textLines(

@@ -12,6 +12,8 @@ namespace {
 constexpr QSizeF nearReach(16, 16);
 constexpr QSizeF recentReach(54, 35);
 constexpr qreal recentPause = 1500;
+// How tall writing grows a group, in dp.
+constexpr qreal tallestWriting = 450;
 
 qreal distanceSquared(QPointF point, QPointF start, QPointF end) {
     const QPointF d = end - start;
@@ -74,6 +76,13 @@ qreal reaches(const QList<QPointF> &first, const QList<QPointF> &second, QSizeF 
     return std::sqrt(distanceSquared(scaled(first), scaled(second)));
 }
 
+// Whether the boxes around two paths leave them out of reach.
+bool isBeyond(const QRectF &first, const QRectF &second, QSizeF reach) {
+    const qreal across = std::max({first.left() - second.right(), second.left() - first.right(), 0.0});
+    const qreal down = std::max({first.top() - second.bottom(), second.top() - first.bottom(), 0.0});
+    return std::hypot(across / reach.width(), down / reach.height()) > 1;
+}
+
 // Whether no whole word or blank line separates two ranges.
 bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second, const QString &source) {
     if (second.start < first.start) return adjoins(second, first, source);
@@ -84,6 +93,16 @@ bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second
     const auto space = std::find_if(between.begin(), between.end(), isSpace);
     const auto word = std::find_if_not(space, between.end(), isSpace);
     return between.count('\n') < 2 && std::none_of(word, between.end(), isSpace);
+}
+
+// Whether at most a line's space separates two strokes.
+bool writesOn(const QRectF &last, const QRectF &stroke, qreal unit) {
+    return std::max(stroke.top() - last.bottom(), last.top() - stroke.bottom()) <= recentReach.height() * unit;
+}
+
+// Whether writing would make a group taller than one capture shows.
+bool outgrows(const geometry::NewStroke &stroke, const geometry::GroupedStroke &each, const QRectF &group, qreal unit) {
+    return !stroke.text && !each.text && group.height() > tallestWriting * unit;
 }
 
 qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
@@ -193,18 +212,36 @@ QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &pl
 std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStroke> &joinable, const QString &source,
                                 qreal unit) {
     QHash<QString, qreal> lastMs;
-    for (const GroupedStroke &each : joinable)
+    QHash<QString, QRectF> extents;
+    for (const GroupedStroke &each : joinable) {
         lastMs[each.group] = std::max(lastMs.value(each.group, each.endMs), each.endMs);
+        extents[each.group] |= QPolygonF(each.points).boundingRect();
+    }
+    const QRectF box = QPolygonF(stroke.points).boundingRect();
+    const auto isRecent = [&](const GroupedStroke &each) {
+        const qreal pause = stroke.startMs - lastMs[each.group];
+        return pause >= 0 && pause <= recentPause && !outgrows(stroke, each, extents[each.group] | box, unit);
+    };
+    const auto carriesOn = [&](const GroupedStroke &each) {
+        return !stroke.text && !each.text && each.endMs == lastMs[each.group] && isRecent(each)
+               && writesOn(QPolygonF(each.points).boundingRect(), box, unit);
+    };
+    // Boxes first, as measuring every stroke is slow.
+    const auto isApart = [&](const GroupedStroke &each) {
+        const QRectF other = QPolygonF(each.points).boundingRect();
+        if (!isBeyond(box, other, nearReach * unit) || carriesOn(each)) return false;
+        return !isRecent(each) || (isBeyond(box, other, recentReach * unit) && !(stroke.text && each.text));
+    };
     const auto joins = [&](const GroupedStroke &each, qreal apart) {
         if (apart <= 1) return true;
-        const qreal pause = stroke.startMs - lastMs[each.group];
-        if (pause < 0 || pause > recentPause) return false;
-        return reaches(stroke.points, each.points, recentReach * unit) <= 1
+        if (!isRecent(each)) return false;
+        return carriesOn(each) || reaches(stroke.points, each.points, recentReach * unit) <= 1
                || (stroke.text && each.text && adjoins(*stroke.text, *each.text, source));
     };
     const GroupedStroke *joined = nullptr;
     qreal nearest = 0;
     for (const GroupedStroke &each : joinable) {
+        if (isApart(each)) continue;
         const qreal apart = reaches(stroke.points, each.points, nearReach * unit);
         if (!joins(each, apart)) continue;
         if (joined && (apart > nearest || (apart == nearest && each.endMs <= joined->endMs))) continue;

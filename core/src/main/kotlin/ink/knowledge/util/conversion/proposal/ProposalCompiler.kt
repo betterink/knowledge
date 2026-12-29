@@ -74,6 +74,7 @@ internal fun Operation.compile(
     return propose(source, request, proposalId, strokeIds, listOf(target)) { blocks ->
         ensure(target.kind in targetKinds.getValue(this::class), RejectionReason.INCOMPATIBLE_OPERATION)
         when (val edit = this) {
+            is InsertText if target.isNoteEnd(blocks) -> listOf(blocks.addBlock(target, edit.text.singleLine(), earlier))
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
             is ReplaceRange -> listOf(Splice(target.start, target.end, edit.text.singleLine()))
             is WrapRange -> listOf(target.highlight(blocks))
@@ -81,7 +82,7 @@ internal fun Operation.compile(
             is ToggleTask -> listOf(blocks.toggle(target))
             is Footnote -> blocks.footnote(target.end, edit.text.singleLine(), earlier)
             is AddComment -> blocks.comment(target, edit.text.singleLine(), earlier)
-            is InsertBlock -> listOf(blocks.addLines(blocks.blockGaps[target.start], edit.text.singleLine()))
+            is InsertBlock -> listOf(blocks.addBlock(target, edit.text.singleLine(), earlier))
         }
     }
 }
@@ -260,28 +261,54 @@ private fun SourceBlocks.footnote(
         markup.none { it.code && it.outer.start < end && end < it.outer.end },
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
-    ensure(!endsInOpenFence, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(!endsOpen, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
         (earlier.map(Splice::text) + markdown)
             .flatMap { it.split("[^").drop(1) }
             .map { it.substringBefore(']') }
             .filter { it.all(Char::isDigit) }
     val label = "[^${numbers.mapNotNull(String::toIntOrNull).fold(0, ::maxOf) + 1}]"
+    val at = SourceLines(markdown).around(trimmed.length).second
     val last = trimmed.substringAfterLast('\n')
     val definitions = last.startsWith("[^") && last.substringAfter(']').startsWith(':')
-    val place = Placement(SourceLines(markdown).around(trimmed.length).second, "".takeIf { definitions })
+    val written = earlier.any { it.start == at && !it.text.trimStart().startsWith("[^") }
+    val place = Placement(at, "".takeIf { definitions && !written })
     return listOf(Splice(end, end, label), addLines(place, "$label: $text"))
 }
 
-/** Adds [line] at [place] in the note's line ending; rejects a missing place. */
-private fun SourceBlocks.addLines(
-    place: Placement?,
-    line: String,
+/** Whether this gap follows every block instead of lying in one. */
+private fun TargetCandidate.isNoteEnd(blocks: SourceBlocks) = blockId.isEmpty() && start == blocks.markdown.length
+
+/** Whether nothing or a blank line comes before the line that starts at [offset]. */
+private fun SourceBlocks.isBlankBefore(offset: Int) =
+    markdown
+        .substring(0, offset)
+        .removeSuffix("\n")
+        .substringAfterLast('\n')
+        .isBlank()
+
+/** Adds [text] as a block at [gap], apart from [earlier] blocks there. */
+private fun SourceBlocks.addBlock(
+    gap: TargetCandidate,
+    text: String,
+    earlier: List<Splice>,
 ): Splice {
-    val (at, prefix) = place ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
+    val place =
+        (if (gap.isNoteEnd(this)) Placement(markdown.length, null).takeUnless { endsOpen } else blockGaps[gap.start])
+            ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
+    return addLines(place, text, first = earlier.none { it.start == place.at })
+}
+
+/** Adds [line] at [place] in the note's line ending; the [first] line needs no blank line after one or at the note's start. */
+private fun SourceBlocks.addLines(
+    place: Placement,
+    line: String,
+    first: Boolean = true,
+): Splice {
+    val (at, prefix) = place
     val eol = if (markdown.substringBefore('\n').endsWith('\r')) "\r\n" else "\n"
-    val open = eol.takeIf { at == markdown.length && !markdown.endsWith('\n') }.orEmpty()
-    val apart = eol.takeIf { prefix == null }.orEmpty()
+    val open = eol.takeIf { at == markdown.length && markdown.isNotEmpty() && !markdown.endsWith('\n') }.orEmpty()
+    val apart = eol.takeIf { prefix == null && !(first && isBlankBefore(at)) }.orEmpty()
     val close = apart.takeIf { markdown.substring(at, SourceLines(markdown).around(at).second).isNotBlank() }.orEmpty()
     return Splice(at, at, open + apart + prefix.orEmpty() + line + eol + close)
 }

@@ -137,6 +137,29 @@ Page laidOut(const QQuickItem *content) {
     return page;
 }
 
+qreal rise(const Anchor &anchor) {
+    return std::visit([](const auto &each) { return each.dy; }, anchor);
+}
+
+// What the laid-out blocks cover.
+QRectF extentOf(const Page &page) {
+    QRectF extent;
+    for (const Slot &slot : page)
+        extent |= slot.rect;
+    return extent;
+}
+
+// Where every block and text lies.
+QList<QRectF> rectsOf(const Page &page) {
+    QList<QRectF> rects;
+    for (const Slot &slot : page) {
+        rects.append(slot.rect);
+        for (const Label &label : slot.labels)
+            rects.append({label.origin, label.layout->size()});
+    }
+    return rects;
+}
+
 qreal distance(const QRectF &rect, QPointF point) {
     return std::hypot(std::max({rect.left() - point.x(), point.x() - rect.right(), 0.0}),
                       std::max({rect.top() - point.y(), point.y() - rect.bottom(), 0.0}));
@@ -381,8 +404,10 @@ void PageInkCanvas::readStrokes() {
         PageStroke read = known.take(id);
         if (read.id.isEmpty() || read.capture != stroke.capture || read.anchors != stroke.anchors) {
             const InkPen::Style pen = InkPen::toStyle(stroke.capture["pen"].toObject());
-            read = {id, {}, {}, 0, pen, toSamples(stroke, pen), stroke.capture, stroke.anchors};
+            read = {id, {}, {}, 0, 0, pen, toSamples(stroke, pen), stroke.capture, stroke.anchors};
             if (!read.samples.isEmpty()) read.endMs = read.samples.last().point.elapsedMs;
+            for (const geometry::Sample &sample : read.samples)
+                if (sample.anchor) read.reach = std::max(read.reach, std::abs(rise(*sample.anchor)));
         }
         read.groupId = stroke.groupId.uuid.toString(QUuid::WithoutBraces);
         read.accepts = accepts(ink, stroke.groupId);
@@ -395,6 +420,11 @@ void PageInkCanvas::readStrokes() {
     std::stable_sort(m_strokes.begin(), m_strokes.end(),
                      [&](const PageStroke &a, const PageStroke &b) { return startMs(a) < startMs(b); });
     emit strokesChanged();
+}
+
+qreal PageInkCanvas::inkReach() const {
+    return std::accumulate(m_strokes.begin(), m_strokes.end(), 0.0,
+                           [](qreal reach, const PageStroke &stroke) { return std::max(reach, stroke.reach); });
 }
 
 void PageInkCanvas::setContent(QQuickItem *content) {
@@ -511,14 +541,14 @@ void PageInkCanvas::eraseAll() {
     m_inkStore->dispatch(erase);
 }
 
-QString PageInkCanvas::groupFor(bool localOnly) const {
-    const Page page = laidOut(m_content);
+QString PageInkCanvas::groupFor(bool localOnly) {
+    ensurePolished();
     const Accepts wanted = localOnly ? Accepts::LocalOnly : Accepts::Convertible;
     QList<geometry::GroupedStroke> joinable;
     for (const PageStroke &stroke : m_strokes) {
         if (stroke.accepts != wanted) continue;
-        for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
-            joinable.append({stroke.groupId, positions(path), stroke.endMs, textRange(stroke.samples)});
+        for (const InkPath &path : *stroke.paths)
+            joinable.append({stroke.groupId, positions(path.points), stroke.endMs, textRange(stroke.samples)});
     }
     const geometry::NewStroke stroke{samplePoints(), m_samples.first().point.elapsedMs, textRange(m_samples)};
     return geometry::groupFor(stroke, joinable, m_source, m_unit).value_or(QString());
@@ -535,7 +565,7 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
     const QHash<QString, api::BlockKind> kinds = blockKinds(page);
     std::vector<api::TargetCandidate> candidates;
     // The wire has no field for safe.
-    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), m_source, m_unit)) {
+    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), extentOf(page), m_source, m_unit)) {
         const auto [start, end] = target.span;
         const auto [kind, name] = onWire(target.kind);
         std::vector<api::ContentRect> bounds;
@@ -543,7 +573,7 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
             bounds.push_back({rect.x(), rect.y(), rect.width(), rect.height()});
         candidates.push_back({QString("%1:%2:%3").arg(name).arg(start).arg(end), target.blockId, kind, int(start),
                               int(end), m_source.mid(start, end - start), bounds, std::nullopt,
-                              kinds.value(target.blockId)});
+                              target.blockId.isEmpty() ? std::nullopt : std::optional(kinds.value(target.blockId))});
     }
     return candidates;
 }
@@ -590,13 +620,6 @@ QSet<QString> PageInkCanvas::strokeIds(const QString &groupId) const {
     return ids;
 }
 
-QStringList PageInkCanvas::candidateIds(const QString &groupId) const {
-    QStringList ids;
-    for (const api::TargetCandidate &candidate : candidates(groupId))
-        ids.append(candidate.id);
-    return ids;
-}
-
 QVariantList PageInkCanvas::sampleAnchors() const {
     QVariantList result;
     for (const geometry::Sample &sample : m_samples)
@@ -615,21 +638,39 @@ bool PageInkCanvas::touches(const QString &kind) const {
 void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
     const QList<InkPath> faded = m_faded;
-    QList<InkPath> paths = m_paths, samplePaths;
-    if (std::exchange(m_place, false)) {
+    QList<InkPath> samplePaths;
+    QRectF dirty;
+    qreal below = m_inkBelow;
+    // Table columns move without a change signal.
+    const QList<QRectF> layout = rectsOf(page);
+    const bool moved = std::exchange(m_layout, layout) != layout || m_repaint;
+    if (std::exchange(m_place, false) || moved) {
         m_rubbed = 0;
         m_faded.clear();
-        paths.clear();
-        for (const PageStroke &stroke : m_strokes)
-            for (const auto &points : placed(stroke.samples, page, m_unit))
-                paths.append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
-                              bounds(points, m_unit)});
+        QList<InkPath> paths;
+        for (PageStroke &stroke : m_strokes) {
+            if (moved || !stroke.paths) {
+                stroke.paths.emplace();
+                for (const auto &points : placed(stroke.samples, page, m_unit))
+                    stroke.paths->append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
+                                          bounds(points, m_unit)});
+            }
+            paths += *stroke.paths;
+        }
+        dirty = changedInk(m_paths, paths, m_unit);
+        m_paths = paths;
+        // A new layout may not hold the ink's blocks yet.
+        if (!paths.isEmpty() || m_strokes.isEmpty()) {
+            const qreal text = extentOf(page).bottom();
+            below = std::accumulate(paths.begin(), paths.end(), 0.0, [text](qreal lowest, const InkPath &path) {
+                return std::max(lowest, path.area.bottom() - text);
+            });
+        }
     }
     for (const auto &points : placed(m_samples, page, m_unit))
         samplePaths.append({{}, m_pen, m_stroke, points, bounds(points, m_unit)});
     // Repaint only new ink, as e-paper is slow to refresh a whole page.
-    QRectF dirty = changedInk(m_paths, paths, m_unit) | changedInk(m_samplePaths, samplePaths, m_unit);
-    m_paths = paths;
+    dirty |= changedInk(m_samplePaths, samplePaths, m_unit);
     m_samplePaths = samplePaths;
     if (m_eraser.type == InkPen::Eraser::Rubber) {
         // Rubs with each piece alone, from its last rubbed sample.
@@ -642,6 +683,8 @@ void PageInkCanvas::updatePolish() {
     dirty |= changedInk(faded, m_faded, m_unit);
     if (std::exchange(m_repaint, false)) update();
     else if (!dirty.isNull()) update(dirty.translated(-m_offset).toAlignedRect());
+    // Last, as the page may scroll now.
+    if (std::exchange(m_inkBelow, below) != below) emit inkBelowChanged();
 }
 
 void PageInkCanvas::fade(const QList<QPointF> &eraser) {
