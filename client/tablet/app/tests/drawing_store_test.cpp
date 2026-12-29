@@ -581,6 +581,26 @@ void restoresEntries(const QString &directory) {
     check(drawings.entries == all, "with every entry seen, each as last seen");
 }
 
+// The conflict's answer is the last sight of the note.
+void restoresTheirEntries(const QString &directory) {
+    Drawings drawings;
+    drawings.entries = {{"e1", "$$x$$"}, {"e2", "$$z$$"}};
+    Run run(drawings, directory);
+    run.save("first");
+    check(run.settles(), "a drawing with equations is saved");
+    const std::map<QString, QString> latest{{"e1", "$$y$$"}};
+    drawings.write("theirs");
+    drawings.entries = latest;
+    run.save("mine");
+    check(run.reaches(State::Stale), "the desktop edited an equation first");
+    drawings.at.clear();
+    run.refresh();
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }) && drawings.scene == "mine", "the tablet's scene is restored");
+    check(drawings.entries == std::map<QString, QString>{{"e1", "$$y$$"}, {"e2", "$$z$$"}},
+          "with the edited equation and the one that only the tablet's scene may show");
+}
+
 // A draft kept before paths were.
 void upgrades(const QString &directory) {
     Drawings drawings;
@@ -709,6 +729,7 @@ int main(int argc, char **argv) {
     keepsDeleted(directory.filePath("keeps-deleted"));
     restoresImages(directory.filePath("restores-images"));
     restoresEntries(directory.filePath("restores-entries"));
+    restoresTheirEntries(directory.filePath("restores-their-entries"));
     upgrades(directory.filePath("upgrades"));
     twins(directory.filePath("twins"));
     twinsAtOnce(directory.filePath("twins-at-once"));
