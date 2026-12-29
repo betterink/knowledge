@@ -3171,7 +3171,17 @@ struct PenPage {
         press(points);
         return lift(points.last());
     }
-    QImage picture() const { return pageImage(ink).image; }
+    QImage picture() const { return pageImage(canvas).image; }
+    // Where picked ink and its outline show.
+    QRect picked() const {
+        canvas->ensurePolished();
+        return canvas->pickedArea().translated(-canvas->property("offset").toPointF()).toAlignedRect();
+    }
+    // An action beside picked ink, once laid out.
+    QQuickItem *action(const QString &name) const {
+        window.grabWindow();
+        return showing(screen, name);
+    }
     // Whether partial repaints left what a whole repaint draws.
     bool whole() const {
         const QImage partial = picture();
@@ -3919,6 +3929,268 @@ void dropsUnreachableStrikes(StruckPage &page, FakeVault &vault, QueryClient &qu
               && waitUntil([&] { return page.store->state().strikes.empty(); }),
           "an applied strike goes when nothing leads from its revision to the shown one");
     pass(before, "a strike core applied ends with its revision");
+}
+
+QList<QPointF> around(const QRectF &rect) {
+    return along(rect.topLeft(), rect.topRight()) + along(rect.topRight(), rect.bottomRight())
+           + along(rect.bottomRight(), rect.bottomLeft()) + along(rect.bottomLeft(), rect.topLeft());
+}
+
+QPointF startOf(const InkStroke &stroke) {
+    const QJsonValue point = stroke.capture["points"][0];
+    return {point["x"].toDouble(), point["y"].toDouble()};
+}
+
+// Undoes the last change to what the page was before, then repeats it.
+void crossesStep(PenPage &page, const std::map<StrokeId, InkStroke> &strokes, const QImage &bare, const QImage &after,
+                 const QString &change) {
+    const auto changed = page.store->state().strokes;
+    page.store->undo();
+    check(page.store->state().strokes == strokes && page.picked().isEmpty() && page.picture() == bare && page.whole(),
+          "one Undo takes back " + change);
+    page.store->redo();
+    check(page.store->state().strokes == changed && page.picked().isEmpty() && page.picture() == after && page.whole(),
+          "one Redo repeats " + change);
+}
+
+void picksInk(PenPage &page) {
+    const int before = failures;
+    const auto highlighted = [&] { return list(page.ink->property("selection")).size(); };
+    page.pick(marker);
+    const InkStroke crossing = page.draw(along({40, 330}, {230, 330}));
+    page.draw(along({200, 300}, {300, 300}));
+    page.draw(along({150, 360}, {300, 360}));
+    const auto drawn = page.store->state().strokes;
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    const QImage bare = page.picture();
+    page.draw(around(page.word("highlight")));
+    check(highlighted() == 1 && page.picked().isEmpty() && !page.action("Delete"),
+          "a lasso without ink highlights the block");
+    const QRect lasso(180, 280, 140, 100);
+    page.draw(around(lasso));
+    const QRect picked = page.picked();
+    check(highlighted() == 0 && page.store->state().strokes == drawn && picked.contains(QRect(150, 300, 150, 60))
+              && picked.left() > 100,
+          "a lasso picks the ink mostly inside it, whole, and no block");
+    const QImage outlined = page.picture();
+    const QColor colour = page.canvas->property("lassoColor").value<QColor>();
+    int dashes = 0;
+    for (int x = picked.left(); x <= picked.right(); ++x)
+        dashes += outlined.pixelColor(x, picked.top() + 1) == colour;
+    check(page.whole() && dashes > picked.width() / 3 && dashes < picked.width()
+              && outlined.pixelColor(lasso.topRight()).alpha() == 0,
+          QString("a dashed outline replaces the lasso: %1 of %2 pixels").arg(dashes).arg(picked.width()));
+    QQuickItem *button = page.action("Delete");
+    const QRectF bar = button ? button->mapRectToItem(page.ink, button->boundingRect()) : QRectF();
+    check(page.ink->boundingRect().contains(bar) && !bar.isEmpty() && !bar.intersects(picked),
+          "Delete shows beside the picked ink");
+    page.draw({{500, 600}, {500, 600}});
+    check(!page.action("Delete") && page.picture() == bare && page.store->state().strokes == drawn,
+          "a tap outside lets the ink go");
+    page.draw(around({180, 4, 140, 376}));
+    check(page.action("Delete") && highlighted() == 0, "a lasso over text and ink picks the ink");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    check(!page.action("Delete") && page.picture() == bare, "another tool lets the ink go");
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around(lasso));
+    page.screen->setVisible(false);
+    page.screen->setVisible(true);
+    check(!page.action("Delete") && page.picked().isEmpty(), "a page left and opened again has let the ink go");
+    page.draw(around(lasso) + around(lasso));
+    button = page.action("Delete");
+    if (button) {
+        const QPointF middle = button->mapToItem(page.ink, button->boundingRect().center());
+        page.draw({middle, middle});
+        check(page.picked() == picked, "the pen reaches the bar, not the page under it");
+        tap(page.window, button);
+    }
+    const auto &left = page.store->state().strokes;
+    check(button && left.size() == 1 && left.count(crossing.id) && !page.action("Delete") && page.picked().isEmpty()
+              && page.whole(),
+          "Delete takes the picked ink and leaves the rest");
+    crossesStep(page, drawn, bare, page.picture(), "Delete");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "a lasso picks ink, which Delete erases and a tap outside lets go");
+}
+
+void movesPickedInk(PenPage &page) {
+    const int before = failures;
+    const QPointF grip(210, 300), shift(40, 120);
+    page.pick(marker);
+    page.draw(wave({150, 300}));
+    page.pick(widePens[1]);
+    page.draw(along({150, 330}, {270, 330}));
+    const auto drawn = page.store->state().strokes;
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    const QImage bare = page.picture();
+    page.draw(around({120, 260, 180, 100}));
+    const QRect from = page.picked(), to = from.translated(shift.toPoint());
+    const QImage still = page.picture();
+    page.draw({grip, grip});
+    check(page.store->state().strokes == drawn && page.picked() == from, "a tap on picked ink changes nothing");
+
+    bool whole = true;
+    page.press(along(grip, grip + shift), [&] { whole = whole && page.whole(); });
+    const QImage carried = page.picture();
+    check(whole && page.picked() == to && inked(carried, {0, 0, 600, to.top()}) == 0
+              && inked(carried, to) > inked(still, from) * 9 / 10 && page.store->state().strokes == drawn,
+          "picked ink follows the pen and is saved when it lifts");
+    check(!page.action("Delete"), "the bar waits while the ink moves");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    check(page.whole() && page.picture() == bare && page.store->state().strokes == drawn,
+          "a cancelled drag puts the ink back");
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around({120, 260, 180, 100}));
+    page.draw(along(grip, grip + shift));
+    const auto moved = page.store->state().strokes;
+    check(page.whole() && page.picture().copy(to) == carried.copy(to), "dropped ink looks as it did under the pen");
+    check(moved.size() == drawn.size()
+              && std::all_of(moved.begin(), moved.end(),
+                             [&](const auto &each) {
+                                 return !drawn.count(each.first)
+                                        && std::any_of(drawn.begin(), drawn.end(), [&](const auto &old) {
+                                               return startOf(each.second) == startOf(old.second) + shift
+                                                      && each.second.groupId == old.second.groupId
+                                                      && each.second.capture["pen"] == old.second.capture["pen"];
+                                           });
+                             }),
+          "a drop saves each stroke once, at its new place, in its group");
+    check(page.picked() == to && page.action("Delete"), "dropped ink stays picked");
+    page.draw(along(grip + shift, grip));
+    check(page.picture().copy(from) == still.copy(from) && page.store->state().strokes.size() == drawn.size(),
+          "a second drag takes it back");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "a drag moves picked ink, which stays picked");
+}
+
+void undoesDrags(PenPage &page) {
+    const int before = failures;
+    const QPointF grip(210, 300), shift(40, 120);
+    const QRectF lasso(120, 260, 180, 100);
+    const auto &strokes = page.store->state().strokes;
+    page.pick(marker);
+    page.draw(wave({150, 300}));
+    page.draw(along({150, 330}, {270, 330}));
+    const auto drawn = strokes;
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    const QImage bare = page.picture();
+    page.draw(around(lasso));
+    page.draw(along(grip, grip + shift));
+    const auto moved = strokes;
+    const QRect to = page.picked();
+    page.draw(along(grip + shift, grip));
+    page.store->undo();
+    check(strokes == moved && page.picked().isEmpty() && !page.action("Delete"),
+          "Undo takes back a drag and lets go of ink that is gone");
+    page.draw({{500, 600}, {500, 600}});
+    const QImage after = page.picture();
+    page.draw(around(lasso.translated(shift)));
+    check(page.picked() == to, "moved ink is picked again");
+    crossesStep(page, drawn, bare, after, "a drag, as a tap and a lasso are no steps");
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    page.draw(along({400, 560}, {440, 560}));
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around(lasso.translated(shift)));
+    page.store->undo();
+    check(strokes == moved && page.picked() == to, "Undo of other ink keeps the pick");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "a drag is one step to undo and redo");
+}
+
+void anchorsMovedInk(PenPage &page) {
+    const int before = failures;
+    const auto word = [&](const char *wanted) { return page.word(wanted); };
+    page.pick(marker);
+    page.draw(along({200, 300}, {220, 300}));
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around({180, 280, 60, 40}));
+    page.draw(along({210, 300}, word("stay").center()));
+    qreal width = page.wrap();
+    check(word("stay").top() > word("highlight").top()
+              && waitUntil([&] { return alphaAt(page.canvas, word("stay").center()) > 0; }),
+          "ink dropped on a word follows it to the next line");
+    page.screen->setWidth(width);
+    waitUntil([&] { return word("stay").top() == word("highlight").top(); });
+    page.store->erase(strokeIds(page.ink));
+
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    InkStroke stroke = page.draw(along(word("highlight").center(), word("stay").center()));
+    page.store->erase(strokeIds(page.ink));
+    // The last samples' text is not laid out.
+    std::fill(stroke.anchors.end() - 3, stroke.anchors.end(), TextAnchor{9999, TextAnchor::Affinity::After, 0, 0});
+    page.store->dispatch(Draw{stroke});
+    width = page.wrap();
+    const QRectF upper = word("highlight"), lower = word("stay");
+    const QPointF gap(QPointF(upper.right() + lower.left(), upper.center().y() + lower.center().y()) / 2);
+    const QPointF shift(0, 200);
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around(QRectF(lower.united(upper)).adjusted(-20, -10, 40, 10)));
+    page.draw(along(upper.center(), upper.center() + shift));
+    const auto &moved = page.store->state().strokes;
+    check(moved.size() == 1 && moved.begin()->second.anchors.size() == stroke.anchors.size()
+              && moved.begin()->second.anchors.back() == Anchor(TextAnchor{9999, TextAnchor::Affinity::After, 0, 200}),
+          "samples that are not laid out move too");
+    const auto shownAt = [&](QPointF at) { return alphaAt(page.canvas, at + shift) > 0; };
+    check(shownAt(upper.center()) && shownAt({lower.left() + 5, lower.center().y()}) && !shownAt(gap),
+          "ink torn between two lines moves as it shows");
+    page.screen->setWidth(width);
+    waitUntil([&] { return word("stay").top() == word("highlight").top(); });
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "moved ink belongs to the text it is dropped on");
+}
+
+void picksBesideStrikes(StruckPage &page) {
+    const int before = failures;
+    const QPointF grip(230, 300);
+    page.sweep("juliet", "kilo");
+    page.write(along({200, 300}, {260, 300}));
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    const auto strikes = page.store->state().strikes;
+    const auto kept = [&] {
+        return strikes.size() == 1 && page.store->state().strikes == strikes && page.drawnOn("juliet")
+               && page.drawnOn("kilo") && page.whole();
+    };
+    page.draw(around({180, 280, 100, 40}));
+    check(!page.picked().isEmpty() && kept(), "picking ink leaves a strike");
+    page.press(along(grip, grip + QPointF(0, 60)));
+    check(kept(), "so does dragging it");
+    page.lift(grip + QPointF(0, 60));
+    check(!page.picked().isEmpty() && kept(), "and dropping it");
+    if (QQuickItem *button = page.action("Delete")) tap(page.window, button);
+    check(page.store->state().strokes.empty() && kept(), "and deleting it");
+    page.store->undo();
+    check(page.store->state().strokes.size() == 1 && kept(), "and bringing it back");
+    page.workarea.setTool(WorkareaState::Tool::Eraser);
+    page.clear();
+    pass(before, "picked ink changes without the strikes beside it");
+}
+
+void writesBeforePickedInk(const ReviewedPage &page, WorkareaState &workarea) {
+    const int before = failures;
+    const QPointF grip(330, 20);
+    const std::pair<QString, std::function<void()>> changes[]{
+        {"a drag", [&] { tabletStroke(page.window, page.ink, along(grip, grip + QPointF(0, 200))); }},
+        {"Delete", [&] { tap(page.window, showing(page.screen, "Delete")); }}};
+    for (const auto &[name, change] : changes) {
+        workarea.setTool(WorkareaState::Tool::Pen);
+        page.open({{"a", {ReviewedPage::over("bravo")}}, {"b", {ReviewedPage::over("echo")}}});
+        const auto drawn = page.store->state().strokes;
+        workarea.setTool(WorkareaState::Tool::Select);
+        tabletStroke(page.window, page.ink, around({280, 5, 100, 30}));
+        page.review();
+        page.decide("Accept");
+        check(page.sent().isEmpty() && page.says("01 / 01 · REPLACE") && showing(page.screen, "Delete"),
+              "an edit is accepted beside its picked ink");
+        change();
+        check(page.sent() == "a:a" && !page.menu() && page.store->state().strokes != drawn,
+              name + " first sends what was accepted");
+    }
+    workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "picked ink changes after the accepted edits are written");
 }
 
 template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
@@ -5352,6 +5624,18 @@ int main(int argc, char **argv) {
         pass(before, "the rail's Eraser menu picks the eraser of the next pass");
 
         before = failures;
+        const QStringList spared = strokeIds(overlay());
+        check(rail("Pen") && !write(60).isEmpty() && rail("Select"), "a line is written below the last one");
+        tabletStroke(shell, overlay(), around({blank + QPointF(-9, 52), QSizeF(59, 16)}));
+        check(nextFrame() && rail("Delete") && strokeIds(overlay()) == spared && !shows(root, "Delete"),
+              "the pen lassoes a line and deletes it from the bar");
+        check(rail("Undo") && strokeIds(overlay()).size() == spared.size() + 1 && rail("Redo")
+                  && strokeIds(overlay()) == spared,
+              "the rail takes that back and repeats it");
+        check(rail("Eraser") && !eraserMenu(), "the eraser is back");
+        pass(before, "the rail's Select picks ink that the bar's Delete erases");
+
+        before = failures;
         const QString other = store.file(longPath)["id"].toString();
         shellInk.forFile(other)->draw(
             {{"id", QUuid::createUuid().toString()}, {"sourceHash", sha256(vault.files[longPath])}},
@@ -5963,6 +6247,7 @@ int main(int argc, char **argv) {
         placesTheMenu(page);
         takesThePen(page);
         awaitTaps(screen.get());
+        writesBeforePickedInk(page, workarea);
         page.open({{"a", {ReviewedPage::over("bravo")}}, {"b", {ReviewedPage::over("echo")}}});
         page.review();
         page.decide("Accept");
@@ -6018,6 +6303,10 @@ int main(int argc, char **argv) {
         erasesInsideOutline(page);
         erasesWithTornPath(page);
         erasesTornInk(page);
+        picksInk(page);
+        movesPickedInk(page);
+        undoesDrags(page);
+        anchorsMovedInk(page);
         erasesEveryGroup();
         highlightsText(page);
         showsCoreTheSameInk(page);
@@ -6034,6 +6323,7 @@ int main(int argc, char **argv) {
         keepsOtherRevisions(page);
         leavesAppliedStrikes(page);
         movesStrikes(page);
+        picksBesideStrikes(page);
         dropsUnreachableStrikes(page, vault, queries);
     }
     {
