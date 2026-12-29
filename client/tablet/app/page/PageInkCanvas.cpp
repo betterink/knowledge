@@ -390,14 +390,16 @@ geometry::Coverage rub(QList<ErasableWord> &words, const QList<QPointF> &points,
 struct StruckText {
     QString source, hash;
     QList<TargetBlock> blocks;
-    QList<Strike> strikes;
+    // Applied strikes take no eraser.
+    QList<Strike> strikes, applied;
 
     QList<ErasableWord> wordsIn(const QRectF &reach) const {
         QList<ErasableWord> words;
         for (const TargetBlock &block : blocks)
             if (block.rect.intersects(reach))
                 for (const PaintedWord &word : paintedWords(block, blocks, source))
-                    if (const bool struck = meetsAny(word.span, strikes); struck || word.safe)
+                    if (const bool struck = meetsAny(word.span, strikes);
+                        (struck || word.safe) && !meetsAny(word.span, applied))
                         words.append({&block, word, struck});
         return words;
     }
@@ -695,7 +697,11 @@ QList<Strike> PageInkCanvas::strikes() const {
 }
 
 Restrike PageInkCanvas::restrike() const {
-    const StruckText text{m_source, m_sourceHash, targetBlocks(laidOut(m_content), m_content), strikes()};
+    StruckText text{m_source, m_sourceHash, targetBlocks(laidOut(m_content), m_content), {}, {}};
+    for (const Strike &strike : strikes()) {
+        const Phase &phase = m_inkStore->state().groups.at(strike.groupId).phase;
+        (std::holds_alternative<Applied>(phase) ? text.applied : text.strikes).append(strike);
+    }
     QRectF reach;
     for (const InkPath &path : m_samplePaths)
         reach |= path.area;

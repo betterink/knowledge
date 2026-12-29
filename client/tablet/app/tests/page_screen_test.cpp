@@ -2784,6 +2784,34 @@ void keepsOtherRevisions(StruckPage &page) {
     pass(before, "a strike belongs to the revision it was made on");
 }
 
+void leavesAppliedStrikes(StruckPage &page) {
+    const int before = failures;
+    const QString hash = sha256(StruckPage::text.toUtf8());
+    const SubmissionId request{QUuid::createUuid()};
+    page.sweep("juliet", "kilo");
+    const Member struck{page.groupOf("juliet kilo"), 1};
+    page.store->dispatch(Queue{request, StruckPage::path, hash, {struck}, "body"});
+    page.store->dispatch(Attempt{request});
+    page.store->dispatch(Accept{request, {"job"}, "job"});
+    page.store->dispatch(
+        Deliver{request, {{struck.groupId, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
+    page.store->apply("e", "p");
+    page.store->dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
+    const InkState applied = page.store->state();
+    check(page.drawnOn("juliet") && page.whole(), "a strike core applied stays drawn");
+    page.sweep("juliet", "kilo");
+    page.lasso(page.at("juliet kilo"));
+    check(page.store->state() == applied, "the eraser leaves a strike core applied");
+    page.sweep("india", "lima");
+    check(page.struck() == QStringList{"india", "juliet kilo", "lima"}
+              && page.store->state().groups.count(struck.groupId),
+          "words around it are struck apart from it: " + page.struck().join(" | "));
+    page.store->strand(hash);
+    page.clear();
+    check(page.store->state().strikes.empty(), "the page is bare again");
+    pass(before, "the eraser leaves text that core has deleted");
+}
+
 void movesStrikes(StruckPage &page) {
     const int before = failures;
     page.sweep("lima", "lima", 5);
@@ -4651,6 +4679,7 @@ int main(int argc, char **argv) {
         actsOnWhatItCovers(page);
         strikesOutlinedText(page);
         keepsOtherRevisions(page);
+        leavesAppliedStrikes(page);
         movesStrikes(page);
     }
     {
