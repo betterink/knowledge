@@ -28,6 +28,15 @@ struct Snapping {
 // Of a selection as it was, and of all else that shows.
 Snapping snappingOf(const Scene &scene, const SceneState &held, const QRectF &shown, qreal reach);
 
+// What a new shape can line up with.
+struct Beside {
+    // What brings its start in line.
+    QPointF shift;
+    QList<QPointF> still;
+    qreal reach = 0;
+};
+Beside besideOf(const Scene &scene, QPointF start, const QRectF &shown, qreal reach);
+
 struct Alignment {
     // What brings the selection in line.
     QPointF shift;
@@ -38,5 +47,7 @@ struct Alignment {
 };
 // Of a selection that moved this far.
 Alignment align(const Snapping &snapping, QPointF by);
+// Of a box whose corners stay.
+Alignment alignedAt(const QRectF &box, const QList<QPointF> &still);
 
 } // namespace excalidraw

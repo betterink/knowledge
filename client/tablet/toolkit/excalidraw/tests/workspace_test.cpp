@@ -279,8 +279,25 @@ void cutting() {
     page.stroke({page.at({700, 500}), page.at({700, 600})});
     page.stroke({page.at({700, 600})});
     check(page.store.hasPoint(), "a point of a line is chosen");
+    const qsizetype steps = page.store.state().undo.size();
     choose("Cut");
-    check(page.last().type() == ElementType::Line && page.last().isDeleted(), "a cut still takes the whole line");
+    const QString line = page.last().id();
+    check(page.last().points() == QList<QPointF>{{600, 500}, {800, 500}} && !page.last().isDeleted()
+              && page.store.hasSelection() && page.store.state().undo.size() == steps + 1,
+          "a cut then takes that point alone in one step");
+    page.stroke({page.at({800, 500})});
+    check(!page.store.hasPoint(), "neither of the last two can be chosen");
+    page.store.removePoint();
+    check(page.last().points().size() == 2 && page.store.state().undo.size() == steps + 1, "nor go");
+    choose("Paste");
+    check(page.last().id() != line && page.last().points().size() == 3 && find(line).points().size() == 2,
+          "the whole line can be pasted");
+    page.tap("Undo");
+    page.tap("Undo");
+    check(find(line).points() == QList<QPointF>{{600, 500}, {700, 600}, {800, 500}}, "undo brings the point back");
+    page.stroke({page.at({640, 540})});
+    choose("Cut");
+    check(find(line).isDeleted(), "a line without a chosen point is cut whole");
 }
 
 void shaping() {

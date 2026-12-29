@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # theatre.toml's before hook: starts core on a vault and gives the app its connection.
-# Vault: DEV_VAULT, else VAULT_PATH in .env, else a seeded fixture. AI settings as `just demo`.
+# Vault: DEV_VAULT, else VAULT_PATH in .env, else a seeded fixture. AI settings come from the shell, else from .env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 verify=.claude/skills/verify-core/verify.sh

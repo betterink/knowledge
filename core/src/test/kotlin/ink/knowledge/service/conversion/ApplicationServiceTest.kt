@@ -1,7 +1,6 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ApplicationReceipt
@@ -227,9 +226,9 @@ class ApplicationServiceTest : ApplicationFixture() {
     }
 
     @Test
-    fun disabledPublicationKeepsEditsPending() {
+    fun aReadOnlyVaultKeepsEditsPending() {
         insert(recognised(ship))
-        val readOnly = restarted(PublicationService(files, vault, ConversionProperties()))
+        val readOnly = restarted(PublicationService(files, vault.copy(excluded = emptySet())))
         assertEquals(ProposalApplication("ship", ProposalState.PENDING, emptyList()), readOnly.apply("ship").proposals.single())
         assertEquals(tasks, appliedTasks())
     }
