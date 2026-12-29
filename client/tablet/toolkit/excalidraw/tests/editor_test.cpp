@@ -60,6 +60,21 @@ void fading() {
           "and is stored as it was shown");
 }
 
+void drawingSeeThrough() {
+    Editor page;
+    page.root->setProperty("style", QVariant::fromValue(Style{"#00000066", "transparent", 4}));
+    // Crosses itself at (300, 900) with its last sample.
+    page.press({{200, 900}, {500, 900}, {500, 800}, {350, 800}, {300, 800}});
+    page.window.grabWindow();
+    page.send(QEvent::TabletMove, {300, 1000});
+    const QColor once = page.pixel({250, 900});
+    check(std::abs(once.red() - 153) <= 2 && page.pixel({300, 900}) == once,
+          "ink of a see-through colour is even while the pen is down");
+    const QImage during = page.window.grabWindow();
+    page.lift({300, 1000});
+    check(alike(page.window.grabWindow(), during), "and is stored as it was shown");
+}
+
 void drawingInFrames() {
     Style wide{"#000000", "transparent", 4};
     const auto draw = [&](Tool tool, QPointF to) {
@@ -203,6 +218,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     inking();
     fading();
+    drawingSeeThrough();
     drawingInFrames();
     erasing();
     shaping();
