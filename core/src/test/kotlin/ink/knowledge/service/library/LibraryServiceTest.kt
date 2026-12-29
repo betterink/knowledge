@@ -1,6 +1,5 @@
 package ink.knowledge.service.library
 
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleLibraryException
@@ -134,7 +133,7 @@ class LibraryServiceTest : ApplicationFixture() {
         assertFailsWith<NotFoundException> { libraries.save("Dangling.excalidrawlib", create) }
         assertFailsWith<NotFoundException> { libraries.save("New.excalidrawlib", save) }
         assertFailsWith<IllegalArgumentException> { libraries.save("New.excalidrawlib", create.copy(library = "[]")) }
-        assertFailsWith<ConflictException> { libraries(exchange("")).save("New.excalidrawlib", create) }
+        assertFailsWith<ConflictException> { libraries(readOnly).save("New.excalidrawlib", create) }
         assertFailsWith<ConflictException> { libraries(exchange("/usr/bin/false")).save("New.excalidrawlib", create) }
         assertEquals(emptyList(), Files.list(outside).use { it.toList() })
         assertEquals(false, Files.exists(root.resolve("New.excalidrawlib")))
@@ -157,7 +156,7 @@ class LibraryServiceTest : ApplicationFixture() {
 
     @Test
     fun neverWritesWithoutPublication() {
-        assertEquals("Publication is disabled", assertFailsWith<ConflictException> { libraries(exchange("")).save(path, save) }.message)
+        assertEquals("The vault is read-only", assertFailsWith<ConflictException> { libraries(readOnly).save(path, save) }.message)
         assertFailsWith<ConflictException> { libraries(exchange("/usr/bin/false")).save(path, save) }
         assertEquals(original, Files.readString(file))
     }
@@ -203,7 +202,9 @@ class LibraryServiceTest : ApplicationFixture() {
         return libraries(exchange(script.toString()))
     }
 
-    private fun exchange(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
+    private val readOnly = PublicationService(files, vault.copy(excluded = emptySet()))
+
+    private fun exchange(helper: String) = PublicationService(files, vault, helper)
 
     private fun libraries(exchange: PublicationService) =
         LibraryService(files, ExchangeService(files, DrawingRepository(database), exchange), journal(database, exchange), exchange, state)

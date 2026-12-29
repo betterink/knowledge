@@ -15,6 +15,10 @@ private val mainRoot = Path("src/main/kotlin/ink/knowledge")
 private val testRoot = Path("src/test/kotlin/ink/knowledge")
 private val databaseImports = listOf("java.sql.", "javax.sql.", "org.jetbrains.exposed.")
 
+private val fileWrites =
+    listOf("write", "move", "copy", "delete", "create", "newOutputStream", "newByteChannel").map { "Files.$it" } +
+        listOf(".writeText(", ".writeBytes(", ".outputStream(", "ProcessBuilder(")
+
 private class SourceFile(
     root: Path,
     file: Path,
@@ -137,6 +141,14 @@ class ArchitectureTest {
                 !file.under("repository", "configuration/core") &&
                     file.path != "Application.kt" &&
                     file.lines.any { line -> databaseImports.any { line.startsWith("import $it") } }
+            },
+            Rule(
+                "vault-writer",
+                "Only PublicationService writes files or starts programs. Publish vault changes through it.",
+            ) { file ->
+                !file.under("configuration/core") &&
+                    file.name != "PublicationService" &&
+                    file.lines.any { line -> fileWrites.any { it in line } }
             },
             Rule(
                 "separate-domains",

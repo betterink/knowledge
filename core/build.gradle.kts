@@ -76,8 +76,9 @@ val publicationHelper =
         commandLine("cc", "-Wall", "-Wextra", "-Werror", "-o", exchangeBinary, source.asFile)
     }
 
+tasks.processResources { from(publicationHelper) }
+
 tasks.test {
-    dependsOn(publicationHelper)
     jvmArgs("-Djava.awt.headless=true")
     inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)

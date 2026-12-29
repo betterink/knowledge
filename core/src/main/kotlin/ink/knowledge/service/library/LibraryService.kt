@@ -38,7 +38,7 @@ class LibraryService(
         val creates = save.baseHash == null && files.newFile(path) != null
         if (creates) requireFormat(path) else requireLibrary(path)
         val library = requireNotNull(parseLibrary(save.library)) { "Not an Excalidraw library" }
-        if (!publisher.enabled) throw ConflictException("Publication is disabled")
+        if (!publisher.enabled) throw ConflictException("The vault is read-only")
         return journal.settled(path) {
             try {
                 if (creates) exchanges.create(path, library.laidOut().encodeToByteArray())
