@@ -21,6 +21,7 @@
 #include "InstanceCache.h"
 #include "MediaProvider.h"
 #include "PairingStore.h"
+#include "PowerButton.h"
 #include "TabletNavigation.h"
 #include "Toolkit.h"
 #include "EpaperDisplayControl.h"
@@ -108,6 +109,7 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("knowledge");
     Watchdog::start(app);
+    PowerButton::exitOnHold();
     InkDesign::install(app);
     InkMarkdown::install();
     const bool fullscreen = app.arguments().contains("--fullscreen");
