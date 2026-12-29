@@ -31,7 +31,7 @@ The final message cites the evidence for every domain touched.
 | `core/` | `just backend-check` output, then `verify-core` skill responses for each changed endpoint |
 | `FileService`, `VaultProperties.excluded`, `FileFormat`, `/v1/files` | `verify-vault-path-policy` skill result |
 | API contract | `just models` leaves no diff beyond the intended change; `just tablet-test` passes |
-| `client/tablet/` | `just tablet-test` output, then a `just demo` preview screenshot of the changed screen |
+| `client/tablet/` | `just tablet-test` output, then a `just dev --on mac` screenshot of the changed screen |
 | Pen input, display modes, device-only behaviour | Mark "unverified on device" and name the `tools/tablet.py run` check for the user |
 
 ## Anti-rationalization
@@ -40,5 +40,5 @@ The final message cites the evidence for every domain touched.
 | --- | --- |
 | "The serializer change is backend only." | Run `just models`. A diff in `client/tablet/api/` makes it a contract PR. |
 | "The preview window covers the tablet." | Preview proves layout. Pen, e-ink refresh, and evdev input need the device; mark them unverified. |
-| "curl shows the event, so the client handles it." | Drive the client in `just demo` and show it refetching. |
+| "curl shows the event, so the client handles it." | Drive the client in `just dev --on mac` and show it refetching. |
 | "This path tweak cannot escape the vault." | Run `verify-vault-path-policy`. |
