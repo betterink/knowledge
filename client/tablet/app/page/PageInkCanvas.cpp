@@ -511,14 +511,14 @@ void PageInkCanvas::eraseAll() {
     m_inkStore->dispatch(erase);
 }
 
-QString PageInkCanvas::groupFor(bool localOnly) const {
-    const Page page = laidOut(m_content);
+QString PageInkCanvas::groupFor(bool localOnly) {
+    ensurePolished();
     const Accepts wanted = localOnly ? Accepts::LocalOnly : Accepts::Convertible;
     QList<geometry::GroupedStroke> joinable;
     for (const PageStroke &stroke : m_strokes) {
         if (stroke.accepts != wanted) continue;
-        for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
-            joinable.append({stroke.groupId, positions(path), stroke.endMs, textRange(stroke.samples)});
+        for (const InkPath &path : stroke.paths.value_or(QList<InkPath>()))
+            joinable.append({stroke.groupId, positions(path.points), stroke.endMs, textRange(stroke.samples)});
     }
     const geometry::NewStroke stroke{samplePoints(), m_samples.first().point.elapsedMs, textRange(m_samples)};
     return geometry::groupFor(stroke, joinable, m_source, m_unit).value_or(QString());
@@ -590,13 +590,6 @@ QSet<QString> PageInkCanvas::strokeIds(const QString &groupId) const {
     return ids;
 }
 
-QStringList PageInkCanvas::candidateIds(const QString &groupId) const {
-    QStringList ids;
-    for (const api::TargetCandidate &candidate : candidates(groupId))
-        ids.append(candidate.id);
-    return ids;
-}
-
 QVariantList PageInkCanvas::sampleAnchors() const {
     QVariantList result;
     for (const geometry::Sample &sample : m_samples)
@@ -615,25 +608,32 @@ bool PageInkCanvas::touches(const QString &kind) const {
 void PageInkCanvas::updatePolish() {
     const Page page = laidOut(m_content);
     const QList<InkPath> faded = m_faded;
-    QList<InkPath> paths = m_paths, samplePaths;
+    QList<InkPath> samplePaths;
+    QRectF dirty;
+    qreal bottom = m_inkBottom;
     if (std::exchange(m_place, false)) {
         m_rubbed = 0;
         m_faded.clear();
-        paths.clear();
-        for (const PageStroke &stroke : m_strokes)
-            for (const auto &points : placed(stroke.samples, page, m_unit))
-                paths.append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
-                              bounds(points, m_unit)});
-        const qreal bottom = std::accumulate(paths.begin(), paths.end(), 0.0, [](qreal lowest, const InkPath &path) {
+        QList<InkPath> paths;
+        for (PageStroke &stroke : m_strokes) {
+            if (m_repaint || !stroke.paths) {
+                stroke.paths.emplace();
+                for (const auto &points : placed(stroke.samples, page, m_unit))
+                    stroke.paths->append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
+                                          bounds(points, m_unit)});
+            }
+            paths += *stroke.paths;
+        }
+        dirty = changedInk(m_paths, paths, m_unit);
+        m_paths = paths;
+        bottom = std::accumulate(paths.begin(), paths.end(), 0.0, [](qreal lowest, const InkPath &path) {
             return std::max(lowest, path.area.bottom());
         });
-        if (std::exchange(m_inkBottom, bottom) != bottom) emit inkBottomChanged();
     }
     for (const auto &points : placed(m_samples, page, m_unit))
         samplePaths.append({{}, m_pen, m_stroke, points, bounds(points, m_unit)});
     // Repaint only new ink, as e-paper is slow to refresh a whole page.
-    QRectF dirty = changedInk(m_paths, paths, m_unit) | changedInk(m_samplePaths, samplePaths, m_unit);
-    m_paths = paths;
+    dirty |= changedInk(m_samplePaths, samplePaths, m_unit);
     m_samplePaths = samplePaths;
     if (m_eraser.type == InkPen::Eraser::Rubber) {
         // Rubs with each piece alone, from its last rubbed sample.
@@ -646,6 +646,8 @@ void PageInkCanvas::updatePolish() {
     dirty |= changedInk(faded, m_faded, m_unit);
     if (std::exchange(m_repaint, false)) update();
     else if (!dirty.isNull()) update(dirty.translated(-m_offset).toAlignedRect());
+    // Last, as the page may scroll and place its ink again.
+    if (std::exchange(m_inkBottom, bottom) != bottom) emit inkBottomChanged();
 }
 
 void PageInkCanvas::fade(const QList<QPointF> &eraser) {

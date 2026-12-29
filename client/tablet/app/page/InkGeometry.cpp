@@ -74,6 +74,13 @@ qreal reaches(const QList<QPointF> &first, const QList<QPointF> &second, QSizeF 
     return std::sqrt(distanceSquared(scaled(first), scaled(second)));
 }
 
+// Whether the boxes around two paths leave them out of reach.
+bool isBeyond(const QRectF &first, const QRectF &second, QSizeF reach) {
+    const qreal across = std::max({first.left() - second.right(), second.left() - first.right(), 0.0});
+    const qreal down = std::max({first.top() - second.bottom(), second.top() - first.bottom(), 0.0});
+    return std::hypot(across / reach.width(), down / reach.height()) > 1;
+}
+
 // Whether no whole word or blank line separates two ranges.
 bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second, const QString &source) {
     if (second.start < first.start) return adjoins(second, first, source);
@@ -195,16 +202,27 @@ std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStro
     QHash<QString, qreal> lastMs;
     for (const GroupedStroke &each : joinable)
         lastMs[each.group] = std::max(lastMs.value(each.group, each.endMs), each.endMs);
+    const QRectF box = QPolygonF(stroke.points).boundingRect();
+    const auto isRecent = [&](const GroupedStroke &each) {
+        const qreal pause = stroke.startMs - lastMs[each.group];
+        return pause >= 0 && pause <= recentPause;
+    };
+    // Boxes first, as measuring every stroke on a full page holds up the pen.
+    const auto isApart = [&](const GroupedStroke &each) {
+        const QRectF other = QPolygonF(each.points).boundingRect();
+        if (!isBeyond(box, other, nearReach * unit)) return false;
+        return !isRecent(each) || (isBeyond(box, other, recentReach * unit) && !(stroke.text && each.text));
+    };
     const auto joins = [&](const GroupedStroke &each, qreal apart) {
         if (apart <= 1) return true;
-        const qreal pause = stroke.startMs - lastMs[each.group];
-        if (pause < 0 || pause > recentPause) return false;
+        if (!isRecent(each)) return false;
         return reaches(stroke.points, each.points, recentReach * unit) <= 1
                || (stroke.text && each.text && adjoins(*stroke.text, *each.text, source));
     };
     const GroupedStroke *joined = nullptr;
     qreal nearest = 0;
     for (const GroupedStroke &each : joinable) {
+        if (isApart(each)) continue;
         const qreal apart = reaches(stroke.points, each.points, nearReach * unit);
         if (!joins(each, apart)) continue;
         if (joined && (apart > nearest || (apart == nearest && each.endMs <= joined->endMs))) continue;
