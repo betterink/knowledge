@@ -5,9 +5,9 @@
 template <class T> T id(const char *name) { return T{QUuid::createUuidV5(QUuid(), QString(name))}; }
 inline QString text(const QUuid &uuid) { return uuid.toString(QUuid::WithoutBraces); }
 
-inline const GroupId G = id<GroupId>("g"), H = id<GroupId>("h");
+inline const GroupId G = id<GroupId>("g"), H = id<GroupId>("h"), K = id<GroupId>("k");
 inline const StrokeId A = id<StrokeId>("a"), B = id<StrokeId>("b"), C = id<StrokeId>("c");
-inline const QString path = "Notes/A b.md", hash = "5ad9";
+inline const QString path = "Notes/A b.md", hash = "5ad9", source = "Ship 😀 Friday, review Friday.\n";
 
 inline void draw(InkStore &ink, const StrokeId &stroke, const GroupId &group) {
     ink.draw({{"id", text(stroke.uuid)}, {"sourceHash", hash}}, text(group.uuid));
@@ -18,6 +18,11 @@ inline void drawBoth(InkStore &ink) {
     draw(ink, A, G);
     draw(ink, B, G);
     draw(ink, C, H);
+}
+
+// Strikes "Friday, review" out of source.
+inline void strike(InkStore &ink, const GroupId &group, const QString &placedOn = hash) {
+    ink.restrike({}, {QJsonObject{{"groupId", text(group.uuid)}, {"start", 8}, {"end", 22}, {"placedOn", placedOn}}});
 }
 
 // A group's evidence; each stroke's samples start at x.

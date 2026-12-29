@@ -14,7 +14,7 @@
 namespace {
 
 SubmissionId convert(InkStore &ink, const std::vector<api::InkGroup> &groups) {
-    const auto queue = conversionRequest(ink.state(), path, hash, groups);
+    const auto queue = conversionRequest(ink.state(), path, hash, source, groups);
     check(queue.has_value(), "a group with evidence makes a request");
     if (!queue) return {};
     ink.dispatch(*queue);
@@ -42,6 +42,8 @@ struct Jobs {
     // By group ID; a group without an outcome is queued.
     QHash<QString, QJsonObject> outcomes;
     QSet<QByteArray> applied;
+    // What core says of each proposal it is asked to apply.
+    QByteArray state = "applied";
     // Replies to lose after core has done its part.
     int lost = 0;
     Jobs() {
@@ -64,10 +66,10 @@ struct Jobs {
                 return {200, job(QJsonDocument::fromJson(body))};
         return {404, R"({"status":404,"message":"Conversion job not found"})"};
     }
-    // Every proposal in these tests covers stroke A.
-    static QByteArray receipt(const QByteArray &id) {
-        return R"({"applicationId":")" + id + R"(","proposals":[{"proposalId":")" + id
-               + R"(","state":"applied","retiredStrokeIds":[")" + text(A.uuid).toUtf8() + R"("]}]})";
+    // Every ink proposal in these tests covers stroke A.
+    QByteArray receipt(const QByteArray &id) const {
+        return R"({"applicationId":")" + id + R"(","proposals":[{"proposalId":")" + id + R"(","state":")" + state
+               + R"(","retiredStrokeIds":[")" + text(A.uuid).toUtf8() + R"("]}]})";
     }
     QByteArray job(const QJsonDocument &request) const {
         QJsonArray groups;
@@ -78,6 +80,12 @@ struct Jobs {
         const QString requestId = request["requestId"].toString();
         return QJsonDocument(QJsonObject{{"jobId", "job-" + requestId}, {"requestId", requestId}, {"groups", groups}})
             .toJson(QJsonDocument::Compact);
+    }
+    // How often core was asked to apply the proposal.
+    int asked(const QByteArray &proposal) const {
+        return int(std::count_if(core.requests.begin(), core.requests.end(), [&](const CoreRequest &request) {
+            return request.path == "/v1/conversions/applications/" + proposal;
+        }));
     }
     int count(const QByteArray &method) const {
         return int(std::count_if(core.requests.begin(), core.requests.end(),
@@ -204,14 +212,14 @@ void forgetsRemovedFiles() {
           "a removed file's answer is dropped and its job is not polled");
 }
 
-// Core's result of one edit, p, over these strokes.
-QJsonObject edit(const std::vector<StrokeId> &strokes) {
+// Core's result of one edit over these strokes; a strike's has none.
+QJsonObject edit(const std::vector<StrokeId> &strokes, const QString &proposal = "p") {
     QJsonArray ids;
     for (const StrokeId &id : strokes)
         ids << text(id.uuid);
     const QJsonObject proposed{
-        {"kind", "proposed"},      {"proposalId", "p"}, {"baseSourceHash", hash}, {"strokeIds", ids},
-        {"splices", QJsonArray()}, {"resultHash", "r"}, {"hunks", QJsonArray()},  {"position", 0}};
+        {"kind", "proposed"},      {"proposalId", proposal}, {"baseSourceHash", hash}, {"strokeIds", ids},
+        {"splices", QJsonArray()}, {"resultHash", "r"},      {"hunks", QJsonArray()},  {"position", 0}};
     return {{"kind", "recognised"},
             {"recognitionId", "n"},
             {"edits", QJsonArray{proposed}},
@@ -312,6 +320,111 @@ void refusedApplication() {
           "an edit core cannot apply is outdated and keeps its ink");
     idle(1300);
     check(jobs.core.requests.size() == 1, "it is not sent again");
+}
+
+void deletesStrikes() {
+    InkStore ink;
+    drawBoth(ink);
+    strike(ink, K);
+    Jobs jobs;
+    jobs.outcomes[text(G.uuid)] = edit({A});
+    jobs.outcomes[text(K.uuid)] = edit({}, "k");
+    convert(ink, {evidence(G, {A, B})});
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return ink.state().strikes.empty(); }) && jobs.asked("k") == 1 && !ink.state().groups.count(K)
+              && !ink.state().edits.count(EditId{"k"}),
+          "a strike is applied without review, and its receipt removes it");
+    idle(300);
+    check(editIs<Open>(ink) && jobs.asked("p") == 0 && ink.state().strokes.size() == 3,
+          "ink sent with it still waits for review");
+}
+
+void keepsStrikes() {
+    for (const QByteArray state : {"stale", "conflict"}) {
+        InkStore ink;
+        strike(ink, K);
+        Jobs jobs;
+        jobs.state = state;
+        jobs.outcomes[text(K.uuid)] = edit({});
+        convert(ink, {});
+        new ConversionOutbox(jobs.http, ink);
+        check(waitUntil([&] { return editIs<Outdated>(ink); }) && ink.state().strikes.count(K),
+              "a strike core did not apply stays: " + state);
+        idle(1300);
+        check(jobs.asked("p") == 1, "it is not applied again by itself: " + state);
+        ink.retry(text(K.uuid), 1);
+        jobs.state = "applied";
+        convert(ink, {});
+        check(waitUntil([&] { return ink.state().strikes.empty(); }), "it can be converted again: " + state);
+    }
+}
+
+// Applying p takes the only ink that q also covers.
+void reviewsLeftoverEdits() {
+    InkStore ink;
+    draw(ink, A, G);
+    const SubmissionId request = convert(ink, {evidence(G, {A})});
+    ink.dispatch(Attempt{request});
+    ink.dispatch(Accept{request, JobId{"job"}, "job"});
+    const Recognised both{
+        ResultId{"n"},
+        {{EditId{"p"}, {{ProposalId{"p"}, {A}, {}, {}}}}, {EditId{"q"}, {{ProposalId{"q"}, {A}, {}, {}}}}},
+        {}};
+    ink.dispatch(Deliver{request, {{G, 1, both}}});
+    ink.dispatch(Apply{EditId{"p"}, ProposalId{"p"}});
+    Jobs jobs;
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return ink.state().strokes.empty(); }), "the accepted edit takes its ink");
+    idle(300);
+    check(ink.state().edits.size() == 1 && ink.state().edits.at(EditId{"q"}).state == EditState(Open{})
+              && jobs.asked("q") == 0,
+          "an ink edit left without ink still waits for review");
+}
+
+// Ink whose strike K core answered with these proposals.
+void answer(InkStore &ink, const std::vector<Proposal> &proposals) {
+    strike(ink, K);
+    const SubmissionId request = convert(ink, {});
+    ink.dispatch(Attempt{request});
+    ink.dispatch(Accept{request, JobId{"job"}, "job"});
+    ink.dispatch(Deliver{request, {{K, 1, Recognised{ResultId{"n"}, {{EditId{"p"}, proposals}}, {}}}}});
+}
+
+void resumesStrikes() {
+    InkStore before;
+    answer(before, {{ProposalId{"p"}, {}, {}, {}}});
+    check(editIs<Open>(before), "a run may end before it applies a strike");
+    InkStore ink(before.state(), [](const InkState &, const InkState &) { return true; });
+    Jobs jobs;
+    jobs.lost = 1;
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return jobs.asked("p") == 1; }) && editIs<Applying>(ink), "the next run applies it");
+    InkStore again(ink.state(), [](const InkState &, const InkState &) { return true; });
+    new ConversionOutbox(jobs.http, again);
+    check(waitUntil([&] { return again.state().strikes.empty(); }) && jobs.applied.size() == 1,
+          "a run that ends before the receipt names the same proposal again");
+
+    InkStore choice;
+    answer(choice, {{ProposalId{"q"}, {}, "first", {}}, {ProposalId{"r"}, {}, "second", {}}});
+    Jobs others;
+    new ConversionOutbox(others.http, choice);
+    idle(300);
+    check(editIs<Open>(choice) && others.core.requests.isEmpty(), "a strike with several readings waits for a choice");
+}
+
+void waitsToApply() {
+    InkStore ink;
+    answer(ink, {{ProposalId{"p"}, {}, {}, {}}});
+    Jobs jobs;
+    jobs.state = "pending";
+    auto *outbox = new ConversionOutbox(jobs.http, ink);
+    // Tries at 0, 1 and 3 s, as for a failed one.
+    idle(3700);
+    check(jobs.asked("p") == 3 && ink.state().strikes.count(K),
+          "a strike core leaves pending is tried ever less often");
+    jobs.state = "applied";
+    outbox->hurry();
+    check(waitUntil([&] { return ink.state().strikes.empty(); }, 500), "it lands once core can write");
 }
 
 void waitsOffline() {
@@ -415,6 +528,11 @@ int main(int argc, char **argv) {
     loses();
     applies();
     refusedApplication();
+    deletesStrikes();
+    keepsStrikes();
+    reviewsLeftoverEdits();
+    resumesStrikes();
+    waitsToApply();
     waitsForSaves();
     servesFiles();
     if (failures == 0) std::puts("PASS: conversion outbox");

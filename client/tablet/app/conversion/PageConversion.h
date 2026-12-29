@@ -2,7 +2,7 @@
 #include "InkStore.h"
 #include "PageEvidence.h"
 
-// Asks core to read a page's ink when the writer taps Convert.
+// Sends a page's ink and strikes to core when the writer taps Convert.
 class PageConversion : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -10,7 +10,8 @@ class PageConversion : public QObject {
     Q_PROPERTY(PageEvidence *evidence MEMBER m_evidence REQUIRED)
     Q_PROPERTY(QString notePath MEMBER m_notePath REQUIRED)
     Q_PROPERTY(QString sourceHash MEMBER m_sourceHash REQUIRED)
-    // Ink groups that a tap would send.
+    Q_PROPERTY(QString source MEMBER m_source REQUIRED)
+    // Ink groups and strikes that a tap would send.
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 public:
     explicit PageConversion(QObject *parent = nullptr) : QObject(parent) {}
@@ -27,6 +28,6 @@ private:
     void queue();
     InkStore *m_ink = nullptr;
     PageEvidence *m_evidence = nullptr;
-    QString m_notePath, m_sourceHash;
+    QString m_notePath, m_sourceHash, m_source;
     bool m_converting = false;
 };

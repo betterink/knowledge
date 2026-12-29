@@ -11,6 +11,7 @@ class FileInkStates;
 class VaultEvents;
 
 // Sends one note's submissions and accepted edits to core and records the answers.
+// Edits that only delete struck text are accepted as they arrive.
 // The ink state alone names the next step, so a restart resumes it.
 class ConversionOutbox : public QObject {
     Q_OBJECT

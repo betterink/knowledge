@@ -36,6 +36,20 @@ Deliver lost(const InkState &ink, const SubmissionId &request) {
     return deliver;
 }
 
+// Open edits that only delete struck text need no review.
+std::vector<Apply> unreviewed(const InkState &ink) {
+    std::vector<Apply> applications;
+    for (const auto &[id, edit] : ink.edits) {
+        const std::vector<Member> &members = edit.contributors;
+        const bool struck = !members.empty() && std::all_of(members.begin(), members.end(), [&](const Member &member) {
+            return ink.strikes.count(member.groupId);
+        });
+        if (struck && edit.proposals.size() == 1 && std::holds_alternative<Open>(edit.state))
+            applications.push_back({id, edit.proposals.front().id});
+    }
+    return applications;
+}
+
 QString name(const SubmissionId &request) { return request.uuid.toString(QUuid::WithoutBraces); }
 
 } // namespace
@@ -74,6 +88,8 @@ std::vector<ConversionOutbox::Owed> ConversionOutbox::owed() const {
 }
 
 void ConversionOutbox::advance() {
+    for (const Apply &apply : unreviewed(m_ink.state()))
+        m_ink.dispatch(apply);
     std::map<Owed, Turn> turns;
     for (const Owed &each : owed())
         turns[each] = m_turns[each];

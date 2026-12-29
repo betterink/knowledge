@@ -235,6 +235,7 @@ Rectangle {
         evidence: pageInk.evidence
         notePath: screen.path
         sourceHash: pageInk.sourceHash
+        source: pageInk.source
         onLeftOut: groups => toast.show((groups === 1 ? "1 mark wasn't sent." : groups + " marks weren't sent.")
                                         + " Scroll until you see all of your ink, then tap Convert again.", null)
     }
