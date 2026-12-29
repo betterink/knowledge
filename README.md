@@ -53,6 +53,8 @@ just demo            # VAULT_PATH from .env, else a sample vault
 just demo <vault>    # your own vault folder
 ```
 
+Converting ink needs `AI_MULTIMODAL_MODEL` and the provider's API key, from the shell or `.env` (see step 2 of [Self-hosting](#self-hosting)). By default the demo keeps converted edits pending and does not change the vault.
+
 To use it with a tablet, [self-host](#self-hosting) the backend, then [build and run](#tablet) the app on the device.
 
 ## Self-hosting
