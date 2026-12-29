@@ -344,6 +344,39 @@ void pasting(const QString &directory) {
     check(page.shows(200, Qt::red), "and shows its picture");
 }
 
+void inserting(const QString &directory) {
+    using State = DrawingStore::State;
+    using Images = std::map<QString, QString>;
+    Vault vault;
+    vault.pictures << "Green.png" << "Odd [1].png";
+    vault.files["/v1/files/Green.png"] = png(Qt::green);
+    Page page(vault, directory);
+    // As a library holds it.
+    const auto insert = [&](const QString &fileId, const QString &path) {
+        QJsonObject item = image(fileId, 0);
+        item["customData"] = QJsonObject{{"vaultPath", path}};
+        page.plan()->store()->pasteScene({{{item}}}, {250, 50});
+    };
+    const Images own{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}};
+    check(page.plan()->files() == QVariantMap{{"red", "Media/Red square.png"}, {"blue", "Blue.png"}},
+          "a drawing tells the file of each image");
+    insert("lost", "Lost.png");
+    check(page.ends(vault, 1, State::Saved) && vault.saves[0].images == own && page.shows(200, grey),
+          "an image whose file is gone is inserted, but not listed");
+    insert("odd", "Odd [1].png");
+    check(page.ends(vault, 2, State::Saved) && vault.saves[1].images == own, "nor is one that no link can name");
+    insert("not-an-id", "Green.png");
+    check(page.ends(vault, 3, State::Saved) && vault.saves[2].images == own, "nor is one whose ID no drawing can list");
+    insert("red", "Blue.png");
+    check(page.ends(vault, 4, State::Saved) && vault.saves[3].images == own && page.shows(200, Qt::red),
+          "one that the drawing has keeps the drawing's file");
+    insert("green", "Green.png");
+    Images all = own;
+    all["green"] = "Green.png";
+    check(page.ends(vault, 5, State::Saved) && vault.saves[4].images == all, "core is told the file of another");
+    check(page.shows(200, Qt::green), "which shows its picture");
+}
+
 void cropping(const QString &directory) {
     Vault vault;
     vault.files["/v1/files/Blue.png"] = png(Qt::blue, {2000, 1000});
@@ -435,6 +468,7 @@ int main(int argc, char **argv) {
     naming(directory.filePath("naming"));
     duplicating(directory.filePath("duplicating"));
     pasting(directory.filePath("pasting"));
+    inserting(directory.filePath("inserting"));
     cropping(directory.filePath("cropping"));
     paging(directory.filePath("paging"));
     return failures ? 1 : 0;

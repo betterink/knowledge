@@ -23,6 +23,8 @@ class PageDrawing : public QObject {
     Q_PROPERTY(excalidraw::SceneStore *store READ store NOTIFY changed)
     // The picture of each image and PDF page that the vault has, by file ID; see VaultMedia.
     Q_PROPERTY(QVariantMap images READ images NOTIFY changed)
+    // The vault path of each image, by file ID.
+    Q_PROPERTY(QVariantMap files READ files NOTIFY changed)
     // What embeds show, in scene coordinates; edits only grow it until refit().
     Q_PROPERTY(QRectF extent READ extent NOTIFY changed)
     // How the last save that core answered went; never Saving.
@@ -40,6 +42,7 @@ public:
     excalidraw::Scene scene() const;
     excalidraw::SceneStore *store() const;
     QVariantMap images() const;
+    QVariantMap files() const;
     QRectF extent() const;
     DrawingStore::State saved() const { return m_answer["state"].value<DrawingStore::State>(); }
     QString saveError() const { return m_answer["error"].toString(); }
@@ -65,6 +68,8 @@ private:
         QRectF extent;
     };
     void read();
+    // For an image that the drawing lacks; empty when unknown.
+    QString pathOf(const excalidraw::Element &image) const;
     Shown show(const QVariantMap &drawing, const excalidraw::Scene &scene);
     DrawingStore *m_saves;
     const WorkspaceStore *m_workspace;

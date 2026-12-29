@@ -83,6 +83,15 @@ QVariant LibraryStore::library() const {
     return libraries.isEmpty() && !none ? QVariant::fromValue(nullptr) : QVariant::fromValue(joined(libraries));
 }
 
+QVariantMap LibraryStore::images() const {
+    QVariantMap images;
+    const QVariantMap files = library().value<Library>().files();
+    for (const auto &[fileId, path] : files.asKeyValueRange())
+        if (const QVariant picture = m_workspace.file(path.toString()).value("picture"); picture.isValid())
+            images.insert(fileId, picture);
+    return images;
+}
+
 void LibraryStore::follow(bool isCached) {
     QHash<QString, QString> paths = m_workspace.filePaths();
     paths.removeIf([](const auto &file) { return !file.value().endsWith(".excalidrawlib", Qt::CaseInsensitive); });
@@ -136,13 +145,15 @@ void LibraryStore::take(const QString &fileId) {
     emit libraryChanged();
 }
 
-void LibraryStore::save(const Library &library) {
+void LibraryStore::save(const Library &library, const QVariantMap &imagePaths) {
+    const auto edited = withFiles(this->library().value<Library>(), library, imagePaths);
+    if (!edited) return emit refused();
     if (m_files.empty())
         m_files[newPath] = {std::make_unique<Query>(&m_client, QStringList{"library", newPath}),
                             Version{{}, excalidraw::joined({})},
                             {}};
     const QStringList ids = readable();
-    const QList<Library> before = shown(), after = split(before, library);
+    const QList<Library> before = shown(), after = split(before, *edited);
     for (qsizetype i = 0; i < ids.size(); ++i) {
         if (after[i] == before[i]) continue;
         File &file = m_files.at(ids[i]);
