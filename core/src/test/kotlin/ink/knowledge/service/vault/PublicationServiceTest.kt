@@ -1,6 +1,5 @@
 package ink.knowledge.service.vault
 
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.vault.PublicationOutcome.PUBLISHED
 import ink.knowledge.enums.vault.PublicationOutcome.UNCERTAIN
 import ink.knowledge.enums.vault.PublicationOutcome.UNCHANGED
@@ -60,13 +59,19 @@ class PublicationServiceTest {
     }
 
     @Test
-    fun staysDisabledWithoutAHelperOrAnExcludedSlotFolder() {
-        val visible = PublicationService(files, vault.copy(excluded = vault.excluded - STAGE), ConversionProperties(helper))
-        listOf(service(""), visible).forEach {
-            assertFalse(it.enabled)
-            assertEquals(UNCHANGED, it.publish(path, id, old, candidate))
-            assertFalse(it.createCompanion(path, id, candidate))
-        }
+    fun writesWithTheHelperItShips() {
+        val shipped = PublicationService(files, vault)
+        assertTrue(shipped.enabled)
+        assertEquals(PUBLISHED, shipped.publish(path, id, old, candidate))
+        assertContentEquals(candidate, files.read(path))
+    }
+
+    @Test
+    fun staysDisabledWithoutAnExcludedSlotFolder() {
+        val visible = PublicationService(files, vault.copy(excluded = vault.excluded - STAGE))
+        assertFalse(visible.enabled)
+        assertEquals(UNCHANGED, visible.publish(path, id, old, candidate))
+        assertFalse(visible.createCompanion(path, id, candidate))
         assertFalse(Files.exists(files.root.resolve(STAGE)))
     }
 
@@ -76,6 +81,7 @@ class PublicationServiceTest {
         Files.setPosixFilePermissions(files.root, PosixFilePermissions.fromString("r-xr-xr-x"))
         val readOnly = service(helper)
         Files.setPosixFilePermissions(files.root, writable)
+        assertEquals("this user cannot write to ${files.root}", readOnly.refusal)
         assertFalse(readOnly.enabled)
         assertTrue(service.enabled)
     }
@@ -246,7 +252,7 @@ class PublicationServiceTest {
         assertContentEquals(old, files.read(path))
     }
 
-    private fun service(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
+    private fun service(helper: String) = PublicationService(files, vault, helper)
 
     private fun scripted(body: String): PublicationService {
         val script = Files.createTempFile("helper", ".sh")
