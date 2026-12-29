@@ -4593,24 +4593,33 @@ int main(int argc, char **argv) {
     {
         const int before = failures;
         const QString path = "Notes/Columns.md";
-        const QString source = "| Left | Right |\n|---|---|\n| one | word |\n";
+        const QString source = "| Left | Right |\n|---|---|\n| one | it |\n";
         vault.files[path] = source.toUtf8();
         const auto screen = open(queries, path);
-        const qsizetype at = source.indexOf("word");
+        const qsizetype at = source.indexOf("it");
         check(waitUntil([&] { return status(screen.get()) == "shown" && labelOver(screen.get(), at); }),
               "a note with a table is shown");
         workarea.setTool(WorkareaState::Tool::Pen);
         auto *ink = screen->findChild<QQuickItem *>("pageInk");
-        const qreal width = screen->width();
+        const auto word = [&] { return wordIn(labelOver(screen.get(), at), ink, at, at + 2); };
+        // Shows the page at a width once its column has moved there.
+        const auto widen = [&](qreal width) {
+            const qreal from = word().left();
+            screen->setWidth(width);
+            check(waitUntil([&] { return std::abs(word().left() - from) > 20; }), "the column moves with the width");
+            window.grabWindow();
+        };
         quint64 clock = 0;
         const auto strike = [&] {
-            const QRectF word = wordIn(labelOver(screen.get(), at), ink, at, at + 4);
-            const auto points = along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()});
+            const QRectF on = word();
+            const auto points = along({on.left(), on.center().y()}, {on.right(), on.center().y()});
             return penStroke(window, ink, points, clock += 60000).value("groupId").toString();
         };
+        screen->setWidth(600);
+        window.grabWindow();
         const QString first = strike();
-        for (const qreal next : {width * 0.75, width})
-            settle(ink, [&] { screen->setWidth(next); });
+        widen(450);
+        widen(600);
         check(!first.isEmpty() && strike() == first, "ink stays on a table's word when its columns move");
         pass(before, "ink follows a table's columns");
     }
