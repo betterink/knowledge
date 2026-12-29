@@ -224,6 +224,38 @@ void catchingUp() {
     check(store.outstanding() == QStringList{"s3", "s2"}, "a reopened edit is outstanding again");
 }
 
+// Three edits accepted at once, first on a full disk.
+void applyingAll() {
+    InkState open;
+    for (const char *name : {"a", "b", "c", "d"})
+        open.edits[{name}] = {{name}, "note.md", "s1", {}, {{{QString("p") + name}, {}, {}, {}}}, Open{}};
+    bool full = true;
+    int saves = 0, changes = 0;
+    InkStore store(open, [&](const InkState &, const InkState &) { return ++saves, !full; });
+    QObject::connect(&store, &InkStore::changed, [&] { ++changes; });
+    const QVariantMap accepted{{"a", "pa"}, {"b", "pb"}, {"c", "pc"}, {"d", "other"}, {"gone", "pa"}};
+    store.applyAll(accepted);
+    check(store.state() == open && changes == 0, "a list that is not saved moves no edit");
+    full = false;
+    store.resave();
+    check(saves == 2 && changes == 1, "a list is saved and shown in one step");
+    const auto applying = [&](const char *name) {
+        const auto *state = std::get_if<Applying>(&store.state().edits.at({name}).state);
+        return state ? *state : Applying{};
+    };
+    const std::optional<ApplicationId> list = applying("a").requestId;
+    check(list && applying("a") == Applying{{"pa"}, list} && applying("b") == Applying{{"pb"}, list}
+              && applying("c") == Applying{{"pc"}, list},
+          "every edit applies its proposal under the one request");
+    check(store.state().edits.at({"d"}) == open.edits.at({"d"}), "an edit without the proposal stays open");
+
+    InkStore again(open, [](const InkState &, const InkState &) { return true; });
+    again.applyAll(accepted);
+    check(!(again.state() == store.state()), "each list has a request ID of its own");
+    again.apply("d", "pd");
+    check(again.state().edits.at({"d"}).state == EditState(Applying{{"pd"}}), "an edit applied alone names no list");
+}
+
 // A disk that fills up under an open store.
 void saving() {
     const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
@@ -382,6 +414,7 @@ int main(int argc, char **argv) {
     review();
     decide();
     catchingUp();
+    applyingAll();
     saving();
     reopening();
     relaunching();

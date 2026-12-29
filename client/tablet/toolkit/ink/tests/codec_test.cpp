@@ -9,6 +9,7 @@ template <class T> T id(const char *name) { return T{QUuid::createUuidV5(QUuid()
 
 const StrokeId A = id<StrokeId>("a"), B = id<StrokeId>("b");
 const SubmissionId S = id<SubmissionId>("s"), T = id<SubmissionId>("t"), U = id<SubmissionId>("u");
+const ApplicationId L = id<ApplicationId>("l");
 const ProposalId P{"p"}, Q{"q"};
 const QByteArray bytes("{\"png\":\"\0\xff\"}", 11);
 
@@ -48,7 +49,7 @@ InkState everything() {
                   {T, "Notes/a.md", "s1", {}, {}, Accepted{{"job"}, bytes}}};
     const QJsonArray hunks{QJsonObject{{"startLine", 2}, {"before", QJsonArray{"a"}}, {"after", QJsonArray{}}}};
     const std::vector<Proposal> choices{{P, {A, B}, "x", hunks, {{3, 7, "Café"}, {9, 9, {}}}}, {Q, {}, {}, {}}};
-    std::vector<EditState> states{Open{}, Applying{Q}, Dismissed{}};
+    std::vector<EditState> states{Open{}, Applying{Q}, Applying{Q, L}, Dismissed{}};
     for (int reason = 0; reason <= int(Outdated::Reason::Superseded); ++reason)
         states.push_back(Outdated{Outdated::Reason(reason)});
     for (const EditState &state : states) {
@@ -109,6 +110,21 @@ void readsFormatOne() {
         check(!readRecords({edit(damaged)}, &error), "a damaged format 1 edit is reported");
 }
 
+// Format 2 named no list in an edit being applied.
+void readsFormatTwo() {
+    const QCborArray proposals{QCborArray{"p", QCborArray{}, "", QCborArray{}, QCborArray{}}};
+    const auto read = [&](const QCborArray &state) {
+        const QCborArray edit{"a.md", "s1", QCborArray{}, proposals, state, "s2"};
+        QString error;
+        return readRecords({{"edit/e", QCborValue(QCborArray{2, edit}).toCbor()}}, &error);
+    };
+    InkState ink;
+    ink.edits[{"e"}] = {{"e"}, "a.md", "s1", {}, {{P, {}, {}, {}}}, Applying{P}, "s2"};
+    check(read({"applying", "p"}) == ink, "an edit format 2 was applying is still applying, alone");
+    ink.edits.at({"e"}).state = Dismissed{};
+    check(read({"dismissed"}) == ink, "every other edit of format 2 loads unchanged");
+}
+
 void savesOnlyChanges() {
     const auto draw = [](const StrokeId &stroke, const char *group) {
         return Draw{{stroke, id<GroupId>(group), "s1", {}, {}}};
@@ -142,7 +158,7 @@ void savesOnlyChanges() {
 
 void reportsUnreadable() {
     const std::vector<InkRecord> records = changedRecords({}, everything());
-    const QByteArray newer = QCborValue(QCborArray{3, QCborArray{1, "new"}}).toCbor();
+    const QByteArray newer = QCborValue(QCborArray{4, QCborArray{1, "new"}}).toCbor();
     const QByteArray unknown = QCborValue(QCborArray{1, QCborArray{1, QCborArray{"unheard"}}}).toCbor();
     for (size_t i = 0; i < records.size(); ++i)
         for (const QByteArray &value : {newer, unknown, QByteArray("junk"), records[i].value.chopped(1)}) {
@@ -160,6 +176,7 @@ void reportsUnreadable() {
 int main() {
     roundTrips();
     readsFormatOne();
+    readsFormatTwo();
     savesOnlyChanges();
     reportsUnreadable();
     return failures ? 1 : 0;

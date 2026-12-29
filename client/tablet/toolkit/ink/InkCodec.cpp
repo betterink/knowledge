@@ -6,7 +6,7 @@
 namespace {
 
 // Raise when saved fields change, so an older app leaves the record alone.
-constexpr int format = 2;
+constexpr int format = 3;
 
 // The saved name of each alternative, in the variant's order.
 template <class Variant> constexpr const char *names[] = {nullptr};
@@ -44,7 +44,7 @@ template <class Io> void fields(Io &io, Replacement &range) { io(range.start, ra
 template <class Io> void fields(Io &io, Proposal &proposal) {
     io(proposal.id, proposal.strokeIds, proposal.label, proposal.hunks, proposal.replacements);
 }
-template <class Io> void fields(Io &io, Applying &applying) { io(applying.proposalId); }
+template <class Io> void fields(Io &io, Applying &applying) { io(applying.proposalId, applying.requestId); }
 template <class Io> void fields(Io &io, Outdated &outdated) { io(outdated.reason); }
 template <class Io> void fields(Io &io, Edit &edit) {
     io(edit.notePath, edit.baseSourceHash, edit.contributors, edit.proposals, edit.state, edit.placedOn);
@@ -198,7 +198,7 @@ void compareOutboxes(const InkState &from, const InkState &to, std::vector<InkRe
 }
 
 // Format 1 edits had no replacements and stood on their base.
-QCborValue upgraded(QCborArray edit) {
+QCborValue withReplacements(QCborArray edit) {
     if (!edit.at(3).isArray()) return {};
     QCborArray proposals;
     for (const QCborValue each : edit.at(3).toArray()) {
@@ -208,6 +208,15 @@ QCborValue upgraded(QCborArray edit) {
     }
     edit[3] = proposals;
     edit.append(edit.at(1));
+    return edit;
+}
+
+// Format 2 edits were always applied alone.
+QCborValue withRequest(QCborArray edit) {
+    QCborArray state = edit.at(4).toArray();
+    if (state.at(0) != QCborValue("applying")) return edit;
+    state.append(nullptr);
+    edit[4] = state;
     return edit;
 }
 
@@ -251,8 +260,10 @@ std::optional<InkState> readRecords(const std::vector<InkRecord> &records, QStri
         const qint64 written = saved.at(0).toInteger();
         if (written > format)
             return fail(QString("%1 has format %2, newer than this app's %3").arg(record.key).arg(written).arg(format));
-        const bool former = written == 1 && record.key.startsWith("edit/");
-        const QCborValue value = former ? upgraded(saved.at(1).toArray()) : saved.at(1);
+        const bool edit = record.key.startsWith("edit/");
+        QCborValue value = saved.at(1);
+        if (edit && written < 2) value = withReplacements(value.toArray());
+        if (edit && written < 3) value = withRequest(value.toArray());
         if (parsed.error != QCborError::NoError || written < 1 || saved.size() != 2 || !read(record, value, ink))
             return fail(record.key + " is unreadable");
     }
