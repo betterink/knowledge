@@ -186,8 +186,10 @@ void LibraryStore::receive(const QString &fileId, const Library &sent, const Htt
     Edit &edit = *file.edit;
     const bool answered = response.error.isEmpty();
     QString error = errorOf(response);
-    const auto live =
-        response.ok() || (answered && response.status == 412) ? parse(response.body, &error) : std::nullopt;
+    auto live = response.ok() || (answered && response.status == 412) ? parse(response.body, &error) : std::nullopt;
+    // The file made is gone, so new items make another.
+    if (answered && response.status == 404 && fileId == newPath && !file.live->hash.isEmpty())
+        live = Version{{}, excalidraw::joined({})};
     edit.sending = false;
     if (live) {
         edit = {live->library, merged(response.ok() ? sent : edit.base, edit.mine, live->library)};

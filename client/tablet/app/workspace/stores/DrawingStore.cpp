@@ -285,10 +285,12 @@ void DrawingStore::proceed(const QString &fileId, const HttpResponse &response,
     Draft next = *draft(fileId);
     auto &sending = std::get<Sending>(next.state);
     const api::DrawingSave &last = next.request;
+    auto entries = live ? live->entries : std::map<QString, QString>();
+    entries.merge(std::map(last.entries));
     if (live && response.ok()) {
-        next = {{newId(), live->hash, next.scene(), last.images, last.entries}, {}, Sending{}};
+        next = {{newId(), live->hash, next.scene(), last.images, entries}, {}, Sending{}};
     } else if (live) {
-        next = {{newId(), last.baseHash, next.scene(), last.images, last.entries}, {}, Stale{*live}};
+        next = {{newId(), last.baseHash, next.scene(), last.images, entries}, {}, Stale{*live}};
     } else if (refused && next.newer) {
         next = {{newId(), last.baseHash, next.scene(), last.images, last.entries}, {}, Sending{}};
     } else if (refused) {
