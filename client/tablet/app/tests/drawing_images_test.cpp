@@ -365,13 +365,15 @@ void inserting(const QString &directory) {
           "an image whose file is gone is inserted, but not listed");
     insert("odd", "Odd [1].png");
     check(page.ends(vault, 2, State::Saved) && vault.saves[1].images == own, "nor is one that no link can name");
+    insert("not-an-id", "Green.png");
+    check(page.ends(vault, 3, State::Saved) && vault.saves[2].images == own, "nor is one whose ID no drawing can list");
     insert("red", "Blue.png");
-    check(page.ends(vault, 3, State::Saved) && vault.saves[2].images == own && page.shows(200, Qt::red),
+    check(page.ends(vault, 4, State::Saved) && vault.saves[3].images == own && page.shows(200, Qt::red),
           "one that the drawing has keeps the drawing's file");
     insert("green", "Green.png");
     Images all = own;
     all["green"] = "Green.png";
-    check(page.ends(vault, 4, State::Saved) && vault.saves[3].images == all, "core is told the file of another");
+    check(page.ends(vault, 5, State::Saved) && vault.saves[4].images == all, "core is told the file of another");
     check(page.shows(200, Qt::green), "which shows its picture");
 }
 

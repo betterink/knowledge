@@ -28,6 +28,12 @@ QRectF fitted(const excalidraw::Scene &scene) {
     return grown(scene.visible().isEmpty() ? QRectF(0, 0, 400, 200) : QRectF(), scene);
 }
 
+// Core refuses a save that lists any other.
+bool isFileId(const QString &id) {
+    return std::all_of(id.begin(), id.end(),
+                       [](QChar each) { return each == '_' || (each.unicode() < 128 && each.isLetterOrNumber()); });
+}
+
 } // namespace
 
 PageDrawing::PageDrawing(QueryClient *client, DrawingStore *saves, const WorkspaceStore *workspace, const QString &path,
@@ -80,7 +86,7 @@ QString PageDrawing::pathOf(const excalidraw::Element &image) const {
     if (m_olderImages.contains(image.fileId())) return m_olderImages[image.fileId()].toString();
     // One from the library names its own.
     const QString path = excalidraw::vaultPath(image);
-    const QVariantList files = path.isEmpty() ? QVariantList() : m_workspace->images();
+    const QVariantList files = path.isEmpty() || !isFileId(image.fileId()) ? QVariantList() : m_workspace->images();
     const bool isLinkable =
         std::any_of(files.begin(), files.end(), [&](const QVariant &file) { return file.toMap()["path"] == path; });
     return isLinkable ? path : QString();
