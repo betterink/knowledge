@@ -317,6 +317,65 @@ class ProposalCompilerTest {
     }
 
     @Test
+    fun writingAtTheEndOfTheNoteBecomesAParagraph() {
+        val table = "| a |\n|---|\n| b |"
+        val alone = listOf("", "\n", "a\n\n").associateWith { "${it}Note\n" }
+        val apart =
+            listOf(
+                "a",
+                "- a",
+                "> - a",
+                "- - b",
+                table,
+                "```\ncode\n```",
+                "> quoted",
+                "![[photo.png]]",
+                "a\n\n---",
+                "---\nt: x\n---",
+                "<!-- a -->",
+            ).flatMap { listOf(it, "$it\n") }
+                .associateWith { "${it.removeSuffix("\n")}\n\nNote\n" }
+        (alone + apart + ("a\r\n" to "a\r\n\r\nNote\r\n")).forEach { (source, expected) ->
+            listOf(InsertBlock("t", "Note"), InsertText("t", "Note")).forEach { operation ->
+                val proposal = assertIs<Proposal>(operation.inferred(source, noteEnd(source)), "$operation in $source")
+                assertEquals(expected, assertOnlyHunksChange(source, proposal), "$operation in $source")
+            }
+        }
+    }
+
+    @Test
+    fun aNoteThatEndsInsideAnUnclosedBlockTakesNoWriting() {
+        listOf("```\ncode\n", "~~~\ncode", "<!-- a\n", "<pre>\na\n").forEach { source ->
+            listOf(InsertBlock("t", "Note"), InsertText("t", "Note")).forEach { operation ->
+                assertEquals(Rejected(RejectionReason.INCOMPATIBLE_OPERATION), operation.inferred(source, noteEnd(source)), source)
+            }
+        }
+    }
+
+    @Test
+    fun linesAddedAtTheEndOfTheNoteBecomeParagraphsInOrder() {
+        listOf("" to "", "a\n" to "a\n\n", "a\n\n" to "a\n\n", "```\ncode\n```\n" to "```\ncode\n```\n\n").forEach { (source, before) ->
+            val splices =
+                listOf("one", "two", "three").fold(emptyList<Splice>()) { earlier, text ->
+                    val outcome = InsertBlock("t", text).compile(listOf(noteEnd(source)), listOf("s1"), text, source, request, earlier)
+                    earlier + assertIs<Proposal>(outcome).splices
+                }
+            assertEquals("${before}one\n\ntwo\n\nthree\n", applySplices(source, splices), source)
+        }
+    }
+
+    @Test
+    fun aFootnoteStaysApartFromWritingAddedAfterTheDefinitions() {
+        val source = "x[^1]\n\n[^1]: y\n"
+        val candidates = listOf(noteEnd(source), target("x", TargetKind.WORD, 0, "x"))
+        val splices =
+            listOf(InsertBlock("t", "Note"), Footnote("x", "one"), Footnote("x", "two")).fold(emptyList<Splice>()) { earlier, operation ->
+                earlier + assertIs<Proposal>(operation.compile(candidates, listOf("s1"), "p", source, request, earlier)).splices
+            }
+        assertEquals("x[^2][^3][^1]\n\n[^1]: y\n\nNote\n\n[^2]: one\n\n[^3]: two\n", applySplices(source, splices.sortedBy(Splice::start)))
+    }
+
+    @Test
     fun blocksWithNoRoomForAReferenceRejectComments() {
         listOf("«```\ncode\n```»\n" to BlockKind.CODE_BLOCK, "«---»\n" to BlockKind.THEMATIC_BREAK, "«![[a.png]]»\n" to BlockKind.EMBED)
             .forEach { (marked, kind) ->
@@ -512,6 +571,9 @@ class ProposalCompilerTest {
         start: Int,
         markdown: String,
     ) = TargetCandidate(id, "block", kind, start, start + markdown.length, markdown, emptyList())
+
+    /** The gap in no block, which the tablet offers below the last one. */
+    private fun noteEnd(source: String) = gap("t", source.length).copy(blockId = "")
 
     private fun gap(
         id: String,
