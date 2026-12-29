@@ -10,12 +10,14 @@
 using excalidraw::Library;
 
 static constexpr int maxRetries = 3;
+// Where the Obsidian plugin keeps its own by default.
+static const QString newPath = "Excalidraw/Libraries/local-library.excalidrawlib";
 
 LibraryStore::LibraryStore(HttpClient *http, QueryClient &client, const WorkspaceStore &workspace, int retryDelayMs,
                            QObject *parent)
-    : QObject(parent), m_http(http), m_client(client), m_retryDelayMs(retryDelayMs) {
-    follow(workspace);
-    connect(&workspace, &WorkspaceStore::listed, this, [this, &workspace] { follow(workspace); });
+    : QObject(parent), m_http(http), m_client(client), m_workspace(workspace), m_retryDelayMs(retryDelayMs) {
+    follow();
+    connect(&workspace, &WorkspaceStore::listed, this, &LibraryStore::follow);
 }
 
 std::optional<LibraryStore::Version> LibraryStore::parse(const QByteArray &body, QString *error) {
@@ -46,12 +48,24 @@ QList<Library> LibraryStore::shown() const {
 
 QVariant LibraryStore::library() const {
     const QList<Library> libraries = shown();
-    return libraries.isEmpty() ? QVariant::fromValue(nullptr) : QVariant::fromValue(joined(libraries));
+    const bool none = m_files.empty() && m_workspace.syncedAt().isValid();
+    return libraries.isEmpty() && !none ? QVariant::fromValue(nullptr) : QVariant::fromValue(joined(libraries));
 }
 
-void LibraryStore::follow(const WorkspaceStore &workspace) {
-    QHash<QString, QString> paths = workspace.filePaths();
+void LibraryStore::follow() {
+    QHash<QString, QString> paths = m_workspace.filePaths();
     paths.removeIf([](const auto &file) { return !file.value().endsWith(".excalidrawlib", Qt::CaseInsensitive); });
+    if (const auto made = m_files.find(newPath); made != m_files.end()) {
+        const QString fileId = paths.key(newPath);
+        const std::optional<Edit> &edit = made->second.edit;
+        // Its answer comes for the path.
+        if (edit && (fileId.isEmpty() || edit->sending)) {
+            paths.remove(fileId);
+            paths[newPath] = newPath;
+        } else if (!fileId.isEmpty()) {
+            m_files[fileId] = {{}, std::move(made->second.live), std::move(made->second.edit)};
+        }
+    }
     for (auto file = m_files.begin(); file != m_files.end();)
         file = paths.contains(file->first) ? std::next(file) : m_files.erase(file);
     for (const auto &[fileId, path] : paths.asKeyValueRange()) {
@@ -84,6 +98,10 @@ void LibraryStore::take(const QString &fileId) {
 }
 
 void LibraryStore::save(const Library &library) {
+    if (m_files.empty())
+        m_files[newPath] = {std::make_unique<Query>(&m_client, QStringList{"library", newPath}),
+                            Version{{}, excalidraw::joined({})},
+                            {}};
     const QStringList ids = readable();
     const QList<Library> before = shown(), after = split(before, library);
     for (qsizetype i = 0; i < ids.size(); ++i) {
@@ -116,7 +134,8 @@ void LibraryStore::send(const QString &fileId) {
             receive(fileId, sent, response);
         };
         if (!m_http) return done({0, {}, {}, "No server is configured"});
-        const api::LibrarySave request{file.live->hash, toJson(file.edit->mine)};
+        const QString &hash = file.live->hash;
+        const api::LibrarySave request{hash.isEmpty() ? std::nullopt : std::optional(hash), toJson(file.edit->mine)};
         m_http->postJson(VaultQueries::libraryUrl(file.query->key().value(1)), api::encode(request), this, done);
     });
 }
@@ -128,8 +147,10 @@ void LibraryStore::receive(const QString &fileId, const Library &sent, const Htt
     Edit &edit = *file.edit;
     const bool answered = response.error.isEmpty();
     QString error = errorOf(response);
-    const auto live =
-        response.ok() || (answered && response.status == 412) ? parse(response.body, &error) : std::nullopt;
+    auto live = response.ok() || (answered && response.status == 412) ? parse(response.body, &error) : std::nullopt;
+    // The file made is gone, so new items make another.
+    if (answered && response.status == 404 && fileId == newPath && !file.live->hash.isEmpty())
+        live = Version{{}, excalidraw::joined({})};
     edit.sending = false;
     if (live) {
         edit = {live->library, merged(response.ok() ? sent : edit.base, edit.mine, live->library)};
@@ -144,5 +165,6 @@ void LibraryStore::receive(const QString &fileId, const Library &sent, const Htt
         qWarning().noquote() << "Library" << file.query->key().value(1) << "not saved:" << error;
         emit failed(error);
     }
-    emit libraryChanged();
+    if (fileId == newPath && !m_workspace.file(newPath).isEmpty()) follow();
+    else emit libraryChanged();
 }

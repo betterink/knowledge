@@ -14,13 +14,13 @@ class LibraryStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
-    // An excalidrawLibrary with every edit; null without a readable file.
+    // An excalidrawLibrary with every edit; null until a file is read or none is listed.
     Q_PROPERTY(QVariant library READ library NOTIFY libraryChanged)
 public:
     LibraryStore(HttpClient *http, QueryClient &client, const WorkspaceStore &workspace, int retryDelayMs = 1000,
                  QObject *parent = nullptr);
     QVariant library() const;
-    // Takes an edited library; the first file gets new items.
+    // Takes an edited library; the first file gets new items, made when there is none.
     Q_INVOKABLE void save(const excalidraw::Library &library);
     // Sends failed saves again, as once core is reachable.
     Q_INVOKABLE void resume();
@@ -30,7 +30,7 @@ signals:
     void failed(const QString &error);
 private:
     struct Version {
-        QString hash;
+        QString hash; // Empty while core has no file.
         excalidraw::Library library;
     };
     // What core is not known to have.
@@ -49,13 +49,14 @@ private:
     // IDs of the files read, the plugin's local one first.
     QStringList readable() const;
     QList<excalidraw::Library> shown() const;
-    void follow(const WorkspaceStore &workspace);
+    void follow();
     void take(const QString &fileId);
     void send(const QString &fileId);
     void receive(const QString &fileId, const excalidraw::Library &sent, const HttpResponse &response);
     HttpClient *m_http;
     QueryClient &m_client;
+    const WorkspaceStore &m_workspace;
     int m_retryDelayMs;
-    // By file ID, so edits follow renames.
+    // By file ID, so edits follow renames; a new file goes by its path until listed.
     std::map<QString, File> m_files;
 };
