@@ -2830,7 +2830,7 @@ int main(int argc, char **argv) {
         return screen;
     };
 
-    LibraryStore libraryStore(nullptr, queries, store);
+    LibraryStore libraryStore(nullptr, queries, *inkDatabase, store);
     const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
