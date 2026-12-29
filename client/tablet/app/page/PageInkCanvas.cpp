@@ -543,7 +543,7 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
             bounds.push_back({rect.x(), rect.y(), rect.width(), rect.height()});
         candidates.push_back({QString("%1:%2:%3").arg(name).arg(start).arg(end), target.blockId, kind, int(start),
                               int(end), m_source.mid(start, end - start), bounds, std::nullopt,
-                              kinds.value(target.blockId)});
+                              target.blockId.isEmpty() ? std::nullopt : std::optional(kinds.value(target.blockId))});
     }
     return candidates;
 }

@@ -63,10 +63,11 @@ bool valid(const Page &page, const Target &target) {
     QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, page.source);
     for (const qsizetype offset : {start, end}) {
         graphemes.setPosition(offset);
-        if (!graphemes.isAtBoundary()) return false;
+        if (offset > 0 && !graphemes.isAtBoundary()) return false;
     }
     const QString slice = page.source.mid(start, end - start);
-    return (start == end) == (target.kind == TargetKind::Gap) && !target.bounds.isEmpty() && !target.blockId.isEmpty()
+    return (start == end) == (target.kind == TargetKind::Gap) && !target.bounds.isEmpty()
+           && (!target.blockId.isEmpty() || (target.kind == TargetKind::Gap && end == page.source.size()))
            && (target.kind != TargetKind::TaskBox || QStringList{"[ ]", "[x]", "[X]"}.contains(slice));
 }
 
@@ -224,6 +225,29 @@ void checkEmptySpace(QQuickItem *view) {
           "ink below the page inserts after its last block");
 }
 
+// Ink below any last block, or on an empty note, reaches the note's end.
+void checkNoteEnd(QQuickItem *view) {
+    const auto ends = [](const QList<Target> &targets, const Page &page) {
+        return std::count_if(targets.begin(), targets.end(), [&page](const Target &target) {
+            return target.kind == TargetKind::Gap && target.span.start == page.source.size()
+                   && target.bounds.first().height() > 0;
+        });
+    };
+    for (const QString source :
+         {"", "\n", "---\nt: x\n---\n", "a", "a\n", "- a\n", "- a\n  - b\n", "> q\n", "---\n", "```\ncode\n```\n",
+          "| a |\n|---|\n| b |\n", "> [!note] t\n> b\n", "![[photo.png]]\n"}) {
+        const Page page = lay(view, source, 600);
+        qreal bottom = 0;
+        for (const TargetBlock &block : page.blocks)
+            bottom = std::max(bottom, block.rect.bottom());
+        const QPointF below(40, bottom + 200);
+        check(ends(under(page, {{below, below + QPointF(60, 5)}}), page) == 1,
+              "ink below reaches the end of " + source);
+    }
+    const Page page = lay(view, "one\n\ntwo\n", 600);
+    check(ends(under(page, strike(page, 0, 3)), page) == 0, "ink on a block does not reach the note's end");
+}
+
 // A jittered strike over each painted word targets that word.
 void checkRecall(QQuickItem *view, const QStringList &sources) {
     static const QRegularExpression painted(R"([\p{L}\p{N}][\p{L}\p{M}\p{N}]*)",
@@ -273,6 +297,7 @@ int main(int argc, char **argv) {
     checkRuns(view.get());
     checkSparse(view.get());
     checkEmptySpace(view.get());
+    checkNoteEnd(view.get());
     check(ticked(view.get(), "- [ ] buy milk") == "2-5" && ticked(view.get(), "> - [x] done") == "4-7",
           "a tick over the box targets its marker");
     check(ticked(view.get(), "- [ ]").isEmpty(), "a bare box has no marker to target");

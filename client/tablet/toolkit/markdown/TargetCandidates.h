@@ -25,6 +25,7 @@ struct TargetBlock {
 };
 
 // Source that strokes touch; editing an unsafe target breaks markup.
+// The gap at the note's end lies in no block, so its id is empty.
 struct Target {
     QString blockId;
     TargetKind kind;
