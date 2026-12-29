@@ -12,6 +12,8 @@ namespace {
 constexpr QSizeF nearReach(16, 16);
 constexpr QSizeF recentReach(54, 35);
 constexpr qreal recentPause = 1500;
+// How tall writing grows a group, in dp; one capture must show all of it.
+constexpr qreal tallestWriting = 450;
 
 qreal distanceSquared(QPointF point, QPointF start, QPointF end) {
     const QPointF d = end - start;
@@ -91,6 +93,12 @@ bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second
     const auto space = std::find_if(between.begin(), between.end(), isSpace);
     const auto word = std::find_if_not(space, between.end(), isSpace);
     return between.count('\n') < 2 && std::none_of(word, between.end(), isSpace);
+}
+
+// Whether a stroke stays on the last one's line or the next, in a group one capture can show.
+bool writesOn(const QRectF &last, const QRectF &stroke, const QRectF &group, qreal unit) {
+    const qreal down = std::max(stroke.top() - last.bottom(), last.top() - stroke.bottom());
+    return down <= recentReach.height() * unit && (group | stroke).height() <= tallestWriting * unit;
 }
 
 qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
@@ -200,23 +208,30 @@ QList<QList<InkPoint>> placeStroke(const QList<Sample> &samples, const Place &pl
 std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStroke> &joinable, const QString &source,
                                 qreal unit) {
     QHash<QString, qreal> lastMs;
-    for (const GroupedStroke &each : joinable)
+    QHash<QString, QRectF> extents;
+    for (const GroupedStroke &each : joinable) {
         lastMs[each.group] = std::max(lastMs.value(each.group, each.endMs), each.endMs);
+        extents[each.group] |= QPolygonF(each.points).boundingRect();
+    }
     const QRectF box = QPolygonF(stroke.points).boundingRect();
     const auto isRecent = [&](const GroupedStroke &each) {
         const qreal pause = stroke.startMs - lastMs[each.group];
         return pause >= 0 && pause <= recentPause;
     };
+    const auto carriesOn = [&](const GroupedStroke &each) {
+        return !stroke.text && !each.text && each.endMs == lastMs[each.group] && isRecent(each)
+               && writesOn(QPolygonF(each.points).boundingRect(), box, extents[each.group], unit);
+    };
     // Boxes first, as measuring every stroke on a full page holds up the pen.
     const auto isApart = [&](const GroupedStroke &each) {
         const QRectF other = QPolygonF(each.points).boundingRect();
-        if (!isBeyond(box, other, nearReach * unit)) return false;
+        if (!isBeyond(box, other, nearReach * unit) || carriesOn(each)) return false;
         return !isRecent(each) || (isBeyond(box, other, recentReach * unit) && !(stroke.text && each.text));
     };
     const auto joins = [&](const GroupedStroke &each, qreal apart) {
         if (apart <= 1) return true;
         if (!isRecent(each)) return false;
-        return reaches(stroke.points, each.points, recentReach * unit) <= 1
+        return carriesOn(each) || reaches(stroke.points, each.points, recentReach * unit) <= 1
                || (stroke.text && each.text && adjoins(*stroke.text, *each.text, source));
     };
     const GroupedStroke *joined = nullptr;

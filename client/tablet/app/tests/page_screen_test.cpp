@@ -877,6 +877,24 @@ QStringList unmet(QQuickItem *ink, const QJsonValue &answer, const QHash<QString
                                                  [](const auto &a, const auto &b) { return a.size() < b.size(); });
 }
 
+// Whether a captured group still holds together and touches what it did.
+void checkReplayed(QQuickItem *ink, const QString &name, const QJsonValue &action,
+                   const QHash<QString, QString> &groups, const std::map<QString, std::vector<api::Stroke>> &drawn) {
+    const QJsonArray strokes = action["strokes"].toArray(), candidates = action["candidates"].toArray();
+    const QString group = groups[strokes[0]["id"].toString()];
+    const QString title = name + " " + action["groupId"].toString();
+    check(std::all_of(strokes.begin(), strokes.end(),
+                      [&](const QJsonValue &stroke) { return groups[stroke["id"].toString()] == group; }),
+          title + " stays together");
+    if (drawn.at(group).size() == size_t(strokes.size()))
+        return check(aligned(asAsked(ink, group), candidates), title + " touches what it did when captured");
+    // Writing captured as several groups may be one now, which touches more.
+    const auto now = touched(ink, group);
+    check(std::all_of(candidates.begin(), candidates.end(),
+                      [&](const QJsonValue &each) { return now.count(each["id"].toString()) > 0; }),
+          title + " joined others and still touches what it did when captured");
+}
+
 // Draws a corpus case; returns what its groups and best answer miss.
 QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name) {
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
@@ -922,8 +940,7 @@ QStringList missed(QQuickWindow &window, QQuickItem *screen, const QString &name
     }
     if (onTablet)
         for (const QJsonValue &action : actions)
-            check(aligned(asAsked(ink, groups[action["strokes"][0]["id"].toString()]), action["candidates"].toArray()),
-                  name + " " + action["groupId"].toString() + " touches what it did when captured");
+            checkReplayed(ink, name, action, groups, drawn);
     settle(ink);
     for (const auto &[group, strokes] : drawn) {
         const auto evidence = ink->findChild<PageEvidence *>()->evidence(group, 7);

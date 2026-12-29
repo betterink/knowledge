@@ -251,7 +251,7 @@ void groupingByInk() {
     check(joined({level(0, -32), 90000, {}}, one, 2) == "a", "the reach grows with the unit");
     check(joined({level(94, 0), 2500, {}}, one) == "a", "ink further along the line joins after a short pause");
     check(joined({level(94, 0), 2501, {}}, one).isEmpty(), "the same ink stays apart after a longer pause");
-    check(joined({level(95, 0), 2500, {}}, one).isEmpty(), "ink past the recent reach stays apart");
+    check(joined({level(95, 0), 2500, {{0, 3}}}, one).isEmpty(), "ink on the text past the recent reach stays apart");
     check(joined({level(0, 35), 2500, {}}, one) == "a" && joined({level(0, 36), 2500, {}}, one).isEmpty(),
           "the recent reach is shorter down the page than along it");
     check(joined({level(94, 0), 500, {}}, one).isEmpty(), "a clock that restarted makes no pause short");
@@ -261,6 +261,21 @@ void groupingByInk() {
     check(joined({level(0, 10), 2100, {}}, two) == "a", "the nearest ink wins over more recent ink");
     check(joined({{{20, 0}, {20, 30}}, 2100, {}}, two) == "b", "a stroke touching two groups joins the later one");
     check(joined({level(0, 0), 0, {}}, {}).isEmpty(), "the first stroke starts a group");
+}
+
+// Writing off the text flows on in one group, however wide its spaces.
+void groupingByWriting() {
+    const QList<geometry::GroupedStroke> word = {{"a", level(600, 0), 1000, {}}};
+    check(joined({level(900, 0), 2500, {}}, word) == "a", "the next word joins across a wide space");
+    check(joined({level(0, 35), 2500, {}}, word) == "a", "the next line joins from its far end");
+    check(joined({level(0, 36), 2500, {}}, word).isEmpty(), "writing further down stays apart");
+    check(joined({level(0, 35), 2501, {}}, word).isEmpty(), "writing after a longer pause stays apart");
+    check(joined({level(0, 35), 1100, {{0, 3}}}, word).isEmpty(), "ink on the text stays apart from writing off it");
+    const QList<geometry::GroupedStroke> earlier = {word[0], {"a", level(0, 200), 2000, {}}};
+    check(joined({level(200, 0), 2100, {}}, earlier).isEmpty(), "writing follows the group's last stroke only");
+    QList<geometry::GroupedStroke> tall = {{"a", level(600, 0), 1000, {}}, {"a", level(600, 420), 2000, {}}};
+    check(joined({level(0, 450), 2100, {}}, tall) == "a", "writing joins while one capture can show the group");
+    check(joined({level(0, 451), 2100, {}}, tall).isEmpty(), "writing past that height starts a group");
 }
 
 void groupingByText() {
@@ -370,6 +385,7 @@ int main() {
     layoutChangeWhileDrawing();
     unanchored();
     groupingByInk();
+    groupingByWriting();
     groupingByText();
     corpus();
     return failures == 0 ? 0 : 1;
