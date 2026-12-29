@@ -45,11 +45,51 @@ The server runs in Docker Compose beside a vault folder that the host already sy
 
 1. Run `cp .env.example .env` and set `VAULT_PATH`, `AI_MULTIMODAL_PROVIDER`, `AI_MULTIMODAL_MODEL` and that provider's API key. On Linux, also set `CONTAINER_USER` to the vault owner's `UID:GID`.
 2. Run `docker compose up -d --build --wait`.
-3. [Install the app](#tablet) on the tablet and open it.
+3. [Install the app](#installing-on-a-tablet) on the tablet and open it.
 4. Pick the server on the Pairing Screen, or type its address. Approve the tablet at `http://127.0.0.1:3000` on the server, compare the fingerprints and enter the code.
 
 > [!IMPORTANT]
 > The server edits your notes, so back up the vault first. It also listens on **all IPv4 interfaces** by default. Keep it on a trusted network, or set `BIND_ADDRESS`.
+
+### Installing on a tablet
+
+The app needs a reMarkable Paper Pro with SSH access. [Vellum](https://github.com/vellum-dev/vellum), a community package manager, installs [AppLoad](https://github.com/asivery/rm-appload), which gives the app an icon on the tablet. Both are optional: without them, start the app [over SSH](#tablet). They are third-party software that reMarkable does not support.
+
+1. Enable [developer mode](https://support.remarkable.com/s/article/Developer-mode). This **factory resets the tablet** and deletes files that are not synced, so sync first.
+2. Connect the tablet over USB and [set up SSH](https://remarkable.guide/guide/access/ssh.html) with the alias `rm` for `root@10.11.99.1`.
+3. On the tablet, install Vellum with the commands in its [installation instructions](https://github.com/vellum-dev/vellum-cli#installation), then run `exec bash --login`.
+4. Install and start AppLoad. The last two commands restart the tablet's interface; follow the prompts of the first.
+
+   ```sh
+   vellum add appload
+   /home/root/xovi/rebuild_hashtable
+   /home/root/xovi/start
+   ```
+
+5. On the Mac, with the tablet [requirements](#requirements) installed, build and install the app:
+
+   ```sh
+   python3 tools/tablet.py build
+   python3 tools/tablet.py deploy
+   ```
+
+6. On the tablet, add the icon, then open Knowledge from AppLoad:
+
+   ```sh
+   mkdir -p /home/root/xovi/exthome/appload/knowledge
+   cat > /home/root/xovi/exthome/appload/knowledge/external.manifest.json <<'JSON'
+   {
+     "name": "Knowledge",
+     "application": "/usr/bin/systemd-run",
+     "args": ["--collect", "--unit=knowledge-launch", "/home/root/knowledge/current/run-on-tablet.sh", "evdevtablet"],
+     "disablesWindowedMode": true
+   }
+   JSON
+   ```
+
+The app takes the place of the tablet's interface, which returns when the app exits. This launcher ends a session after 10 minutes.
+
+AppLoad is off after a restart. Run `/home/root/xovi/start` to bring the icons back. Before a tablet OS update, run `vellum check-os <version>` to see whether the installed packages support it. Afterwards, run `vellum upgrade` and `vellum reenable`, then repeat the last two commands of step 4.
 
 ### Your notes stay safe
 
