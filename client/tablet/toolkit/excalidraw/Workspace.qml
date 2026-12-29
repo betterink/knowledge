@@ -155,6 +155,12 @@ Rectangle {
         store.pasteScene(scene, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
     }
 
+    // The chosen point of a line goes alone.
+    function erase() {
+        if (store.hasPoint) store.removePoint()
+        else store.deleteSelection()
+    }
+
     // An edit under a held selection would misplace it.
     readonly property bool canEdit: store.writable && !editor.isSelecting
 
@@ -273,7 +279,7 @@ Rectangle {
             text: "Delete"
             icon.name: "trash-2"
             enabled: workspace.canEdit && workspace.store.hasSelection
-            onClicked: workspace.store.hasPoint ? workspace.store.removePoint() : workspace.store.deleteSelection()
+            onClicked: workspace.erase()
         }
         Command {
             id: arrange
@@ -294,7 +300,7 @@ Rectangle {
                         text: "Cut"
                         onTriggered: {
                             workspace.clipboard = workspace.store.copySelection()
-                            workspace.store.deleteSelection()
+                            workspace.erase()
                         }
                     },
                     Arrangement {
