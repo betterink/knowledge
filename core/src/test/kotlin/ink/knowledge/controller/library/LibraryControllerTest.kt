@@ -37,7 +37,7 @@ class LibraryControllerTest {
 
     @Test
     fun savesAgainstTheHashItServed() =
-        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+        AppFactory.testApp(vault) {
             val saved = client.save(save)
             assertEquals(HttpStatusCode.OK, saved.status)
             assertEquals(client.get(library).bodyAsText(), saved.bodyAsText())
@@ -49,7 +49,7 @@ class LibraryControllerTest {
 
     @Test
     fun createsALibraryThatIsMissing() =
-        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+        AppFactory.testApp(vault) {
             val first = "/v1/libraries/Excalidraw/Libraries/local-library.excalidrawlib"
             assertEquals(HttpStatusCode.NotFound, client.save(save, first).status)
             val create = save.copy(baseHash = null)

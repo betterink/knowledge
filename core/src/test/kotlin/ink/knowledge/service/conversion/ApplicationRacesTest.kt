@@ -1,7 +1,6 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
@@ -467,6 +466,6 @@ class ApplicationRacesTest {
             repository.transaction { insert(path, ConversionRequest(path, path, hash, listOf(group)), listOf(outcome), TASKS) }
         }
 
-        private fun publisher() = PublicationService(files, vault, ConversionProperties(helper.toString()))
+        private fun publisher() = PublicationService(files, vault, helper.toString())
     }
 }

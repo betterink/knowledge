@@ -132,6 +132,8 @@ Rectangle {
         startArrowhead: "none",
         endArrowhead: "arrow"
     })
+    // The palette that takes the next picked colour, or null.
+    property MoreColors pickingFor: null
     // What was copied last, as a scene.
     property var clipboard: null
     // What the style buttons show; a mixed selection checks none.
@@ -145,6 +147,7 @@ Rectangle {
 
     // Styles the selection, and whatever comes next.
     function choose(key: string, value: var) {
+        pickingFor = null
         nextStyle = Object.assign({}, nextStyle, { [key]: value })
         if (store.hasSelection) store.setStyle({ [key]: value })
     }
@@ -155,11 +158,21 @@ Rectangle {
         store.pasteScene(scene, editor.view.toScene(Qt.point(editor.width / 2, editor.height / 2)))
     }
 
+    // The chosen point of a line goes alone.
+    function erase() {
+        if (store.hasPoint) store.removePoint()
+        else store.deleteSelection()
+    }
+
     // An edit under a held selection would misplace it.
     readonly property bool canEdit: store.writable && !editor.isSelecting
 
     anchors.fill: parent
     color: Tokens.paper
+    onPickingForChanged: {
+        if (pickingFor) hint.show("Tap a colour in the drawing", stopPicking)
+        else hint.close()
+    }
 
     component Command: IconButton {
         icon.color: enabled ? Tokens.ink : Tokens.ink3
@@ -176,10 +189,12 @@ Rectangle {
 
     // Offers any colour for one key of the style.
     component Colors: MoreColors {
+        id: colors
         required property string key
         current: workspace.shownStyle[key] ?? ""
         color: workspace.store.colorOf(current)
         onChosen: color => workspace.choose(key, color)
+        onPickWanted: workspace.pickingFor = colors
     }
 
     // A titled row of choices, for shapes that have the key.
@@ -273,7 +288,7 @@ Rectangle {
             text: "Delete"
             icon.name: "trash-2"
             enabled: workspace.canEdit && workspace.store.hasSelection
-            onClicked: workspace.store.hasPoint ? workspace.store.removePoint() : workspace.store.deleteSelection()
+            onClicked: workspace.erase()
         }
         Command {
             id: arrange
@@ -294,7 +309,7 @@ Rectangle {
                         text: "Cut"
                         onTriggered: {
                             workspace.clipboard = workspace.store.copySelection()
-                            workspace.store.deleteSelection()
+                            workspace.erase()
                         }
                     },
                     Arrangement {
@@ -678,7 +693,10 @@ Rectangle {
                 text: modelData.text
                 icon.name: modelData.icon
                 checked: editor.tool === modelData.value
-                onClicked: editor.tool = modelData.value
+                onClicked: {
+                    workspace.pickingFor = null
+                    editor.tool = modelData.value
+                }
             }
         }
         Command {
@@ -715,6 +733,7 @@ Rectangle {
         anchors.bottomMargin: Tokens.space12
         enabled: workspace.canEdit
         store: workspace.store
+        onPickWanted: palette => workspace.pickingFor = palette
     }
     SceneEditor {
         id: editor
@@ -725,6 +744,13 @@ Rectangle {
         store: workspace.store
         style: workspace.nextStyle
         snapsToObjects: canvasMenu.snapsToObjects
+        picksColor: workspace.pickingFor !== null
+        onColorPicked: color => {
+            const palette = workspace.pickingFor
+            workspace.pickingFor = null
+            // A finger may have cancelled while the pen was down.
+            palette?.chosen(color)
+        }
         onImageWanted: at => workspace.imageWanted(at)
         onLinkWanted: link => workspace.linkWanted(link)
         function fit() {
@@ -743,6 +769,17 @@ Rectangle {
         x: Tokens.railWidth - width
         y: workspace.barHeight
         height: editor.height
+    }
+    T.Action {
+        id: stopPicking
+        text: "Cancel"
+        onTriggered: workspace.pickingFor = null
+    }
+    Toast {
+        id: hint
+        // Stays until the pen picks a colour.
+        duration: 0x7fffffff
+        parent: editor
     }
     T.Action {
         id: resave

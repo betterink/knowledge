@@ -10,12 +10,15 @@ Item {
     property alias style: canvas.style
     readonly property alias styleKeys: canvas.styleKeys
     property alias snapsToObjects: canvas.snapsToObjects
+    property alias picksColor: canvas.picksColor
     readonly property alias view: shown
     property alias pictures: shown.pictures
     // Whether the pen is down with the selection or a lasso.
     readonly property bool isSelecting: input.drawingActive && tool === SceneCanvas.Tool.Select
     // A tap with the image tool, in scene coordinates.
     signal imageWanted(at: point)
+    // The pen took a colour from the drawing.
+    signal colorPicked(color: string)
     // The writer chose to open what a shape leads to.
     signal linkWanted(link: string)
     // What the text panel changes while it is open.
@@ -85,6 +88,7 @@ Item {
             editor.tool = SceneCanvas.Tool.Select
             editor.imageWanted(at)
         }
+        onColorPicked: color => editor.colorPicked(color)
         onLockedChosen: (id, at) => {
             unlocking.element = id
             unlocking.x = at.x
@@ -133,7 +137,7 @@ Item {
         id: input
         anchors.fill: parent
         // Leaves the pen to the drag below.
-        enabled: editor.store.writable && editor.tool !== SceneCanvas.Tool.Hand
+        enabled: editor.store.writable && (editor.tool !== SceneCanvas.Tool.Hand || editor.picksColor)
         captureOnly: true
         fingerEnabled: Qt.platform.os === "osx"
         onSampleCaptured: (position, pressure) => canvas.addSample(position, pressure)
