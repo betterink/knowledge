@@ -100,6 +100,11 @@ bool writesOn(const QRectF &last, const QRectF &stroke, qreal unit) {
     return std::max(stroke.top() - last.bottom(), last.top() - stroke.bottom()) <= recentReach.height() * unit;
 }
 
+// Whether writing would make a group taller than one capture shows.
+bool outgrows(const geometry::NewStroke &stroke, const geometry::GroupedStroke &each, const QRectF &group, qreal unit) {
+    return !stroke.text && !each.text && group.height() > tallestWriting * unit;
+}
+
 qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
 
 } // namespace
@@ -213,13 +218,9 @@ std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStro
         extents[each.group] |= QPolygonF(each.points).boundingRect();
     }
     const QRectF box = QPolygonF(stroke.points).boundingRect();
-    // One capture has to show all of a group's writing.
-    const auto isFull = [&](const GroupedStroke &each) {
-        return !stroke.text && !each.text && (extents[each.group] | box).height() > tallestWriting * unit;
-    };
     const auto isRecent = [&](const GroupedStroke &each) {
         const qreal pause = stroke.startMs - lastMs[each.group];
-        return pause >= 0 && pause <= recentPause && !isFull(each);
+        return pause >= 0 && pause <= recentPause && !outgrows(stroke, each, extents[each.group] | box, unit);
     };
     const auto carriesOn = [&](const GroupedStroke &each) {
         return !stroke.text && !each.text && each.endMs == lastMs[each.group] && isRecent(each)
