@@ -1,7 +1,6 @@
 package ink.knowledge.service.drawing
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
@@ -255,7 +254,7 @@ class DrawingServiceTest : ApplicationFixture() {
         }
         assertFailsWith<NotFoundException> { drawings.save("Dangling.excalidraw.md", create) }
         assertFailsWith<IllegalArgumentException> { drawings.save("Tasks.md/New.excalidraw.md", create) }
-        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, create) }
+        assertFailsWith<ConflictException> { drawings(readOnly).save(path, create) }
         assertFailsWith<NotFoundException> { drawings.save(path, save) }
         assertEquals(false, Files.exists(drawing))
     }
@@ -305,7 +304,7 @@ class DrawingServiceTest : ApplicationFixture() {
         listOf("", "[]", "{}").forEach {
             assertFailsWith<IllegalArgumentException>(it) { drawings.save(path, save.copy(scene = it)) }
         }
-        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, save) }
+        assertFailsWith<ConflictException> { drawings(readOnly).save(path, save) }
         Files.setPosixFilePermissions(drawing, PosixFilePermissions.fromString("r--r--r--"))
         assertFailsWith<ConflictException> { drawings.save(path, save) }
         Files.setPosixFilePermissions(drawing, PosixFilePermissions.fromString("rw-r--r--"))
@@ -405,7 +404,9 @@ class DrawingServiceTest : ApplicationFixture() {
         return drawings(exchange(script.toString()))
     }
 
-    private fun exchange(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
+    private val readOnly = PublicationService(files, vault.copy(excluded = emptySet()))
+
+    private fun exchange(helper: String) = PublicationService(files, vault, helper)
 
     private fun drawings(
         exchange: PublicationService,

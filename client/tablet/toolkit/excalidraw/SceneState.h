@@ -271,6 +271,10 @@ struct MovePart {
     qsizetype index;
     QPointF to;
 };
+// Leads a fixed part and its free neighbours anew.
+struct FreePart {
+    qsizetype index;
+};
 // Chooses a point of line(), unless it has only two.
 struct SelectPoint {
     qsizetype index;
@@ -307,12 +311,12 @@ struct CropImage {
     Qt::Edges edges;
     QPointF by;
 };
-using Edit =
-    std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
-                 ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
-                 OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
-                 DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint, SelectPoint,
-                 RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink, StartCrop, CropImage, MovePart>;
+using Edit = std::variant<AddFreedraw, AddShape, AddFrame, AddText, SetText, Erase, Select, ToggleSelect, SelectInside,
+                          ClearSelection, MoveSelection, ResizeSelection, SetStyle, DeleteSelection, DuplicateSelection,
+                          OrderSelection, GroupSelection, UngroupSelection, LockSelection, UnlockAll, AlignSelection,
+                          DistributeSelection, FlipSelection, Undo, Redo, RotateSelection, AddImage, MovePoint,
+                          SelectPoint, RemovePoint, Paste, Unlock, SetCanvasColor, SetGrid, SetLink, StartCrop,
+                          CropImage, MovePart, FreePart>;
 
 struct SceneAction {
     Edit edit;
