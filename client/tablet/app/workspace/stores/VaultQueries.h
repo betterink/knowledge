@@ -5,12 +5,13 @@
 
 namespace VaultQueries {
 QString fileUrl(const QString &path);
+QString pdfPageUrl(const QString &path, const QString &query);
 // {"file", path}: source, body hash and parsed blocks.
 void defineFiles(QueryClient &client);
 QString drawingUrl(const QString &path);
 QVariantMap toVariantMap(const std::map<QString, QString> &map);
 // {"drawing", path}: path, the file's hash, its Excalidraw scene as JSON text, and by file ID the vault path of each
-// image and the note's entry for each other file.
+// image, the note's entry for each other file and the {path, query} of each PDF page.
 void defineDrawings(QueryClient &client);
 QString libraryUrl(const QString &path);
 // {"library", path}: the file's hash and its library's JSON.
