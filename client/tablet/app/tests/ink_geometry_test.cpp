@@ -324,6 +324,21 @@ std::optional<geometry::TextRange> textUnder(const QList<QPointF> &points, const
     return range;
 }
 
+void coverage() {
+    using geometry::Layer;
+    const QList<std::pair<geometry::Coverage, std::optional<Layer>>> table{
+        {{0, 0, 0}, std::nullopt}, {{3, 0, 0}, Layer::Ink},    {{0, 3, 0}, Layer::Strike}, {{0, 0, 3}, Layer::Text},
+        {{5, 2, 2}, Layer::Ink},   {{3, 2, 2}, Layer::Strike}, {{3, 1, 3}, Layer::Text},   {{1, 5, 4}, Layer::Strike},
+        {{1, 4, 5}, Layer::Text},  {{4, 2, 2}, Layer::Ink}, // As much ink as all text.
+        {{4, 0, 4}, Layer::Ink},   {{4, 4, 0}, Layer::Ink},    {{0, 3, 3}, Layer::Strike},
+    };
+    for (const auto &[covered, layer] : table)
+        check(geometry::dominant(covered) == layer, QString("ink %1, strike %2, text %3 takes another layer")
+                                                        .arg(covered.ink)
+                                                        .arg(covered.strike)
+                                                        .arg(covered.text));
+}
+
 struct Replayed {
     QString asked, group;
 };
@@ -380,6 +395,7 @@ void corpus() {
 int main() {
     polygon();
     erasing();
+    coverage();
     followingText();
     lineEnd();
     crossingLines();

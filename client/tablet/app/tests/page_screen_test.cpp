@@ -2348,6 +2348,13 @@ struct PenPage {
         const auto at = text.indexOf(wanted);
         return wordIn(labelAt(screen, 0), ink, at, at + qstrlen(wanted));
     }
+    // Takes back every strike.
+    void restore() const {
+        Restrike all;
+        for (const auto &[group, strike] : store->state().strikes)
+            all.removed.insert(group);
+        store->dispatch(all);
+    }
     // Narrows the page until "stay" wraps; returns its old width.
     qreal wrap() const {
         const qreal width = screen->width();
@@ -2611,6 +2618,7 @@ void erasesTornInk(PenPage &page) {
         const QString name = QString("eraser %1: ").arg(int(type));
         page.pick(EraserStyle{type, 1});
         page.draw({gap + QPointF(-9, -9), gap + QPointF(9, -9), gap + QPointF(9, 9), gap + QPointF(-9, 9)});
+        page.restore();
         check(page.store->state().strokes == drawn && page.picture() == torn,
               name + "ink torn around the eraser stays whole");
     }
@@ -2637,6 +2645,162 @@ void erasesTornInk(PenPage &page) {
     page.store->erase(strokeIds(page.ink));
     page.workarea.setTool(WorkareaState::Tool::Pen);
     pass(before, "an eraser takes only drawn ink from a stroke that its text has torn");
+}
+
+// Page text that the eraser strikes.
+struct StruckPage : PenPage {
+    static inline const QString path = "Notes/Struck.md";
+    static inline const QString text = "Alpha bravo charlie delta echo.\n\n"
+                                       "Golf hotel, india juliet kilo lima.\n\n"
+                                       "See [[Other]] after lunch today.\n\n"
+                                       "> [!note] Quoted\n> Mike november oscar.\n";
+    QRectF at(const QString &wanted) const {
+        const auto start = text.indexOf(wanted);
+        return wordIn(labelOver(screen, start), ink, start, start + wanted.size());
+    }
+    // The struck text of the shown revision, in source order.
+    QStringList struck() const {
+        std::multimap<qsizetype, QString> slices;
+        for (const auto &[group, strike] : store->state().strikes)
+            if (strike.placedOn == sha256(text.toUtf8()))
+                slices.emplace(strike.start, text.mid(strike.start, strike.end - strike.start));
+        QStringList found;
+        for (const auto &[start, slice] : slices)
+            found << slice;
+        return found;
+    }
+    GroupId groupOf(const QString &slice) const {
+        for (const auto &[group, strike] : store->state().strikes)
+            if (text.mid(strike.start, strike.end - strike.start) == slice) return group;
+        return {};
+    }
+    // Erases from one word's middle to another's, dx further.
+    void sweep(const QString &from, const QString &to, qreal dx = 0) {
+        draw(along(at(from).center(), at(to).center() + QPointF(dx, 0)));
+    }
+    static QList<QPointF> around(const QRectF &rect) {
+        return along(rect.topLeft(), rect.topRight()) + along(rect.topRight(), rect.bottomRight())
+               + along(rect.bottomRight(), rect.bottomLeft()) + along(rect.bottomLeft(), rect.topLeft());
+    }
+    void lasso(const QRectF &rect, int turns = 1) {
+        pick(EraserStyle{Eraser::Selection, 1});
+        draw(turns == 2 ? around(rect) + around(rect) : around(rect));
+        pick(EraserStyle{Eraser::Rubber, 1});
+    }
+    void write(const QList<QPointF> &points) {
+        workarea.setTool(WorkareaState::Tool::Pen);
+        draw(points);
+        check(!store->state().strokes.empty(), "the pen writes over the text");
+        workarea.setTool(WorkareaState::Tool::Eraser);
+    }
+    bool drawnOn(const QString &wanted) const { return alphaAt(ink, at(wanted).center()) > 0; }
+    void clear() const {
+        restore();
+        store->erase(strokeIds(ink));
+    }
+};
+
+void strikesSweptText(StruckPage &page) {
+    const int before = failures;
+    page.press(along(page.at("bravo").center(), page.at("delta").center()));
+    check(page.struck().isEmpty(), "no text is struck until the eraser lifts");
+    page.lift(page.at("delta").center());
+    check(page.struck() == QStringList{"bravo charlie delta"}, "a sweep strikes " + page.struck().join(" | "));
+    check(page.whole() && page.drawnOn("bravo") && page.drawnOn("charlie") && !page.drawnOn("Alpha")
+              && !page.drawnOn("echo") && !page.drawnOn("hotel"),
+          "a line crosses out the struck words alone");
+    page.sweep("charlie", "charlie", 5);
+    check(page.struck() == QStringList{"bravo", "delta"} && page.whole() && !page.drawnOn("charlie"),
+          "a sweep inside a strike leaves " + page.struck().join(" | "));
+    const GroupId delta = page.groupOf("delta");
+    page.sweep("Alpha", "Alpha", 5);
+    check(page.struck() == QStringList{"Alpha bravo", "delta"} && page.groupOf("delta") == delta,
+          "a word beside a strike joins it: " + page.struck().join(" | "));
+    page.clear();
+    page.sweep("See", "after");
+    check(page.struck() == QStringList{"See", "after"}, "a link is not struck: " + page.struck().join(" | "));
+    page.sweep("Other", "Other", 5);
+    check(page.struck().size() == 2, "a sweep over a link strikes nothing");
+    page.sweep("See", "Other");
+    check(page.struck() == QStringList{"after"}, "a link outweighs no strike: " + page.struck().join(" | "));
+    page.clear();
+    page.draw({page.at("Golf").center(), page.at("india").center()});
+    page.sweep("november", "oscar");
+    check(page.struck() == QStringList{"Golf hotel, india", "november oscar"},
+          "a fast sweep skips no word: " + page.struck().join(" | "));
+    page.clear();
+    pass(before, "the eraser strikes the words it passes over");
+}
+
+void actsOnWhatItCovers(StruckPage &page) {
+    const int before = failures;
+    const QRectF golf = page.at("Golf");
+    page.write(along({golf.center().x(), golf.center().y() - 7}, {golf.center().x(), golf.center().y() + 7}));
+    page.sweep("Golf", "kilo");
+    check(page.struck() == QStringList{"Golf hotel, india juliet kilo"} && page.store->state().strokes.empty(),
+          "a sweep over text that nicks ink strikes " + page.struck().join(" | "));
+    page.clear();
+    page.write(along(page.at("Alpha").center(), page.at("charlie").center()));
+    page.sweep("Alpha", "delta");
+    check(page.struck().isEmpty() && page.store->state().strokes.empty(), "a sweep mostly over ink spares the text");
+    page.sweep("bravo", "delta");
+    check(page.struck() == QStringList{"bravo charlie delta"}, "three words are struck");
+    page.sweep("bravo", "echo");
+    check(page.struck().isEmpty(), "a sweep mostly over a strike only takes it back: " + page.struck().join(" | "));
+    page.clear();
+    pass(before, "a sweep acts on what it mostly covers");
+}
+
+void strikesOutlinedText(StruckPage &page) {
+    const int before = failures;
+    const QString whole = "Golf hotel, india juliet kilo lima.";
+    page.sweep("hotel", "india");
+    page.lasso(page.at(whole).adjusted(-5, 0, 5, 0));
+    check(page.struck() == QStringList{whole}, "an outline around a paragraph strikes " + page.struck().join(" | "));
+    page.clear();
+    page.sweep("hotel", "india");
+    check(page.struck() == QStringList{"hotel, india"}, "two words are struck");
+    page.lasso(page.at("hotel, india"), 2);
+    check(page.struck().isEmpty(), "an outline twice around a strike leaves " + page.struck().join(" | "));
+    const QRectF kilo = page.at("kilo");
+    page.write(StruckPage::around(kilo.adjusted(-3, -3, 3, 3)));
+    page.lasso(kilo.adjusted(-9, -9, 9, 9));
+    check(page.struck().isEmpty() && page.store->state().strokes.empty(),
+          "an outline around a ringed word takes the ring alone");
+    pass(before, "the selection eraser acts on what it mostly encloses");
+}
+
+void keepsOtherRevisions(StruckPage &page) {
+    const int before = failures;
+    const auto start = StruckPage::text.indexOf("juliet");
+    const Strike elsewhere{{QUuid::createUuid()}, start, start + 6, "elsewhere"};
+    page.store->dispatch(Restrike{{}, {elsewhere}});
+    check(!page.drawnOn("juliet"), "a strike on another revision is not drawn");
+    page.sweep("juliet", "kilo");
+    page.sweep("juliet", "kilo");
+    check(page.store->state().strikes == std::map<GroupId, Strike>{{elsewhere.groupId, elsewhere}},
+          "a strike on another revision is not changed");
+    page.clear();
+    pass(before, "a strike belongs to the revision it was made on");
+}
+
+void movesStrikes(StruckPage &page) {
+    const int before = failures;
+    page.sweep("lima", "lima", 5);
+    page.write(along({100, 500}, {160, 500}));
+    const QRectF wide = page.at("lima");
+    for (qreal width = page.screen->width(); width > 200 && page.at("lima").top() == wide.top();) {
+        page.screen->setWidth(width -= 20);
+        waitUntil([&] { return labelAt(page.screen, 0)->width() == page.screen->property("textWidth").toReal(); });
+    }
+    check(page.at("lima").top() > wide.top() && waitUntil([&] { return page.drawnOn("lima"); }) && page.whole()
+              && alphaAt(page.ink, wide.center()) == 0,
+          "a strike follows its word to another line");
+    page.canvas->eraseAll();
+    check(page.struck() == QStringList{"lima"} && page.store->state().strokes.empty(),
+          "erasing all strokes leaves the struck text");
+    page.clear();
+    pass(before, "a strike moves with its text");
 }
 
 template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
@@ -4476,6 +4640,18 @@ int main(int argc, char **argv) {
         erasesEveryGroup();
         highlightsText(page);
         showsCoreTheSameInk(page);
+    }
+    {
+        vault.files[StruckPage::path] = StruckPage::text.toUtf8();
+        workarea.setTool(WorkareaState::Tool::Eraser);
+        const auto screen = open(queries, StruckPage::path);
+        check(waitUntil([&] { return labelAt(screen.get(), 3); }), "the page for strikes is laid out");
+        StruckPage page{{window, workarea, screen.get()}};
+        strikesSweptText(page);
+        actsOnWhatItCovers(page);
+        strikesOutlinedText(page);
+        keepsOtherRevisions(page);
+        movesStrikes(page);
     }
     {
         const int before = failures;

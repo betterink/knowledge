@@ -82,7 +82,7 @@ public:
     Q_INVOKABLE QVariantList samples() const;
     // Visible blocks the samples cover, or lasso when selecting, ordered by source start.
     Q_INVOKABLE QVariantList targets(bool selecting) const;
-    // Saves what the eraser leaves of the ink.
+    // Saves what the eraser leaves of the ink and does to text.
     Q_INVOKABLE void erase();
     // Erases every stroke drawn here as one change.
     Q_INVOKABLE void eraseAll();
@@ -132,6 +132,10 @@ private:
     void readStrokes();
     // Moves what this eraser path takes from m_paths to m_faded.
     void fade(const QList<QPointF> &eraser);
+    // Strikes on the shown revision.
+    QList<Strike> strikes() const;
+    // Strikes or restores the words this eraser mostly covered.
+    Restrike restrike() const;
     // The samples where they draw now.
     QList<QPointF> samplePoints() const;
     QVariantList m_blockValues;
@@ -145,6 +149,8 @@ private:
     InkPen::EraserStyle m_eraser{InkPen::Eraser::None}; // None while the samples draw.
     int m_stroke = 0;
     QList<geometry::Sample> m_samples;
+    // Where strikes cross out their text.
+    QList<QRectF> m_strikeLines;
     // Placed paths of the strokes, then of the samples.
     QList<InkPath> m_paths, m_samplePaths;
     QList<InkPath> m_faded; // Ink that goes when the eraser lifts.

@@ -157,6 +157,13 @@ QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF
     return runs;
 }
 
+std::optional<Layer> dominant(const Coverage &covered) {
+    const auto [ink, strike, text] = covered;
+    if (ink + strike + text == 0) return std::nullopt;
+    if (ink >= strike + text) return Layer::Ink;
+    return strike >= text ? Layer::Strike : Layer::Text;
+}
+
 std::optional<Anchor> anchorSample(QPointF point, const std::optional<Anchor> &previous, const ProbeAt &probeAt,
                                    const Place &place) {
     const std::optional<Probe> probe = probeAt(point);

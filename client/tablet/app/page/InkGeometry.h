@@ -37,6 +37,15 @@ struct Run {
 QList<Run> spared(const QList<std::optional<QPointF>> &path, const QList<QPointF> &eraser, qreal radius,
                   const QList<qreal> &inkWidths = {}, InkPen::Eraser type = InkPen::Eraser::Rubber);
 
+// What an eraser can act on.
+enum class Layer { Ink, Strike, Text };
+// How often an eraser met each layer.
+struct Coverage {
+    qsizetype ink = 0, strike = 0, text = 0;
+};
+// The layer met most; a tie destroys less.
+std::optional<Layer> dominant(const Coverage &covered);
+
 // A content point on painted text.
 struct TextHit {
     qsizetype offset;
