@@ -167,6 +167,21 @@ class ProposalCompilerTest {
                     "3) ‸a\n" to "3) Buy bread\n3) a\n",
                     "- [x] Ship‸\r\n- [ ] next\r\n" to "- [x] Ship\r\n- [ ] Buy bread\r\n- [ ] next\r\n",
                     "- a\n  * ‸b\n" to "- a\n  * Buy bread\n  * b\n",
+                    "‸" to "Buy bread\n",
+                    "\n‸" to "\nBuy bread\n",
+                    "---\nt: x\n---\n‸" to "---\nt: x\n---\n\nBuy bread\n",
+                    "---\nt: x\n---‸" to "---\nt: x\n---\n\nBuy bread\n",
+                    "a\n‸" to "a\n\nBuy bread\n",
+                    "a\r\n‸" to "a\r\n\r\nBuy bread\r\n",
+                    "a\n\n‸" to "a\n\nBuy bread\n",
+                    "- a\n‸" to "- a\n\nBuy bread\n",
+                    "- - b\n‸" to "- - b\n\nBuy bread\n",
+                    "| a |\n|---|\n| b |\n‸" to "| a |\n|---|\n| b |\n\nBuy bread\n",
+                    "| a |\n|---|\n| b |‸" to "| a |\n|---|\n| b |\n\nBuy bread\n",
+                    "```\ncode\n```\n‸" to "```\ncode\n```\n\nBuy bread\n",
+                    "> quoted\n‸" to "> quoted\n\nBuy bread\n",
+                    "![[photo.png]]\n‸" to "![[photo.png]]\n\nBuy bread\n",
+                    "a\n\n---\n‸" to "a\n\n---\n\nBuy bread\n",
                 ),
         )
 
@@ -297,6 +312,7 @@ class ProposalCompilerTest {
             Triple(InsertBlock("t", "Note"), "‸a\n", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "- a‸\n  - b\n", RejectionReason.INCOMPATIBLE_OPERATION),
             Triple(InsertBlock("t", "Note"), "-\n  a‸\n", RejectionReason.INCOMPATIBLE_OPERATION),
+            Triple(InsertBlock("t", "Note"), "```\ncode\n‸", RejectionReason.INCOMPATIBLE_OPERATION),
         ).plus(
             listOf("", "a\nb").flatMap { text ->
                 listOf(AddComment("t", text) to "«a»\n", Footnote("t", text) to "«a»\n", InsertBlock("t", text) to "a‸\n")
@@ -313,6 +329,33 @@ class ProposalCompilerTest {
             val source = marked.filter { it !in "«»" }
             val proposal = assertIs<Proposal>(AddComment("t", "Note").inferred(source, marked.block(kind)), marked)
             assertEquals(expected, assertOnlyHunksChange(source, proposal), marked)
+        }
+    }
+
+    @Test
+    fun textInsertedPastTheLastLineBecomesItsOwnParagraph() {
+        listOf(
+            "‸" to "Note\n",
+            "a\n‸" to "a\n\nNote\n",
+            "---\nt: x\n---\n‸" to "---\nt: x\n---\n\nNote\n",
+            "a‸" to "a Note",
+        ).forEach { (marked, expected) ->
+            val source = marked.replace("‸", "")
+            val proposal = assertIs<Proposal>(InsertText("t", "Note").inferred(source, marked.candidate()), marked)
+            assertEquals(expected, applySplices(source, proposal.splices), marked)
+        }
+    }
+
+    @Test
+    fun linesAddedAtTheEndOfTheNoteBecomeParagraphsInOrder() {
+        listOf("" to "", "a\n" to "a\n\n", "a\n\n" to "a\n\n", "```\ncode\n```\n" to "```\ncode\n```\n\n").forEach { (source, before) ->
+            val splices =
+                listOf("one", "two", "three").fold(emptyList<Splice>()) { earlier, text ->
+                    val end = listOf(gap("t", source.length))
+                    val outcome = InsertBlock("t", text).compile(end, listOf("s1"), text, source, request, earlier)
+                    earlier + assertIs<Proposal>(outcome).splices
+                }
+            assertEquals("${before}one\n\ntwo\n\nthree\n", applySplices(source, splices), source)
         }
     }
 

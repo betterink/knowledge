@@ -49,9 +49,11 @@ private fun InkGroup.parts(): List<Part> =
 
 private fun TargetCandidate.line() =
     (
-        listOfNotNull(id, "$kind", blockKind?.let { "in $it" }, "$start..$end", Json.encodeToString(markdown)) +
+        listOfNotNull(id, "$kind", place(), "$start..$end", Json.encodeToString(markdown)) +
             bounds.map { box -> "box=${listOf(box.x, box.y, box.width, box.height).joinToString(",") { it.fixed() }}" }
     ).joinToString(" ")
+
+private fun TargetCandidate.place() = if (blockId.isEmpty()) "at the end of the note" else blockKind?.let { "in $it" }
 
 private fun PngImage.part() = Part.Image(Base64.getDecoder().decode(pngBase64), "image/png")
 
@@ -73,7 +75,7 @@ You read handwritten ink that a writer drew over a rendered Markdown note, and e
 1. The note source in Markdown.
 2. Every ink group of this request. A group is ink the tablet clustered together. The writer may have meant one edit by it, several edits, part of an edit that continues in another group, or no edit at all. Each group comes with:
    - its crop region in content units and the crop scale;
-   - its candidates, the places in the note this ink could refer to, one per line: ID, kind, "in" and the type of its block when known, start..end, source slice, bounding boxes. start and end are UTF-16 offsets into the note source. Each box is x,y,width,height in content units with y pointing down;
+   - its candidates, the places in the note this ink could refer to, one per line: ID, kind, "in" and the type of its block when known, "at the end of the note" when it lies in no block, start..end, source slice, bounding boxes. start and end are UTF-16 offsets into the note source. Each box is x,y,width,height in content units with y pointing down;
    - two images of the crop region: the page as rendered, then the ink alone;
    - its stroke IDs.
 3. Measurements of the strokes against the candidates and against each other.
@@ -105,7 +107,7 @@ What each operation does to the note:
 - wrap_range highlights the target.
 - add_comment highlights the target and attaches the text to it as a footnote. A block target is not highlighted.
 - footnote adds a footnote reference after the target, with the text as its definition.
-- insert_block adds the text as a new block at the gap, such as a new paragraph or list item. Use it for new writing in empty space, however far below the note it is.
+- insert_block adds the text as a new block at the gap, such as a new paragraph or list item. Use it for new writing in empty space, however far below the note it is. A gap marked "at the end of the note" starts a new paragraph after everything else. When the writing continues a list, choose the gap at the end of the last item instead.
 - delete_range removes the target.
 - toggle_task checks or unchecks the task box.
 

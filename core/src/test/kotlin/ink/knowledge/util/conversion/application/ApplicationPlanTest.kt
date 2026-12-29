@@ -67,6 +67,22 @@ class ApplicationPlanTest {
     }
 
     @Test
+    fun fillsAnEmptyNoteOneAcceptedLineAtATime() {
+        val lines =
+            listOf("one\n", "\ntwo\n").mapIndexed {
+                at,
+                text,
+                ->
+                leaf(text, Splice(0, 0, text)).run { copy(proposal = proposal.copy(position = at)) }
+            }
+        val (one, two) = lines
+        val first = planApplication("", emptyList(), listOf(one), ByteArray(0))
+        assertEquals("one\n", first.source)
+        assertEquals("one\n\ntwo\n", planApplication("", listOf(one), listOf(two), first.source.encodeToByteArray()).source)
+        assertEquals("one\n\ntwo\n", planApplication("", emptyList(), lines, ByteArray(0)).source)
+    }
+
+    @Test
     fun acknowledgesAnEditTheNoteAlreadyContains() {
         val result = plan(listOf(ship, test), ticked("ship"))
         assertEquals(ApplicationPlan(ticked("ship", "test"), listOf(test), listOf(ship), emptyList()), result)

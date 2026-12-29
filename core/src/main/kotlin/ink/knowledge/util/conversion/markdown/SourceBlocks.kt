@@ -96,20 +96,20 @@ internal class SourceBlocks(
     /** Offsets where the inline content of a line or a markup ends. */
     val contentEnds: Set<Int> = (contentLines.values.flatten().map { it.end } + markup.map { it.content.end }).toSet()
 
-    /** Block insertion gaps: top-level heading or paragraph content ends, list item content starts and ends. */
+    /** Whether the note ends inside a code fence that never closes. */
+    val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
+
+    /** Block insertion gaps: the note's end, top-level heading or paragraph content ends, list item content starts and ends. */
     val blockGaps: Map<Int, Placement> =
-        nodes
-            .flatMap { node ->
+        listOfNotNull((markdown.length to Placement(markdown.length, null)).takeUnless { endsInOpenFence }).toMap() +
+            nodes.flatMap { node ->
                 when {
                     node is ListItem -> node.siblings()
                     node.parent is Document ->
                         listOfNotNull(contentLines[node]?.lastOrNull()?.let { node.placeAfter(null)?.let { at -> it.end to at } })
                     else -> emptyList()
                 }
-            }.toMap()
-
-    /** Whether the note ends inside a code fence that never closes. */
-    val endsInOpenFence = document.lastChild.let { it is FencedCodeBlock && it.closingFenceLength == null }
+            }
 
     /** Heading and paragraph text per line within [start, end). */
     fun textLines(
