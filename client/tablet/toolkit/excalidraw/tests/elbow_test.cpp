@@ -362,6 +362,11 @@ void partingLoose() {
         QJsonArray{QJsonObject{{"index", 2}}, QJsonObject{{"index", 4}}, QJsonObject{{"index", 6}}};
     check(isNear(wayFixedAt(act(hooked, FreePart{6}), {2}), {{0, 0}, {30, 0}, {30, 60}, {100, 60}, {100, 200}}),
           "a part that becomes the last one is free too");
+    SceneState turned = between({{0, 0}, {300, 0}, {300, -100}, {150, -100}, {150, 100}, {-50, 100}}, 0);
+    turned.scene.elements[1].json["fixedSegments"] =
+        QJsonArray{QJsonObject{{"index", 2}}, QJsonObject{{"index", 3}}, QJsonObject{{"index", 4}}};
+    check(isNear(wayFixedAt(act(turned, FreePart{2}), {2}), {{0, 0}, {150, 0}, {150, 100}, {-50, 100}}),
+          "the way does not run into a fixed part and back");
     const SceneState straight = between({{305, 150.01}, {495, 150.01}}, 500);
     check(isNear(wayFixedAt(act(straight, MovePart{1, {0, 60}}), {3}),
                  {{305, 150}, {345, 150}, {345, 60}, {455, 60}, {455, 150}, {495, 150}}),

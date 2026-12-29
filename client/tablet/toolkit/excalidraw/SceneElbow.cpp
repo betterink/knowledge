@@ -315,7 +315,8 @@ PartedWay withPartFree(const PartedWay &way, qsizetype index, const ElbowEnd &st
     // The part before stays fixed if they join in line.
     if (!isFirst && towards(way.points[from] - way.points[from - 1]) == towards(between[1] - between[0]))
         kept.insert(from + 1);
-    return joined({way.points.mid(0, from) + between + way.points.mid(till + 1), kept});
+    // Joining can leave a part without a length, which goes the second time.
+    return joined(joined({way.points.mid(0, from) + between + way.points.mid(till + 1), kept}));
 }
 
 std::optional<FixedWay> elbowRouteAlong(FixedWay way, const ElbowEnd &start, const ElbowEnd &end) {
