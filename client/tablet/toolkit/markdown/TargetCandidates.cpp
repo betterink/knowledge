@@ -65,7 +65,8 @@ bool lettered(QStringView text) {
     return std::any_of(points.begin(), points.end(), [](uint point) { return QChar::isLetterOrNumber(point); });
 }
 
-// Painted words in source; hidden letters and footnote markers split them.
+} // namespace
+
 QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
     const QTextLayout &layout = label.layout();
     const QString text = layout.text();
@@ -91,6 +92,7 @@ QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
     return words;
 }
 
+namespace {
 // Whether the segment from a to b meets rect.
 bool meets(const QRectF &rect, QPointF a, QPointF b) {
     qreal enter = 0, leave = 1;

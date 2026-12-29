@@ -1,5 +1,6 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
+#include "InlineLayout.h"
 #include "TestApplication.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
@@ -8,6 +9,7 @@
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickItemGrabResult>
 #include <QtQuick/QQuickWindow>
 #include <algorithm>
 #include <cstdio>
@@ -46,6 +48,206 @@ static QQuickItem *itemAtIndex(QQuickItem *view, int index) {
     QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
     return item;
 }
+
+namespace {
+const QString markedSource = "Intro has four words.\n\n"
+                             + QString("Some words wrap over the lines of a narrow page and then go on. ").repeated(3)
+                             + "\n\n```\nlet code = 1\n```\n\n" + QString("Far.\n\n").repeated(40);
+const qsizetype wrapStart = markedSource.indexOf("words wrap");
+
+QVariantMap mark(const QString &id, qsizetype start, qsizetype end) {
+    return {{"id", id}, {"start", start}, {"end", end}};
+}
+const QVariantMap wrapped = mark("wrapped", wrapStart, wrapStart + 90);
+
+// A page whose source has marks, as its host and reader see it.
+struct MarkedPage {
+    QQuickWindow window;
+    std::unique_ptr<QQuickItem> view;
+    QQuickItem cover;
+    QImage bare; // Without marks, at the top.
+
+    QImage show(const QVariantList &marks, const QString &focused = {}) {
+        view->setProperty("marks", marks);
+        view->setProperty("focusedMark", focused);
+        QMetaObject::invokeMethod(view.get(), "forceLayout");
+        return window.grabWindow();
+    }
+    qreal value(const char *name) const { return view->property(name).toReal(); }
+    QVariantMap place(const QString &id) const { return view->property("markPlaces").toMap().value(id).toMap(); }
+    QRectF first(const QString &id) const { return place(id).value("first").toRectF(); }
+    QStringList tapped() const { return view->property("tapped").value<QJSValue>().toVariant().toStringList(); }
+    QString markAt(QPointF point) const {
+        QString id;
+        QMetaObject::invokeMethod(view.get(), "markAt", Q_RETURN_ARG(QString, id), Q_ARG(QPointF, point));
+        return id;
+    }
+    QImage picture() const {
+        const auto grab = view->grabToImage();
+        while (grab->image().isNull())
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+        return grab->image();
+    }
+    QList<QRectF> blocks() const {
+        QList<QRectF> rects;
+        for (QQuickItem *item : descendants(view->property("contentItem").value<QQuickItem *>()))
+            if (item->property("block").isValid()) rects << item->mapRectToItem(view.get(), {{}, item->size()});
+        return rects;
+    }
+    void drag(QPointF from, QPointF by) {
+        quint64 at = 1000;
+        for (const auto &[type, part] : {std::pair(QEvent::MouseButtonPress, 0.0),
+                                         {QEvent::MouseMove, 0.25},
+                                         {QEvent::MouseMove, 0.5},
+                                         {QEvent::MouseMove, 1.0},
+                                         {QEvent::MouseButtonRelease, 1.0}}) {
+            const QPointF point = from + by * part;
+            QMouseEvent event(type, point, point, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            event.setTimestamp(at += 200);
+            QCoreApplication::sendEvent(&window, &event);
+        }
+        QCoreApplication::processEvents();
+    }
+};
+
+// A run of rows that marks change: where, and how much of its last row.
+struct Underline {
+    QRect extent;
+    qreal inked;
+};
+
+QList<Underline> underlines(const QImage &bare, const QImage &marked) {
+    QList<Underline> found;
+    for (int y = 0; y < bare.height(); ++y) {
+        QList<int> inked;
+        for (int x = 0; x < bare.width(); ++x)
+            if (bare.pixel(x, y) != marked.pixel(x, y)) inked << x;
+        if (inked.isEmpty()) continue;
+        const QRect row(QPoint(inked.first(), y), QPoint(inked.last(), y));
+        if (found.isEmpty() || found.last().extent.bottom() != y - 1) found << Underline{row, 0};
+        found.last().extent |= row;
+        found.last().inked = qreal(inked.size()) / row.width();
+    }
+    return found;
+}
+
+void underlinesEachLine(MarkedPage &page) {
+    const QList<QRectF> blocks = page.blocks();
+    const QImage picture = page.picture();
+    const QList<Underline> lines = underlines(page.bare, page.show({wrapped}));
+    const QList<QQuickItem *> items = descendants(page.view.get());
+    const auto found = std::find_if(items.begin(), items.end(), [](QQuickItem *item) {
+        const auto *label = qobject_cast<InlineLayout *>(item);
+        return label && label->layout().text().startsWith("Some");
+    });
+    const auto *label = qobject_cast<InlineLayout *>(*found);
+    const int from = label->layout().text().indexOf("words wrap");
+    const QTextLine line = label->layout().lineForTextPosition(from);
+    const int count = label->layout().lineForTextPosition(from + 89).lineNumber() - line.lineNumber() + 1;
+    check(count > 1 && lines.size() == count, "a wrapped mark underlines each of its lines");
+    const qreal height = label->property("lineHeight").toReal();
+    const QPointF start = label->mapToItem(page.view.get(), {line.cursorToX(from), label->topPadding() + line.y()});
+    const QRectF first = page.first("wrapped");
+    check(first.topLeft() == start && first.height() == height && first.right() <= page.view->width(),
+          "its first rect is its text on the first line");
+    check(page.place("wrapped").value("top") == start.y()
+              && page.place("wrapped").value("bottom") == start.y() + count * height,
+          "its extent is all of its lines");
+    check(first.toAlignedRect().contains(lines[0].extent) && lines[0].extent.top() > first.center().y(),
+          "an underline is at the foot of its line");
+    check(page.window.contentItem()->childItems().last() == &page.cover, "what covers the view covers its marks");
+    check(page.blocks() == blocks, "marks move no block");
+    check(page.picture() == picture, "marks are not in the view's picture");
+    check(page.show({}) == page.bare && page.blocks() == blocks && page.place("wrapped").isEmpty(),
+          "clearing the marks leaves the page as it was");
+}
+
+void takesTaps(MarkedPage &page) {
+    page.show({wrapped});
+    const QRectF first = page.first("wrapped");
+    const QPointF hit = first.center(), miss(hit.x(), 390);
+    check(page.markAt(hit) == "wrapped", "a point on a mark is on it");
+    check(page.markAt({30, first.bottom() + first.height() / 2}) == "wrapped", "so is one on its second line");
+    check(page.markAt({first.left() - 10, hit.y()}).isEmpty() && page.markAt(miss).isEmpty(),
+          "a point off a mark is on none");
+    page.drag(hit, {});
+    page.drag(miss, {});
+    check(page.tapped() == QStringList{"wrapped"}, "only a tap on a mark emits its ID");
+}
+
+// The placed property is bound to the mark's top.
+void followsThePage(MarkedPage &page) {
+    page.show({wrapped});
+    const qreal top = page.value("placed"), start = page.value("contentY");
+    page.drag(page.first("wrapped").center(), {0, -100});
+    page.show({wrapped});
+    const qreal scrolled = page.value("contentY") - start;
+    check(scrolled > 0 && page.value("placed") == top - scrolled, "a drag from a mark scrolls it with the page");
+    check(page.tapped().size() == 1, "and is no tap");
+    QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
+    page.show({wrapped});
+    check(page.value("placed") == -1, "a mark whose block is not loaded has no place");
+    page.view->setProperty("contentY", start);
+    page.show({wrapped});
+    check(page.value("placed") == top, "and has it again when the block is back");
+}
+
+void placesInsertions(MarkedPage &page) {
+    const auto isOn = [&page](qsizetype offset, const QString &word) {
+        const qsizetype start = markedSource.indexOf(word);
+        page.show({mark("word", start, start + word.size()), mark("insertion", offset, offset)});
+        return !page.place("word").isEmpty() && page.place("insertion") == page.place("word");
+    };
+    check(isOn(markedSource.indexOf("four"), "has"), "an insertion is on the word before it");
+    check(isOn(0, "Intro"), "at the start of the page it is on the first word");
+    check(isOn(markedSource.indexOf("\n\nSome") + 1, "words"), "between blocks it is on the last word above");
+    check(underlines(page.bare, page.show({mark("insertion", 0, 0)})).size() == 1, "and is underlined");
+}
+
+void placesTheRest(MarkedPage &page) {
+    const qsizetype code = markedSource.indexOf("let");
+    const QImage shown = page.show({mark("code", code, code + 3)});
+    check(shown == page.bare && page.blocks().contains(page.first("code")),
+          "a mark in code has its block's rect and no underline");
+    const QList<Underline> lines = underlines(page.bare, page.show({mark("intro", 0, 5), wrapped}, "intro"));
+    check(lines.size() > 1 && lines[0].inked == 1 && lines[1].inked < 0.7
+              && lines[0].extent.height() > lines[1].extent.height(),
+          "only the mark in focus is solid, and it is thicker");
+    page.view->setProperty("blocks", page.view->property("blocks").toList().mid(1));
+    page.show({mark("intro", 0, 5), wrapped});
+    check(page.place("intro").isEmpty() && !page.place("wrapped").isEmpty(), "a mark in no block has no place");
+}
+
+void marks(QQmlEngine &engine) {
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport Ink.Markdown\n"
+                      "MarkdownView {\n"
+                      "    id: view\n"
+                      "    property var tapped: []\n"
+                      "    readonly property real placed: markPlaces.wrapped?.top ?? -1\n"
+                      "    width: 400; height: 400\n"
+                      "    onMarkTapped: id => tapped = [...tapped, id]\n"
+                      "    Rectangle { parent: view; anchors.fill: parent; z: -1; color: \"white\" }\n"
+                      "}",
+                      QUrl());
+    MarkedPage page;
+    page.window.resize(400, 400);
+    page.window.show();
+    page.view.reset(qobject_cast<QQuickItem *>(component.create()));
+    if (!page.view) return check(false, component.errorString());
+    page.cover.setParentItem(page.window.contentItem());
+    page.view->setParentItem(page.window.contentItem());
+    page.view->stackBefore(&page.cover);
+    page.view->setProperty("source", markedSource);
+    page.bare = page.show({});
+    underlinesEachLine(page);
+    takesTaps(page);
+    followsThePage(page);
+    placesInsertions(page);
+    placesTheRest(page);
+}
+} // namespace
 
 int main(int argc, char **argv) {
     TestApplication app(argc, argv);
@@ -190,9 +392,10 @@ int main(int argc, char **argv) {
     const QVariantList parsed = linked->property("blocks").toList();
     check(linked->property("count") == 2 && parsed.value(0).toMap().value("kind") == "heading",
           "source parses into blocks");
+    marks(engine);
 
     if (failures) return 1;
-    std::fprintf(stderr, "PASS: %d components load, host extension, fallback, links, anchoring, source\n",
+    std::fprintf(stderr, "PASS: %d components load, host extension, fallback, links, anchoring, source, marks\n",
                  int(blocks.size()));
     return 0;
 }
