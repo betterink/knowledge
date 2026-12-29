@@ -162,6 +162,9 @@ private:
     std::optional<Element> m_target;
     // The shape being drawn, as the store would add it.
     std::optional<Element> m_drawn;
+    // What it can line up with, and does now.
+    Beside m_beside;
+    Alignment m_aligned;
     // Of the store's scene.
     QList<Element> m_frames;
     // What the frame around the ink being drawn leaves of it, from 0 to 1.
