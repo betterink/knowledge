@@ -4550,6 +4550,27 @@ int main(int argc, char **argv) {
     }
     {
         const int before = failures;
+        const QString path = "Notes/EndsInBase.md";
+        const QString source = "Intro\n\n![[Tasks.base]]\n";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        check(waitUntil([&] { return status(screen.get()) == "shown" && baseBlock(screen.get()); }),
+              "a note that ends in a Base is shown");
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const QRectF base = baseBlock(screen.get())->mapRectToItem(ink, baseBlock(screen.get())->boundingRect());
+        const auto endAt = [&](QPointF from, quint64 at) {
+            const auto stroke = penStroke(window, ink, along(from, from + QPointF(20, 0)), at);
+            const Candidates found = touched(ink, stroke.value("groupId").toString());
+            const auto end = found.find(QString("GAP:%1:%1").arg(source.size()));
+            return end == found.end() ? std::nullopt : std::optional(end->second);
+        };
+        check(!endAt({base.right() + 15, base.center().y()}, 0), "ink beside a Base does not reach the note's end");
+        const auto end = endAt({base.left() + 20, base.bottom() + 60}, 60000);
+        check(end && end->blockId.isEmpty() && !end->blockKind, "ink below a Base reaches the note's end, in no block");
+        pass(before, "only ink below everything on the page reaches the note's end");
+    }
+    {
+        const int before = failures;
         using Kind = api::BlockKind;
         const std::pair<Kind, QString> expected[]{{Kind::HEADING, "## Plan"},
                                                   {Kind::PARAGRAPH, "Plain words"},

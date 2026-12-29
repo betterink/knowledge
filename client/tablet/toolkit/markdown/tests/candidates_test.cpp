@@ -71,10 +71,18 @@ bool valid(const Page &page, const Target &target) {
            && (target.kind != TargetKind::TaskBox || QStringList{"[ ]", "[x]", "[X]"}.contains(slice));
 }
 
+QRectF extentOf(const Page &page) {
+    QRectF extent;
+    for (const TargetBlock &block : page.blocks)
+        extent |= block.rect;
+    return extent;
+}
+
 QList<Target> under(const Page &page, const Strokes &strokes) {
+    const QRectF extent = extentOf(page);
     QElapsedTimer timer;
     timer.start();
-    const QList<Target> targets = targetsUnder(strokes, page.blocks, page.source, 1);
+    const QList<Target> targets = targetsUnder(strokes, page.blocks, extent, page.source, 1);
     const qint64 elapsed = timer.nsecsElapsed();
     ++calls;
     counted += targets.size();
@@ -229,18 +237,15 @@ void checkEmptySpace(QQuickItem *view) {
 void checkNoteEnd(QQuickItem *view) {
     const auto ends = [](const QList<Target> &targets, const Page &page) {
         return std::count_if(targets.begin(), targets.end(), [&page](const Target &target) {
-            return target.kind == TargetKind::Gap && target.span.start == page.source.size()
+            return target.blockId.isEmpty() && target.bounds.first().top() == extentOf(page).bottom()
                    && target.bounds.first().height() > 0;
         });
     };
     for (const QString source :
-         {"", "\n", "---\nt: x\n---\n", "a", "a\n", "- a\n", "- a\n  - b\n", "> q\n", "---\n", "```\ncode\n```\n",
-          "| a |\n|---|\n| b |\n", "> [!note] t\n> b\n", "![[photo.png]]\n"}) {
+         {"", "\n", "---\nt: x\n---\n", "a", "a\n", "- a", "- a\n", "- a\n  - b\n", "> q\n", "---\n",
+          "```\ncode\n```\n", "| a |\n|---|\n| b |\n", "> [!note] t\n> b\n", "![[photo.png]]\n"}) {
         const Page page = lay(view, source, 600);
-        qreal bottom = 0;
-        for (const TargetBlock &block : page.blocks)
-            bottom = std::max(bottom, block.rect.bottom());
-        const QPointF below(40, bottom + 200);
+        const QPointF below(40, extentOf(page).bottom() + 200);
         check(ends(under(page, {{below, below + QPointF(60, 5)}}), page) == 1,
               "ink below reaches the end of " + source);
     }

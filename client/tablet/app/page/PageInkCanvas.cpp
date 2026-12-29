@@ -532,10 +532,13 @@ std::vector<api::TargetCandidate> PageInkCanvas::candidates(const QString &group
         for (const QList<geometry::InkPoint> &path : placed(stroke.samples, page, m_unit))
             paths.append(positions(path));
     }
+    QRectF extent;
+    for (const Slot &slot : page)
+        extent |= slot.rect;
     const QHash<QString, api::BlockKind> kinds = blockKinds(page);
     std::vector<api::TargetCandidate> candidates;
     // The wire has no field for safe.
-    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), m_source, m_unit)) {
+    for (const Target &target : targetsUnder(paths, targetBlocks(page, m_content), extent, m_source, m_unit)) {
         const auto [start, end] = target.span;
         const auto [kind, name] = onWire(target.kind);
         std::vector<api::ContentRect> bounds;

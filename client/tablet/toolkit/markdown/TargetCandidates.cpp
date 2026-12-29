@@ -202,15 +202,12 @@ struct Finder {
         }
     }
 
-    // The note's end, for ink that reaches below every block.
-    void addEnd() {
-        QRectF page;
-        for (const TargetBlock &block : blocks)
-            page |= block.rect;
+    // The note's end, for ink that reaches below the page.
+    void addEnd(const QRectF &page) {
         const bool below = std::any_of(strokes.begin(), strokes.end(), [&page](const QList<QPointF> &stroke) {
             return !stroke.isEmpty() && QPolygonF(stroke).boundingRect().center().y() > page.bottom();
         });
-        if (blocks.isEmpty() || below)
+        if (page.isNull() || below)
             targets << Target{{},
                               TargetKind::Gap,
                               {source.size(), source.size()},
@@ -257,9 +254,10 @@ struct Finder {
 };
 } // namespace
 
-QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks,
+QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
                            const QString &source, qreal unit) {
     Finder finder{strokes, blocks, source, unit};
+    finder.addEnd(page); // First, as a block may end there too.
     for (const QList<QPointF> &stroke : strokes) {
         if (stroke.isEmpty() || blocks.isEmpty()) continue;
         finder.addBlocks(stroke);
@@ -272,7 +270,6 @@ QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<Tar
         for (const TargetLabel &label : block.labels)
             if (finder.touched({label.origin, label.layout->size()})) finder.addText(block, label);
     }
-    finder.addEnd();
     QList<Target> &targets = finder.targets;
     const auto key = [](const Target &target) { return std::tuple(target.kind, target.span.start, target.span.end); };
     std::stable_sort(targets.begin(), targets.end(), [&](const Target &a, const Target &b) { return key(a) < key(b); });

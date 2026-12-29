@@ -25,15 +25,14 @@ struct TargetBlock {
 };
 
 // Source that strokes touch; editing an unsafe target breaks markup.
-// The gap at the note's end lies in no block, so its id is empty.
 struct Target {
-    QString blockId;
+    QString blockId; // Empty for the gap at the note's end.
     TargetKind kind;
     SourceSpan span;
     QList<QRectF> bounds;
     bool safe;
 };
 
-// Targets under strokes, by kind and position; unit scales dp.
-QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks,
+// Targets under strokes on the laid-out page, by kind and position.
+QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
                            const QString &source, qreal unit);
