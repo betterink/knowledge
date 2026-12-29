@@ -53,6 +53,7 @@ struct SourceTransformation;
 struct OffsetSplice;
 struct MergeConflict;
 struct DrawingScene;
+struct PdfPage;
 struct LibraryFile;
 struct VaultIndex;
 struct VaultChange;
@@ -334,6 +335,14 @@ struct DrawingScene {
     QString hash{};
     QString scene{};
     std::map<QString, QString> images{};
+    std::map<QString, QString> entries{};
+    std::map<QString, PdfPage> pdfPages{};
+};
+
+struct PdfPage {
+    QString path{};
+    int page{};
+    std::vector<int> rect{};
 };
 
 struct LibraryFile {
@@ -504,10 +513,11 @@ struct DrawingSave {
     std::optional<QString> baseHash{};
     QString scene{};
     std::map<QString, QString> images{};
+    std::map<QString, QString> entries{};
 };
 
 struct LibrarySave {
-    QString baseHash{};
+    std::optional<QString> baseHash{};
     QString library{};
 };
 

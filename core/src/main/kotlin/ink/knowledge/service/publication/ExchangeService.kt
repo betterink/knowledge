@@ -12,7 +12,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Replaces whole vault files; a write by another program wins. */
+/** Creates or replaces whole vault files; a write by another program wins. */
 class ExchangeService(
     private val files: FileService,
     private val exchanges: DrawingRepository,
@@ -22,6 +22,14 @@ class ExchangeService(
 
     /** The hash core last wrote to each file. */
     private val written = ConcurrentHashMap<String, String>()
+
+    /** Creates the file unless another program did first. */
+    fun create(
+        path: String,
+        content: ByteArray,
+    ) {
+        if (!publisher.create(path, content) && files.newFile(path) != null) throw unsaved(path)
+    }
 
     /** Throws when a displaced external write is not [readable] yet. */
     fun exchange(

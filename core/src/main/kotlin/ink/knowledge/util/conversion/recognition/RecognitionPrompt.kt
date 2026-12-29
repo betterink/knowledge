@@ -49,9 +49,11 @@ private fun InkGroup.parts(): List<Part> =
 
 private fun TargetCandidate.line() =
     (
-        listOfNotNull(id, "$kind", blockKind?.let { "in $it" }, "$start..$end", Json.encodeToString(markdown)) +
+        listOfNotNull(id, "$kind", place(), "$start..$end", Json.encodeToString(markdown)) +
             bounds.map { box -> "box=${listOf(box.x, box.y, box.width, box.height).joinToString(",") { it.fixed() }}" }
     ).joinToString(" ")
+
+private fun TargetCandidate.place() = if (blockId.isEmpty()) "at the end of the note" else blockKind?.let { "in $it" }
 
 private fun PngImage.part() = Part.Image(Base64.getDecoder().decode(pngBase64), "image/png")
 
@@ -73,7 +75,7 @@ You read handwritten ink that a writer drew over a rendered Markdown note, and e
 1. The note source in Markdown.
 2. Every ink group of this request. A group is ink the tablet clustered together. The writer may have meant one edit by it, several edits, part of an edit that continues in another group, or no edit at all. Each group comes with:
    - its crop region in content units and the crop scale;
-   - its candidates, the places in the note this ink could refer to, one per line: ID, kind, "in" and the type of its block when known, start..end, source slice, bounding boxes. start and end are UTF-16 offsets into the note source. Each box is x,y,width,height in content units with y pointing down;
+   - its candidates, the places in the note this ink could refer to, one per line: ID, kind, "in" and the type of its block when known, "at the end of the note" when it lies in no block, start..end, source slice, bounding boxes. start and end are UTF-16 offsets into the note source. Each box is x,y,width,height in content units with y pointing down;
    - two images of the crop region: the page as rendered, then the ink alone;
    - its stroke IDs.
 3. Measurements of the strokes against the candidates and against each other.
@@ -86,7 +88,7 @@ Each edit holds one or more readings. A reading is one operation on one candidat
 - operation: one of the operations below.
 - groupId: the group whose candidate list holds targetId.
 - targetId: the ID of a candidate of that group.
-- text: the handwritten text when the operation takes text, otherwise the empty string.
+- text: the handwritten text, on one line, when the operation takes text, otherwise the empty string.
 - strokes: every stroke that belongs to this edit, each with its role.
 
 An unsupported request is a change to the note that the writer asks for and none of the operations below makes:
@@ -105,7 +107,7 @@ What each operation does to the note:
 - wrap_range highlights the target.
 - add_comment highlights the target and attaches the text to it as a footnote. A block target is not highlighted.
 - footnote adds a footnote reference after the target, with the text as its definition.
-- insert_block adds the text as a new block at the gap, such as a new paragraph or list item. Use it for new writing in empty space, however far below the note it is.
+- insert_block adds the text as a new block at the gap, such as a new paragraph or list item. Use it for new writing in empty space, however far below the note it is. A gap marked "at the end of the note" starts a new paragraph after everything else. When the writing continues a list, choose the gap at the end of the last item instead.
 - delete_range removes the target.
 - toggle_task checks or unchecks the task box.
 
@@ -124,7 +126,7 @@ What each operation does to the note:
 4. Several independent edits are allowed, within one group and across groups. Give each its own edit.
 5. Give more than one reading for an edit only when the writer's intent is genuinely unclear between them. Otherwise give exactly one reading.
 6. A stroke that only points at a place is an ANCHOR of the edit it serves. It produces no edit of its own.
-7. Writing the writer added is meant for the note, even when it marks nothing that is already there. Turn every line of it into an edit. Lines at the same gap are separate edits, in reading order. One sentence can span several groups.
+7. Writing the writer added is meant for the note, even when it marks nothing that is already there. Turn all of it into edits, in reading order. Each new paragraph, heading or list item is its own edit, also when they share a gap. When a sentence runs on over several lines, they are one paragraph: join them with a space, not a line break. Lines that each stand alone, such as the items of a list, are separate edits. One sentence can span several groups; it is still one edit.
 8. When strokes ask for a change that none of the operations makes, report an unsupported request. Never give the closest operation instead, and never use those strokes in an edit.
 9. Leave out strokes that ask for nothing, such as a drawing, and writing you cannot read. They stay on the page as ink and are not unsupported requests.
 10. The measurements are facts, not conclusions. They say where and when strokes were drawn, not what they mean.

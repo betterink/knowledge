@@ -11,8 +11,23 @@ class EmbeddedFilesTest {
     private val picture = "abc123"
     private val images = mapOf(picture to "A/New picture.png")
 
+    private val entries =
+        mapOf(
+            "e1" to "$\$e = mc^2$$",
+            "e2" to "$\$\\begin{aligned}\na: &= b \\\\\n\nc &= d\n\\end{aligned}$$",
+            "u1" to "https://x.org/[[y]]?a=b:c",
+            "u2" to "file:///Users/x/a%20b.png",
+            "p1" to "[[A/Book.pdf#page=2]]",
+            "n1" to "![[Home#^part|400]]",
+            "c1" to "[[Sketch.excalidraw]] {\"#000000\":\"#ff0000\"}",
+        )
+
     /** `EMBEDDED_VAULT_FILE_REG` of plugin 2.30.1. */
     private val pluginEntry = Regex("""([\w\d]*):\s*!?\[\[([^\]]*)]]\s*(\{[^}]*\})?\n""")
+
+    /** `REG_LINKID_FILEPATH` and `REG_FILEID_EQUATION` of plugin 2.30.1. */
+    private val pluginUrl = Regex("""([\w\d]*):\s*((?:https?|file|ftps?)://[^\s]*)\n""")
+    private val pluginEquation = Regex("""([\w\d]*):\s*([$]{2}[\s\S]*?[$]{2})\s*\n""")
 
     @Test
     fun readsLinksToVaultFiles() {
@@ -43,6 +58,70 @@ class EmbeddedFilesTest {
             val read = pluginEntry.findAll(saved.substringAfter("## Embedded Files\n").substringBefore("```"))
             assertEquals(mapOf("a1" to "image.png") + images, read.associate { it.groupValues[1] to it.groupValues[2] })
         }
+    }
+
+    @Test
+    fun namesEveryEntryThatIsNoImage() {
+        val images = "a1: [[image.png]]\n\na2: ![[b.svg|100%]] {\"#000000\":\"#ff0000\"}\n\n"
+        val unread =
+            listOf("x1: $\$open", "x2: markdown-image", "x3: [[open", "x-4: [[y]]", "x5: https://x.org/a b", "x6: [[y]] z")
+                .joinToString("") { "$it\n\n" }
+        assertEquals(entries, note(images + entries.listed() + unread).entries)
+        assertEquals(emptyMap(), note("", title = "").entries)
+    }
+
+    @Test
+    fun aNewNoteListsEveryEntryItShows() {
+        val scene = shown(picture, *entries.keys.toTypedArray())
+        val known = entries + ("h1" to "$\$hidden$$") + (picture to "[[Old.pdf]]")
+        val saved = checkNotNull(DrawingFile.empty().withScene(scene, images, known))
+        val drawing = checkNotNull(DrawingFile.parse(saved))
+        assertEquals(entries, drawing.entries)
+        assertEquals("A/New picture.png", drawing.links[picture])
+        assertNull(drawing.withScene(scene, images, known))
+        val list = saved.substringAfter("## Embedded Files\n").substringBefore("%%\n## Drawing\n")
+        val urls = pluginUrl.findAll(list).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals(entries.filterKeys { it.startsWith("u") }, urls)
+        val equations = pluginEquation.findAll(list).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals(entries.filterKeys { it.startsWith("e") }, equations)
+        val links = pluginEntry.findAll(list).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals(setOf("A/Book.pdf#page=2", "Home#^part|400", "Sketch.excalidraw"), (links - picture).values.toSet())
+    }
+
+    @Test
+    fun aListedEntryIsNeverReplaced() {
+        val list = "e1: $\$new$$\n\n"
+        listOf(shown("e1"), shown()).forEach {
+            assertEquals("## Embedded Files\n$list", list(list, scene = it, entries = entries))
+        }
+    }
+
+    @Test
+    fun onlyEntriesThePluginReadsAreListed() {
+        entries.forEach { (id, entry) -> assertEquals(true, isFileEntry(id, entry), entry) }
+        listOf(
+            "",
+            "x",
+            "$$",
+            "$$$",
+            "$\$open",
+            "$\$x$$ y",
+            "$\$x$$\ne3: $\$y$$",
+            "$\$x\n## Drawing\ny$$",
+            "$\$x\n%%\ny$$",
+            "$\$x\nabc123: [[../image.png]]\n$$",
+            "$\$x ^{2n+1}$$",
+            "javascript://x",
+            "https://x.org/a b",
+            "https://x.org\ne3: [[y]]",
+            "[[a\nb]]",
+            "[[a]] b",
+            "[[a]] {b} c}",
+            " [[a]]",
+            "[[image.png]]",
+            "[[.trash/Old.png|100]]",
+        ).forEach { assertEquals(false, isFileEntry("e1", it), it) }
+        assertEquals(false, isFileEntry("e-1", "[[a]]"))
     }
 
     @Test
@@ -101,14 +180,17 @@ class EmbeddedFilesTest {
         listOf("a]b.png", "a[b.png", "a|b.png", "a#b.png", "a^b.png", "a\nb.png").forEach { assertEquals(false, it.isLinkable(), it) }
     }
 
-    /** The embedded files of a note listing [entries] after saving [scene]. */
+    private fun Map<String, String>.listed() = map { (id, entry) -> "$id: $entry\n\n" }.joinToString("")
+
+    /** The embedded files of a note listing [list] after saving [scene]. */
     private fun list(
-        entries: String,
+        list: String,
         title: String = "## Embedded Files\n",
         scene: JsonObject,
         images: Map<String, String> = this.images,
+        entries: Map<String, String> = emptyMap(),
     ): String {
-        val saved = checkNotNull(note(entries, title).withScene(scene, images))
+        val saved = checkNotNull(note(list, title).withScene(scene, images, entries))
         assertEquals(DrawingFactory.HEADER + DrawingFactory.TEXTS, saved.substringBefore("## Embedded").substringBefore("# Embedded"))
         return saved.substringAfter(DrawingFactory.TEXTS).substringBefore("%%\n## Drawing\n")
     }

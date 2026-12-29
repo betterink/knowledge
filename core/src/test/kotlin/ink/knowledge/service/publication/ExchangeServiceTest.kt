@@ -29,6 +29,12 @@ class ExchangeServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun createsOnlyWhatIsMissing() {
+        listOf("tablet", "other").forEach { exchanges.create("New.md", it.encodeToByteArray()) }
+        assertEquals("tablet", Files.readString(root.resolve("New.md")))
+    }
+
+    @Test
     fun anInterruptedExchangeGivesTheExternalWriteBack() {
         val attempt = UUID.randomUUID().toString()
         publisher.publish(path, attempt, "desktop".encodeToByteArray(), "tablet".encodeToByteArray())

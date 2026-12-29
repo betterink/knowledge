@@ -1,17 +1,18 @@
 package ink.knowledge.service.drawing
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
 import ink.knowledge.models.drawing.DrawingSave
+import ink.knowledge.models.drawing.PdfPage
 import ink.knowledge.repository.drawing.DrawingRepository
 import ink.knowledge.service.publication.ExchangeService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
+import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +22,7 @@ import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -92,6 +94,38 @@ class DrawingServiceTest : ApplicationFixture() {
     }
 
     @Test
+    fun servesThePdfPageOfEachLink() {
+        Files.write(root.resolve("A/Book.pdf"), MediaFactory.redPdf(90, 60, pages = 2))
+        state.reconcile()
+        val list = "p1: [[Book.pdf#page=2]]\n\np2: [[A/Book.pdf#page=9&rect=0,0,9,9]]\n\np3: [[Gone.pdf#page=1]]\n\np4: [[Home#page=1]]\n\n"
+        Files.writeString(drawing, DrawingFactory.plain(files = DrawingFactory.FILES + list))
+        val served = drawings.read(path)
+        assertEquals(mapOf("p1" to PdfPage("A/Book.pdf", 2), "p2" to PdfPage("A/Book.pdf", 9, listOf(0, 0, 9, 9))), served.pdfPages)
+        assertEquals(mapOf("a1b2c3" to "Projects/image.png"), served.images)
+        assertEquals(setOf("p1", "p2", "p3", "p4"), served.entries.keys)
+        val picture = ImageIO.read(drawings.picture(served.pdfPages.getValue("p1")).inputStream())
+        assertEquals(360 to 240, picture.width to picture.height)
+        assertFailsWith<NotFoundException> { drawings.picture(served.pdfPages.getValue("p2")) }
+    }
+
+    @Test
+    fun picturesOnlyPdfsThatFilesServes() {
+        val pdf = MediaFactory.redPdf(90, 60)
+        Files.write(Files.createDirectory(root.resolve(".trash")).resolve("Old.pdf"), pdf)
+        Files.write(root.resolve("Book.pdf"), pdf)
+        Files.createSymbolicLink(root.resolve("Leak.pdf"), Files.write(Files.createTempFile("outside", ".pdf"), pdf))
+        Files.createSymbolicLink(root.resolve("Alias.pdf"), root.resolve("Book.pdf"))
+        state.reconcile()
+        Files.write(root.resolve("Unlisted.pdf"), pdf)
+        listOf("../Book.pdf", "/etc/Book.pdf", ".trash/Old.pdf", "Leak.pdf", "Projects/image.png", "A/Same.md").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.picture(PdfPage(it, 1)) }
+        }
+        listOf("Missing.pdf", "Alias.pdf", "Unlisted.pdf", "./Book.pdf", "A").forEach {
+            assertFailsWith<NotFoundException>(it) { drawings.picture(PdfPage(it, 1)) }
+        }
+    }
+
+    @Test
     fun savesTheVaultPathOfANewImage() {
         Files.write(drawing, original)
         val added = save.copy(scene = pictures("a1b2c3", "abc123"), images = mapOf("abc123" to "Projects/image.png"))
@@ -155,6 +189,35 @@ class DrawingServiceTest : ApplicationFixture() {
         val lists = "## Element Links\nr3ctAngl: [[Home]]\n\n## Embedded Files\nabc123: [[Projects/image.png]]\n\n%%\n## Drawing\n"
         assertContains(Files.readString(drawing), lists)
         assertEquals(created, drawings.save(path, create.copy(requestId = "resent")))
+    }
+
+    @Test
+    fun aDeletedDrawingIsCreatedAgainWithEveryEntry() {
+        val entries = mapOf("e1" to "$\$x^2$$", "u1" to "https://x.org/y.png", "p1" to "[[Book.pdf#page=2]]")
+        val list = entries.map { (id, entry) -> "$id: $entry\n\n" }.joinToString("")
+        val scene = pictures("a1b2c3", "e1", "u1", "p1")
+        Files.writeString(drawing, DrawingFactory.plain(scene, files = DrawingFactory.FILES + list))
+        val served = drawings.read(path)
+        assertEquals(entries, served.entries)
+        Files.delete(drawing)
+        val create = DrawingSave("request", null, scene, served.images, served.entries)
+        val created = drawings.save(path, create)
+        assertEquals(served.images to entries, created.images to created.entries)
+        assertContains(Files.readString(drawing), "## Embedded Files\na1b2c3: [[Projects/image.png]]\n\n$list%%\n## Drawing\n")
+        assertEquals(created, drawings.save(path, create.copy(requestId = "resent")))
+    }
+
+    @Test
+    fun listsOnlyEntriesThePluginReads() {
+        Files.write(drawing, original)
+        val bad = save.copy(scene = pictures("e1"), entries = mapOf("e1" to "$\$x$$\ne2: [[Home]]"))
+        assertFailsWith<IllegalArgumentException> { drawings.save(path, bad) }
+        assertContentEquals(original, Files.readAllBytes(drawing))
+        Files.delete(drawing)
+        listOf(bad, bad.copy(entries = mapOf("e1" to "[[../image.png]]"))).forEach {
+            assertFailsWith<IllegalArgumentException> { drawings.save(path, it.copy(baseHash = null)) }
+        }
+        assertEquals(false, Files.exists(drawing))
     }
 
     @Test
@@ -226,7 +289,7 @@ class DrawingServiceTest : ApplicationFixture() {
         }
         assertFailsWith<NotFoundException> { drawings.save("Dangling.excalidraw.md", create) }
         assertFailsWith<IllegalArgumentException> { drawings.save("Tasks.md/New.excalidraw.md", create) }
-        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, create) }
+        assertFailsWith<ConflictException> { drawings(readOnly).save(path, create) }
         assertFailsWith<NotFoundException> { drawings.save(path, save) }
         assertEquals(false, Files.exists(drawing))
     }
@@ -276,7 +339,7 @@ class DrawingServiceTest : ApplicationFixture() {
         listOf("", "[]", "{}").forEach {
             assertFailsWith<IllegalArgumentException>(it) { drawings.save(path, save.copy(scene = it)) }
         }
-        assertFailsWith<ConflictException> { drawings(exchange("")).save(path, save) }
+        assertFailsWith<ConflictException> { drawings(readOnly).save(path, save) }
         Files.setPosixFilePermissions(drawing, PosixFilePermissions.fromString("r--r--r--"))
         assertFailsWith<ConflictException> { drawings.save(path, save) }
         Files.setPosixFilePermissions(drawing, PosixFilePermissions.fromString("rw-r--r--"))
@@ -376,7 +439,9 @@ class DrawingServiceTest : ApplicationFixture() {
         return drawings(exchange(script.toString()))
     }
 
-    private fun exchange(helper: String) = PublicationService(files, vault, ConversionProperties(helper))
+    private val readOnly = PublicationService(files, vault.copy(excluded = emptySet()))
+
+    private fun exchange(helper: String) = PublicationService(files, vault, helper)
 
     private fun drawings(
         exchange: PublicationService,

@@ -225,7 +225,7 @@ std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStro
         return !stroke.text && !each.text && each.endMs == lastMs[each.group] && isRecent(each)
                && writesOn(QPolygonF(each.points).boundingRect(), box, unit);
     };
-    // Boxes first, as measuring every stroke on a full page holds up the pen.
+    // Boxes first, as measuring every stroke is slow.
     const auto isApart = [&](const GroupedStroke &each) {
         const QRectF other = QPolygonF(each.points).boundingRect();
         if (!isBeyond(box, other, nearReach * unit) || carriesOn(each)) return false;

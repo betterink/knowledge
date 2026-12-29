@@ -177,7 +177,7 @@ int main(int argc, char **argv) {
     ConflictStore conflictStore(&http, queryClient);
     DrawingStore drawingStore(&http, queryClient, *inkDatabase, workspaceStore);
     QObject::connect(&vaultEvents, &VaultEvents::ready, &drawingStore, &DrawingStore::resume);
-    LibraryStore libraryStore(&http, queryClient, workspaceStore);
+    LibraryStore libraryStore(&http, queryClient, *inkDatabase, workspaceStore);
     QObject::connect(&vaultEvents, &VaultEvents::ready, &libraryStore, &LibraryStore::resume);
     Ink::registerTypes();
     QQmlApplicationEngine engine;

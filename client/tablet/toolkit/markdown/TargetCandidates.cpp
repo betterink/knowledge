@@ -10,6 +10,8 @@ using namespace Qt::StringLiterals;
 namespace {
 // How near a stroke must pass to touch text, in dp.
 constexpr qreal reach = 3;
+// A body text line in dp, as tall as the next one would be.
+constexpr qreal bodyLine = 27;
 
 // Markup and its content; atomic markup cannot be cut anywhere.
 struct Frame {
@@ -136,7 +138,8 @@ struct Finder {
     const QList<QList<QPointF>> &strokes;
     const QList<TargetBlock> &blocks;
     const QString &source;
-    const qreal slack;
+    const qreal unit;
+    const qreal slack = reach * unit;
     const QList<Frame> frames = framesIn(blocks);
     QList<Target> targets = {};
 
@@ -199,6 +202,19 @@ struct Finder {
         }
     }
 
+    // The note's end, for ink that reaches below the page.
+    void addEnd(const QRectF &page) {
+        const bool below = std::any_of(strokes.begin(), strokes.end(), [&page](const QList<QPointF> &stroke) {
+            return !stroke.isEmpty() && QPolygonF(stroke).boundingRect().center().y() > page.bottom();
+        });
+        if (page.isNull() || below)
+            targets << Target{{},
+                              TargetKind::Gap,
+                              {source.size(), source.size()},
+                              {{page.bottomLeft(), QSizeF(0, bodyLine * unit)}},
+                              true};
+    }
+
     // A span that cuts markup, grown to whole markup in its label.
     void addWhole(const TargetBlock &block, const TargetLabel &label, SourceSpan cut) {
         const SourceSpan whole = widened(cut, frames), ends = extent(*label.layout->span(), frames);
@@ -238,12 +254,12 @@ struct Finder {
 };
 } // namespace
 
-QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks,
+QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
                            const QString &source, qreal unit) {
-    if (blocks.isEmpty()) return {};
-    Finder finder{strokes, blocks, source, reach * unit};
+    Finder finder{strokes, blocks, source, unit};
+    finder.addEnd(page); // First, as a block may end there too.
     for (const QList<QPointF> &stroke : strokes) {
-        if (stroke.isEmpty()) continue;
+        if (stroke.isEmpty() || blocks.isEmpty()) continue;
         finder.addBlocks(stroke);
         finder.addGaps(stroke.first());
         finder.addGaps(stroke.last());

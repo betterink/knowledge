@@ -2,6 +2,9 @@ package ink.knowledge.util.factory
 
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
+import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.common.PDRectangle
+import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -74,6 +77,30 @@ object MediaFactory {
         bytes {
             PDDocument().use { document ->
                 repeat(pages) { document.addPage(PDPage()) }
+                document.save(this)
+            }
+        }
+
+    /** Pages of [width] by [height] points, the left third of each red, turned by [rotation]. */
+    fun redPdf(
+        width: Int,
+        height: Int,
+        pages: Int = 1,
+        rotation: Int = 0,
+        protect: PDDocument.() -> Unit = {},
+    ): ByteArray =
+        bytes {
+            PDDocument().use { document ->
+                repeat(pages) {
+                    val page = PDPage(PDRectangle(width.toFloat(), height.toFloat())).also { it.rotation = rotation }
+                    document.addPage(page)
+                    PDPageContentStream(document, page).use {
+                        it.setNonStrokingColor(Color.RED)
+                        it.addRect(0f, 0f, width / 3f, height.toFloat())
+                        it.fill()
+                    }
+                }
+                document.protect()
                 document.save(this)
             }
         }

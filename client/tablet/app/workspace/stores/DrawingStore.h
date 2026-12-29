@@ -67,6 +67,7 @@ private:
     // A scene core is not known to have.
     struct Draft {
         // Repeated until core answers, with each image's current path; without a baseHash, it creates the file.
+        // Its entries are those last seen, which a deleted file no longer lists.
         api::DrawingSave request;
         std::optional<QString> newer; // A later scene, sent after the request.
         std::variant<Sending, Stale, Refused, Failed> state;

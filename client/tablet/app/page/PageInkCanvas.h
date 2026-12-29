@@ -142,6 +142,7 @@ private:
     QList<InkPath> m_faded; // Ink that goes when the eraser lifts.
     bool m_repaint = true;  // More than ink changed, maybe the layout.
     bool m_place = true;    // Strokes may draw elsewhere now.
+    QList<QRectF> m_layout; // Where the strokes were placed.
     QVariantList m_selection;
     QPointF m_offset;
     QString m_source;

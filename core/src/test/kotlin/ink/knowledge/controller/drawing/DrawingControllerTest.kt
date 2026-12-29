@@ -5,17 +5,21 @@ import ink.knowledge.models.drawing.DrawingSave
 import ink.knowledge.models.drawing.DrawingScene
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.DrawingFactory
+import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -48,8 +52,27 @@ class DrawingControllerTest {
         }
 
     @Test
+    fun servesThePictureOfAPdfPage() {
+        Files.write(vault.resolve("Projects/My Book.pdf"), MediaFactory.redPdf(90, 60, pages = 2))
+        AppFactory.testApp(vault) {
+            val book = "/v1/pdf-pages/Projects/My%20Book.pdf"
+            val response = client.get("$book?page=2&rect=0,0,45,30")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(ContentType.Image.PNG, response.contentType())
+            val picture = ImageIO.read(response.bodyAsBytes().inputStream())
+            assertEquals(180 to 120, picture.width to picture.height)
+            val bad = listOf("", "?page=", "?page=x", "?page=99999999999", "?page=1&rect=", "?page=1&rect=1,2,3", "?page=1&rect=1,2,3,x")
+            bad.forEach { assertEquals(HttpStatusCode.BadRequest, client.get(book + it).status, it) }
+            listOf("?page=0", "?page=-1", "?page=3").forEach { assertEquals(HttpStatusCode.NotFound, client.get(book + it).status, it) }
+            assertEquals(HttpStatusCode.BadRequest, client.get("/v1/pdf-pages/A/Same.md?page=1").status)
+            assertEquals(HttpStatusCode.NotFound, client.get("/v1/pdf-pages/Missing.pdf?page=1").status)
+            assertEquals(HttpStatusCode.Unauthorized, createClient {}.get("$book?page=1").status)
+        }
+    }
+
+    @Test
     fun savesAgainstTheHashItServed() =
-        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+        AppFactory.testApp(vault) {
             val save = DrawingSave("request", sha256(DrawingFactory.compressed.encodeToByteArray()), """{"elements":[]}""")
             val saved = client.save(save)
             assertEquals(HttpStatusCode.OK, saved.status)
@@ -62,7 +85,7 @@ class DrawingControllerTest {
 
     @Test
     fun savesWithoutAnImageList() =
-        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+        AppFactory.testApp(vault) {
             val hash = sha256(DrawingFactory.compressed.encodeToByteArray())
             val body = """{"requestId":"request","baseHash":"$hash","scene":"{\"elements\":[]}"}"""
             assertEquals(HttpStatusCode.OK, client.save(body).status)
@@ -70,7 +93,7 @@ class DrawingControllerTest {
 
     @Test
     fun createsADrawingThatIsMissing() =
-        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+        AppFactory.testApp(vault) {
             Files.delete(vault.resolve("Projects/My Diagram.excalidraw.md"))
             val save = DrawingSave("request", "gone", """{"elements":[]}""")
             assertEquals(HttpStatusCode.NotFound, client.save(save).status)
@@ -80,12 +103,15 @@ class DrawingControllerTest {
         }
 
     @Test
-    fun refusesToSaveWithoutPublication() =
+    fun refusesToSaveInAReadOnlyVault() {
+        Files.setPosixFilePermissions(vault, PosixFilePermissions.fromString("r-xr-xr-x"))
         AppFactory.testApp(vault) {
+            assertEquals(HttpStatusCode.OK, client.get(drawing).status)
             val response = client.save(DrawingSave("request", "", """{"elements":[]}"""))
             assertEquals(HttpStatusCode.Conflict, response.status)
-            assertContains(response.bodyAsText(), "Publication is disabled")
+            assertContains(response.bodyAsText(), "The vault is read-only")
         }
+    }
 
     private suspend fun HttpClient.save(save: DrawingSave) = save(ApiJson.encodeToString(save))
 
