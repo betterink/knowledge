@@ -4592,6 +4592,30 @@ int main(int argc, char **argv) {
         pass(before, "each candidate names the type of its block");
     }
     {
+        const int before = failures;
+        const QString path = "Notes/Columns.md";
+        const QString source = "| Left | Right |\n|---|---|\n| one | word |\n";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        const qsizetype at = source.indexOf("word");
+        check(waitUntil([&] { return status(screen.get()) == "shown" && labelOver(screen.get(), at); }),
+              "a note with a table is shown");
+        workarea.setTool(WorkareaState::Tool::Pen);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const qreal width = screen->width();
+        quint64 clock = 0;
+        const auto strike = [&] {
+            const QRectF word = wordIn(labelOver(screen.get(), at), ink, at, at + 4);
+            const auto points = along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()});
+            return penStroke(window, ink, points, clock += 60000).value("groupId").toString();
+        };
+        const QString first = strike();
+        for (const qreal next : {width * 0.75, width})
+            settle(ink, [&] { screen->setWidth(next); });
+        check(!first.isEmpty() && strike() == first, "ink stays on a table's word when its columns move");
+        pass(before, "ink follows a table's columns");
+    }
+    {
         vault.files[drawnPath] = DrawnPage::body;
         vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
         const auto screen = open(queries, drawnPath);
@@ -4903,6 +4927,57 @@ int main(int argc, char **argv) {
               }),
               "without its ink the page returns to its text");
         pass(before, "a page scrolls past its text and ink to leave room to write");
+    }
+    {
+        const int before = failures;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const QByteArray added = "\nFrom the desktop.\n";
+        for (const auto &[name, body] : {std::pair{QString("Short"), QByteArray("One line\n")},
+                                         {"Long", QByteArray("Words that fill a line.\n\n").repeated(50)},
+                                         {"Empty", QByteArray()}}) {
+            const QString path = "Notes/" + name + "Edited.md";
+            vault.files[path] = body;
+            const auto screen = open(queries, path);
+            auto *ink = screen->findChild<QQuickItem *>("pageInk");
+            QQuickItem *view = markdownView(screen.get());
+            check(waitUntil([&] { return status(screen.get()) == "shown"; }), name + " page is shown");
+            const auto top = [view] { return view->property("contentY").toReal(); };
+            const auto end = [view] {
+                return view->property("originY").toReal() + view->property("contentHeight").toReal()
+                       + view->property("bottomMargin").toReal() - view->height();
+            };
+            // The length of a long page is an estimate until its end is shown.
+            const auto scrollDown = [&] {
+                check(waitUntil([&] {
+                          const qreal to = std::max(end(), view->property("originY").toReal()
+                                                               - view->property("topMargin").toReal());
+                          view->setProperty("contentY", to);
+                          window.grabWindow();
+                          return std::abs(top() - to) < 1;
+                      }),
+                      name + " page scrolls to its end");
+            };
+            const qreal low = view->height() - 40;
+            for (int screens = 1; screens <= 3; ++screens) {
+                scrollDown();
+                penStroke(window, ink, along({100, low}, {160, low}), 60000 * screens);
+            }
+            const qreal from = top();
+            scrollDown();
+            const QPointF drawn(130, low - (top() - from));
+            check(alphaAt(ink, drawn) > 0, name + " page shows its lowest ink");
+            const QByteArray edited = body + added;
+            vault.files[path] = edited;
+            vault.steps[path] << transformation(body, edited, int(body.size()), int(body.size()), int(added.size()));
+            queries.setVersion({"file", path}, sha256(edited));
+            queries.invalidate({"changes", path});
+            check(waitUntil([&] { return ink->property("sourceHash") == sha256(edited); }),
+                  name + " page shows the edit");
+            window.grabWindow();
+            check(waitUntil([&] { return alphaAt(ink, drawn) > 0; }),
+                  name + " page stays at its ink, at " + QString::number(top()) + " of " + QString::number(end()));
+        }
+        pass(before, "a page scrolled past its text stays there when the note changes");
     }
     {
         const int before = failures;

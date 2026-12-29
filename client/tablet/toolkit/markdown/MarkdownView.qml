@@ -48,9 +48,12 @@ BlockView {
 
     function lay() {
         const column = markdown.roomy ? markdown.blocks.filter(block => block.kind !== "footnote") : markdown.blocks
-        const top = markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
+        const end = markdown.originY + markdown.contentHeight
+        const past = markdown.contentY > end
+        const top = past ? markdown.count - 1 : markdown.indexAt(0, Math.max(markdown.contentY, markdown.originY))
         const item = top >= 0 ? markdown.itemAtIndex(top) : null
-        const anchor = item ? { id: markdown.model[top].id, index: top, offset: markdown.contentY - item.y } : null
+        const anchor = item ? { id: markdown.model[top].id, index: top, offset: markdown.contentY - item.y }
+                            : past ? { index: 0, offset: markdown.contentY - end } : null
         markdown.model = column
         notes.model = markdown.roomy ? markdown.blocks.filter(block => block.kind === "footnote") : []
         if (!anchor || markdown.count === 0) return

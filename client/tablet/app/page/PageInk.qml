@@ -46,8 +46,10 @@ Item {
     }
     // Strokes placed on the shown revision.
     readonly property alias strokeCount: canvas.strokeCount
-    // Where the lowest of them ends on the page.
-    readonly property alias inkBottom: canvas.inkBottom
+    // How far they lie from the text they are anchored to.
+    readonly property alias inkReach: canvas.inkReach
+    // How far they reach below the text.
+    readonly property alias inkBelow: canvas.inkBelow
 
     // The drawing at a point, also inside a callout.
     function drawingAt(at: point): DrawingBlock {
