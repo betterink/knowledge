@@ -889,9 +889,12 @@ void checkReplayed(QQuickItem *ink, const QString &name, const QJsonValue &actio
     if (drawn.at(group).size() == size_t(strokes.size()))
         return check(aligned(asAsked(ink, group), candidates), title + " touches what it did when captured");
     // Writing captured as several groups may be one now, which touches more.
-    const auto now = touched(ink, group);
+    const QJsonArray now = asAsked(ink, group);
     check(std::all_of(candidates.begin(), candidates.end(),
-                      [&](const QJsonValue &each) { return now.count(each["id"].toString()) > 0; }),
+                      [&](const QJsonValue &then) {
+                          return std::any_of(now.begin(), now.end(),
+                                             [&](const QJsonValue &each) { return aligned({each}, {then}); });
+                      }),
           title + " joined others and still touches what it did when captured");
 }
 

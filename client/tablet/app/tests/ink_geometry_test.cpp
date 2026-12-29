@@ -255,7 +255,7 @@ void groupingByInk() {
     check(joined({level(0, 35), 2500, {}}, one) == "a" && joined({level(0, 36), 2500, {}}, one).isEmpty(),
           "the recent reach is shorter down the page than along it");
     check(joined({level(94, 0), 500, {}}, one).isEmpty(), "a clock that restarted makes no pause short");
-    const QList<geometry::GroupedStroke> longer = {one[0], {"a", level(0, 500), 5000, {}}};
+    const QList<geometry::GroupedStroke> longer = {one[0], {"a", level(0, 400), 5000, {}}};
     check(joined({level(94, 0), 5100, {}}, longer) == "a", "the pause runs from the group's last stroke");
     const QList<geometry::GroupedStroke> two = {{"a", level(0, 0), 1000, {}}, {"b", level(0, 30), 2000, {}}};
     check(joined({level(0, 10), 2100, {}}, two) == "a", "the nearest ink wins over more recent ink");
@@ -276,6 +276,11 @@ void groupingByWriting() {
     QList<geometry::GroupedStroke> tall = {{"a", level(600, 0), 1000, {}}, {"a", level(600, 420), 2000, {}}};
     check(joined({level(0, 450), 2100, {}}, tall) == "a", "writing joins while one capture can show the group");
     check(joined({level(0, 451), 2100, {}}, tall).isEmpty(), "writing past that height starts a group");
+    check(joined({level(600, 451), 2100, {}}, tall).isEmpty(), "so does writing right below the last line");
+    check(joined({level(600, 451), 2100, {{4, 8}}},
+                 {{"a", level(600, 0), 1000, {{0, 3}}}, {"a", level(600, 420), 2000, {{0, 3}}}}, 1, "one two")
+              == "a",
+          "marks on the text have no such limit");
 }
 
 void groupingByText() {

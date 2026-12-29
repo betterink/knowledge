@@ -12,7 +12,7 @@ namespace {
 constexpr QSizeF nearReach(16, 16);
 constexpr QSizeF recentReach(54, 35);
 constexpr qreal recentPause = 1500;
-// How tall writing grows a group, in dp; one capture must show all of it.
+// How tall writing grows a group, in dp.
 constexpr qreal tallestWriting = 450;
 
 qreal distanceSquared(QPointF point, QPointF start, QPointF end) {
@@ -95,10 +95,9 @@ bool adjoins(const geometry::TextRange &first, const geometry::TextRange &second
     return between.count('\n') < 2 && std::none_of(word, between.end(), isSpace);
 }
 
-// Whether a stroke stays on the last one's line or the next, in a group one capture can show.
-bool writesOn(const QRectF &last, const QRectF &stroke, const QRectF &group, qreal unit) {
-    const qreal down = std::max(stroke.top() - last.bottom(), last.top() - stroke.bottom());
-    return down <= recentReach.height() * unit && (group | stroke).height() <= tallestWriting * unit;
+// Whether at most a line's space separates two strokes.
+bool writesOn(const QRectF &last, const QRectF &stroke, qreal unit) {
+    return std::max(stroke.top() - last.bottom(), last.top() - stroke.bottom()) <= recentReach.height() * unit;
 }
 
 qreal length(QPointF vector) { return std::hypot(vector.x(), vector.y()); }
@@ -214,13 +213,17 @@ std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStro
         extents[each.group] |= QPolygonF(each.points).boundingRect();
     }
     const QRectF box = QPolygonF(stroke.points).boundingRect();
+    // One capture has to show all of a group's writing.
+    const auto isFull = [&](const GroupedStroke &each) {
+        return !stroke.text && !each.text && (extents[each.group] | box).height() > tallestWriting * unit;
+    };
     const auto isRecent = [&](const GroupedStroke &each) {
         const qreal pause = stroke.startMs - lastMs[each.group];
-        return pause >= 0 && pause <= recentPause;
+        return pause >= 0 && pause <= recentPause && !isFull(each);
     };
     const auto carriesOn = [&](const GroupedStroke &each) {
         return !stroke.text && !each.text && each.endMs == lastMs[each.group] && isRecent(each)
-               && writesOn(QPolygonF(each.points).boundingRect(), box, extents[each.group], unit);
+               && writesOn(QPolygonF(each.points).boundingRect(), box, unit);
     };
     // Boxes first, as measuring every stroke on a full page holds up the pen.
     const auto isApart = [&](const GroupedStroke &each) {
