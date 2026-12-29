@@ -477,6 +477,18 @@ void partingElbows() {
     check(points() == before && page.pixel({700, 580}) == Qt::red, "until that is undone");
     page.stroke({{700, 580}});
     check(points() == before && page.store.hasSelection(), "a tap on a handle moves nothing");
+    page.stroke({{700, 580}, {740, 580}});
+    check(points() != before && page.pixel({740, 580}) == Qt::black, "a part is fixed again");
+    page.stroke({{670, 500}});
+    check(points() != before && page.store.state().undo.size() == 2, "a tap on the handle of another changes nothing");
+    page.stroke({{740, 580}});
+    check(points() == before && page.pixel({700, 580}) == Qt::red && page.store.hasSelection()
+              && page.store.state().undo.size() == 3,
+          "a tap on a filled handle frees its part, and the arrow stays selected");
+    page.store.undo();
+    check(points() != before && page.pixel({740, 580}) == Qt::black, "undo fixes it again");
+    page.store.undo();
+    check(points() == before && page.pixel({700, 580}) == Qt::red, "and once more frees it");
     page.view()->setZoom(0.3);
     page.stroke({page.view()->toItem().map(QPointF(700, 540))});
     page.window.grabWindow();
