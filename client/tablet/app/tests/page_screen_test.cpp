@@ -4591,6 +4591,30 @@ int main(int argc, char **argv) {
         pass(before, "each candidate names the type of its block");
     }
     {
+        const int before = failures;
+        const QString path = "Notes/Columns.md";
+        const QString source = "| Left | Right |\n|---|---|\n| one | word |\n";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        const qsizetype at = source.indexOf("word");
+        check(waitUntil([&] { return status(screen.get()) == "shown" && labelOver(screen.get(), at); }),
+              "a note with a table is shown");
+        workarea.setTool(WorkareaState::Tool::Pen);
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const qreal width = screen->width();
+        quint64 clock = 0;
+        const auto strike = [&] {
+            const QRectF word = wordIn(labelOver(screen.get(), at), ink, at, at + 4);
+            const auto points = along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()});
+            return penStroke(window, ink, points, clock += 60000).value("groupId").toString();
+        };
+        const QString first = strike();
+        for (const qreal next : {width * 0.75, width})
+            settle(ink, [&] { screen->setWidth(next); });
+        check(!first.isEmpty() && strike() == first, "ink stays on a table's word when its columns move");
+        pass(before, "ink follows a table's columns");
+    }
+    {
         vault.files[drawnPath] = DrawnPage::body;
         vault.drawings[planPath] = sceneOf({{100, 100, 180, 180}, {300, 100, 180, 180}});
         const auto screen = open(queries, drawnPath);

@@ -137,6 +137,17 @@ Page laidOut(const QQuickItem *content) {
     return page;
 }
 
+// Where every block and text lies.
+QList<QRectF> rectsOf(const Page &page) {
+    QList<QRectF> rects;
+    for (const Slot &slot : page) {
+        rects.append(slot.rect);
+        for (const Label &label : slot.labels)
+            rects.append({label.origin, label.layout->size()});
+    }
+    return rects;
+}
+
 qreal distance(const QRectF &rect, QPointF point) {
     return std::hypot(std::max({rect.left() - point.x(), point.x() - rect.right(), 0.0}),
                       std::max({rect.top() - point.y(), point.y() - rect.bottom(), 0.0}));
@@ -517,7 +528,7 @@ QString PageInkCanvas::groupFor(bool localOnly) {
     QList<geometry::GroupedStroke> joinable;
     for (const PageStroke &stroke : m_strokes) {
         if (stroke.accepts != wanted) continue;
-        for (const InkPath &path : stroke.paths.value_or(QList<InkPath>()))
+        for (const InkPath &path : *stroke.paths)
             joinable.append({stroke.groupId, positions(path.points), stroke.endMs, textRange(stroke.samples)});
     }
     const geometry::NewStroke stroke{samplePoints(), m_samples.first().point.elapsedMs, textRange(m_samples)};
@@ -610,12 +621,15 @@ void PageInkCanvas::updatePolish() {
     const QList<InkPath> faded = m_faded;
     QList<InkPath> samplePaths;
     QRectF dirty;
-    if (std::exchange(m_place, false)) {
+    // Table columns move without a change signal.
+    const QList<QRectF> layout = rectsOf(page);
+    const bool moved = std::exchange(m_layout, layout) != layout || m_repaint;
+    if (std::exchange(m_place, false) || moved) {
         m_rubbed = 0;
         m_faded.clear();
         QList<InkPath> paths;
         for (PageStroke &stroke : m_strokes) {
-            if (m_repaint || !stroke.paths) {
+            if (moved || !stroke.paths) {
                 stroke.paths.emplace();
                 for (const auto &points : placed(stroke.samples, page, m_unit))
                     stroke.paths->append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,

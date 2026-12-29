@@ -207,7 +207,7 @@ std::optional<QString> groupFor(const NewStroke &stroke, const QList<GroupedStro
         const qreal pause = stroke.startMs - lastMs[each.group];
         return pause >= 0 && pause <= recentPause;
     };
-    // Boxes first, as measuring every stroke on a full page holds up the pen.
+    // Boxes first, as measuring every stroke is slow.
     const auto isApart = [&](const GroupedStroke &each) {
         const QRectF other = QPolygonF(each.points).boundingRect();
         if (!isBeyond(box, other, nearReach * unit)) return false;
