@@ -16,9 +16,10 @@ struct LinePoint {
     qsizetype index;
     bool isNew;
 };
-// The same as that of MovePart.
+// Of MovePart; a tap frees a fixed one.
 struct ElbowPart {
     qsizetype index;
+    bool isFixed;
 };
 // The same as those of CropImage.
 struct CropEdges {

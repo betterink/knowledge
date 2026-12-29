@@ -633,6 +633,8 @@ void SceneCanvas::finish() {
             m_store->dispatch(edit(*grab));
         } else if (const auto *point = std::get_if<LinePoint>(&grab->grip); point && !point->isNew)
             m_store->dispatch(SelectPoint{point->index});
+        else if (const auto *part = std::get_if<ElbowPart>(&grab->grip); part && part->isFixed)
+            m_store->dispatch(FreePart{part->index});
         else if (std::holds_alternative<Middle>(grab->grip) || isBetweenPoints(grab->grip)) tap(select);
     } else if (const auto *write = std::get_if<Write>(&done)) {
         TextTarget target = textAt(m_store->scene(), write->at, tapRadius * m_unit / m_view->zoom());
@@ -796,8 +798,8 @@ QList<Handle> SceneCanvas::handles() const {
     const qreal shortest = (isElbow ? 2 : 6) * handleReach * m_unit;
     for (qsizetype i = 1; i < points.size(); ++i)
         if (QLineF(points[i - 1], points[i]).length() >= shortest)
-            handles.append({isElbow ? Grip(ElbowPart{i}) : LinePoint{i, true}, toItem.map(m_line->middleBefore(i)),
-                            fixed.count(i) > 0});
+            handles.append({isElbow ? Grip(ElbowPart{i, fixed.count(i) > 0}) : LinePoint{i, true},
+                            toItem.map(m_line->middleBefore(i)), fixed.count(i) > 0});
     // Of two in one place, the last is held.
     for (qsizetype i = 0; i < points.size(); i += isElbow ? points.size() - 1 : 1)
         handles.append({LinePoint{i, false}, points[i], m_point && points[i] == points[*m_point]});
