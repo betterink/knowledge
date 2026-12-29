@@ -52,6 +52,19 @@ void wikilinks() {
     check(page.at("[") == opening && page.at("]") == closing && page.at("Space") == space, "in the same place");
 }
 
+void aliases() {
+    KeyTaps page(source);
+    page.type("[[note|alias]]\\");
+    check(page.taken() == "[[note|alias]]\\", "a wikilink with an alias is typed on one layer");
+    const QPointF bar = page.at("|"), backslash = page.at("\\"), space = page.at("Space"), done = page.at("Done");
+    check(space.x() == 450, "the space bar is in the middle");
+    page.tap({"123"});
+    page.type("{1}");
+    check(page.taken() == "{1}", "the second layer has curly brackets");
+    check(page.at("{") == bar && page.at("}") == backslash && page.at("Space") == space && page.at("Done") == done,
+          "they take the place of the bar and the backslash");
+}
+
 void capitals() {
     KeyTaps page(source);
     page.tap({"Shift", "Q", "w"});
@@ -122,6 +135,7 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     layers();
     wikilinks();
+    aliases();
     capitals();
     commands();
     fingers();

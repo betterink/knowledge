@@ -7,14 +7,19 @@
 
 namespace excalidraw {
 
-// CSS puts the alpha of a hex colour last, Qt first.
-QColor toColor(const QString &css, const QColor &fallback) {
-    const bool alphaLast = css.size() == 9 && css.startsWith('#');
-    const QColor color = QColor::fromString(alphaLast ? '#' + css.right(2) + css.mid(1, 6) : css);
-    return color.isValid() ? color : fallback;
-}
-
 namespace {
+
+// CSS puts the alpha of a hex colour last, Qt first.
+QString alphaFirst(const QString &css) {
+    if (!css.startsWith('#')) return css;
+    if (css.size() == 9) return '#' + css.right(2) + css.mid(1, 6);
+    if (css.size() != 5) return css;
+    QString full = "#";
+    // Each digit stands for two alike.
+    for (const int digit : {4, 1, 2, 3})
+        full += QString(2, css[digit]);
+    return full;
+}
 
 QPainterPath rectangle(const QRectF &box, const QJsonValue &roundness) {
     qreal radius = roundness.isObject() ? std::min(box.width(), box.height()) / 4 : 0;
@@ -107,6 +112,11 @@ QPainterPath sharpened(Element element) {
 }
 
 } // namespace
+
+QColor toColor(const QString &css, const QColor &fallback) {
+    const QColor color = QColor::fromString(alphaFirst(css));
+    return color.isValid() ? color : fallback;
+}
 
 ElementType Element::type() const {
     static const QHash<QString, ElementType> types{
