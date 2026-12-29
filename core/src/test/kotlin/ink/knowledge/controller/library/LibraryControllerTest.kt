@@ -37,7 +37,7 @@ class LibraryControllerTest {
 
     @Test
     fun savesAgainstTheHashItServed() =
-        AppFactory.testApp(vault, "conversion.publicationHelper" to System.getProperty("publicationHelper")) {
+        AppFactory.testApp(vault) {
             val saved = client.save(save)
             assertEquals(HttpStatusCode.OK, saved.status)
             assertEquals(client.get(library).bodyAsText(), saved.bodyAsText())

@@ -1,7 +1,6 @@
 package ink.knowledge.service.publication
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.enums.conversion.PublicationState
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.StoredPublication
@@ -23,7 +22,7 @@ class JournalServiceTest {
     private val database = openDatabase(Files.createTempDirectory("journal"))
     private val conversions = ConversionRepository(database)
     private val publications = PublicationRepository(database)
-    private val exchange = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
+    private val exchange = PublicationService(files, vault)
     private val journal = JournalService(files, conversions, publications, ConflictRepository(database), exchange)
     private val attempt = StoredPublication("8f14e45f-ceea-467f-a8f5-0f4b1c0d3a11", "job", "Tasks.md", "before\n", "after\n", emptyList())
 
