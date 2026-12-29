@@ -1150,7 +1150,7 @@ QJsonValue write(const DrawingSave &value) {
 }
 QJsonValue write(const LibrarySave &value) {
     return QJsonObject{
-        {"baseHash", value.baseHash},
+        {"baseHash", value.baseHash ? QJsonValue(*value.baseHash) : QJsonValue(QJsonValue::Null)},
         {"library", value.library},
     };
 }
