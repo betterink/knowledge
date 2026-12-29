@@ -33,6 +33,16 @@ struct Target {
     bool safe;
 };
 
+// A word as its Word target would report it.
+struct PaintedWord {
+    SourceSpan span;
+    QList<QRectF> bounds; // One per line, in content coordinates.
+    bool safe;
+};
+
+// Words of block's own labels in source order; blocks holds every block.
+QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source);
+
 // Targets under strokes on the laid-out page, by kind and position.
 QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
                            const QString &source, qreal unit);

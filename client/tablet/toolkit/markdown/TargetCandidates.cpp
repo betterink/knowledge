@@ -41,6 +41,10 @@ bool cuts(SourceSpan span, const Frame &frame) {
     return !apart && !around && !within;
 }
 
+bool cutsAny(SourceSpan span, const QList<Frame> &frames) {
+    return std::any_of(frames.begin(), frames.end(), [span](const Frame &frame) { return cuts(span, frame); });
+}
+
 // The span grown until it cuts no frame.
 SourceSpan widened(SourceSpan span, const QList<Frame> &frames) {
     const auto cut =
@@ -88,6 +92,21 @@ QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
             words.last().end = unit.end;
         else words << unit;
     }
+    return words;
+}
+
+// A source range's rects, one per line, in content coordinates.
+QList<QRectF> painted(const TargetLabel &label, SourceSpan span) {
+    QList<QRectF> rects;
+    for (const QVariant &rect : label.layout->fragments(span.start, span.end))
+        rects << rect.toRectF().translated(label.origin);
+    return rects;
+}
+
+QList<PaintedWord> wordsOf(const TargetLabel &label, const QString &source, const QList<Frame> &frames) {
+    QList<PaintedWord> words;
+    for (const SourceSpan span : wordsIn(*label.layout, source))
+        words << PaintedWord{span, painted(label, span), !cutsAny(span, frames)};
     return words;
 }
 
@@ -149,15 +168,7 @@ struct Finder {
                            [&grown](const QList<QPointF> &stroke) { return meets(grown, stroke); });
     }
     void add(const TargetBlock &block, TargetKind kind, SourceSpan span, const QList<QRectF> &bounds) {
-        const bool cut =
-            std::any_of(frames.begin(), frames.end(), [span](const Frame &frame) { return cuts(span, frame); });
-        targets << Target{block.id, kind, span, bounds, !cut};
-    }
-    static QList<QRectF> painted(const TargetLabel &label, SourceSpan span) {
-        QList<QRectF> rects;
-        for (const QVariant &rect : label.layout->fragments(span.start, span.end))
-            rects << rect.toRectF().translated(label.origin);
-        return rects;
+        targets << Target{block.id, kind, span, bounds, !cutsAny(span, frames)};
     }
 
     void addBlocks(const QList<QPointF> &stroke) {
@@ -225,16 +236,16 @@ struct Finder {
 
     // Each touched word, and the longest run of them.
     void addText(const TargetBlock &block, const TargetLabel &label) {
-        const QList<SourceSpan> words = wordsIn(*label.layout, source);
+        const QList<PaintedWord> words = wordsOf(label, source, frames);
         qsizetype from = 0, first = 0, count = 0;
         for (qsizetype i = 0; i < words.size(); ++i) {
-            const QList<QRectF> bounds = painted(label, words[i]);
+            const auto &[span, bounds, safe] = words[i];
             if (std::none_of(bounds.begin(), bounds.end(), [this](const QRectF &rect) { return touched(rect); })) {
                 from = i + 1;
                 continue;
             }
-            add(block, TargetKind::Word, words[i], bounds);
-            addWhole(block, label, words[i]);
+            targets << Target{block.id, TargetKind::Word, span, bounds, safe};
+            addWhole(block, label, span);
             if (i + 1 - from <= count) continue;
             first = from;
             count = i + 1 - from;
@@ -243,16 +254,29 @@ struct Finder {
     }
 
     // The run with either end trimmed, raw and grown to whole markup.
-    void addRanges(const TargetBlock &block, const TargetLabel &label, const QList<SourceSpan> &run) {
+    void addRanges(const TargetBlock &block, const TargetLabel &label, const QList<PaintedWord> &run) {
         for (const auto &[skip, drop] : {std::pair{0, 0}, std::pair{1, 0}, std::pair{0, 1}, std::pair{1, 1}}) {
             if (run.size() - skip - drop < 2) continue;
-            const SourceSpan raw{run[skip].start, run[run.size() - 1 - drop].end};
+            const SourceSpan raw{run[skip].span.start, run[run.size() - 1 - drop].span.end};
             add(block, TargetKind::Range, raw, painted(label, raw));
             addWhole(block, label, raw);
         }
     }
 };
 } // namespace
+
+QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source) {
+    const QList<Frame> frames = framesIn(blocks);
+    QList<PaintedWord> words;
+    for (const TargetLabel &label : block.labels)
+        words << wordsOf(label, source, frames);
+    // Words of one atomic run share its span.
+    const auto same = [](const PaintedWord &a, const PaintedWord &b) {
+        return a.span.start == b.span.start && a.span.end == b.span.end;
+    };
+    words.erase(std::unique(words.begin(), words.end(), same), words.end());
+    return words;
+}
 
 QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
                            const QString &source, qreal unit) {

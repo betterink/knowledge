@@ -124,6 +124,33 @@ Strokes strike(const Page &page, qsizetype start, qsizetype end, qreal jitter = 
     return strokes;
 }
 
+// Each word's span, then its bounds; ! marks an unsafe one.
+template <typename Word> QString described(const Word &word) {
+    QString out = QString("%1-%2%3").arg(word.span.start).arg(word.span.end).arg(word.safe ? "" : "!");
+    for (const QRectF &rect : word.bounds)
+        out += QString(" %1,%2,%3,%4").arg(rect.x()).arg(rect.y()).arg(rect.width()).arg(rect.height());
+    return out;
+}
+
+// Striking every line targets exactly each block's painted words.
+void checkPainted(const Page &page) {
+    Strokes strokes;
+    for (const TargetBlock &block : page.blocks)
+        for (const TargetLabel &label : block.labels)
+            if (const std::optional<SourceSpan> span = label.layout->span())
+                strokes << strike(page, span->start, span->end);
+    const QList<Target> targets = targetsUnder(strokes, page.blocks, extentOf(page), page.source, 1);
+    for (const TargetBlock &block : page.blocks) {
+        QStringList struck, words;
+        for (const Target &target : targets)
+            if (target.kind == TargetKind::Word && target.blockId == block.id) struck << described(target);
+        for (const PaintedWord &word : paintedWords(block, page.blocks, page.source))
+            words << described(word);
+        check(struck == words,
+              QString("%1 paints %2 but strikes %3").arg(page.source, words.join("; "), struck.join("; ")));
+    }
+}
+
 // Striking [start, end) of source yields exactly these spans.
 struct Case {
     QString source;
@@ -172,7 +199,43 @@ void checkCases(QQuickItem *view, qreal width) {
                       gaps = spans(targets, TargetKind::Gap);
         check(words == want.words && ranges == want.ranges && (want.gaps.isEmpty() || gaps == want.gaps),
               QString("%1 at %2 gave %3 | %4 | %5").arg(want.source).arg(width).arg(words, ranges, gaps));
+        checkPainted(page);
     }
+}
+
+// The painted words of every block; ! marks an unsafe one.
+QString painted(const Page &page) {
+    QStringList out;
+    for (const TargetBlock &block : page.blocks)
+        for (const PaintedWord &word : paintedWords(block, page.blocks, page.source))
+            out << QString("%1-%2%3").arg(word.span.start).arg(word.span.end).arg(word.safe ? "" : "!");
+    return out.join(' ');
+}
+
+void checkWords(QQuickItem *view) {
+    const QList<std::pair<QString, QString>> wants{
+        {"Two words.", "0-3 4-9"},
+        {friday, "0-4 7-13 17-23 24-30"},
+        {"fo**o** x", "0-5! 8-9"},
+        {"pre[^1]fix\n\n[^1]: x", "0-3 3-7 7-10 18-19"},
+        {"[[Page]]s pre[web](u) x", "2-9! 10-17! 22-23"},
+        {"[](<my page>) x", "0-13 14-15"},
+        {"[](<my page>)s", "0-13 0-14"},
+        {"| a b | c |\n|---|---|\n| d | e |", "2-3 4-5 8-9 24-25 28-29"},
+        // The title's markup closes inside the body's word.
+        {"> [!note] **a b\n> c**d e", "12-13 14-15 18-22! 23-24"},
+        {"```\nlet x\n```", ""},
+    };
+    for (const auto &[source, words] : wants) {
+        const Page page = lay(view, source, 600);
+        check(painted(page) == words, source + " paints " + painted(page));
+        checkPainted(page);
+    }
+    const Page page = lay(view, "Pneumonoultramicroscopicsilicovolcanoconiosis", 308);
+    const QList<PaintedWord> words = paintedWords(page.blocks.first(), page.blocks, page.source);
+    check(words.size() == 1 && words.first().bounds.size() == 2
+              && words.first().bounds[0].bottom() <= words.first().bounds[1].top(),
+          "a word over two lines has two bounds");
 }
 
 // Every kind of label carries the frames that widen its ranges.
@@ -262,6 +325,7 @@ void checkRecall(QQuickItem *view, const QStringList &sources) {
     for (const qreal width : {600.0, 308.0, 153.0})
         for (const QString &source : sources) {
             const Page page = lay(view, source, width);
+            checkPainted(page);
             for (const TargetBlock &block : page.blocks)
                 for (const TargetLabel &label : block.labels) {
                     const SourceMap &map = label.layout->sourceMap();
@@ -297,6 +361,7 @@ int main(int argc, char **argv) {
     if (!view) return 3;
     checkCases(view.get(), 600);
     checkCases(view.get(), 153);
+    checkWords(view.get());
     checkFrames(view.get());
     checkWraps(view.get());
     checkRuns(view.get());
