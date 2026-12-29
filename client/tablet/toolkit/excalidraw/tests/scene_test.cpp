@@ -76,6 +76,9 @@ void accessors() {
           "images and frames are known, embedded pages are not");
     check(drawn({R"("strokeColor": "#11223380")"}).elements.first().strokeColor() == QColor(0x11, 0x22, 0x33, 0x80),
           "a CSS colour's alpha comes last");
+    check(drawn({R"("backgroundColor": "#1238")"}).elements.first().backgroundColor() == QColor(0x11, 0x22, 0x33, 0x88)
+              && !drawn({R"("type": "rectangle", "backgroundColor": "#1230")"}).elements.first().isFilled(),
+          "so it does with one digit for each part");
 }
 
 void bounds() {

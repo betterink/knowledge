@@ -270,8 +270,9 @@ PartedWay joined(const PartedWay &way) {
         if (way.fixed.count(i)) joined.fixed.insert(points.size());
         points.append(at);
     }
-    // The first part moves with its end.
+    // The first and the last part move with their ends.
     joined.fixed.erase(1);
+    joined.fixed.erase(points.size() - 1);
     return joined;
 }
 
@@ -298,6 +299,24 @@ PartedWay withPartAt(const PartedWay &way, qsizetype index, QPointF to, const El
     for (const qsizetype each : way.fixed)
         fixed.insert(each + added);
     return joined({before + QList{from, till} + after, fixed});
+}
+
+PartedWay withPartFree(const PartedWay &way, qsizetype index, const ElbowEnd &start, const ElbowEnd &end) {
+    std::set<qsizetype> fixed = way.fixed;
+    const auto next = fixed.erase(fixed.find(index));
+    const bool isFirst = next == fixed.begin(), isLast = next == fixed.end();
+    const qsizetype from = isFirst ? 0 : *std::prev(next), till = isLast ? way.points.size() - 1 : *next - 1;
+    const QList<QPointF> between =
+        elbowRoute(isFirst ? start : ElbowEnd{way.points[from]}, isLast ? end : ElbowEnd{way.points[till]});
+    const qsizetype added = between.size() - 1 - (till - from);
+    std::set<qsizetype> kept;
+    for (const qsizetype each : fixed)
+        kept.insert(each < index ? each : each + added);
+    // The part before stays fixed if they join in line.
+    if (!isFirst && towards(way.points[from] - way.points[from - 1]) == towards(between[1] - between[0]))
+        kept.insert(from + 1);
+    // Joining can leave a part without a length, which goes the second time.
+    return joined(joined({way.points.mid(0, from) + between + way.points.mid(till + 1), kept}));
 }
 
 std::optional<FixedWay> elbowRouteAlong(FixedWay way, const ElbowEnd &start, const ElbowEnd &end) {

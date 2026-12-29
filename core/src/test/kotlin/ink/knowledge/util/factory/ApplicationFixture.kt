@@ -1,7 +1,6 @@
 package ink.knowledge.util.factory
 
 import ink.knowledge.configuration.core.openDatabase
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.models.conflict.StoredResolution
 import ink.knowledge.models.conversion.Ambiguous
 import ink.knowledge.models.conversion.Choice
@@ -42,7 +41,7 @@ abstract class ApplicationFixture {
     protected val vault = VaultFactory.properties(root)
     protected val files = FileService(vault)
     protected val directory = Files.createTempDirectory("conversions")
-    protected val publisher = PublicationService(files, vault, ConversionProperties(System.getProperty("publicationHelper")))
+    protected val publisher = PublicationService(files, vault)
     protected val database = openDatabase(directory)
     protected val repository = ConversionRepository(database)
     protected val publications = PublicationRepository(database)
