@@ -1,6 +1,5 @@
 package ink.knowledge.service.vault
 
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.enums.vault.PublicationOutcome
@@ -12,9 +11,11 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
+import kotlin.io.path.absolutePathString
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -22,12 +23,17 @@ import kotlin.time.Duration.Companion.minutes
 class PublicationService(
     private val files: FileService,
     vault: VaultProperties,
-    properties: ConversionProperties,
+    private val helper: String = bundledHelper,
 ) {
-    private val helper = properties.publicationHelper
+    /** Why the vault cannot be written, or null when it can. */
+    val refusal: String? =
+        when {
+            STAGE !in vault.excluded -> "vault.excluded lacks $STAGE"
+            !Files.isWritable(files.root) -> "this user cannot write to ${files.root}"
+            else -> null
+        }
 
-    /** Requires a helper, a writable vault and a hidden slot folder. */
-    val enabled = helper.isNotBlank() && STAGE in vault.excluded && Files.isWritable(files.root)
+    val enabled = refusal == null
 
     fun publish(
         path: String,
@@ -100,7 +106,7 @@ class PublicationService(
             Files.move(stage.resolve(slot), stage.resolve("$slot$WITHDRAWN"), ATOMIC_MOVE)
             true
         } catch (_: NoSuchFileException) {
-            Files.createDirectories(stage, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+            Files.createDirectories(stage, PosixFilePermissions.asFileAttribute(OWNER_ONLY))
             runCatching {
                 Files.createDirectory(
                     stage.resolve(slot),
@@ -189,6 +195,7 @@ class PublicationService(
 
     private companion object {
         val NOTES = setOf(FileFormat.MARKDOWN, FileFormat.EXCALIDRAW, FileFormat.EXCALIDRAW_LIBRARY)
+        val OWNER_ONLY = PosixFilePermissions.fromString("rwx------")
         const val STAGE = ".write-recovery"
         const val WITHDRAWN = ".withdrawn"
         const val CREATE = "--create"
@@ -196,5 +203,15 @@ class PublicationService(
         const val REFUSED = 1
         const val UNSYNCED = 2
         const val NOT_STARTED = -1
+
+        /** The helper shipped in the jar, unpacked once per process. */
+        val bundledHelper: String by lazy {
+            val program = Files.createTempFile("vault-exchange", null, PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            program.toFile().deleteOnExit()
+            val shipped = checkNotNull(PublicationService::class.java.getResourceAsStream("/vault-exchange"))
+            shipped.use { Files.copy(it, program, REPLACE_EXISTING) }
+            Files.setPosixFilePermissions(program, OWNER_ONLY)
+            program.absolutePathString()
+        }
     }
 }
