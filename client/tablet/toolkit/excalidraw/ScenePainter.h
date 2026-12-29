@@ -10,6 +10,9 @@ namespace excalidraw {
 // Images in neither the pictures nor the scene are grey.
 void paintScene(QPainter &painter, const Scene &scene, const QTransform &toPainter, const Pictures &pictures = {});
 
+// What shows at a point, or of lines within radius.
+QColor colorAt(const Scene &scene, QPointF point, qreal radius, const Pictures &pictures = {});
+
 // Fades the paint within bounds as a whole, so overlaps do not darken.
 void paintSheet(QPainter &painter, const QRectF &bounds, qreal opacity, const std::function<void(QPainter &)> &paint);
 

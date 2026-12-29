@@ -737,24 +737,38 @@ void apply(SceneState &state, const MovePoint &move, Stamp &stamp) {
     if (state.point) state.point = move.index;
 }
 
-void apply(SceneState &state, const MovePart &move, Stamp &stamp) {
-    const std::optional<Element> before = state.line();
-    if (!before || !before->isElbowed()) return;
-    PartedWay way{shownPoints(*before), before->fixedParts()};
-    if (move.index < 1 || move.index >= way.points.size()) return;
-    const auto endAt = [&](QPointF at, bool isStart) {
-        const qsizetype shape = indexOf(state.scene, before->boundTo(isStart));
-        return ElbowEnd{at, shape < 0 ? std::nullopt : std::optional(state.scene.elements[shape])};
-    };
-    way = withPartAt(way, move.index, move.to, endAt(way.points.first(), true), endAt(way.points.last(), false));
-    Element &line = state.scene.elements[indexOf(state.scene, before->id())];
+ElbowEnd endOf(const Scene &scene, const Element &arrow, bool isStart) {
+    const QPolygonF points = shownPoints(arrow);
+    const qsizetype shape = indexOf(scene, arrow.boundTo(isStart));
+    return {isStart ? points.first() : points.last(), shape < 0 ? std::nullopt : std::optional(scene.elements[shape])};
+}
+
+void lead(Scene &scene, const Element &before, const PartedWay &way, Stamp &stamp) {
+    Element &line = scene.elements[indexOf(scene, before.id())];
     showPoints(line, way.points);
     QJsonArray fixed;
     for (const qsizetype index : way.fixed)
         fixed.append(QJsonObject{{"index", index}});
     line.json["fixedSegments"] = fixed;
     line.json["startIsSpecial"] = line.json["endIsSpecial"] = false;
-    retie(state.scene, *before, line, stamp);
+    retie(scene, before, line, stamp);
+}
+
+void apply(SceneState &state, const MovePart &move, Stamp &stamp) {
+    const std::optional<Element> before = state.line();
+    if (!before || !before->isElbowed()) return;
+    const PartedWay way{shownPoints(*before), before->fixedParts()};
+    if (move.index < 1 || move.index >= way.points.size()) return;
+    const ElbowEnd start = endOf(state.scene, *before, true), end = endOf(state.scene, *before, false);
+    lead(state.scene, *before, withPartAt(way, move.index, move.to, start, end), stamp);
+}
+
+void apply(SceneState &state, const FreePart &part, Stamp &stamp) {
+    const std::optional<Element> before = state.line();
+    if (!before || !before->fixedParts().count(part.index)) return;
+    const PartedWay way{shownPoints(*before), before->fixedParts()};
+    const ElbowEnd start = endOf(state.scene, *before, true), end = endOf(state.scene, *before, false);
+    lead(state.scene, *before, withPartFree(way, part.index, start, end), stamp);
 }
 
 void apply(SceneState &state, const SelectPoint &select, Stamp &) { state.point = select.index; }
