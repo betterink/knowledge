@@ -60,7 +60,8 @@ private:
     // IDs of the files read, the plugin's local one first.
     QStringList readable() const;
     QList<excalidraw::Library> shown() const;
-    void follow();
+    // A cached listing may be older than a kept edit, so it drops none.
+    void follow(bool isCached = false);
     void take(const QString &fileId);
     void send(const QString &fileId);
     void receive(const QString &fileId, const excalidraw::Library &sent, const HttpResponse &response);

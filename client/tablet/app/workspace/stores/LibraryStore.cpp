@@ -16,8 +16,8 @@ LibraryStore::LibraryStore(HttpClient *http, QueryClient &client, Database &db, 
                            int retryDelayMs, QObject *parent)
     : QObject(parent), m_http(http), m_client(client), m_db(db), m_workspace(workspace), m_retryDelayMs(retryDelayMs) {
     restore();
-    follow();
-    connect(&workspace, &WorkspaceStore::listed, this, &LibraryStore::follow);
+    follow(true);
+    connect(&workspace, &WorkspaceStore::listed, this, [this] { follow(); });
 }
 
 std::optional<LibraryStore::Version> LibraryStore::parse(const QByteArray &body, QString *error) {
@@ -92,7 +92,7 @@ QVariantMap LibraryStore::images() const {
     return images;
 }
 
-void LibraryStore::follow() {
+void LibraryStore::follow(bool isCached) {
     QHash<QString, QString> paths = m_workspace.filePaths();
     paths.removeIf([](const auto &file) { return !file.value().endsWith(".excalidrawlib", Qt::CaseInsensitive); });
     if (const auto made = m_files.find(newPath); made != m_files.end()) {
@@ -107,9 +107,8 @@ void LibraryStore::follow() {
             if (edit) keep(fileId);
         }
     }
-    const bool isListed = m_workspace.syncedAt().isValid();
     for (auto file = m_files.begin(); file != m_files.end();) {
-        if (!isListed || paths.contains(file->first)) {
+        if (paths.contains(file->first) || (isCached && file->first != newPath)) {
             ++file;
             continue;
         }
@@ -198,8 +197,10 @@ void LibraryStore::receive(const QString &fileId, const Library &sent, const Htt
     Edit &edit = *file.edit;
     const bool answered = response.error.isEmpty();
     QString error = errorOf(response);
-    const auto live =
-        response.ok() || (answered && response.status == 412) ? parse(response.body, &error) : std::nullopt;
+    auto live = response.ok() || (answered && response.status == 412) ? parse(response.body, &error) : std::nullopt;
+    // The file made is gone, so new items make another.
+    if (answered && response.status == 404 && fileId == newPath && !file.live->hash.isEmpty())
+        live = Version{{}, excalidraw::joined({})};
     edit.sending = false;
     if (live) {
         edit = {live->library, merged(response.ok() ? sent : edit.base, edit.mine, live->library)};

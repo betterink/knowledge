@@ -9,6 +9,7 @@
 #include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -270,6 +271,28 @@ void creatingLater() {
           "once, though the answer is lost");
 }
 
+void creatingAgain() {
+    for (const bool renamed : {false, true}) {
+        Bare vault;
+        Run run(vault);
+        run.store.save(adding(run.library(), 1));
+        const QString made = namesOf(run.library());
+        check(waitUntil([&] { return vault.names(first) == made; }), "a library is made");
+        // Gone before core lists it.
+        vault.during = [&] {
+            if (renamed) vault.files["Moved.excalidrawlib"] = {"moved-id", vault.files[first].library};
+            vault.files.erase(first);
+        };
+        run.store.save(adding(run.library(), 2));
+        const QString added = namesOf(run.library()).section(' ', 0, 0);
+        check(waitUntil([&] { return vault.names(first) == added; }) && run.failures.isEmpty(),
+              "a new item makes the file again when it is gone, without the items that went with it");
+        run.refresh();
+        check(run.shows(renamed ? added + " " + made : added), "beside the file if it was renamed");
+        check(vault.saves.size() == 3, "with one more save");
+    }
+}
+
 void saving() {
     Vault vault;
     Run run(vault);
@@ -510,6 +533,28 @@ void picturing() {
     check(run.store.images().isEmpty(), "nothing is shown once its file is gone");
 }
 
+void restartingWithOldListing() {
+    Vault vault;
+    const QTemporaryDir directory;
+    const QString cached = directory.filePath("cache/aa11.db"), old = directory.filePath("old.db");
+    { const Run run(vault, directory.path()); }
+    check(QFile::copy(cached, old), "a listing is cached");
+    vault.files["New.excalidrawlib"] = {"new-id", libraryOf({"moon"})};
+    {
+        Run run(vault, directory.path());
+        run.shows("box arrow moon");
+        vault.isDown = true;
+        run.store.save(run.library().renamed("moon", "Mine"));
+        check(waitUntil([&] { return !run.failures.isEmpty(); }), "an edit of a file listed later is not saved");
+    }
+    check(QFile::remove(cached) && QFile::copy(old, cached), "the later listing is lost");
+    { const Run run(vault, directory.path()); }
+    vault.isDown = false;
+    const Run run(vault, directory.path());
+    check(waitUntil([&] { return vault.names("New.excalidrawlib") == "moon=Mine"; }) && run.settles(),
+          "the edit waits until core lists its file");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -518,6 +563,7 @@ int main(int argc, char **argv) {
     creating();
     creatingAgainstOthers();
     creatingLater();
+    creatingAgain();
     saving();
     merging();
     failing();
@@ -527,5 +573,6 @@ int main(int argc, char **argv) {
     restartingWithoutFile();
     restartingWithoutListing();
     picturing();
+    restartingWithOldListing();
     return failures ? 1 : 0;
 }

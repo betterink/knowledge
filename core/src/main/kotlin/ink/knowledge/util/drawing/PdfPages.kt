@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory
 import java.io.ByteArrayOutputStream
 import java.nio.file.Path
 import javax.imageio.ImageIO
-import kotlin.math.min
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /** The plugin's default pixels per point, which its crops count. */
@@ -19,6 +19,9 @@ private const val SCALE = 4f
 
 /** An A3 page at [SCALE] fits. */
 private const val MAX_PIXELS = 1 shl 24
+
+/** The longest page PDF allows, 14400 points, at [SCALE]. */
+private const val MAX_SIDE = 57600
 
 private val log = LoggerFactory.getLogger(PdfPage::class.java)
 
@@ -52,7 +55,8 @@ private fun PdfPage.draw(document: PDDocument): ByteArray {
         val (left, bottom, right, top) = rect.map(Int::toFloat)
         sheet.cropBox = PDRectangle(left, bottom, right - left, top - bottom)
     }
-    val scale = min(SCALE, sqrt(MAX_PIXELS / (sheet.cropBox.width * sheet.cropBox.height)))
+    val (width, height) = sheet.cropBox.run { width to height }
+    val scale = minOf(SCALE, sqrt(MAX_PIXELS / (width * height)), MAX_SIDE / max(width, height))
     val picture = PDFRenderer(document).apply { isSubsamplingAllowed = true }.renderImage(page - 1, scale, ImageType.ARGB)
     return ByteArrayOutputStream().also { ImageIO.write(picture, "png", it) }.toByteArray()
 }

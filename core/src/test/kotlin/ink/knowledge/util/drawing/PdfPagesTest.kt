@@ -63,6 +63,8 @@ class PdfPagesTest {
         val poster = draw(MediaFactory.redPdf(14400, 7200), PdfPage(BOOK, 1))
         assertEquals(true, poster.width * poster.height in 16_000_000..(1 shl 24), "${poster.width} x ${poster.height}")
         assertEquals(2.0, poster.width.toDouble() / poster.height, 0.01)
+        val strip = draw(MediaFactory.redPdf(100_000_000, 0), PdfPage(BOOK, 1))
+        assertEquals(57600 to 1, strip.width to strip.height)
     }
 
     @Test
