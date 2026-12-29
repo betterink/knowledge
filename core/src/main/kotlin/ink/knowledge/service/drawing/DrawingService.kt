@@ -43,7 +43,7 @@ class DrawingService(
         val creates = save.baseHash == null && files.newFile(path) != null
         if (creates) requireFormat(path) else requireDrawing(path)
         val scene = requireNotNull(parseScene(save.scene)) { "Not an Excalidraw scene" }
-        if (!publisher.enabled) throw ConflictException("Publication is disabled")
+        if (!publisher.enabled) throw ConflictException("The vault is read-only")
         return journal.settled(path) {
             try {
                 if (creates) create(path, scene, save)

@@ -92,7 +92,7 @@ class ConflictService(
             }
             return journal.announce(conflict.notePath)
         }
-        if (!journal.enabled) throw ConflictException("Publication is disabled")
+        if (!journal.enabled) throw ConflictException("The vault is read-only")
         val publication =
             StoredPublication(UUID.randomUUID().toString(), conflict.jobId, conflict.notePath, current, candidate, held)
         publications.transaction {

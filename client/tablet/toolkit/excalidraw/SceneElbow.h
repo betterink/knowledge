@@ -34,5 +34,7 @@ struct PartedWay {
 
 // Moves a part sideways to a point and fixes it; an end beside it keeps its place.
 PartedWay withPartAt(const PartedWay &way, qsizetype index, QPointF to, const ElbowEnd &start, const ElbowEnd &end);
+// Frees a fixed part and leads the way there anew.
+PartedWay withPartFree(const PartedWay &way, qsizetype index, const ElbowEnd &start, const ElbowEnd &end);
 
 } // namespace excalidraw

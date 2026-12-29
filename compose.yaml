@@ -10,7 +10,6 @@ services:
       SELF_HOSTED_API_KEY: "${SELF_HOSTED_API_KEY:-}"
       AI_MULTIMODAL_PROVIDER: "${AI_MULTIMODAL_PROVIDER:-openrouter}"
       AI_MULTIMODAL_MODEL: "${AI_MULTIMODAL_MODEL:?set AI_MULTIMODAL_MODEL}"
-      CONVERSION_PUBLICATION_HELPER: "${CONVERSION_PUBLICATION_HELPER:-}"
     ports:
       - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8080"
     volumes:
@@ -18,7 +17,6 @@ services:
       - type: bind
         source: "${VAULT_PATH:?set VAULT_PATH to the vault folder}"
         target: /vault
-        read_only: ${VAULT_READ_ONLY:-true}
         bind:
           selinux: z
           create_host_path: false
