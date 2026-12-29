@@ -181,11 +181,17 @@ void DrawingStore::save(const QString &path, const QString &baseHash, const QStr
     const bool unanswered = sending || (held && std::holds_alternative<Failed>(held->state));
     // Core may have saved an unanswered request, so later scenes wait.
     const bool follows = unanswered && held->request.baseHash == base;
-    Draft next = follows ? *held : Draft{{newId(), base, scene, {}}, {}, Sending{}};
+    Draft next = follows ? *held : Draft{{newId(), base, scene, {}, {}}, {}, Sending{}};
     next.newer = scene == next.request.scene ? std::nullopt : std::optional(scene);
     // More names than its scene shows change nothing about a repeated request.
     for (const auto &[image, file] : images.asKeyValueRange())
         next.request.images[image] = file.toString();
+    std::map<QString, QString> entries;
+    const QVariantMap shown = Query(&m_client, {"drawing", path}).data().toMap()["entries"].toMap();
+    for (const auto &[file, entry] : shown.asKeyValueRange())
+        entries[file] = entry.toString();
+    if (held) entries.merge(std::map(held->request.entries));
+    next.request.entries = std::move(entries);
     const bool underway = follows && sending;
     if (!underway) next.state = Sending{};
     keep(fileId, std::move(next));
@@ -216,7 +222,7 @@ void DrawingStore::restore(const QString &fileId) {
         if (m_listed && m_listed->contains(m_ids.value(file))) images[image] = currentPath(file);
     m_paths[fileId] = path;
     m_ids[path] = fileId;
-    keep(fileId, {{newId(), std::nullopt, held->scene(), images}, {}, Sending{}});
+    keep(fileId, {{newId(), std::nullopt, held->scene(), images, held->request.entries}, {}, Sending{}});
     send(fileId);
     emit savesChanged();
 }
@@ -278,12 +284,15 @@ void DrawingStore::proceed(const QString &fileId, const HttpResponse &response,
     const bool refused = answered && response.status / 100 == 4 && !busy;
     Draft next = *draft(fileId);
     auto &sending = std::get<Sending>(next.state);
+    const api::DrawingSave &last = next.request;
+    auto entries = live ? live->entries : std::map<QString, QString>();
+    entries.merge(std::map(last.entries));
     if (live && response.ok()) {
-        next = {{newId(), live->hash, next.scene(), next.request.images}, {}, Sending{}};
+        next = {{newId(), live->hash, next.scene(), last.images, entries}, {}, Sending{}};
     } else if (live) {
-        next = {{newId(), next.request.baseHash, next.scene(), next.request.images}, {}, Stale{*live}};
+        next = {{newId(), last.baseHash, next.scene(), last.images, entries}, {}, Stale{*live}};
     } else if (refused && next.newer) {
-        next = {{newId(), next.request.baseHash, next.scene(), next.request.images}, {}, Sending{}};
+        next = {{newId(), last.baseHash, next.scene(), last.images, last.entries}, {}, Sending{}};
     } else if (refused) {
         next.state = Refused{error};
     } else if (!answered && sending.failures < maxRetries) {

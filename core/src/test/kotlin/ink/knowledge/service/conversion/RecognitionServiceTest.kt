@@ -31,6 +31,7 @@ import ink.knowledge.models.page.TargetKind
 import ink.knowledge.service.ai.AiService
 import ink.knowledge.util.conversion.ink.measureInk
 import ink.knowledge.util.conversion.ink.toPromptText
+import ink.knowledge.util.conversion.recognition.PromptIds
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -90,8 +91,10 @@ class RecognitionServiceTest {
             assertEquals(Recognition(emptyList()), service(backend).recognize(groups, source))
             val (prompt, schema) = backend.calls.single()
             val text = prompt.user.filterIsInstance<Part.Text>().joinToString("\n") { it.text }
-            listOf(source, "mark", "margin", "thursday", "monday", "gap", "m1", "m2", "w1", measureInk(groups).toPromptText())
+            listOf(source, "Group g1", "Group g2", "strokes of group g1: s1 s2", "strokes of group g2: s3", "thursday", "monday", "gap")
                 .forEach { assertTrue(it in text, it) }
+            assertTrue(measureInk(PromptIds(groups).shortened()).toPromptText() in text, text)
+            listOf("mark", "margin", "m1", "m2", "w1").forEach { assertTrue(it !in text, it) }
             assertTrue("""thursday WORD 7..15 "Thursday" box=40.00,4.00,40.00,16.00""" in text, text)
             assertTrue("""gap GAP in LIST_ITEM 7..7 "" box=38.00,4.00,2.00,16.00""" in text, text)
             val images = prompt.user.filterIsInstance<Part.Image>()
@@ -120,17 +123,17 @@ class RecognitionServiceTest {
                 """
                 {"edits":[
                   {"readings":[
-                    {"operation":"replace_range","groupId":"mark","targetId":"monday","text":"Fri day","strokes":[
-                      {"strokeId":"m2","role":"MARK"},{"strokeId":"w1","role":"CONTENT"}]},
-                    {"operation":"delete_range","groupId":"mark","targetId":"monday","text":"ignored","strokes":[
-                      {"strokeId":"m2","role":"MARK"}]}]},
+                    {"operation":"replace_range","groupId":"g1","targetId":"monday","text":"Fri day","strokes":[
+                      {"strokeId":"s2","role":"MARK"},{"strokeId":"s3","role":"CONTENT"}]},
+                    {"operation":"delete_range","groupId":"g1","targetId":"monday","text":"ignored","strokes":[
+                      {"strokeId":"s2","role":"MARK"}]}]},
                   {"readings":[
-                    {"operation":"wrap_range","groupId":"mark","targetId":"thursday","text":"","strokes":[
-                      {"strokeId":"m1","role":"MARK"}]}]},
+                    {"operation":"wrap_range","groupId":"g1","targetId":"thursday","text":"","strokes":[
+                      {"strokeId":"s1","role":"MARK"}]}]},
                   {"readings":[
-                    {"operation":"insert_text","groupId":"margin","targetId":"gap","text":"all","strokes":[
-                      {"strokeId":"w1","role":"CONTENT"},{"strokeId":"m1","role":"ANCHOR"},{"strokeId":"m2","role":"CONNECTOR"}]}]}
-                ],"unsupported":[{"description":"swap two words","words":["Thursday","Monday"],"strokeIds":["m1"]}]}
+                    {"operation":"insert_text","groupId":"g2","targetId":"gap","text":"all","strokes":[
+                      {"strokeId":"s3","role":"CONTENT"},{"strokeId":"s1","role":"ANCHOR"},{"strokeId":"s2","role":"CONNECTOR"}]}]}
+                ],"unsupported":[{"description":"swap two words","words":["Thursday","Monday"],"strokeIds":["s1"]}]}
                 """
             assertEquals(
                 Recognition(
@@ -162,6 +165,19 @@ class RecognitionServiceTest {
                     ),
                     listOf(UnsupportedRequest("swap two words", listOf("Thursday", "Monday"), listOf("m1"))),
                 ),
+                service(FakeBackend { reply }).recognize(groups, source),
+            )
+        }
+
+    @Test
+    fun anIdThePromptDidNotGiveMatchesNoRealOne() =
+        runTest {
+            val reply =
+                """{"edits":[{"readings":[{"operation":"wrap_range","groupId":"mark","targetId":"monday","text":"",
+                "strokes":[{"strokeId":"m1","role":"MARK"}]}]}],"unsupported":[]}"""
+            val reading = Reading("unknown mark", WrapRange("monday"), listOf(StrokeUse("unknown m1", StrokeRole.MARK)))
+            assertEquals(
+                Recognition(listOf(RecognizedEdit(listOf(reading)))),
                 service(FakeBackend { reply }).recognize(groups, source),
             )
         }

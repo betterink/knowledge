@@ -81,34 +81,9 @@ tablet-test:
 preview:
     {{tablet}} preview
 
-# Backend on a vault plus preview window; stops the backend on exit.
-# vault defaults to VAULT_PATH in .env, else a seeded fixture.
-# Mock vault: v="$(.claude/skills/verify-core/verify.sh vault)", add files, just demo "$v".
-# AI settings come from the shell, else from .env.
-demo vault="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    env_value() { local v; v="$(sed -n "s/^$1=//p" .env | tr -d '\r')"; v="${v#[\"\']}"; echo "${v%[\"\']}"; }
-    vault={{quote(vault)}}
-    if [ -f .env ]; then
-        [ -n "$vault" ] || vault="$(env_value VAULT_PATH)"
-        for key in AI_MULTIMODAL_{MODEL,PROVIDER} OPENROUTER_API_KEY ANTHROPIC_API_KEY SELF_HOSTED_BASE_URL SELF_HOSTED_API_KEY; do
-            value="$(env_value "$key")"
-            [ -n "${!key:-}" ] || [ -z "$value" ] || export "$key=$value"
-        done
-    fi
-    VERIFY_RUN="$(.claude/skills/verify-core/verify.sh launch ${vault:+"$vault"})"
-    export VERIFY_RUN
-    trap '.claude/skills/verify-core/verify.sh stop' EXIT
-    echo "Vault: $(cat "$VERIFY_RUN/root")"
-    url="https://127.0.0.1:$(cat "$VERIFY_RUN/port")"
-    connection="$VERIFY_RUN/instance/connection.json"
-    (umask 077 && curl -sf --insecure "$url/health" | jq --rawfile token "$VERIFY_RUN/token" --arg url "$url" \
-        '{instance_id, name: "demo", token: ($token | rtrimstr("\n")), endpoints: [$url]}' > "$connection")
-    {{tablet}} preview --connection "$connection"
-
 # Runs on the tablet when it answers over ssh, else in a Mac window.
-# The tablet is THEATRE_TABLET, else the USB address. vault as in demo.
+# The tablet is THEATRE_TABLET, else the USB address.
+# vault defaults to VAULT_PATH in .env, else a seeded fixture. The app can change it.
 # Later args go to theatre dev, such as --on mac or --headless.
 # Backend on a vault plus the app with live QML and the viewer in a browser
 [positional-arguments]

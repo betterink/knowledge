@@ -61,6 +61,7 @@ struct Vault {
     QHash<QByteArray, QByteArray> files{{redRequest, png(Qt::red)}, {"/v1/files/Blue.png", png(Qt::blue)}};
     int modified = 1;
     QStringList pictures{"Media/Red square.png", "Blue.png", "Gone.png"};
+    QJsonObject pdfPages, entries;
     // The request that gets no answer.
     QByteArray down;
     // What core was asked to save.
@@ -80,9 +81,12 @@ struct Vault {
         };
     }
     QByteArray drawing() const {
-        return QJsonDocument(
-                   QJsonObject{
-                       {"path", planPath}, {"hash", QString("h%1").arg(hash)}, {"scene", scene}, {"images", images}})
+        return QJsonDocument(QJsonObject{{"path", planPath},
+                                         {"hash", QString("h%1").arg(hash)},
+                                         {"scene", scene},
+                                         {"images", images},
+                                         {"entries", entries},
+                                         {"pdfPages", pdfPages}})
             .toJson(QJsonDocument::Compact);
     }
     QByteArray listing() const {
@@ -90,7 +94,7 @@ struct Vault {
         plan["links"] = QJsonArray();
         QJsonArray children{plan};
         for (const QString &path : pictures) {
-            QJsonObject picture = file(path, "attachment", "IMAGE_PNG");
+            QJsonObject picture = file(path, "attachment", path.endsWith(".pdf") ? "PDF" : "IMAGE_PNG");
             picture["metadata"] = QJsonObject{{"kind", "unreadable"}};
             children.append(picture);
         }
@@ -361,6 +365,62 @@ void cropping(const QString &directory) {
           "a crop counts the pixels of the file, not those of the copy shown");
 }
 
+// A drawing of a red image, two pages of a PDF and one of a PDF that is gone.
+struct Paged : Vault {
+    static inline const QByteArray second = "/v1/pdf-pages/Books/My%20Book.pdf?page=2",
+                                   part = "/v1/pdf-pages/Books/My%20Book.pdf?page=3&rect=10,20,110,70";
+    Paged() {
+        scene = sceneOf({image("red", 0), image("second", 100), image("part", 200), image("lost", 300)});
+        images.remove("blue");
+        pictures << "Books/My Book.pdf";
+        pdfPages = {
+            {"second", QJsonObject{{"path", "Books/My Book.pdf"}, {"page", 2}, {"rect", QJsonArray()}}},
+            {"part", QJsonObject{{"path", "Books/My Book.pdf"}, {"page", 3}, {"rect", QJsonArray{10, 20, 110, 70}}}},
+            {"lost", QJsonObject{{"path", "Lost.pdf"}, {"page", 1}}}};
+        entries = {{"second", "[[My Book.pdf#page=2]]"}, {"part", "[[My Book.pdf#page=3&rect=10,20,110,70]]"}};
+        files[second] = png(Qt::blue, {2000, 1000});
+        files[part] = png(Qt::cyan, {400, 200});
+    }
+};
+
+void paging(const QString &directory) {
+    using State = DrawingStore::State;
+    Paged vault;
+    {
+        Page page(vault, directory);
+        check(page.shows(100, Qt::blue) && page.shows(200, Qt::cyan), "each PDF page shows its own picture");
+        check(page.shows(0, Qt::red) && page.shows(300, grey), "a page of a missing PDF stays grey beside an image");
+        page.deleteAt({50, 50});
+        check(page.ends(vault, 1, State::Saved)
+                  && vault.saves[0].images == std::map<QString, QString>{{"red", "Media/Red square.png"}}
+                  && vault.saves[0].entries.size() == 2,
+              "a save names a PDF page as its link and not as an image");
+        check(page.shows(100, Qt::blue) && vault.asked(Paged::second) == 1, "it still shows, fetched once");
+
+        vault.files[Paged::second] = png(Qt::green, {2000, 1000});
+        ++vault.modified;
+        page.workspace.refresh();
+        check(page.shows(100, Qt::green), "an edited PDF shows as it is now");
+        vault.pdfPages.remove("part");
+        page.client.invalidate({"drawing", planPath});
+        check(page.shows(200, grey), "a page that the drawing no longer lists leaves");
+        vault.pdfPages["part"] = QJsonObject{{"path", "Books/My Book.pdf"}, {"page", 2}};
+        page.client.invalidate({"drawing", planPath});
+        check(page.shows(200, Qt::green), "and one that it lists again shows");
+
+        const auto *view = page.block->findChild<excalidraw::SceneView *>();
+        excalidraw::SceneStore &store = *page.plan()->store();
+        store.select({150, 50}, 1);
+        check(store.originalSize(view->pictures()) == QSizeF(2000, 1000), "a crop counts the pixels of core's picture");
+
+        vault.down = "/v1/drawings/" + planPath.toLatin1();
+        page.deleteAt({250, 50});
+        check(page.ends(vault, 1, State::Failed), "an edit cannot be saved");
+    }
+    Page page(vault, directory);
+    check(page.shows(100, Qt::green), "a PDF page shows in a drawing not saved before the app restarted");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -376,5 +436,6 @@ int main(int argc, char **argv) {
     duplicating(directory.filePath("duplicating"));
     pasting(directory.filePath("pasting"));
     cropping(directory.filePath("cropping"));
+    paging(directory.filePath("paging"));
     return failures ? 1 : 0;
 }

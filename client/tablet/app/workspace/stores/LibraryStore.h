@@ -1,4 +1,5 @@
 #pragma once
+#include "ApiModels.h"
 #include "QueryClient.h"
 #include "SceneLibrary.h"
 #include <QtCore/QObject>
@@ -9,28 +10,28 @@
 
 class WorkspaceStore;
 
-// Shows the vault's libraries as one and saves its edits.
+// Shows the vault's libraries as one and keeps unsaved edits.
 class LibraryStore : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Created in main.cpp")
-    // An excalidrawLibrary with every edit; null without a readable file.
+    // An excalidrawLibrary with every edit; null until a file is read or none is listed.
     Q_PROPERTY(QVariant library READ library NOTIFY libraryChanged)
 public:
-    LibraryStore(HttpClient *http, QueryClient &client, const WorkspaceStore &workspace, int retryDelayMs = 1000,
-                 QObject *parent = nullptr);
+    LibraryStore(HttpClient *http, QueryClient &client, Database &db, const WorkspaceStore &workspace,
+                 int retryDelayMs = 1000, QObject *parent = nullptr);
     QVariant library() const;
-    // Takes an edited library; the first file gets new items.
+    // Takes an edited library; the first file gets new items, made when there is none.
     Q_INVOKABLE void save(const excalidraw::Library &library);
     // Sends failed saves again, as once core is reachable.
     Q_INVOKABLE void resume();
 signals:
     void libraryChanged();
-    // An edit is not saved, but kept until closing.
+    // An edit is not saved, but kept.
     void failed(const QString &error);
 private:
     struct Version {
-        QString hash;
+        QString hash; // Empty while core has no file.
         excalidraw::Library library;
     };
     // What core is not known to have.
@@ -40,22 +41,30 @@ private:
         int failures = 0;
     };
     struct File {
-        std::unique_ptr<Query> query;
+        std::unique_ptr<Query> query; // Unset until the file is listed.
         std::optional<Version> live;
         std::optional<Edit> edit;
         const excalidraw::Library &shown() const { return edit ? edit->mine : live->library; }
     };
     static std::optional<Version> parse(const QByteArray &body, QString *error);
+    static api::LibrarySave requestFor(const File &file);
+    // Takes the edits kept by an earlier run.
+    void restore();
+    void keep(const QString &fileId);
+    void forget(const QString &fileId);
     // IDs of the files read, the plugin's local one first.
     QStringList readable() const;
     QList<excalidraw::Library> shown() const;
-    void follow(const WorkspaceStore &workspace);
+    // A cached listing may be older than a kept edit, so it drops none.
+    void follow(bool isCached = false);
     void take(const QString &fileId);
     void send(const QString &fileId);
     void receive(const QString &fileId, const excalidraw::Library &sent, const HttpResponse &response);
     HttpClient *m_http;
     QueryClient &m_client;
+    Database &m_db;
+    const WorkspaceStore &m_workspace;
     int m_retryDelayMs;
-    // By file ID, so edits follow renames.
+    // By file ID, so edits follow renames; a new file goes by its path until listed.
     std::map<QString, File> m_files;
 };

@@ -33,6 +33,8 @@ struct Drawings {
     QString hash = "h0", scene = "old";
     // The image files that the drawing lists; a core without any omits the key.
     std::map<QString, QString> images;
+    // What else it lists, such as an equation.
+    std::map<QString, QString> entries;
     QList<CoreAnswer> script;
     QList<api::DrawingSave> saves;
     // Replies to lose after the scene is saved.
@@ -61,6 +63,7 @@ struct Drawings {
         id = "new-id";
         write(save.scene);
         images = save.images;
+        entries = save.entries;
         return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, live()};
     }
     CoreAnswer answer(const QByteArray &body) {
@@ -84,6 +87,7 @@ struct Drawings {
     QByteArray live() const {
         QJsonObject drawing{{"path", at}, {"hash", hash}, {"scene", scene}};
         if (!images.empty()) drawing["images"] = QJsonObject::fromVariantMap(VaultQueries::toVariantMap(images));
+        if (!entries.empty()) drawing["entries"] = QJsonObject::fromVariantMap(VaultQueries::toVariantMap(entries));
         return QJsonDocument(drawing).toJson(QJsonDocument::Compact);
     }
     // The drawing beside a file that stays.
@@ -163,7 +167,12 @@ void saves(const QString &directory) {
     check(run.state() == State::Saving && run.preview()["scene"] == "mine", "a scene shows while it is being saved");
     check(run.settles()
               && run.query.data()
-                     == QVariantMap{{"path", path}, {"hash", "h1"}, {"scene", "mine"}, {"images", QVariantMap()}},
+                     == QVariantMap{{"path", path},
+                                    {"hash", "h1"},
+                                    {"scene", "mine"},
+                                    {"images", QVariantMap()},
+                                    {"entries", QVariantMap()},
+                                    {"pdfPages", QVariantMap()}},
           "a saved scene becomes the query's data");
     check(run.shown == QStringList{"old", "mine"}, "the preview never goes back to the old scene");
     check(drawings.saves.size() == 1 && drawings.saves[0].baseHash == "h0" && drawings.saves[0].scene == "mine"
@@ -538,6 +547,61 @@ void restoresImages(const QString &directory) {
           "with each image file that is left, where it is now");
 }
 
+void restoresEntries(const QString &directory) {
+    const std::map<QString, QString> old{{"e1", "$$y$$"}, {"p1", "[[Book.pdf#page=2]]"}};
+    const std::map<QString, QString> latest{{"e1", "$$x$$"}, {"u1", "https://x.org/y.png"}};
+    std::map<QString, QString> all = old;
+    for (const auto &[fileId, entry] : latest)
+        all[fileId] = entry;
+    Drawings drawings;
+    drawings.entries = old;
+    {
+        Run run(drawings, directory);
+        run.save("first");
+        check(run.settles(), "a drawing with an equation is saved");
+        drawings.write("theirs");
+        drawings.entries = latest;
+        drawings.script = {{}, {}, {}, {}};
+        run.save("mine");
+        check(run.reaches(State::Failed), "an edit waits for core");
+        run.client.invalidate({"drawing"});
+        check(waitUntil([&] { return run.query.data().toMap()["scene"] == "theirs"; }),
+              "the desktop changed the drawing");
+        run.store.resume();
+        check(run.reaches(State::Stale), "which is a conflict");
+        drawings.script = {{}, {}, {}, {}};
+        run.store.save(path, drawings.hash, "mine");
+        check(run.reaches(State::Failed), "the writer keeps the tablet's scene");
+        drawings.at.clear();
+        run.refresh();
+        check(run.store.deleted() == gone, "but the drawing is deleted");
+    }
+    Run run(drawings, directory);
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }) && drawings.scene == "mine", "it is restored after a restart");
+    check(drawings.entries == all, "with every entry seen, each as last seen");
+}
+
+// The conflict's answer is the last sight of the note.
+void restoresTheirEntries(const QString &directory) {
+    Drawings drawings;
+    drawings.entries = {{"e1", "$$x$$"}, {"e2", "$$z$$"}};
+    Run run(drawings, directory);
+    run.save("first");
+    check(run.settles(), "a drawing with equations is saved");
+    const std::map<QString, QString> latest{{"e1", "$$y$$"}};
+    drawings.write("theirs");
+    drawings.entries = latest;
+    run.save("mine");
+    check(run.reaches(State::Stale), "the desktop edited an equation first");
+    drawings.at.clear();
+    run.refresh();
+    run.store.restore("drawing-id");
+    check(waitUntil([&] { return drawings.at == path; }) && drawings.scene == "mine", "the tablet's scene is restored");
+    check(drawings.entries == std::map<QString, QString>{{"e1", "$$y$$"}, {"e2", "$$z$$"}},
+          "with the edited equation and the one that only the tablet's scene may show");
+}
+
 // A draft kept before paths were.
 void upgrades(const QString &directory) {
     Drawings drawings;
@@ -665,6 +729,8 @@ int main(int argc, char **argv) {
     replacements(directory.filePath("replacements"));
     keepsDeleted(directory.filePath("keeps-deleted"));
     restoresImages(directory.filePath("restores-images"));
+    restoresEntries(directory.filePath("restores-entries"));
+    restoresTheirEntries(directory.filePath("restores-their-entries"));
     upgrades(directory.filePath("upgrades"));
     twins(directory.filePath("twins"));
     twinsAtOnce(directory.filePath("twins-at-once"));

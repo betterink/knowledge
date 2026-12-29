@@ -1,5 +1,6 @@
 #include "PageDrawings.h"
 #include "SceneView.h"
+#include "VaultMedia.h"
 #include <utility>
 
 namespace {
@@ -63,6 +64,9 @@ QVariantMap PageDrawing::images() const {
     for (const auto &[fileId, path] : paths.asKeyValueRange())
         if (const QVariant picture = m_workspace->file(path.toString()).value("picture"); picture.isValid())
             images.insert(fileId, picture);
+    for (const auto &[fileId, page] : m_pdfPages.asKeyValueRange())
+        if (const QVariantMap pdf = m_workspace->file(page.toMap()["path"].toString()); !pdf.isEmpty())
+            images.insert(fileId, VaultMedia::urlOf(pdf, page.toMap()["query"].toString()));
     return images;
 }
 
@@ -83,6 +87,7 @@ void PageDrawing::keepMine() {
 void PageDrawing::read() {
     const QVariantMap save = m_saves->saves()[m_path].toMap();
     const QVariantMap before = std::exchange(m_save, save);
+    const QVariantMap pdfPages = std::exchange(m_pdfPages, m_query.data().toMap()["pdfPages"].toMap());
     const auto state = save["state"].value<DrawingStore::State>();
     if (state != DrawingStore::State::Saving) m_answer = save;
     const bool discarded = save.isEmpty() && !before.isEmpty();
@@ -101,7 +106,7 @@ void PageDrawing::read() {
         shown->json = json;
         const QVariantMap known = shown->images;
         shown->images.insert(drawing["images"].toMap());
-        if (save != before || shown->images != known) emit changed();
+        if (save != before || shown->images != known || m_pdfPages != pdfPages) emit changed();
         return;
     }
     const auto scene = excalidraw::parseScene(json);

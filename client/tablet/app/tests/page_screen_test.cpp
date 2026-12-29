@@ -2831,7 +2831,7 @@ int main(int argc, char **argv) {
         return screen;
     };
 
-    LibraryStore libraryStore(nullptr, queries, store);
+    LibraryStore libraryStore(nullptr, queries, *inkDatabase, store);
     const auto openMain = [&](FileInkStates &ink, DrawingStore &drawingStore, EpaperDisplayControl &display) {
         QQmlComponent component(&engine);
         component.setData("import KnowledgeApp\nMain {}", QUrl());
@@ -4546,6 +4546,27 @@ int main(int argc, char **argv) {
     }
     {
         const int before = failures;
+        const QString path = "Notes/EndsInBase.md";
+        const QString source = "Intro\n\n![[Tasks.base]]\n";
+        vault.files[path] = source.toUtf8();
+        const auto screen = open(queries, path);
+        check(waitUntil([&] { return status(screen.get()) == "shown" && baseBlock(screen.get()); }),
+              "a note that ends in a Base is shown");
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        const QRectF base = baseBlock(screen.get())->mapRectToItem(ink, baseBlock(screen.get())->boundingRect());
+        const auto endAt = [&](QPointF from, quint64 at) {
+            const auto stroke = penStroke(window, ink, along(from, from + QPointF(20, 0)), at);
+            const Candidates found = touched(ink, stroke.value("groupId").toString());
+            const auto end = found.find(QString("GAP:%1:%1").arg(source.size()));
+            return end == found.end() ? std::nullopt : std::optional(end->second);
+        };
+        check(!endAt({base.right() + 15, base.center().y()}, 0), "ink beside a Base does not reach the note's end");
+        const auto end = endAt({base.left() + 20, base.bottom() + 60}, 60000);
+        check(end && end->blockId.isEmpty() && !end->blockKind, "ink below a Base reaches the note's end, in no block");
+        pass(before, "only ink below everything on the page reaches the note's end");
+    }
+    {
+        const int before = failures;
         using Kind = api::BlockKind;
         const std::pair<Kind, QString> expected[]{{Kind::HEADING, "## Plan"},
                                                   {Kind::PARAGRAPH, "Plain words"},
@@ -4594,24 +4615,33 @@ int main(int argc, char **argv) {
     {
         const int before = failures;
         const QString path = "Notes/Columns.md";
-        const QString source = "| Left | Right |\n|---|---|\n| one | word |\n";
+        const QString source = "| Left | Right |\n|---|---|\n| one | it |\n";
         vault.files[path] = source.toUtf8();
         const auto screen = open(queries, path);
-        const qsizetype at = source.indexOf("word");
+        const qsizetype at = source.indexOf("it");
         check(waitUntil([&] { return status(screen.get()) == "shown" && labelOver(screen.get(), at); }),
               "a note with a table is shown");
         workarea.setTool(WorkareaState::Tool::Pen);
         auto *ink = screen->findChild<QQuickItem *>("pageInk");
-        const qreal width = screen->width();
+        const auto word = [&] { return wordIn(labelOver(screen.get(), at), ink, at, at + 2); };
+        // Shows the page at a width once its column has moved there.
+        const auto widen = [&](qreal width) {
+            const qreal from = word().left();
+            screen->setWidth(width);
+            check(waitUntil([&] { return std::abs(word().left() - from) > 20; }), "the column moves with the width");
+            window.grabWindow();
+        };
         quint64 clock = 0;
         const auto strike = [&] {
-            const QRectF word = wordIn(labelOver(screen.get(), at), ink, at, at + 4);
-            const auto points = along({word.left() + 2, word.center().y()}, {word.right() - 2, word.center().y()});
+            const QRectF on = word();
+            const auto points = along({on.left(), on.center().y()}, {on.right(), on.center().y()});
             return penStroke(window, ink, points, clock += 60000).value("groupId").toString();
         };
+        screen->setWidth(600);
+        window.grabWindow();
         const QString first = strike();
-        for (const qreal next : {width * 0.75, width})
-            settle(ink, [&] { screen->setWidth(next); });
+        widen(450);
+        widen(600);
         check(!first.isEmpty() && strike() == first, "ink stays on a table's word when its columns move");
         pass(before, "ink follows a table's columns");
     }

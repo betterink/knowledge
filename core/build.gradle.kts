@@ -12,7 +12,11 @@ repositories { mavenCentral() }
 
 kotlin { jvmToolchain(21) }
 
-application { mainClass.set("ink.knowledge.ApplicationKt") }
+application {
+    mainClass.set("ink.knowledge.ApplicationKt")
+    // Rendering would otherwise open a Mac app
+    applicationDefaultJvmArgs = listOf("-Djava.awt.headless=true")
+}
 
 dependencies {
     implementation("io.ktor:ktor-server-core")
@@ -72,8 +76,9 @@ val publicationHelper =
         commandLine("cc", "-Wall", "-Wextra", "-Werror", "-o", exchangeBinary, source.asFile)
     }
 
+tasks.processResources { from(publicationHelper) }
+
 tasks.test {
-    dependsOn(publicationHelper)
     jvmArgs("-Djava.awt.headless=true")
     inputs.dir("../dataset/recognition")
     systemProperty("clientModels", clientModels.asFile.path)
