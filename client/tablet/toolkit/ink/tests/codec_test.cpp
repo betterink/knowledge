@@ -47,13 +47,13 @@ InkState everything() {
                   {S, "Notes/a.md", "s1", members, "body", Attempted{}},
                   {T, "Notes/a.md", "s1", {}, {}, Accepted{{"job"}, bytes}}};
     const QJsonArray hunks{QJsonObject{{"startLine", 2}, {"before", QJsonArray{"a"}}, {"after", QJsonArray{}}}};
-    const std::vector<Proposal> choices{{P, {A, B}, "x", hunks}, {Q, {}, {}, {}}};
+    const std::vector<Proposal> choices{{P, {A, B}, "x", hunks, {{3, 7, "Café"}, {9, 9, {}}}}, {Q, {}, {}, {}}};
     std::vector<EditState> states{Open{}, Applying{Q}, Dismissed{}};
     for (int reason = 0; reason <= int(Outdated::Reason::Superseded); ++reason)
         states.push_back(Outdated{Outdated::Reason(reason)});
     for (const EditState &state : states) {
         const EditId edit{QString("e/%1").arg(ink.edits.size())};
-        ink.edits[edit] = {edit, "Notes/a.md", "s1", members, choices, state};
+        ink.edits[edit] = {edit, "Notes/a.md", "s1", members, choices, state, "s2"};
     }
     return ink;
 }
@@ -79,6 +79,34 @@ void roundTrips() {
     check(removed.size() == records.size()
               && std::all_of(removed.begin(), removed.end(), [](const auto &each) { return each.value.isNull(); }),
           "emptied ink removes every record");
+}
+
+// Records as format 1 saved them, whose edits had neither replacements nor placedOn.
+void readsFormatOne() {
+    const GroupId group = id<GroupId>("g");
+    const auto saved = [](const QString &key, const QCborValue &value) {
+        return InkRecord{key, QCborValue(QCborArray{1, value}).toCbor()};
+    };
+    const QCborArray members{QCborArray{QCborValue(group.uuid), 2}};
+    const QCborArray proposals{QCborArray{"p", QCborArray{QCborValue(A.uuid)}, "x", QCborArray{}},
+                               QCborArray{"q", QCborArray{}, "", QCborArray{}}};
+    const auto edit = [&](const QCborValue &proposals) {
+        return saved("edit/e", QCborArray{"a.md", "s1", members, proposals, QCborArray{"open"}});
+    };
+    QString error;
+    const auto read = readRecords(
+        {saved("clock", 5),
+         saved("group/" + group.uuid.toString(QUuid::WithoutBraces), QCborArray{2, QCborArray{"delivered"}}),
+         edit(proposals)},
+        &error);
+    InkState ink;
+    ink.originMs = 5;
+    ink.groups[group] = {group, 2, Delivered{}};
+    ink.edits[{"e"}] = {{"e"}, "a.md", "s1", {{group, 2}}, {{P, {A}, "x", {}}, {Q, {}, {}, {}}}, Open{}, "s1"};
+    check(read == ink, "ink saved in format 1 still loads, its edits placed on their base " + error);
+    for (const QCborValue &damaged :
+         {QCborValue("junk"), QCborValue(QCborArray{"p"}), QCborValue(QCborArray{QCborArray{}})})
+        check(!readRecords({edit(damaged)}, &error), "a damaged format 1 edit is reported");
 }
 
 void savesOnlyChanges() {
@@ -114,7 +142,7 @@ void savesOnlyChanges() {
 
 void reportsUnreadable() {
     const std::vector<InkRecord> records = changedRecords({}, everything());
-    const QByteArray newer = QCborValue(QCborArray{2, QCborArray{1, "new"}}).toCbor();
+    const QByteArray newer = QCborValue(QCborArray{3, QCborArray{1, "new"}}).toCbor();
     const QByteArray unknown = QCborValue(QCborArray{1, QCborArray{1, QCborArray{"unheard"}}}).toCbor();
     for (size_t i = 0; i < records.size(); ++i)
         for (const QByteArray &value : {newer, unknown, QByteArray("junk"), records[i].value.chopped(1)}) {
@@ -131,6 +159,7 @@ void reportsUnreadable() {
 
 int main() {
     roundTrips();
+    readsFormatOne();
     savesOnlyChanges();
     reportsUnreadable();
     return failures ? 1 : 0;

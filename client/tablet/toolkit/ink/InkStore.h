@@ -22,7 +22,7 @@ class InkStore : public QObject {
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
     // {id, revision, phase, retryable}, with reason or refusal when the phase has one.
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
-    // {id, state, contributors, proposals}, with proposalId while applying and reason once outdated.
+    // {id, state, placedOn, contributors, proposals}, with proposalId while applying and reason once outdated.
     Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
     // Whether new ink would be kept; false from a failed save until one succeeds.
     Q_PROPERTY(bool writable READ writable NOTIFY saveSettled)
@@ -47,7 +47,7 @@ public:
     QVariantList groups() const;
     QVariantList edits() const;
     QVariant originMs() const { return m_originMs ? QVariant(*m_originMs) : QVariant(); }
-    // The revisions ink is placed on, once each.
+    // The revisions ink and open edits are placed on, once each.
     Q_INVOKABLE QStringList outstanding() const;
     Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);

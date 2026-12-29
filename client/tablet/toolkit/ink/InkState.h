@@ -157,6 +157,15 @@ struct Submission {
     }
 };
 
+// source[start, end) replaced by text, in UTF-16 units.
+struct Replacement {
+    qsizetype start, end;
+    QString text;
+    friend bool operator==(const Replacement &a, const Replacement &b) {
+        return a.start == b.start && a.end == b.end && a.text == b.text;
+    }
+};
+
 // One reading of an edit, applied by its ID.
 struct Proposal {
     ProposalId id;
@@ -165,8 +174,10 @@ struct Proposal {
     QString label;
     // Core's preview, shown as is.
     QJsonArray hunks;
+    std::vector<Replacement> replacements = {};
     friend bool operator==(const Proposal &a, const Proposal &b) {
-        return a.id == b.id && a.strokeIds == b.strokeIds && a.label == b.label && a.hunks == b.hunks;
+        return a.id == b.id && a.strokeIds == b.strokeIds && a.label == b.label && a.hunks == b.hunks
+               && a.replacements == b.replacements;
     }
 };
 
@@ -198,9 +209,12 @@ struct Edit {
     // Several proposals are choices of which one applies.
     std::vector<Proposal> proposals;
     EditState state;
+    // The source revision the replacements refer to.
+    QString placedOn = baseSourceHash;
     friend bool operator==(const Edit &a, const Edit &b) {
         return a.id == b.id && a.notePath == b.notePath && a.baseSourceHash == b.baseSourceHash
-               && a.contributors == b.contributors && a.proposals == b.proposals && a.state == b.state;
+               && a.contributors == b.contributors && a.proposals == b.proposals && a.state == b.state
+               && a.placedOn == b.placedOn;
     }
 };
 

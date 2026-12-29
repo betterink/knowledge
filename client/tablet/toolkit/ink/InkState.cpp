@@ -314,6 +314,35 @@ const Splice *move(Anchor &anchor, const std::vector<Splice> &splices) {
     return move(margin.lineOffset, margin.lineOffset, splices);
 }
 
+// Moves a range with its text; false if a splice rewrites any.
+bool move(Replacement &range, const std::vector<Splice> &splices) {
+    const bool insertion = range.start == range.end;
+    const bool kept = std::none_of(splices.begin(), splices.end(), [&](const Splice &splice) {
+        return splice.start < range.end && range.start < splice.end;
+    });
+    move(range.start, range.start, splices);
+    if (insertion) range.end = range.start;
+    else move(range.end, range.end - 1, splices);
+    return kept;
+}
+
+// An outdated edit keeps the ranges and revision it had.
+void carry(Edit &edit, const Rebase &rebase) {
+    std::vector<Proposal> moved = edit.proposals;
+    bool kept = true, landed = false;
+    for (Proposal &proposal : moved) {
+        landed |= rebase.applied.count(proposal.id) > 0;
+        for (Replacement &range : proposal.replacements)
+            kept &= move(range, rebase.splices);
+    }
+    if (!kept && !landed) {
+        edit.state = Outdated{Outdated::Reason::Stale};
+        return;
+    }
+    edit.proposals = std::move(moved);
+    edit.placedOn = rebase.to;
+}
+
 // Whether an applied proposal covered the stroke.
 bool covered(const InkState &ink, const std::set<ProposalId> &applied, const StrokeId &id) {
     return std::any_of(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
@@ -338,6 +367,8 @@ void apply(InkState &ink, const Rebase &rebase) {
     }
     for (const auto &[group, rewritten] : lost)
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
+    for (auto &[id, edit] : ink.edits)
+        if (std::holds_alternative<Open>(edit.state) && edit.placedOn == rebase.from) carry(edit, rebase);
 }
 
 // Whether every contributor is as core read it.
