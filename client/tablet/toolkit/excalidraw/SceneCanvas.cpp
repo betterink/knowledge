@@ -342,7 +342,9 @@ void paint(QPainter &painter, const AddFreedraw &ink, const Guides &guides) {
     // The runs meet, so they fade together.
     AddFreedraw opaque = ink;
     opaque.style.opacity = 100;
-    const Scene shown = painter.hasClipping() ? near(opaque, clip) : added(opaque);
+    Scene shown = painter.hasClipping() ? near(opaque, clip) : added(opaque);
+    // Runs of a see-through colour would darken where they cross.
+    if (shown.elements.size() > 1 && shown.elements.first().strokeColor().alpha() < 255) shown = added(opaque);
     paintSheet(painter, guides.toItem.mapRect(bounds(shown)), guides.inkOpacity * ink.style.opacity / 100.,
                [&](QPainter &on) { paintScene(on, shown, guides.toItem); });
 }
