@@ -51,7 +51,6 @@ systemd-run --collect --unit="$name" \
     --property=Type=exec \
     --property="ExecStartPre=$systemctl_path stop xochitl" \
     --property="ExecStopPost=$systemctl_path start xochitl" \
-    --property=RuntimeMaxSec=600 \
     --property=TimeoutStopSec=10 \
     --property=TimeoutStartSec=30 \
     --property=KillMode=control-group \
@@ -63,4 +62,4 @@ systemd-run --collect --unit="$name" \
     "$@" \
     "$app" --fullscreen -platform epaper
 echo "$name started. Exit on-screen, or: systemctl stop $name.service"
-echo "Automatic exit after 10 minutes. Logs: journalctl -u $name.service"
+echo "Logs: journalctl -u $name.service"

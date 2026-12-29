@@ -87,7 +87,7 @@ The app needs a reMarkable Paper Pro with SSH access. [Vellum](https://github.co
    JSON
    ```
 
-The app takes the place of the tablet's interface, which returns when the app exits. This launcher ends a session after 10 minutes.
+The app takes the place of the tablet's interface, which returns when the app exits.
 
 AppLoad is off after a restart. Run `/home/root/xovi/start` to bring the icons back. Before a tablet OS update, run `vellum check-os <version>` to see whether the installed packages support it. Afterwards, run `vellum upgrade` and `vellum reenable`, then repeat the last two commands of step 4.
 
@@ -182,7 +182,7 @@ python3 tools/tablet.py stop
 
 `preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `knowledge`.
 
-`run` stops Xochitl for a 10-minute session and restores it on exit. See `client/tablet/toolkit/display/DISPLAY.md` for display-bridge limitations.
+`run` stops Xochitl and restores it when the app exits. See `client/tablet/toolkit/display/DISPLAY.md` for display-bridge limitations.
 
 ### Backend
 
