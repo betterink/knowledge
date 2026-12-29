@@ -1,5 +1,6 @@
 #pragma once
 #include "InlineLayout.h"
+#include <functional>
 
 enum class TargetKind { Word, Range, Gap, TaskBox, Block };
 
@@ -42,6 +43,10 @@ struct PaintedWord {
 
 // Words of block's own labels in source order; blocks holds every block.
 QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source);
+
+// Ranges deleting a block's chosen words; none cuts markup.
+QList<SourceSpan> strikeRanges(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source,
+                               const std::function<bool(const PaintedWord &)> &chosen);
 
 // Targets under strokes on the laid-out page, by kind and position.
 QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,

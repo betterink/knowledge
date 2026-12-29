@@ -110,6 +110,31 @@ QList<PaintedWord> wordsOf(const TargetLabel &label, const QString &source, cons
     return words;
 }
 
+// Struck words, joined within ends over markup they wholly strike.
+QList<SourceSpan> runsOf(const QList<PaintedWord> &words, const QList<Frame> &frames, SourceSpan ends,
+                         const std::function<bool(const PaintedWord &)> &struck) {
+    const auto joins = [&](SourceSpan span) {
+        return ends.start <= span.start && span.end <= ends.end
+               && std::all_of(words.begin(), words.end(), [&](const PaintedWord &word) {
+                      return word.span.end <= span.start || span.end <= word.span.start || struck(word);
+                  });
+    };
+    QList<SourceSpan> runs;
+    bool open = false;
+    for (const PaintedWord &word : words) {
+        const bool follows = open;
+        open = struck(word);
+        if (!open) continue;
+        const SourceSpan last = runs.isEmpty() ? word.span : runs.last();
+        const SourceSpan joined = widened({last.start, std::max(last.end, word.span.end)}, frames);
+        // Words of one atomic run share its source.
+        const bool shared = !runs.isEmpty() && word.span.start < last.end;
+        if (shared || (follows && joins(joined))) runs.last() = joined;
+        else runs << word.span;
+    }
+    return runs;
+}
+
 // Whether the segment from a to b meets rect.
 bool meets(const QRectF &rect, QPointF a, QPointF b) {
     qreal enter = 0, leave = 1;
@@ -276,6 +301,21 @@ QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBloc
     };
     words.erase(std::unique(words.begin(), words.end(), same), words.end());
     return words;
+}
+
+QList<SourceSpan> strikeRanges(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source,
+                               const std::function<bool(const PaintedWord &)> &chosen) {
+    const QList<Frame> frames = framesIn(blocks);
+    const auto struck = [&chosen](const PaintedWord &word) { return word.safe && chosen(word); };
+    QList<SourceSpan> ranges;
+    for (const TargetLabel &label : block.labels) {
+        const QList<PaintedWord> words = wordsOf(label, source, frames);
+        if (words.isEmpty()) continue;
+        const SourceSpan whole = extent(*label.layout->span(), frames);
+        if (std::all_of(words.begin(), words.end(), struck) && !cutsAny(whole, frames)) ranges << whole;
+        else ranges << runsOf(words, frames, whole, struck);
+    }
+    return ranges;
 }
 
 QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,

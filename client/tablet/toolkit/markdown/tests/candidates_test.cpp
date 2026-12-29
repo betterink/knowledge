@@ -56,15 +56,21 @@ Page lay(QQuickItem *view, const QString &source, qreal width) {
     return page;
 }
 
-// ConversionValidation.kt rules, plus whole graphemes and bounds.
-bool valid(const Page &page, const Target &target) {
-    const auto [start, end] = target.span;
-    if (start < 0 || end < start || end > page.source.size()) return false;
+// Whether span lies in source and splits no grapheme.
+bool sliced(const Page &page, SourceSpan span) {
+    if (span.start < 0 || span.end < span.start || span.end > page.source.size()) return false;
     QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, page.source);
-    for (const qsizetype offset : {start, end}) {
+    for (const qsizetype offset : {span.start, span.end}) {
         graphemes.setPosition(offset);
         if (offset > 0 && !graphemes.isAtBoundary()) return false;
     }
+    return true;
+}
+
+// ConversionValidation.kt rules, plus whole graphemes and bounds.
+bool valid(const Page &page, const Target &target) {
+    if (!sliced(page, target.span)) return false;
+    const auto [start, end] = target.span;
     const QString slice = page.source.mid(start, end - start);
     return (start == end) == (target.kind == TargetKind::Gap) && !target.bounds.isEmpty()
            && (!target.blockId.isEmpty() || (target.kind == TargetKind::Gap && end == page.source.size()))
@@ -238,6 +244,120 @@ void checkWords(QQuickItem *view) {
           "a word over two lines has two bounds");
 }
 
+// Choosing the words with these slices strikes these slices.
+struct Strike {
+    QString source;
+    QStringList words; // Empty chooses every word.
+    QStringList ranges;
+};
+
+const QList<Strike> strikes{
+    {"one, two three.", {"two", "three"}, {"two three"}},
+    {"one, two three.", {"one", "two"}, {"one, two"}},
+    {"one two three", {"one", "three"}, {"one", "three"}},
+    // Markup ends a run unless the run holds all of it.
+    {"a **b c** d", {"a", "b"}, {"a", "b"}},
+    {"a **b c** d", {"b", "c"}, {"b c"}},
+    {"a **b c** d", {"a", "b", "c"}, {"a **b c**"}},
+    {"a **b c** d", {"b", "c", "d"}, {"**b c** d"}},
+    {"see this **Friday**", {"this", "Friday"}, {"this **Friday**"}},
+    {"x a, **b c**, d e", {"a", "b", "c", "d"}, {"a, **b c**, d"}},
+    {"x a **b [[Page]]** c", {"a", "b", "c"}, {"a", "b", "c"}},
+    // Nested markup joins from the inside out.
+    {"a ***b** c* d", {"a", "b"}, {"a", "b"}},
+    {"a ***b** c* d", {"b", "c"}, {"**b** c"}},
+    {"a ***b** c* d", {"c", "d"}, {"c", "d"}},
+    {"a ***b** c* d", {"a", "b", "c"}, {"a ***b** c*"}},
+    {"a ***b** c* d", {"b", "c", "d"}, {"***b** c* d"}},
+    {"a **b *c d* e** f", {"a", "b", "c", "d"}, {"a", "b *c d*"}},
+    {"a **b *c d* e** f", {"c", "d", "e", "f"}, {"*c d* e", "f"}},
+    {"a **b *c d* e** f", {"a", "b", "c", "d", "e"}, {"a **b *c d* e**"}},
+    {"a **!** b c", {"a", "b"}, {"a **!** b"}},
+    {"> [!note] **a b\n> c** d e", {}, {"a b", "c", "d e"}},
+    // Unsafe words stay and end a run.
+    {"one [[Page]] two.", {}, {"one", "two"}},
+    {"fo**o** x y", {"fo**o", "x"}, {"x"}},
+    // Every word takes the label's whole source.
+    {"(**one** two, *three*!)", {}, {"(**one** two, *three*!)"}},
+    {"**one two**", {}, {"**one two**"}},
+    {"# One two!", {}, {"One two!"}},
+    {"- one two!\n- three", {"one", "two"}, {"one two!"}},
+    {"- [ ] one two!", {}, {"one two!"}},
+    {"| a b! | c |\n|---|---|\n| d | e |", {"a", "b"}, {"a b!"}},
+    // Words of one atomic run share its source.
+    {"[](<my page>)s x", {"[](<my page>)", "[](<my page>)s"}, {"[](<my page>)s"}},
+    {"x[](<my big page>)s y", {"x[](<my big page>)", "[](<my big page>)s"}, {"x[](<my big page>)s"}},
+    {QString::fromUtf8("😀 one 😀"), {}, {QString::fromUtf8("😀 one 😀")}},
+    {QString::fromUtf8("😀 !"), {}, {}},
+    {"```\nlet x\n```", {}, {}},
+};
+
+void checkStrikes(QQuickItem *view) {
+    for (const Strike &want : strikes) {
+        const Page page = lay(view, want.source, 600);
+        const auto slice = [&page](SourceSpan span) { return page.source.mid(span.start, span.end - span.start); };
+        const auto chosen = [&](const PaintedWord &word) {
+            return want.words.isEmpty() || want.words.contains(slice(word.span));
+        };
+        QStringList ranges;
+        for (const TargetBlock &block : page.blocks)
+            for (const SourceSpan range : strikeRanges(block, page.blocks, page.source, chosen))
+                ranges << slice(range);
+        check(ranges == want.ranges, want.source + " strikes " + ranges.join(" | "));
+    }
+}
+
+// Whether deleting range leaves part of some markup.
+bool breaks(const Page &page, SourceSpan range) {
+    const auto taken = [range](qsizetype from, qsizetype to) {
+        return std::max<qsizetype>(0, std::min(range.end, to) - std::max(range.start, from));
+    };
+    for (const TargetBlock &block : page.blocks)
+        for (const TargetLabel &label : block.labels)
+            for (const QVariant &value : label.layout->frames()) {
+                const QVariantMap frame = value.toMap();
+                const auto at = [&frame](const QString &key) { return qsizetype(frame[key].toLongLong()); };
+                const qsizetype start = at("start"), end = at("end"), whole = taken(start, end);
+                const bool mark = QStringList{"STRONG", "EMPHASIS", "STRIKE", "HIGHLIGHT"}.contains(frame["kind"]);
+                const qsizetype part = mark ? taken(start, at("contentStart")) + taken(at("contentEnd"), end) : whole;
+                if (part > 0 && whole < end - start) return true;
+            }
+    return false;
+}
+
+// Choosing every step-th word, or the rest, strikes exactly those.
+void checkStruck(const Page &page, const TargetBlock &block, int step, bool rest) {
+    const QList<PaintedWord> words = paintedWords(block, page.blocks, page.source);
+    QSet<qsizetype> picked;
+    for (qsizetype i = 0; i < words.size(); ++i)
+        if ((i % step == 0) != rest) picked << words[i].span.start;
+    const auto chosen = [&picked](const PaintedWord &word) { return picked.contains(word.span.start); };
+    const QList<SourceSpan> ranges = strikeRanges(block, page.blocks, page.source, chosen);
+    qsizetype last = 0;
+    for (const SourceSpan range : ranges) {
+        check(last <= range.start && range.start < range.end && sliced(page, range) && !breaks(page, range),
+              QString("range %1-%2 of %3").arg(range.start).arg(range.end).arg(page.source));
+        last = range.end;
+    }
+    for (const PaintedWord &word : words) {
+        const bool hit = std::any_of(ranges.begin(), ranges.end(), [&word](SourceSpan range) {
+            return range.start < word.span.end && word.span.start < range.end;
+        });
+        check(hit == (word.safe && chosen(word)),
+              QString("word %1 by %2 of %3").arg(word.span.start).arg(step).arg(page.source));
+    }
+}
+
+void checkCoverage(QQuickItem *view, const QStringList &sources) {
+    for (const qreal width : {600.0, 308.0})
+        for (const QString &source : sources) {
+            const Page page = lay(view, source, width);
+            for (const TargetBlock &block : page.blocks)
+                for (const auto &[step, rest] : {std::pair{1, false}, std::pair{2, false}, std::pair{5, true}})
+                    checkStruck(page, block, step, rest);
+        }
+}
+
 // Every kind of label carries the frames that widen its ranges.
 void checkFrames(QQuickItem *view) {
     for (const QString prefix : {"", "# ", "- ", "- [ ] ", "> [!note] ", "| a |\n|---|\n| "}) {
@@ -362,6 +482,7 @@ int main(int argc, char **argv) {
     checkCases(view.get(), 600);
     checkCases(view.get(), 153);
     checkWords(view.get());
+    checkStrikes(view.get());
     checkFrames(view.get());
     checkWraps(view.get());
     checkRuns(view.get());
@@ -372,14 +493,15 @@ int main(int argc, char **argv) {
           "a tick over the box targets its marker");
     check(ticked(view.get(), "- [ ]").isEmpty(), "a bare box has no marker to target");
     const QString prose = QString("Every **word** of [[Long page|this long]] page, `code` too. ").repeated(60);
-    checkRecall(
-        view.get(),
-        {QString::fromUtf8(reference.readAll()), prose,
-         "> [!tip] **T\\*tle** x\r\n> body &amp; &#233;t&#233; *a **b***\r\n> - [ ] ~~x~~ ==y== z",
-         QString::fromUtf8(
-             "👨‍👩‍👧🇫🇷 ạ̈x नमस्ते مرحبا 漢字 𝒜𝒷 [](https://z.org) "
-             "&unknown; "
-             "x<br>y  \nz")});
+    const QStringList sources{
+        QString::fromUtf8(reference.readAll()), prose,
+        "> [!tip] **T\\*tle** x\r\n> body &amp; &#233;t&#233; *a **b***\r\n> - [ ] ~~x~~ ==y== z",
+        QString::fromUtf8(
+            "👨‍👩‍👧🇫🇷 ạ̈x नमस्ते مرحبا 漢字 𝒜𝒷 [](https://z.org) "
+            "&unknown; "
+            "x<br>y  \nz")};
+    checkRecall(view.get(), sources);
+    checkCoverage(view.get(), sources);
     std::printf("%s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
