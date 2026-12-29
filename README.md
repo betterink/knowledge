@@ -1,6 +1,6 @@
 <div align="center">
 
-# Knowledge
+<h1><img src="docs/images/banner.webp" alt="Knowledge" width="100%"></h1>
 
 **Your Obsidian vault, in your own handwriting.**
 
