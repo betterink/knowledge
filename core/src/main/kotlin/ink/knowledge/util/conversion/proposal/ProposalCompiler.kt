@@ -74,7 +74,7 @@ internal fun Operation.compile(
     return propose(source, request, proposalId, strokeIds, listOf(target)) { blocks ->
         ensure(target.kind in targetKinds.getValue(this::class), RejectionReason.INCOMPATIBLE_OPERATION)
         when (val edit = this) {
-            is InsertText if blocks.isPastText(target.start) -> listOf(blocks.addBlock(target.start, edit.text.singleLine(), earlier))
+            is InsertText if target.isNoteEnd(blocks) -> listOf(blocks.addBlock(target, edit.text.singleLine(), earlier))
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
             is ReplaceRange -> listOf(Splice(target.start, target.end, edit.text.singleLine()))
             is WrapRange -> listOf(target.highlight(blocks))
@@ -82,7 +82,7 @@ internal fun Operation.compile(
             is ToggleTask -> listOf(blocks.toggle(target))
             is Footnote -> blocks.footnote(target.end, edit.text.singleLine(), earlier)
             is AddComment -> blocks.comment(target, edit.text.singleLine(), earlier)
-            is InsertBlock -> listOf(blocks.addBlock(target.start, edit.text.singleLine(), earlier))
+            is InsertBlock -> listOf(blocks.addBlock(target, edit.text.singleLine(), earlier))
         }
     }
 }
@@ -261,21 +261,23 @@ private fun SourceBlocks.footnote(
         markup.none { it.code && it.outer.start < end && end < it.outer.end },
         RejectionReason.INCOMPATIBLE_OPERATION,
     )
-    ensure(!endsInOpenFence, RejectionReason.INCOMPATIBLE_OPERATION)
+    ensure(!endsOpen, RejectionReason.INCOMPATIBLE_OPERATION)
     val numbers =
         (earlier.map(Splice::text) + markdown)
             .flatMap { it.split("[^").drop(1) }
             .map { it.substringBefore(']') }
             .filter { it.all(Char::isDigit) }
     val label = "[^${numbers.mapNotNull(String::toIntOrNull).fold(0, ::maxOf) + 1}]"
+    val at = SourceLines(markdown).around(trimmed.length).second
     val last = trimmed.substringAfterLast('\n')
     val definitions = last.startsWith("[^") && last.substringAfter(']').startsWith(':')
-    val place = Placement(SourceLines(markdown).around(trimmed.length).second, "".takeIf { definitions })
+    val written = earlier.any { it.start == at && !it.text.trimStart().startsWith("[^") }
+    val place = Placement(at, "".takeIf { definitions && !written })
     return listOf(Splice(end, end, label), addLines(place, "$label: $text"))
 }
 
-/** Whether [gap] is the note's end on a line of its own, where inline text would join the block above. */
-private fun SourceBlocks.isPastText(gap: Int) = gap == markdown.length && (gap == bodyStart || markdown[gap - 1] == '\n')
+/** Whether this gap follows every block instead of lying in one. */
+private fun TargetCandidate.isNoteEnd(blocks: SourceBlocks) = blockId.isEmpty() && start == blocks.markdown.length
 
 /** Whether nothing or a blank line comes before the line that starts at [offset]. */
 private fun SourceBlocks.isBlankBefore(offset: Int) =
@@ -287,11 +289,13 @@ private fun SourceBlocks.isBlankBefore(offset: Int) =
 
 /** Adds [text] as a block at [gap], apart from [earlier] blocks there. */
 private fun SourceBlocks.addBlock(
-    gap: Int,
+    gap: TargetCandidate,
     text: String,
     earlier: List<Splice>,
 ): Splice {
-    val place = blockGaps[gap] ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
+    val place =
+        (if (gap.isNoteEnd(this)) Placement(markdown.length, null).takeUnless { endsOpen } else blockGaps[gap.start])
+            ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
     return addLines(place, text, first = earlier.none { it.start == place.at })
 }
 
