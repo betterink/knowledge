@@ -75,6 +75,7 @@ struct Describe {
     }
     QVariantMap operator()(const Stale &stale) const { return {{"phase", "stale"}, {"reason", toName(stale.reason)}}; }
     QVariantMap operator()(const LocalOnly &) const { return {{"phase", "localOnly"}}; }
+    QVariantMap operator()(const Applied &) const { return {{"phase", "applied"}}; }
     QVariantMap operator()(const Open &) const { return {{"state", "open"}}; }
     QVariantMap operator()(const Applying &applying) const {
         return {{"state", "applying"}, {"proposalId", applying.proposalId.value}};

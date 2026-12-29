@@ -229,6 +229,35 @@ void decide() {
           "a retry reopens the group at its next revision");
 }
 
+// An applied strike across a restart.
+void landing() {
+    const GroupId struck{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const SubmissionId request{QUuid::createUuidV5(QUuid(), QString("request"))};
+    InkStore store;
+    store.dispatch(Restrike{{}, {{struck, 3, 7, "s1"}}});
+    store.dispatch(Queue{request, "note.md", "s1", {{struck, 1}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    store.dispatch(Deliver{request, {{struck, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
+    store.apply("e", "p");
+    store.dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
+    QString error;
+    const auto saved = readRecords(changedRecords({}, store.state()), &error);
+    check(saved == store.state(), "an applied strike reads back as it was saved " + error);
+    for (const bool reached : {true, false}) {
+        InkStore restarted(saved.value_or(InkState()), [](const InkState &, const InkState &) { return true; });
+        const QVariantMap group = restarted.groups().value(0).toMap(), strike = restarted.strikes().value(0).toMap();
+        check(group["phase"] == "applied" && group["retryable"] == false && strike["phase"] == "applied"
+                  && strike["start"] == 3 && strike["end"] == 7 && restarted.edits().isEmpty(),
+              "an applied strike shows its range and nothing to review");
+        check(restarted.outstanding() == QStringList{"s1"}, "an applied strike's revision stays outstanding");
+        if (reached) restarted.rebase("s1", "s2", {QJsonObject{{"start", 2}, {"end", 7}, {"length", 0}}}, {"p"});
+        else restarted.strand("s1");
+        check(restarted.state() == InkState{} && restarted.outstanding().isEmpty(),
+              "the page's next revision finishes an applied strike");
+    }
+}
+
 // A disk that fills up under an open store.
 void saving() {
     const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
@@ -387,6 +416,7 @@ int main(int argc, char **argv) {
     }
     review();
     decide();
+    landing();
     saving();
     reopening();
     relaunching();

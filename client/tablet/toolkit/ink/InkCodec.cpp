@@ -13,7 +13,7 @@ template <class Variant> constexpr const char *names[] = {nullptr};
 template <> constexpr const char *names<Anchor>[] = {"text", "margin"};
 template <>
 constexpr const char *names<Phase>[] = {"drafting", "queued", "delivered", "unresolved",
-                                        "rejected", "stale",  "localOnly"};
+                                        "rejected", "stale",  "localOnly", "applied"};
 template <> constexpr const char *names<Dispatch>[] = {"pending", "attempted", "accepted"};
 template <> constexpr const char *names<EditState>[] = {"open", "applying", "dismissed", "outdated"};
 

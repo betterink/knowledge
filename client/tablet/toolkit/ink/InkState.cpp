@@ -41,9 +41,10 @@ void revise(InkState &ink, Change &change) {
         setPhase(ink, change, Drafting{});
 }
 
-// LocalOnly ink never goes Stale.
+// LocalOnly ink and Applied strikes never go Stale.
 void stale(InkState &ink, Change &change, Stale::Reason reason) {
-    if (!std::holds_alternative<LocalOnly>(change.phase)) setPhase(ink, change, Stale{reason});
+    if (!std::holds_alternative<LocalOnly>(change.phase) && !std::holds_alternative<Applied>(change.phase))
+        setPhase(ink, change, Stale{reason});
 }
 
 // Removes strokes and names the groups that held them.
@@ -88,9 +89,25 @@ void apply(InkState &ink, const Erase &erase) {
         else withdraw(ink, group);
 }
 
+// Withdraws the strikes that pass test.
+template <class Test> void unstrike(InkState &ink, Test test) {
+    for (auto entry = ink.strikes.begin(); entry != ink.strikes.end();) {
+        const GroupId group = entry->first;
+        const bool goes = test(entry->second);
+        entry = goes ? ink.strikes.erase(entry) : std::next(entry);
+        if (goes) withdraw(ink, group);
+    }
+}
+
+bool landed(const InkState &ink, const GroupId &strike) {
+    return ink.strikes.count(strike) && std::holds_alternative<Applied>(ink.groups.at(strike).phase);
+}
+
+// An Applied strike refuses the whole change.
 void apply(InkState &ink, const Restrike &restrike) {
-    for (const GroupId &group : restrike.removed)
-        if (ink.strikes.erase(group)) withdraw(ink, group);
+    const std::set<GroupId> &removed = restrike.removed;
+    if (std::any_of(removed.begin(), removed.end(), [&](const GroupId &group) { return landed(ink, group); })) return;
+    unstrike(ink, [&](const Strike &strike) { return removed.count(strike.groupId); });
     for (const Strike &strike : restrike.added)
         if (ink.groups.emplace(strike.groupId, Change{strike.groupId, 1, Drafting{}}).second)
             ink.strikes.emplace(strike.groupId, strike);
@@ -254,10 +271,9 @@ void retireContributor(InkState &ink, const Change &change) {
 
 // Unchanged contributors keep the revision core read, so their other edits stand.
 void retire(InkState &ink, const Edit &applied, const StrokeIds &ids) {
-    std::set<GroupId> touched = take(ink, ids);
     for (const Member &member : applied.contributors)
-        if (ink.strikes.erase(member.groupId)) touched.insert(member.groupId);
-    for (const GroupId &group : touched) {
+        if (ink.strikes.count(member.groupId)) setPhase(ink, ink.groups.at(member.groupId), Applied{});
+    for (const GroupId &group : take(ink, ids)) {
         Change &change = ink.groups.at(group);
         const bool unchanged = contributes(change, applied);
         if (!hasStrokes(ink, group)) {
@@ -337,16 +353,6 @@ bool covered(const InkState &ink, const std::set<ProposalId> &applied, const Str
     });
 }
 
-// Whether an applied proposal deleted the change's strike.
-bool covered(const InkState &ink, const std::set<ProposalId> &applied, const Change &change) {
-    return std::any_of(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
-        const std::vector<Proposal> &proposals = entry.second.proposals;
-        return contributes(change, entry.second)
-               && std::any_of(proposals.begin(), proposals.end(),
-                              [&](const Proposal &proposal) { return applied.count(proposal.id); });
-    });
-}
-
 // Text inserted at either edge stays outside the strike.
 void move(Strike &strike, const std::vector<Splice> &splices) {
     move(strike.start, strike.start, splices);
@@ -370,13 +376,16 @@ void apply(InkState &ink, const Rebase &rebase) {
         if (strike.placedOn != rebase.from) continue;
         strike.placedOn = rebase.to;
         for (const Splice &splice : rebase.splices)
-            if (splice.start < strike.end && splice.end > strike.start
-                && !covered(ink, rebase.applied, ink.groups.at(group)))
-                lost[group] |= splice.length > 0;
+            if (splice.start < strike.end && splice.end > strike.start) lost[group] |= splice.length > 0;
         move(strike, rebase.splices);
     }
     for (const auto &[group, rewritten] : lost)
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
+    unstrike(ink, [](const Strike &strike) { return strike.start == strike.end; });
+}
+
+void apply(InkState &ink, const Strand &strand) {
+    unstrike(ink, [&](const Strike &strike) { return strike.placedOn == strand.from && landed(ink, strike.groupId); });
 }
 
 // Whether every contributor is as core read it.

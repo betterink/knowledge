@@ -59,6 +59,8 @@ public:
     Q_INVOKABLE void restrike(const QStringList &removed, const QJsonArray &added);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
+    // Ends applied strikes on a revision with no splices onward.
+    Q_INVOKABLE void strand(const QString &from) { dispatch(Strand{from}); }
     Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
         dispatch(Apply{{editId}, {proposalId}});
     }

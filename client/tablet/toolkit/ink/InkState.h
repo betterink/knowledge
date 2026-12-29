@@ -70,7 +70,7 @@ struct InkStroke {
     }
 };
 
-// Source text the writer erased, deleted once converted.
+// Erased source text, kept until a revision drops it.
 struct Strike {
     GroupId groupId;
     // UTF-16 offsets in the full source; end is exclusive.
@@ -119,7 +119,11 @@ struct Stale {
 struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
-using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly>;
+// Core deleted the strike's text, which its revision still holds.
+struct Applied {
+    friend bool operator==(Applied, Applied) { return true; }
+};
+using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly, Applied>;
 
 // A group of the strokes, or the one strike, naming its id.
 struct Change {
@@ -330,7 +334,11 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
+// A revision the page left, with no splices onward.
+struct Strand {
+    QString from;
+};
 using InkAction = std::variant<Draw, Erase, Restrike, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry,
-                               Dismiss, Apply, Receipt, Rebase>;
+                               Dismiss, Apply, Receipt, Rebase, Strand>;
 
 InkState reduce(InkState ink, const InkAction &action);

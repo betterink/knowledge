@@ -24,7 +24,8 @@ InkState everything() {
                                     Rejected{"unsupported_target"},
                                     Stale{Stale::Reason::TextDeleted},
                                     Stale{Stale::Reason::TextRewritten},
-                                    LocalOnly{}};
+                                    LocalOnly{},
+                                    Applied{}};
     InkState ink;
     ink.originMs = 1'766'000'000'123;
     for (size_t i = 0; i < phases.size(); ++i) {
@@ -117,6 +118,13 @@ void savesOnlyChanges() {
           "a new strike saves itself and its group");
     check(step(ink, Restrike{{struck}, {{rest, 3, 4, "s1"}}}) == QStringList{"-strike", "strike", "-group", "group"},
           "a trimmed strike is replaced in one save");
+    ink.strikes[rest].placedOn = "s2";
+    ink.groups[rest].phase = Delivered{};
+    ink.edits[{"e"}] = {{"e"}, "a.md", "s2", {{rest, 1}}, {{Q, {}, {}, {}}}, Applying{Q}};
+    check(step(ink, Receipt{Q, ProposalState::Applied, {}}) == QStringList{"group", "-edit"},
+          "a strike's receipt saves its phase and removes its edit together");
+    check(step(ink, Rebase{"s2", "s3", {{3, 4, 0}}, {Q}}) == QStringList{"-strike", "-group"},
+          "a rebase removes an applied strike and its group together");
 }
 
 void reportsUnreadable() {
