@@ -1,6 +1,7 @@
 #include "ConversionResults.h"
 #include "ApiModels.h"
 #include <QtCore/QJsonDocument>
+#include <algorithm>
 
 namespace {
 
@@ -83,12 +84,20 @@ std::optional<JobSnapshot> readJob(const QByteArray &json, QString *error) {
     return snapshot;
 }
 
-std::optional<Receipt> readReceipt(const ProposalId &proposal, const QByteArray &json, QString *error) {
+std::optional<std::vector<Receipt>> readReceipts(const std::vector<ProposalId> &proposals, const QByteArray &json,
+                                                 QString *error) {
     const auto receipt = api::parse<api::ApplicationReceipt>(json, error);
     if (!receipt) return std::nullopt;
-    for (const api::ProposalApplication &each : receipt->proposals)
-        if (each.proposalId == proposal.value)
-            return Receipt{proposal, toState(each.state), toStrokeIds(each.retiredStrokeIds)};
-    *error = "proposal missing from its receipt";
-    return std::nullopt;
+    std::vector<Receipt> receipts;
+    for (const ProposalId &proposal : proposals) {
+        const auto found =
+            std::find_if(receipt->proposals.begin(), receipt->proposals.end(),
+                         [&](const api::ProposalApplication &each) { return each.proposalId == proposal.value; });
+        if (found == receipt->proposals.end()) {
+            *error = "proposal missing from its receipt";
+            return std::nullopt;
+        }
+        receipts.push_back({proposal, toState(found->state), toStrokeIds(found->retiredStrokeIds)});
+    }
+    return receipts;
 }
