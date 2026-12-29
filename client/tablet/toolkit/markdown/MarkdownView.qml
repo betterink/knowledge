@@ -9,6 +9,8 @@ BlockView {
     property var blocks: []
     // Whether the right margin has room for footnotes; without it they follow the last block.
     readonly property bool roomy: margin.width >= Tokens.dp(160)
+    // Empty space to scroll into after the last block.
+    property real room: 0
     // Markdown text; setting it replaces blocks, whose offsets index into it.
     property string source
     builtins: ({
@@ -29,7 +31,7 @@ BlockView {
     leftMargin: Tokens.space24
     rightMargin: Tokens.space24
     topMargin: Tokens.space16
-    bottomMargin: Tokens.space24 + margin.overhang
+    bottomMargin: Math.max(Tokens.space24 + margin.overhang, markdown.room)
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     boundsMovement: Flickable.StopAtBounds

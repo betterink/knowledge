@@ -2453,6 +2453,7 @@ void fadesUnderRubber(PenPage &page, QObject *tokens) {
     for (const auto &[scale, thickness, width] : {std::tuple(1.8, 1, 28.8), {1.0, 1, 16.0}, {1.0, 3, 64.0}}) {
         tokens->setProperty("scale", scale);
         page.pick(EraserStyle{Eraser::Rubber, thickness});
+        page.picture(); // Lays the page out at the new scale.
         page.press({{200, 500}, {300, 500}});
         const QImage band = page.picture();
         const int alpha = band.pixelColor(250, 500).alpha();
@@ -4863,6 +4864,50 @@ int main(int argc, char **argv) {
                   QString("both crops show the page with its image %1 high: ").arg(height) + wrong(late).join(", "));
         }
         pass(before, "a late image never leaves crops of two pages");
+    }
+    {
+        const int before = failures;
+        const QString path = "Notes/Below.md";
+        vault.files[path] = "One line\n";
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, path);
+        window.resize(screen->size().toSize());
+        auto *ink = screen->findChild<QQuickItem *>("pageInk");
+        QQuickItem *view = markdownView(screen.get());
+        check(waitUntil([&] { return status(screen.get()) == "shown" && labelAt(screen.get(), 0); }),
+              "the Below page is shown");
+        const auto end = [view] {
+            return view->property("originY").toReal() + view->property("contentHeight").toReal()
+                   + view->property("bottomMargin").toReal() - view->height();
+        };
+        const auto top = [view] { return view->property("contentY").toReal(); };
+        const qreal low = view->height() - 40;
+        check(end() <= top(), "a short page without ink does not scroll");
+        QStringList groups;
+        for (int screens = 1; screens <= 4; ++screens) {
+            groups
+                << penStroke(window, ink, along({100, low}, {160, low}), 60000 * screens).value("groupId").toString();
+            check(waitUntil([&] { return end() > top() + view->height() / 2; }),
+                  "ink at the bottom leaves room to scroll");
+            const qreal from = top();
+            view->setProperty("contentY", end());
+            const qreal drawnAt = low - (top() - from);
+            check(waitUntil([&] { return alphaAt(ink, {130, drawnAt}) > 0; }),
+                  "the ink scrolls with the page, screen " + QString::number(screens));
+        }
+        settle(ink);
+        check(ink->property("strokeCount") == 4 && ink->findChild<PageEvidence *>()->evidence(groups.last(), 1),
+              "ink screens below the text converts");
+        view->setProperty("contentY", end() + 500);
+        QMetaObject::invokeMethod(view, "returnToBounds");
+        check(waitUntil([&] { return std::abs(top() - end()) < 1; }), "the page still ends");
+        QMetaObject::invokeMethod(ink->findChild<PageInkCanvas *>(), "eraseAll");
+        check(waitUntil([&] {
+                  return std::abs(top() - view->property("originY").toReal() + view->property("topMargin").toReal())
+                         < 1;
+              }),
+              "without its ink the page returns to its text");
+        pass(before, "a page scrolls past its text and ink to leave room to write");
     }
     {
         const int before = failures;

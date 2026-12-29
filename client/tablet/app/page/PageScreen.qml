@@ -175,6 +175,8 @@ Rectangle {
         width: screen.width
         leftMargin: Tokens.pagePad
         rightMargin: markdown.width - Tokens.pagePad - screen.textWidth
+        // Always leaves most of a screen to write on below the text and ink.
+        room: Math.max(0, pageInk.inkBottom - markdown.originY - markdown.contentHeight) + markdown.height * 2 / 3
         visible: screen.status === "shown" || screen.status === "saved"
         // Drops a leading H1 that repeats the title above.
         blocks: {

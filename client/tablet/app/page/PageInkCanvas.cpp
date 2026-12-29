@@ -624,6 +624,10 @@ void PageInkCanvas::updatePolish() {
             for (const auto &points : placed(stroke.samples, page, m_unit))
                 paths.append({stroke.id, stroke.pen, strokeNumber(stroke.capture["id"].toString()), points,
                               bounds(points, m_unit)});
+        const qreal bottom = std::accumulate(paths.begin(), paths.end(), 0.0, [](qreal lowest, const InkPath &path) {
+            return std::max(lowest, path.area.bottom());
+        });
+        if (std::exchange(m_inkBottom, bottom) != bottom) emit inkBottomChanged();
     }
     for (const auto &points : placed(m_samples, page, m_unit))
         samplePaths.append({{}, m_pen, m_stroke, points, bounds(points, m_unit)});
