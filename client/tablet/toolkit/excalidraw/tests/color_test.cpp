@@ -292,6 +292,26 @@ void findingColors() {
     check(colorAt({}, {0, 0}, 5) == QColor("#ffffff"), "a new drawing is white");
 }
 
+// Zoomed in, the pen reaches less of the scene beside a line.
+void findingWideParts() {
+    const QJsonArray level{QJsonArray{0, 0}, QJsonArray{100, 0}};
+    const QJsonObject clear{{"strokeColor", "#e0313180"}, {"points", level}};
+    const auto with = [](QJsonObject json, const QJsonObject &more) {
+        for (auto each = more.begin(); each != more.end(); ++each)
+            json[each.key()] = each.value();
+        return json;
+    };
+    const Scene scene{{shape("Ink00001", {0, 0}, with(clear, {{"type", "freedraw"}, {"pressures", QJsonArray{1, 1}}})),
+                       shape("Arrow001", {0, 100},
+                             with(clear, {{"type", "arrow"}, {"strokeWidth", 1}, {"endArrowhead", "triangle"}}))},
+                      {}};
+    const auto at = [&](QPointF point) { return colorAt(scene, point, 1.25); };
+    check(isNear(at({50, 0}), "#ef9898") && isNear(at({50, 14.5}), "#ef9898"),
+          "pressed ink gives its colour to its edge");
+    check(at({50, 19}) == QColor("#ffffff"), "and none beside it");
+    check(isNear(at({88, 104}), "#ef9898"), "an arrowhead gives its colour throughout");
+}
+
 struct PickingPage : ColorPage {
     void startPicking(const QString &palette) {
         tap(palette);
@@ -380,6 +400,26 @@ void leavingPicking() {
     }
 }
 
+void leavingWithPenDown() {
+    PickingPage page;
+    page.startPicking("More colours");
+    const Scene before = page.store.scene();
+    page.press({page.at({360, 60})});
+    page.window.grabWindow();
+    const QQuickItem *cancel = page.button("Cancel");
+    const QPointF finger = cancel->mapToScene({cancel->width() / 2, cancel->height() / 2});
+    page.touch(QEventPoint::State::Pressed, finger);
+    page.touch(QEventPoint::State::Released, finger);
+    check(!page.isPicking(), "a finger can cancel while the pen is down");
+    static int warnings;
+    warnings = 0;
+    const auto handler =
+        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) { ++warnings; });
+    page.lift(page.at({360, 60}));
+    qInstallMessageHandler(handler);
+    check(warnings == 0 && page.store.scene() == before, "then lifting the pen picks nothing");
+}
+
 void pickingPaper() {
     PickingPage page;
     page.tap("Canvas");
@@ -402,10 +442,12 @@ int main(int argc, char **argv) {
     typingElsewhere();
     seeingThrough();
     findingColors();
+    findingWideParts();
     keepingPlace();
     picking();
     pickingForNext();
     leavingPicking();
+    leavingWithPenDown();
     pickingPaper();
     return failures ? 1 : 0;
 }

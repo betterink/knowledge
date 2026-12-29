@@ -748,7 +748,8 @@ Rectangle {
         onColorPicked: color => {
             const palette = workspace.pickingFor
             workspace.pickingFor = null
-            palette.chosen(color)
+            // A finger may have cancelled while the pen was down.
+            palette?.chosen(color)
         }
         onImageWanted: at => workspace.imageWanted(at)
         onLinkWanted: link => workspace.linkWanted(link)

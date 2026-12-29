@@ -387,7 +387,8 @@ QColor colorAt(const Scene &scene, QPointF point, qreal radius, const Pictures &
     painter.translate(QPointF(0.5, 0.5) - point);
     painter.fillRect(spot, scene.background());
     for (const Element &element : visible) {
-        if (element.type() == ElementType::Unknown || !touches(element, {point}, radius)) continue;
+        const QRectF reached = paintedBounds(element).adjusted(-radius, -radius, radius, radius);
+        if (element.type() == ElementType::Unknown || !reached.contains(point)) continue;
         painter.save();
         const qreal opacity = framed(painter, element, frames);
         paintSheet(painter, spot, opacity, [&](QPainter &on) {
@@ -395,7 +396,9 @@ QColor colorAt(const Scene &scene, QPointF point, qreal radius, const Pictures &
             if (element.isFilled() && element.outline().contains(point)) on.fillRect(spot, element.backgroundColor());
             Element lines = element;
             lines.json["backgroundColor"] = "transparent";
-            if (touches(lines, {point}, radius)) on.fillRect(spot, element.strokeColor());
+            if (touches(lines, {point}, radius)) return on.fillRect(spot, element.strokeColor());
+            // Arrowheads, pressed ink and sloppy lines reach further.
+            paintElement(on, lines, scene, visible, pictures);
         });
         painter.restore();
     }
