@@ -331,10 +331,12 @@ void deletesStrikes() {
     jobs.outcomes[text(K.uuid)] = edit({}, "k");
     convert(ink, {evidence(G, {A, B})});
     new ConversionOutbox(jobs.http, ink);
-    check(waitUntil([&] { return ink.state().strikes.empty(); }) && jobs.asked("k") == 1 && !ink.state().groups.count(K)
+    check(waitUntil([&] { return in<Applied>(ink, K); }) && jobs.asked("k") == 1
               && !ink.state().edits.count(EditId{"k"}),
-          "a strike is applied without review, and its receipt removes it");
+          "a strike is applied without review");
     idle(300);
+    check(jobs.asked("k") == 1 && convertible(ink.state()) == std::set<GroupId>{H},
+          "an applied strike is sent no more");
     check(editIs<Open>(ink) && jobs.asked("p") == 0 && ink.state().strokes.size() == 3,
           "ink sent with it still waits for review");
 }
@@ -355,7 +357,7 @@ void keepsStrikes() {
         ink.retry(text(K.uuid), 1);
         jobs.state = "applied";
         convert(ink, {});
-        check(waitUntil([&] { return ink.state().strikes.empty(); }), "it can be converted again: " + state);
+        check(waitUntil([&] { return in<Applied>(ink, K); }), "it can be converted again: " + state);
     }
 }
 
@@ -401,7 +403,7 @@ void resumesStrikes() {
     check(waitUntil([&] { return jobs.asked("p") == 1; }) && editIs<Applying>(ink), "the next run applies it");
     InkStore again(ink.state(), [](const InkState &, const InkState &) { return true; });
     new ConversionOutbox(jobs.http, again);
-    check(waitUntil([&] { return again.state().strikes.empty(); }) && jobs.applied.size() == 1,
+    check(waitUntil([&] { return in<Applied>(again, K); }) && jobs.applied.size() == 1,
           "a run that ends before the receipt names the same proposal again");
 
     InkStore choice;
@@ -424,7 +426,7 @@ void waitsToApply() {
           "a strike core leaves pending is tried ever less often");
     jobs.state = "applied";
     outbox->hurry();
-    check(waitUntil([&] { return ink.state().strikes.empty(); }, 500), "it lands once core can write");
+    check(waitUntil([&] { return in<Applied>(ink, K); }, 500), "it lands once core can write");
 }
 
 void waitsOffline() {
