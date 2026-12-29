@@ -5,18 +5,21 @@ import ink.knowledge.models.drawing.DrawingSave
 import ink.knowledge.models.drawing.DrawingScene
 import ink.knowledge.util.factory.AppFactory
 import ink.knowledge.util.factory.DrawingFactory
+import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -47,6 +50,25 @@ class DrawingControllerTest {
             assertEquals(HttpStatusCode.NotFound, client.get("/v1/drawings/Missing.excalidraw.md").status)
             assertEquals(HttpStatusCode.Unauthorized, createClient {}.get(drawing).status)
         }
+
+    @Test
+    fun servesThePictureOfAPdfPage() {
+        Files.write(vault.resolve("Projects/My Book.pdf"), MediaFactory.redPdf(90, 60, pages = 2))
+        AppFactory.testApp(vault) {
+            val book = "/v1/pdf-pages/Projects/My%20Book.pdf"
+            val response = client.get("$book?page=2&rect=0,0,45,30")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(ContentType.Image.PNG, response.contentType())
+            val picture = ImageIO.read(response.bodyAsBytes().inputStream())
+            assertEquals(180 to 120, picture.width to picture.height)
+            val bad = listOf("", "?page=", "?page=x", "?page=99999999999", "?page=1&rect=", "?page=1&rect=1,2,3", "?page=1&rect=1,2,3,x")
+            bad.forEach { assertEquals(HttpStatusCode.BadRequest, client.get(book + it).status, it) }
+            listOf("?page=0", "?page=-1", "?page=3").forEach { assertEquals(HttpStatusCode.NotFound, client.get(book + it).status, it) }
+            assertEquals(HttpStatusCode.BadRequest, client.get("/v1/pdf-pages/A/Same.md?page=1").status)
+            assertEquals(HttpStatusCode.NotFound, client.get("/v1/pdf-pages/Missing.pdf?page=1").status)
+            assertEquals(HttpStatusCode.Unauthorized, createClient {}.get("$book?page=1").status)
+        }
+    }
 
     @Test
     fun savesAgainstTheHashItServed() =

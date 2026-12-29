@@ -12,7 +12,11 @@ repositories { mavenCentral() }
 
 kotlin { jvmToolchain(21) }
 
-application { mainClass.set("ink.knowledge.ApplicationKt") }
+application {
+    mainClass.set("ink.knowledge.ApplicationKt")
+    // Rendering would otherwise open a Mac app
+    applicationDefaultJvmArgs = listOf("-Djava.awt.headless=true")
+}
 
 dependencies {
     implementation("io.ktor:ktor-server-core")

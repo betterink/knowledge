@@ -6,6 +6,7 @@ import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
 import ink.knowledge.models.drawing.DrawingSave
 import ink.knowledge.models.drawing.DrawingScene
+import ink.knowledge.models.drawing.PdfPage
 import ink.knowledge.service.publication.ExchangeService
 import ink.knowledge.service.publication.JournalService
 import ink.knowledge.service.vault.FileService
@@ -17,10 +18,13 @@ import ink.knowledge.util.drawing.isFileEntry
 import ink.knowledge.util.drawing.isFileId
 import ink.knowledge.util.drawing.isLinkable
 import ink.knowledge.util.drawing.parseScene
+import ink.knowledge.util.drawing.pdfPage
+import ink.knowledge.util.drawing.picture
 import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.vault.decodeNoteOrNull
 import ink.knowledge.util.workspace.LinkResolver
 import kotlinx.serialization.json.JsonObject
+import java.nio.file.Path
 
 /** Serves and replaces the Excalidraw scenes kept inside vault drawings. */
 class DrawingService(
@@ -33,6 +37,13 @@ class DrawingService(
     fun read(path: String): DrawingScene {
         requireDrawing(path)
         return served(path, files.read(path)) ?: throw NotFoundException("No readable scene in $path")
+    }
+
+    /** A PNG of a page of a PDF that `/v1/files` serves. */
+    fun picture(page: PdfPage): ByteArray {
+        val file = servedFile(page.path)
+        require(FileFormat.of(page.path) == FileFormat.PDF) { "Not a PDF: ${page.path}" }
+        return page.picture(file) ?: throw NotFoundException("No readable page ${page.page} in ${page.path}")
     }
 
     /** Replaces the scene once, or creates a missing drawing; an external change since the base wins. */
@@ -109,11 +120,16 @@ class DrawingService(
         id: String,
         path: String,
     ) {
-        files.existingFile(path)
-        if (path !in state.snapshot.value.index.files) throw NotFoundException("File not found: $path")
+        servedFile(path)
         require(FileFormat.of(path).isImage) { "Not an image: $path" }
         require(id.isFileId() && path.isLinkable()) { "A drawing cannot link $id to $path" }
     }
+
+    /** The file at [path], which must be one that `/v1/files` serves. */
+    private fun servedFile(path: String): Path =
+        files.existingFile(path).also {
+            if (path !in state.snapshot.value.index.files) throw NotFoundException("File not found: $path")
+        }
 
     private fun requireFormat(path: String) = require(FileFormat.of(path) == FileFormat.EXCALIDRAW) { "Not an Excalidraw drawing: $path" }
 
@@ -127,18 +143,21 @@ class DrawingService(
         path: String,
         bytes: ByteArray,
         drawing: DrawingFile,
-    ) = DrawingScene(path, sha256(bytes), drawing.scene.toString(), images(path, drawing.links), drawing.entries)
+    ): DrawingScene {
+        val linked = linked(path, drawing.links)
+        val images = linked.filterValues { FileFormat.of(it).isImage }
+        val pdfs = linked.filterValues { FileFormat.of(it) == FileFormat.PDF }
+        val pages = pdfs.mapValues { (id, pdf) -> pdfPage(pdf, drawing.links.getValue(id)) }
+        return DrawingScene(path, sha256(bytes), drawing.scene.toString(), images, drawing.entries, pages)
+    }
 
-    /** The [links] that lead to an indexed image. */
-    private fun images(
+    /** The indexed file that each of the [links] leads to. */
+    private fun linked(
         path: String,
         links: Map<String, String>,
     ): Map<String, String> =
         LinkResolver(state.snapshot.value.index.files.keys).let { resolver ->
-            links
-                .mapNotNull { (id, link) -> resolver.resolve(path, LinkUtils.linkpath(link))?.let { id to it } }
-                .filter { (_, image) -> FileFormat.of(image).isImage }
-                .toMap()
+            links.mapNotNull { (id, link) -> resolver.resolve(path, LinkUtils.linkpath(link))?.let { id to it } }.toMap()
         }
 
     private fun parsed(bytes: ByteArray): DrawingFile? = bytes.decodeNoteOrNull()?.let(DrawingFile::parse)

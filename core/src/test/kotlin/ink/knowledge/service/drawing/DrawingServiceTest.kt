@@ -5,12 +5,14 @@ import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.exceptions.StaleDrawingException
 import ink.knowledge.models.drawing.DrawingSave
+import ink.knowledge.models.drawing.PdfPage
 import ink.knowledge.repository.drawing.DrawingRepository
 import ink.knowledge.service.publication.ExchangeService
 import ink.knowledge.service.vault.PublicationService
 import ink.knowledge.util.drawing.parseScene
 import ink.knowledge.util.factory.ApplicationFixture
 import ink.knowledge.util.factory.DrawingFactory
+import ink.knowledge.util.factory.MediaFactory
 import ink.knowledge.util.factory.VaultFactory
 import ink.knowledge.util.hash.sha256
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +22,7 @@ import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -88,6 +91,38 @@ class DrawingServiceTest : ApplicationFixture() {
         val list = "a1b2c3: [[image.png]]\n\na2: [[A/image.png|100%]]\n\na3: [[Missing.png]]\n\na4: [[Home]]\n\na5: https://x.org/y.png\n\n"
         Files.writeString(drawing, DrawingFactory.plain(files = "## Embedded Files\n$list"))
         assertEquals(mapOf("a1b2c3" to "Projects/image.png", "a2" to "A/image.png"), drawings.read(path).images)
+    }
+
+    @Test
+    fun servesThePdfPageOfEachLink() {
+        Files.write(root.resolve("A/Book.pdf"), MediaFactory.redPdf(90, 60, pages = 2))
+        state.reconcile()
+        val list = "p1: [[Book.pdf#page=2]]\n\np2: [[A/Book.pdf#page=9&rect=0,0,9,9]]\n\np3: [[Gone.pdf#page=1]]\n\np4: [[Home#page=1]]\n\n"
+        Files.writeString(drawing, DrawingFactory.plain(files = DrawingFactory.FILES + list))
+        val served = drawings.read(path)
+        assertEquals(mapOf("p1" to PdfPage("A/Book.pdf", 2), "p2" to PdfPage("A/Book.pdf", 9, listOf(0, 0, 9, 9))), served.pdfPages)
+        assertEquals(mapOf("a1b2c3" to "Projects/image.png"), served.images)
+        assertEquals(setOf("p1", "p2", "p3", "p4"), served.entries.keys)
+        val picture = ImageIO.read(drawings.picture(served.pdfPages.getValue("p1")).inputStream())
+        assertEquals(360 to 240, picture.width to picture.height)
+        assertFailsWith<NotFoundException> { drawings.picture(served.pdfPages.getValue("p2")) }
+    }
+
+    @Test
+    fun picturesOnlyPdfsThatFilesServes() {
+        val pdf = MediaFactory.redPdf(90, 60)
+        Files.write(Files.createDirectory(root.resolve(".trash")).resolve("Old.pdf"), pdf)
+        Files.write(root.resolve("Book.pdf"), pdf)
+        Files.createSymbolicLink(root.resolve("Leak.pdf"), Files.write(Files.createTempFile("outside", ".pdf"), pdf))
+        Files.createSymbolicLink(root.resolve("Alias.pdf"), root.resolve("Book.pdf"))
+        state.reconcile()
+        Files.write(root.resolve("Unlisted.pdf"), pdf)
+        listOf("../Book.pdf", "/etc/Book.pdf", ".trash/Old.pdf", "Leak.pdf", "Projects/image.png", "A/Same.md").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { drawings.picture(PdfPage(it, 1)) }
+        }
+        listOf("Missing.pdf", "Alias.pdf", "Unlisted.pdf", "./Book.pdf", "A").forEach {
+            assertFailsWith<NotFoundException>(it) { drawings.picture(PdfPage(it, 1)) }
+        }
     }
 
     @Test
