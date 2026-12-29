@@ -68,7 +68,9 @@ void collecting() {
     check(parseLibrary(toJson(first)) == first && first.items().size() == 1, "a library can start with it");
     check(!isCollectable({}), "nothing is not added");
     state = reduce(state, {ToggleSelect{{480, 180}, 1}, now, 7});
-    check(state.copied().size() == 3 && !isCollectable(state.copied()), "as in Excalidraw, nor is an image");
+    check(state.copied().size() == 3 && isCollectable(state.copied()), "an image is taken with a shape");
+    const Element page{{{"id", "e"}, {"type", "embeddable"}, {"width", 40}, {"height", 20}}};
+    check(!isCollectable(box + QList{page}), "as in Excalidraw, a web page is not");
 
     state = reduce({PenPage::fixture()}, {Paste{library.items()[0].elements, {500, 500}}, now, 9});
     const Element shape = state.scene.elements.end()[-2], label = state.scene.elements.last();
@@ -76,6 +78,34 @@ void collecting() {
               && label.containerId() == shape.id()
               && state.scene.elements.size() == PenPage::fixture().elements.size() + 2,
           "an item is drawn under new ids that name each other");
+}
+
+void naming() {
+    const SceneState state = reduce({PenPage::fixture()}, {Select{{480, 180}, 1}, now, 7});
+    Element image = state.copied().value(0);
+    image.json["customData"] = QJsonObject{{"isAnchored", true}};
+    const Library before = shapes(), after = collected(before, {image, before.items()[0].elements[0]}, now, 7);
+    const QVariantMap files{{image.fileId(), "Media/Pic.png"}, {"other", "Other.png"}};
+    const Library named = withFiles(before, after, files).value_or(Library{});
+    const QList<Element> elements = named.items().value(0).elements;
+    check(elements.size() == 2 && vaultPath(elements[0]) == "Media/Pic.png"
+              && elements[1] == after.items()[0].elements[1],
+          "an image of a new item names its file");
+    Element unnamed = elements.value(0);
+    unnamed.json["customData"] = image.json["customData"];
+    check(unnamed == image && elements[0].json["customData"]["isAnchored"] == true, "and keeps all else");
+    check(named.items().mid(1) == before.items() && named.json["kept"] == 1, "as do the other items");
+    check(named.files() == QVariantMap{{image.fileId(), "Media/Pic.png"}} && after.files().isEmpty(),
+          "a library lists the files that its images name");
+
+    check(!withFiles(before, after, {{"other", "Other.png"}}), "an image without a file cannot be taken");
+    check(withFiles(after, after.renamed("one", "Case"), {}) == after.renamed("one", "Case"),
+          "one that is there already does not hold up other edits");
+    const Library again = collected(named, {elements[0]}, now, 8);
+    const Library moved = withFiles(named, again, {{image.fileId(), "New/Pic.png"}}).value_or(Library{});
+    check(vaultPath(moved.items().value(0).elements.value(0)) == "New/Pic.png"
+              && moved.files().value(image.fileId()) == "New/Pic.png",
+          "one inserted before its file moved names it where it is now");
 }
 
 // Each item's id and name.
@@ -194,7 +224,7 @@ void picking() {
               && !page.store.canUndo(),
           "the selection is added and the drawing stays as it was");
     page.stroke({page.at({480, 180})});
-    check(!lists("Add to library"), "an image is not offered for it");
+    check(lists("Add to library"), "an image is offered for it too");
 
     page.root->setProperty("library", QVariant::fromValue(collected(shapes(), library().items()[0].elements, now, 7)));
     page.tap("Library");
@@ -218,6 +248,27 @@ void picking() {
     page.window.grabWindow();
     check(!Workspace::find(page.window.contentItem(), "Library item 1"), "and closes the library");
     page.takeBack("an item");
+}
+
+void picturing() {
+    Workspace page;
+    const SceneState state = reduce({PenPage::fixture()}, {Select{{480, 180}, 1}, now, 7});
+    Pictures pictures;
+    QImage blue(60, 40, QImage::Format_RGB32);
+    blue.fill(Qt::blue);
+    pictures.files[state.copied().value(0).fileId()] = blue;
+    const Library library = collected({}, state.copied(), now, 7);
+    page.root->setProperty("library", QVariant::fromValue(library));
+    page.tap("Library");
+    page.window.grabWindow();
+    page.root->setProperty("library", QVariant::fromValue(library.shownWith(pictures)));
+    page.window.grabWindow();
+    const QQuickItem *button = page.button("Library item 1");
+    check(page.pixel(button->mapToScene({button->width() / 2, button->height() / 2}).toPoint()) == Qt::blue,
+          "an image is shown by its picture once that is loaded");
+    page.tap("Library item 1");
+    check(page.last().type() == ElementType::Image && page.last().fileId() == state.copied().value(0).fileId(),
+          "and inserted under its file ID");
 }
 
 bool isLabelled(const QQuickItem *item, const QString &text) {
@@ -325,10 +376,12 @@ int main(int argc, char **argv) {
     InkDesign::install(app);
     reading();
     collecting();
+    naming();
     managing();
     merging();
     joining();
     picking();
+    picturing();
     editing();
     showing(1);
     showing(1.5);

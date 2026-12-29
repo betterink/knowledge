@@ -30,6 +30,13 @@ QHash<QString, QJsonValue> byId(const Library &library) {
     return items;
 }
 
+QJsonObject naming(QJsonObject image, const QString &path) {
+    QJsonObject data = image["customData"].toObject();
+    data["vaultPath"] = path;
+    image["customData"] = data;
+    return image;
+}
+
 // The library as version 2 with these items.
 Library holding(Library library, const QJsonArray &items) {
     library.json.remove("library");
@@ -52,6 +59,15 @@ QList<LibraryItem> Library::items() const {
     return items;
 }
 
+QVariantMap Library::files() const {
+    QVariantMap files;
+    for (const LibraryItem &item : items())
+        for (const Element &element : item.elements)
+            if (const QString path = vaultPath(element); !path.isEmpty() && !files.contains(element.fileId()))
+                files.insert(element.fileId(), path);
+    return files;
+}
+
 QList<LibraryItem> Library::matching(const QString &words) const {
     QList<LibraryItem> found = items();
     found.removeIf([sought = words.trimmed()](const LibraryItem &item) {
@@ -59,6 +75,8 @@ QList<LibraryItem> Library::matching(const QString &words) const {
     });
     return found;
 }
+
+Library Library::shownWith(const Pictures &pictures) const { return {json, pictures}; }
 
 Library Library::without(const QString &id) const {
     QJsonArray items;
@@ -88,10 +106,12 @@ QString toJson(const Library &library) {
     return QString::fromUtf8(QJsonDocument(library.json).toJson(QJsonDocument::Compact));
 }
 
+QString vaultPath(const Element &element) { return element.json["customData"]["vaultPath"].toString(); }
+
 bool isCollectable(const QList<Element> &elements) {
     return !elements.isEmpty() && std::none_of(elements.begin(), elements.end(), [](const Element &element) {
         const QJsonValue type = element.json["type"];
-        return type == "image" || type == "iframe" || type == "embeddable";
+        return type == "iframe" || type == "embeddable";
     });
 }
 
@@ -104,6 +124,28 @@ Library collected(const Library &library, const QList<Element> &elements, qint64
                               {"elements", copies},
                               {"created", epochMs}});
     return holding(library, items);
+}
+
+std::optional<Library> withFiles(const Library &before, const Library &after, const QVariantMap &files) {
+    const auto known = byId(before);
+    QJsonArray items;
+    for (const QJsonValue &each : itemsOf(after.json)) {
+        if (known.contains(idOf(each))) {
+            items.append(each);
+            continue;
+        }
+        QJsonObject item = each.toObject();
+        QJsonArray elements;
+        for (const QJsonValue &element : elementsOf(each)) {
+            const QString path = files.value(element["fileId"].toString()).toString();
+            if (element["type"] != "image") elements.append(element);
+            else if (path.isEmpty()) return std::nullopt;
+            else elements.append(naming(element.toObject(), path));
+        }
+        item["elements"] = elements;
+        items.append(item);
+    }
+    return holding(after, items);
 }
 
 Library merged(const Library &base, const Library &mine, const Library &theirs) {
