@@ -1,7 +1,6 @@
 package ink.knowledge.configuration.core
 
 import ink.knowledge.configuration.properties.AiProperties
-import ink.knowledge.configuration.properties.ConversionProperties
 import ink.knowledge.configuration.properties.VaultProperties
 import ink.knowledge.enums.ai.ModelRole
 import ink.knowledge.repository.conflict.ConflictRepository
@@ -48,20 +47,22 @@ fun Application.configureDependencies(
     val log = log
     val vault = property<VaultProperties>("vault")
     val ai = property<AiProperties>("ai")
-    val conversion = property<ConversionProperties>("conversion")
     ModelRole.entries
         .mapNotNull { role -> ai.unset(role)?.let { "$role ($it)" } }
         .takeIf { it.isNotEmpty() }
         ?.let { log.warn("AI roles not configured, calls return 503: ${it.joinToString()}") }
     dependencies {
         provide<VaultProperties> { vault }
-        provide<ConversionProperties> { conversion }
         provide<Database> { database }
         provide(::DeviceRepository)
         provide(::DeviceService)
         provide<PairingService> { PairingService(instanceId) }
         provide(::FileService)
-        provide(::PublicationService)
+        provide<PublicationService> {
+            PublicationService(resolve(), vault).also { writer ->
+                writer.refusal?.let { log.warn("The vault is read-only: $it") }
+            }
+        }
         provide(::NoteService)
         provide(::DrawingRepository)
         provide(::ExchangeService)
