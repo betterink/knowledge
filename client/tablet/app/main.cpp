@@ -30,6 +30,7 @@
 #include "VaultEvents.h"
 #include "VaultMedia.h"
 #include "VaultQueries.h"
+#include "Watchdog.h"
 #include "WorkspaceStore.h"
 #ifdef KNOWLEDGE_THEATRE
 #include "Session.h"
@@ -106,6 +107,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTabletEvents, true);
     QGuiApplication app(argc, argv);
     app.setApplicationName("knowledge");
+    Watchdog::start(app);
     InkDesign::install(app);
     InkMarkdown::install();
     const bool fullscreen = app.arguments().contains("--fullscreen");

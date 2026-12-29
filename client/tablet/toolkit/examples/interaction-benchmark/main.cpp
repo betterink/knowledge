@@ -13,6 +13,7 @@
 #include "Toolkit.h"
 #include "TabletNavigation.h"
 #include "EpaperDisplayControl.h"
+#include "Watchdog.h"
 
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
@@ -25,6 +26,7 @@ int main(int argc, char **argv) {
     QCoreApplication::setAttribute(Qt::AA_SynthesizeMouseForUnhandledTabletEvents, true);
     QGuiApplication app(argc, argv);
     app.setApplicationName("Ink standalone benchmark");
+    Watchdog::start(app);
     InkDesign::install(app);
     qInfo() << "Platform:" << QGuiApplication::platformName() << "Qt Quick backend:" << qgetenv("QT_QUICK_BACKEND");
     for (auto *screen : app.screens())
