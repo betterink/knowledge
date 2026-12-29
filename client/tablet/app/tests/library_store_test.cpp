@@ -9,6 +9,7 @@
 #include "WorkspaceStore.h"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -479,6 +480,28 @@ void restartingWithoutListing() {
     check(run.shows("box arrow") && vault.names(arrows) == "arrow box", "also when the file is back");
 }
 
+void restartingWithOldListing() {
+    Vault vault;
+    const QTemporaryDir directory;
+    const QString cached = directory.filePath("cache/aa11.db"), old = directory.filePath("old.db");
+    { const Run run(vault, directory.path()); }
+    check(QFile::copy(cached, old), "a listing is cached");
+    vault.files["New.excalidrawlib"] = {"new-id", libraryOf({"moon"})};
+    {
+        Run run(vault, directory.path());
+        run.shows("box arrow moon");
+        vault.isDown = true;
+        run.store.save(run.library().renamed("moon", "Mine"));
+        check(waitUntil([&] { return !run.failures.isEmpty(); }), "an edit of a file listed later is not saved");
+    }
+    check(QFile::remove(cached) && QFile::copy(old, cached), "the later listing is lost");
+    { const Run run(vault, directory.path()); }
+    vault.isDown = false;
+    const Run run(vault, directory.path());
+    check(waitUntil([&] { return vault.names("New.excalidrawlib") == "moon=Mine"; }) && run.settles(),
+          "the edit waits until core lists its file");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -495,5 +518,6 @@ int main(int argc, char **argv) {
     restarting();
     restartingWithoutFile();
     restartingWithoutListing();
+    restartingWithOldListing();
     return failures ? 1 : 0;
 }
