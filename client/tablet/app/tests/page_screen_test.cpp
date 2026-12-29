@@ -534,6 +534,19 @@ InlineLayout *labelOver(QQuickItem *screen, qsizetype start) {
     return nullptr;
 }
 
+// Where source [start, end) begins in item; null while not loaded.
+QRectF wordOver(QQuickItem *screen, QQuickItem *item, qsizetype start, qsizetype end) {
+    InlineLayout *label = labelOver(screen, start);
+    return label ? wordIn(label, item, start, end) : QRectF();
+}
+
+// The page's mark under a point; empty with none.
+QString markAt(QQuickItem *screen, QPointF point) {
+    QString id;
+    QMetaObject::invokeMethod(markdownView(screen), "markAt", Q_RETURN_ARG(QString, id), Q_ARG(QPointF, point));
+    return id;
+}
+
 using Candidates = std::map<QString, api::TargetCandidate>;
 
 // A group's candidates by id, each within core's range rules.
@@ -1014,14 +1027,21 @@ void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates
           "core is sent a group's strokes in the order they were drawn");
 }
 
-// Converts a group and leaves its edit open to review.
-void openReview(InkStore &store, const GroupId &group, const StrokeId &stroke) {
+// What each edit replaces, by the ID it shares with its proposal.
+using Edits = std::map<QString, std::vector<Replacement>>;
+
+// Converts a stroke's group and leaves its edits open to review.
+void openReview(InkStore &store, const QVariantMap &drawn, const Edits &edits, const QString &hash) {
+    const GroupId group{QUuid::fromString(drawn["groupId"].toString())};
+    const StrokeId stroke{QUuid::fromString(drawn["id"].toString())};
     const SubmissionId request{QUuid::createUuid()};
     const int revision = store.state().groups.at(group).revision;
-    store.dispatch(Queue{request, "note.md", "s1", {{group, revision}}, "body"});
+    store.dispatch(Queue{request, "note.md", hash, {{group, revision}}, "body"});
     store.dispatch(Attempt{request});
     store.dispatch(Accept{request, {"job"}, "{}"});
-    const Recognised answer{{"r"}, {{{"e"}, {Proposal{{"p"}, {stroke}, {}, {}}}}}, {}};
+    Recognised answer{{"r"}, {}, {}};
+    for (const auto &[id, ranges] : edits)
+        answer.edits[{id}] = {Proposal{{id}, {stroke}, {}, {}, ranges}};
     store.dispatch(Deliver{request, {{group, revision, answer}}});
 }
 
@@ -1030,8 +1050,7 @@ void drawnBesideAReview(QQuickWindow &window, QQuickItem *screen, FileInkStates 
     auto *ink = screen->findChild<QQuickItem *>("pageInk");
     const QVariantMap reviewed = penStroke(window, ink, along({100, 300}, {160, 300}), 9000);
     const QString group = reviewed["groupId"].toString();
-    openReview(*ink->property("inkStore").value<InkStore *>(), {QUuid::fromString(group)},
-               {QUuid::fromString(reviewed["id"].toString())});
+    openReview(*ink->property("inkStore").value<InkStore *>(), reviewed, {{"e", {}}}, "s1");
     screen->setProperty("fileInkStates", QVariant::fromValue(&relaunched));
     const auto reviews = [&] { return list(ink->property("inkStore").value<InkStore *>()->property("edits")); };
     check(reviews().size() == 1, "a relaunched page keeps its open review");
@@ -1225,6 +1244,166 @@ void revertedSource(const MovedInk &moved) {
     check(!waitUntil([&] { return moved.vault.requests["changes " + MovedInk::path.toUtf8()] > requests + 1; }, 300),
           "a page whose ink is all placed asks for nothing");
     pass(before, "a change that was undone leaves ink in place");
+}
+
+void deliveredLate(const MovedInk &moved) {
+    const int before = failures;
+    const QByteArray fifth = "Three. Two. One. " + MovedInk::above + MovedInk::prose;
+    const auto z = qsizetype(fifth.indexOf("zephyr"));
+    const QRectF word = moved.word(1, z + 6, z + 12);
+    openReview(*moved.store, moved.strike(word), {{"late", {{z, z + 6, "breeze"}}}}, sha256(fifth));
+    check(waitUntil([&] { return markAt(moved.screen, word.center()) == "late:0"; }),
+          "an edit of an earlier revision is marked on its word in the shown one");
+    pass(before, "an edit delivered after the page settled is carried to the shown revision");
+}
+
+// Notes/Reviewed.md, with edits core proposed for its ink.
+struct ReviewedPage {
+    static inline const QString path = "Notes/Reviewed.md";
+    // The last paragraph is taller than the page.
+    static inline const QByteArray source = "Alpha bravo charlie.\n\nDelta echo foxtrot.\n\n"
+                                            + QByteArray("Filler.\n\n").repeated(40)
+                                            + QByteArray("Words fill a tall paragraph. ").repeated(300) + "Then zulu. "
+                                            + QByteArray("More follow it. ").repeated(100) + "\n";
+    QQuickWindow &window;
+    QQuickItem *screen;
+    QQuickItem *ink = screen->findChild<QQuickItem *>("pageInk");
+    QQuickItem *view = markdownView(screen);
+    InkStore *store = ink->property("inkStore").value<InkStore *>();
+
+    static Replacement over(const QByteArray &word) {
+        const qsizetype start = source.indexOf(word);
+        return {start, start + word.size(), "new"};
+    }
+    // Replaces the ink and its edits; none leaves the page bare.
+    void open(const Edits &edits, const QString &hash = sha256(source)) const {
+        store->erase(strokeIds(ink));
+        if (!edits.empty()) openReview(*store, penStroke(window, ink, along({300, 20}, {360, 20})), edits, hash);
+    }
+    QRectF place(const QByteArray &word) const {
+        const Replacement at = over(word);
+        return wordOver(screen, ink, at.start, at.end);
+    }
+    QString mark(const QByteArray &word) const { return markAt(screen, place(word).center()); }
+    // The runs of solid ink in the gutter.
+    QList<QRect> bars() const {
+        const QImage image = window.grabWindow();
+        const QPoint corner =
+            view->mapToScene({view->property("leftMargin").toReal() + screen->property("textWidth").toReal(), 0})
+                .toPoint();
+        QList<QRect> bars;
+        for (int y = 0; y < int(ink->height()); ++y) {
+            QRect row;
+            for (int x = 0; x < 32; ++x)
+                if (image.pixelColor(corner + QPoint(x, y)) == Qt::black) row |= QRect(x, y, 1, 1);
+            if (row.isNull()) continue;
+            if (bars.isEmpty() || bars.last().bottom() != y - 1) bars << row;
+            else bars.last() |= row;
+        }
+        return bars;
+    }
+    // Whether the only bars are beside the lines of these words.
+    bool barred(const QByteArrayList &words) const {
+        const QList<QRect> bars = this->bars();
+        return std::equal(
+            bars.begin(), bars.end(), words.begin(), words.end(), [&](const QRect &bar, const QByteArray &word) {
+                const QRectF line = place(word);
+                return bar.width() == 4 && bar.contains(16, bar.top()) && std::abs(bar.top() - line.top()) <= 1
+                       && std::abs(bar.bottom() + 1 - line.bottom()) <= 1;
+            });
+    }
+    bool inView(const QByteArray &word) const {
+        const QRectF line = place(word);
+        return !line.isNull() && line.top() >= 0 && line.bottom() <= ink->height();
+    }
+    qreal top() const { return view->property("contentY").toReal(); }
+};
+
+void marksOpenEdits(const ReviewedPage &page) {
+    const int before = failures;
+    page.open({{"one", {ReviewedPage::over("bravo")}}});
+    check(page.barred({"bravo"}) && page.mark("bravo") == "one:0" && page.mark("charlie").isEmpty(),
+          "an open edit marks its range, with a bar beside its line");
+    page.open({{"two", {ReviewedPage::over("bravo"), ReviewedPage::over("echo")}}});
+    check(page.barred({"bravo", "echo"}) && page.mark("bravo") == "two:0" && page.mark("echo") == "two:1",
+          "an edit of two lines has a mark and a bar on each");
+    page.open({{"two", {ReviewedPage::over("Alpha"), ReviewedPage::over("charlie")}}});
+    check(page.barred({"Alpha"}) && page.mark("Alpha") == "two:0" && page.mark("charlie") == "two:1",
+          "two ranges on one line share its bar");
+    const auto header = [&] { return page.window.grabWindow().copy(0, 0, 600, int(page.ink->mapToScene({}).y())); };
+    const QImage above = header();
+    const qreal line = page.place("Alpha").height();
+    page.view->setProperty("contentY", page.top() + page.place("Alpha").center().y());
+    const QList<QRect> cut = page.bars();
+    check(cut.size() == 1 && cut[0].top() == 0 && std::abs(cut[0].height() - line / 2) <= 1 && header() == above,
+          "a bar scrolls with its line and ends at the page's edge");
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    pass(before, "open edits are marked on the page and in its gutter");
+}
+
+void sparesOtherEdits(const ReviewedPage &page) {
+    const int before = failures;
+    const Edits edits{{"one", {ReviewedPage::over("bravo")}}};
+    const auto unmarked = [&] { return page.barred({}) && page.mark("bravo").isEmpty(); };
+    page.open(edits, "elsewhere");
+    check(unmarked(), "an edit placed on another revision is not marked");
+    page.open(edits);
+    check(!unmarked(), "one on the shown revision is");
+    page.store->apply("one", "one");
+    check(unmarked(), "an applying edit is not marked");
+    page.store->dispatch(Receipt{{"one"}, ProposalState::Stale, {}});
+    check(unmarked(), "nor is an outdated one");
+    page.open(edits);
+    page.store->dismiss("one");
+    check(unmarked(), "nor a dismissed one");
+    pass(before, "only edits open on the shown revision are marked");
+}
+
+void leavesThePage(const ReviewedPage &page) {
+    const int before = failures;
+    const auto blockRects = [&] {
+        QList<QRectF> rects;
+        for (QQuickItem *item : descendants(page.view))
+            if (item->property("block").isValid()) rects << item->mapRectToItem(page.view, {{}, item->size()});
+        return rects;
+    };
+    // What core sees: a grab on the Mac, a painted copy on the tablet.
+    const auto pictures = [&] {
+        const PageImage grabbed = pageImage(page.view);
+        return QList{grabbed.image, pagePicture(page.view, grabbed.pixelsPerUnit)};
+    };
+    page.open({});
+    const auto rects = blockRects();
+    const auto bare = pictures();
+    page.open({{"one", {ReviewedPage::over("bravo")}}, {"two", {ReviewedPage::over("echo")}}});
+    check(page.barred({"bravo", "echo"}) && blockRects() == rects, "marks move no block");
+    check(pictures() == bare, "and are in no picture of the page");
+    page.store->dismiss("one");
+    page.store->dismiss("two");
+    check(page.barred({}) && blockRects() == rects && pictures() == bare, "nor does clearing them");
+    pass(before, "marks leave the page and its pictures as they were");
+}
+
+void bringsIntoView(const ReviewedPage &page) {
+    const int before = failures;
+    const auto review = [&] {
+        page.window.grabWindow();
+        QMetaObject::invokeMethod(page.screen, "review");
+        page.window.grabWindow();
+    };
+    page.open({{"a", {ReviewedPage::over("zulu")}}, {"b", {ReviewedPage::over("echo")}}});
+    const qreal start = page.top();
+    page.view->setProperty("contentY", start + 10);
+    review();
+    check(page.top() == start + 10 && page.inView("echo"), "an edit in view stays where it is");
+    page.view->setProperty("contentY", start + 400);
+    review();
+    check(page.inView("echo"), "the first edit in the note comes back into view");
+    page.store->dismiss("b");
+    review();
+    check(page.inView("zulu"), "an edit inside a tall paragraph comes into view");
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    pass(before, "Review brings the first waiting edit into view");
 }
 
 // A scene of outlined boxes.
@@ -3421,6 +3600,39 @@ int main(int argc, char **argv) {
         pass(before, "Convert reports ink that has no picture and never sends it");
 
         before = failures;
+        check(press("Long") && waitUntil([&] { return page() && status(page()) == "shown" && blockAt(page(), 2); }),
+              "the long page opens again");
+        const auto counts = [&](const QString &text) {
+            const QQuickItem *button = showing(root, "Review");
+            return button && shows(button->parentItem(), text);
+        };
+        check(!enabled("Review") && !counts("[00]"), "without edits Review is disabled and has no count");
+        const qsizetype far = longPage.indexOf("Paragraph 50"), last = longPage.indexOf("Paragraph 60");
+        const auto button = [&] {
+            shell.grabWindow();
+            return showing(root, "Review")->mapToScene({});
+        };
+        check(press("Pen"), "the pen is chosen");
+        longInk = page()->findChild<QQuickItem *>("pageInk");
+        const QPointF still = button();
+        const QVariantMap stroke = penStroke(shell, longInk, along({100, 300}, {160, 300}));
+        check(enabled("Convert") && button() == still, "Convert's count does not move Review");
+        openReview(*pageStore(), stroke, {{"a", {{last, last + 9, "Section"}}}, {"b", {{far, far + 9, "Section"}}}},
+                   sha256(longPage));
+        check(enabled("Review") && counts("[02]"), "the rail counts the open edits");
+        check(press("Review") && waitUntil([&] {
+                  const QRectF word = wordOver(page(), longInk, far, far + 9);
+                  return !word.isNull() && word.top() >= 0 && word.bottom() <= longInk->height();
+              }),
+              "Review scrolls to the first edit in the note");
+        pageStore()->dismiss("b");
+        check(counts("[01]"), "a decided edit leaves the count");
+        pageStore()->erase(strokeIds(longInk));
+        check(!enabled("Review"), "the last one disables Review");
+        check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
+        pass(before, "the rail counts the page's open edits and Review shows the first");
+
+        before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
@@ -4458,7 +4670,19 @@ int main(int argc, char **argv) {
             movedAfterPenUp(moved, hidden.get());
             unplaced(moved);
             revertedSource(moved);
+            deliveredLate(moved);
         }
+    }
+    {
+        vault.files[ReviewedPage::path] = ReviewedPage::source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, ReviewedPage::path);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to review is laid out");
+        const ReviewedPage page{window, screen.get()};
+        marksOpenEdits(page);
+        sparesOtherEdits(page);
+        leavesThePage(page);
+        bringsIntoView(page);
     }
     {
         vault.files[PenPage::path] = PenPage::text;

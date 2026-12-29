@@ -145,6 +145,7 @@ Window {
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
             onConvertRequested: window.page?.conversion.convert()
+            onReviewRequested: window.page?.review()
             onRotateRequested: surface.rotate()
             onExitRequested: exitDialog.open()
             Repeater {

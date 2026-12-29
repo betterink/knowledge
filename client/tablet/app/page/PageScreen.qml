@@ -30,6 +30,16 @@ Rectangle {
     property var file
     // Strokes on a revision this one cannot be reached from.
     readonly property int unplaced: pageInk.inkStore.strokeCount - pageInk.strokeCount
+    // Open edits, as text so an unrelated change redraws nothing.
+    readonly property string waiting: JSON.stringify(
+        pageInk.inkStore.edits.filter(edit => edit.state === "open").map(
+            edit => ({ id: edit.id, placedOn: edit.placedOn, ranges: edit.proposals[0].replacements })))
+    // Their ranges on the shown revision, each named edit:index.
+    readonly property var marks: [].concat(
+        ...JSON.parse(screen.waiting).filter(edit => edit.placedOn === screen.file?.hash).map(
+            edit => edit.ranges.map((range, index) => ({
+                id: edit.id + ":" + index, start: range.start, end: range.end
+            })))).sort((a, b) => a.start - b.start)
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property alias scrolling: markdown.moving
@@ -92,6 +102,21 @@ Rectangle {
                                                 && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
     }
+    // Scrolls the first waiting edit into view.
+    function review() {
+        const mark = screen.marks[0]
+        const line = markdown.markPlaces[mark?.id]?.first
+        if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
+        const index = Math.max(0, markdown.model.filter(block => block.start <= mark.start).length - 1)
+        markdown.positionViewAtIndex(index, ListView.Center)
+        const item = markdown.itemAtIndex(index)
+        const beyond = (item?.height ?? 0) - markdown.height
+        if (beyond <= 0) return
+        // Centring a taller block can leave the edit out.
+        const block = markdown.model[index]
+        const at = item.height * (mark.start - block.start) / (block.end - block.start)
+        markdown.contentY = item.y + Math.max(0, Math.min(beyond, at - markdown.height / 2))
+    }
     // Core's ID for the file; looked up again when the workspace changes.
     function fileId(workspace: string): string {
         return screen.store.file(screen.path).id ?? ""
@@ -115,6 +140,8 @@ Rectangle {
     color: Tokens.paper
     Component.onCompleted: screen.adopt()
     onVisibleChanged: screen.adopt()
+    // Later, as adopting moves edits itself.
+    onWaitingChanged: Qt.callLater(screen.adopt)
     Query {
         id: query
         client: screen.client
@@ -180,6 +207,7 @@ Rectangle {
         // Leaves room to write below the text and ink.
         room: pageInk.inkBelow + markdown.height * 2 / 3
         visible: screen.status === "shown" || screen.status === "saved"
+        marks: screen.marks
         // Drops a leading H1 that repeats the title above.
         blocks: {
             const blocks = screen.file?.blocks ?? []
@@ -206,11 +234,31 @@ Rectangle {
         }
         // The writing margin's rule scrolls with the page.
         Rule {
+            id: marginRule
             parent: markdown.contentItem
             vertical: true
             x: screen.textWidth + screen.columns.gutter / 2
             y: markdown.originY - markdown.topMargin
             height: Math.max(markdown.contentHeight + markdown.topMargin + markdown.bottomMargin, markdown.height)
+        }
+    }
+    // Beside the view, so its pictures lack the bars.
+    Item {
+        anchors.fill: markdown
+        visible: markdown.visible
+        clip: true
+        Repeater {
+            model: screen.marks
+            Rectangle {
+                id: bar
+                required property var modelData
+                readonly property var place: markdown.markPlaces[bar.modelData.id]
+                x: markdown.leftMargin + marginRule.x + (marginRule.width - bar.width) / 2
+                y: bar.place?.top ?? 0
+                width: Tokens.space4
+                height: (bar.place?.bottom ?? 0) - bar.y
+                color: Tokens.ink
+            }
         }
     }
     PageInk {
