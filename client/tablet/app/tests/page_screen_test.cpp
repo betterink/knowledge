@@ -4080,14 +4080,25 @@ int main(int argc, char **argv) {
               "so does one accepted but not sent");
         check(press("Context panel") && press("Changes, 2") && !shows(page(), "Accept all"),
               "the panel counts it as decided too");
-        check(press("Close panel"), "the panel closes over the open menu");
-        waitUntil([] { return false; }, 600); // The menu takes taps again.
+        waitUntil([] { return false; }, 600); // The list takes taps again.
+        QList<QQuickItem *> rows;
+        shell.grabWindow();
+        for (QQuickItem *item : descendants(root))
+            if (item->isVisible() && item->property("text") == "Show on page") rows << item;
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto *a, const auto *b) { return a->mapToScene({}).y() < b->mapToScene({}).y(); });
+        check(rows.size() == 3, "and lists all three");
+        if (rows.size() == 3) tap(shell, rows[2]);
+        check(menu("02 / 02 · REPLACE") && !shows(root, "Close panel")
+                  && wordOver(page(), longInk, last, last + 9).top() > 0,
+              "a tap on a row closes the panel over the page and opens the menu on its edit");
+        waitUntil([] { return false; }, 600);
         check(press("Accept") && menu("01 / 01 · REPLACE"), "Accept goes on to the edit left");
         check(!waitUntil([&] { return core.requests.size() > earlier; }, 600) && counts("[01]"),
               "nothing is sent while the menu is open");
         check(press("Reject") && waitUntil([&] { return core.requests.size() > earlier; }), "closing it sends");
         const auto list = api::parse<api::ApplyRequest>(core.requests.last().body);
-        check(core.requests.size() == earlier + 1 && list && list->proposalIds == decltype(list->proposalIds){"c", "d"},
+        check(core.requests.size() == earlier + 1 && list && list->proposalIds == decltype(list->proposalIds){"c", "e"},
               "core gets the accepted edits in one request");
         check(waitUntil([&] { return pageStore()->state().edits.size() == 1; }), "which it settles together");
         pageStore()->erase(strokeIds(longInk));
