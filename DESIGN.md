@@ -9,6 +9,8 @@ colors:
   rule: "#c4c4c4"
   wash: "#ebebeb"
   accent: "#2b4fd6"
+  removed: "#cf222e"
+  added: "#00571b"
   scrim: "#ffffffb3"
 typography:
   h1:
@@ -198,12 +200,12 @@ components:
 
 The vault reads like the index of a carefully typeset book: black OpenMono on pure white, quiet density, hierarchy carried by weight, size and grey rather than by boxes or colour. The panel is reMarkable Paper Pro colour e-ink (1620x2160, 229 ppi), so every decision is made for a reflective, slow-refreshing surface: flat ink, hairlines, no motion, no soft edges.
 
-One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element in the system. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
+One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element of the shell. The only other colour in the interface is on the text of an edit, red where it is removed and green where it is added. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
 
 All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scale = max(0.65, min(w, h) / 900)`; on the Paper Pro, 1dp is 1.8 device px. Frontmatter `px` values are dp.
 
 **Key Characteristics:**
-- Pure white ground, black text, four greys, one accent.
+- Pure white ground, black text, four greys, one accent, and a red and green for diff text.
 - Square corners everywhere; borders are hairlines.
 - Geist for document prose and headings. OpenMono for interface text, data, and code.
 - Lucide line icons drawn as vector Shapes at one stroke weight.
@@ -212,10 +214,17 @@ All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scal
 
 ## Colors
 
-A printed page: paper, ink, a short grey ladder, and one register blue.
+A printed page: paper, ink, a short grey ladder, one register blue, and a corrector's red and green.
 
 ### Primary
 - **Register Blue** (accent): the location marker only. Mapped to ink when `Tokens.monochrome` is set, so it degrades to a black square on monochrome panels.
+
+### Diff
+Both take the hue of the pen's own red and green. Each is as dark as a text grey, so the pair also differs in tone.
+- **Strike Red** (removed): text an edit removes. As dark as Pencil, 5.36:1 on Paper. Mapped to Pencil when `Tokens.monochrome` is set.
+- **Insert Green** (added): text an edit adds. Near Graphite, 8.83:1 on Paper. Mapped to Ink when `Tokens.monochrome` is set.
+
+**Open item:** both are unverified on the physical Paper Pro panel, where they will look darker and less saturated than on an LCD.
 
 ### Neutral
 - **Paper** (paper): every background, including popups, tiles and cards.
@@ -229,7 +238,9 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 ### Named Rules
 **The Four Greys Rule.** Greys are exactly Graphite, Pencil, Hairline Grey and Wash. No new grey, no opacity tint that produces one.
 
-**The One Square Rule.** The accent appears only as a square location mark: one per location indicator (current tree row, current breadcrumb segment, sync state), plus the vault-row square while the vault root is open. It never fills a button, a text run, an icon or a border.
+**The One Square Rule.** Register Blue is the only accent, and it appears only as a square location mark: one per location indicator (current tree row, current breadcrumb segment, sync state), plus the vault-row square while the vault root is open. It never fills a button, a text run, an icon or a border.
+
+**The Diff Pair Rule.** Strike Red and Insert Green colour text only, and only where an edit shows what it removes and adds. Removed text is always struck through and added text always underlined, so the diff reads without colour. Neither one is an accent: no background tint, mark, icon, border or button takes it.
 
 **The Pure Ground Rule.** The ground is #ffffff. No off-white, cream or tinted surface.
 
