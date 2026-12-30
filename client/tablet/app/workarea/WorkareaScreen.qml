@@ -19,6 +19,8 @@ Item {
     required property int convertible
     // The shown page's ink; null with none.
     required property InkStore inkStore
+    // Its edits accepted but not sent, as keys.
+    required property var held
     // The pen is down on the shown page.
     required property bool drawing
     // Pages fill the pane between the rail and docked panels.
@@ -295,6 +297,7 @@ Item {
             path: screen.path
             blocks: screen.blocks
             inkStore: screen.inkStore
+            held: screen.held
             onCloseRequested: screen.workarea.toggleContext()
             // A choice made over the page closes the panel.
             onHeadingChosen: heading => {

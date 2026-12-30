@@ -78,7 +78,8 @@ struct Tab {
                                                    {"conflictStore", QVariant::fromValue<ConflictStore *>(nullptr)},
                                                    {"path", "Notes/Plan.md"},
                                                    {"blocks", QVariantList()},
-                                                   {"inkStore", QVariant::fromValue(&ink)}})));
+                                                   {"inkStore", QVariant::fromValue(&ink)},
+                                                   {"held", QVariantMap()}})));
         if (!panel) qFatal() << component.errors();
         window.resize(width, 900);
         panel->setParentItem(window.contentItem());
