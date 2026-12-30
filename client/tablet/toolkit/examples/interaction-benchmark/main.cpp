@@ -13,6 +13,7 @@
 #include "Toolkit.h"
 #include "TabletNavigation.h"
 #include "EpaperDisplayControl.h"
+#include "PowerButton.h"
 #include "Watchdog.h"
 
 int main(int argc, char **argv) {
@@ -27,6 +28,7 @@ int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("Ink standalone benchmark");
     Watchdog::start(app);
+    PowerButton::exitOnHold();
     InkDesign::install(app);
     qInfo() << "Platform:" << QGuiApplication::platformName() << "Qt Quick backend:" << qgetenv("QT_QUICK_BACKEND");
     for (auto *screen : app.screens())

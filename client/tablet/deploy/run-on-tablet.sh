@@ -63,5 +63,5 @@ systemd-run --collect --unit="$name" \
     --setenv=HOME=/home/root \
     "$@" \
     "$app" --fullscreen -platform epaper
-echo "$name started. Exit on-screen, or: systemctl stop $name.service"
+echo "$name started. Exit on-screen, hold the power button for 3 seconds, or: systemctl stop $name.service"
 echo "Logs: journalctl -u $name.service"
