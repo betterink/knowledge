@@ -1371,8 +1371,19 @@ struct ReviewedPage {
         const QQuickItem *item = menu() ? showing(menu(), text) : nullptr;
         return item ? item->property("font").value<QFont>() : QFont();
     }
-    bool removes(const QString &text) const { return font(text).strikeOut() && !font(text).underline(); }
-    bool adds(const QString &text) const { return font(text).underline() && !font(text).strikeOut(); }
+    // Whether text in the menu has the colour of a token.
+    bool coloured(const QString &text, const char *token) const {
+        const QQuickItem *item = menu() ? showing(menu(), text) : nullptr;
+        if (!item) return false;
+        const auto *tokens = qmlEngine(item)->singletonInstance<QObject *>("Ink.Design", "Tokens");
+        return item->property("color").value<QColor>() == tokens->property(token).value<QColor>();
+    }
+    bool removes(const QString &text) const {
+        return font(text).strikeOut() && !font(text).underline() && coloured(text, "removed");
+    }
+    bool adds(const QString &text) const {
+        return font(text).underline() && !font(text).strikeOut() && coloured(text, "added");
+    }
     // The middle of a button or reading in the menu.
     QPointF button(const QString &name) const {
         const QQuickItem *item = menu() ? showing(menu(), name) : nullptr;
@@ -1554,7 +1565,7 @@ void saysWhatChanges(const ReviewedPage &page) {
     page.review();
     check(page.says("01 / 01 · REPLACE") && page.removes("bravo") && page.adds("new") && page.removes("echo")
               && page.adds("a <b>&") && page.button("echo").y() > page.button("bravo").y(),
-          "a replace strikes out the note's text and underlines the new, one line for each range");
+          "a replace strikes out the note's text in red and underlines the new in green, one line for each range");
     page.open({{"mixed", {{bravo.start, bravo.start, "new"}, {echo.start, echo.end, ""}}}});
     page.review();
     check(page.says("01 / 01 · REPLACE"), "so does an edit that adds here and removes there");

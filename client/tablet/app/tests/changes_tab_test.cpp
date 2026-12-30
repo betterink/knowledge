@@ -214,12 +214,19 @@ void direct(const Setup &setup) {
     tab.shows(lines, "a direct edit shows every hunk's lines");
     check(tab.buttons("Accept").isEmpty() && tab.buttons("Reject").isEmpty() && tab.opens(0, "e"),
           "it is decided on the page, where a tap on its row leads");
-    const auto struck = [&](const QString &line) {
+    const auto *tokens = setup.engine.singletonInstance<QObject *>("Ink.Design", "Tokens");
+    const auto looks = [&](const QString &line, const char *token, bool struck, bool underlined) {
         for (const QQuickItem *item : tab.visible("QQuickText"))
-            if (item->property("text") == line) return item->property("font").value<QFont>().strikeOut();
+            if (item->property("text") == line) {
+                const auto font = item->property("font").value<QFont>();
+                return item->property("color").value<QColor>() == tokens->property(token).value<QColor>()
+                       && font.strikeOut() == struck && font.underline() == underlined;
+            }
         return false;
     };
-    check(struck("Call Ana\non Monday") && !struck("Call Ana"), "only removed lines are struck through");
+    check(looks("Call Ana\non Monday", "removed", true, false), "removed lines are red and struck through");
+    check(looks("Call Ana", "added", false, true) && looks("Buy milk", "added", false, true),
+          "added lines are green and underlined");
     tab.panel->setProperty("held", QVariantMap{{"e", "p"}});
     tab.shows({"Changes, 0", "To review", "[00]", "Call Ana\non Monday", "Call Ana", "Buy milk"},
               "an edit accepted on the page leaves the count and keeps its row");

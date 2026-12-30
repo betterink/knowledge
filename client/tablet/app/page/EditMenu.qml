@@ -79,13 +79,14 @@ Rectangle {
                 Side {
                     id: before
                     alone: after.text === ""
-                    color: Tokens.ink3
+                    color: Tokens.removed
                     font.strikeout: true
                     text: (menu.removed[change.index] ?? "").trim()
                 }
                 Side {
                     id: after
                     alone: before.text === ""
+                    color: Tokens.added
                     font.underline: true
                     text: menu.choice ? "" : change.modelData.text.trim()
                 }
@@ -118,6 +119,7 @@ Rectangle {
                         }
                         InkText {
                             width: reading.width
+                            color: Tokens.added
                             font.underline: true
                             text: reading.modelData.replacements.map(range => range.text.trim()).join(" ")
                         }
