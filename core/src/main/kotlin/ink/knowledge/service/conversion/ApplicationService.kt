@@ -105,7 +105,8 @@ class ApplicationService(
                 val target = targets.getValue(ids.first())
                 val recorded = publications.receipts(jobId)
                 val settled = (recorded.map { it.edit.editId } + target.applications.map { it.editId }).toSet()
-                target.edits(recorded) { it.proposal.proposalId in ids && it.editId !in settled }
+                val published = repository.transaction { publishedSince(target) }
+                target.edits(recorded, published) { it.proposal.proposalId in ids && it.editId !in settled }
             }.filter { it.selected.isNotEmpty() }
     }
 
