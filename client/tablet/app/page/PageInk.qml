@@ -180,6 +180,11 @@ Item {
         }
     }
 
+    PageDoubleTapGesture {
+        anchors.fill: parent
+        enabled: ink.inkStore.writable
+        onDoubleTapped: ink.inkStore.undo()
+    }
     PageStrokeSurface {
         id: input
         anchors.fill: parent

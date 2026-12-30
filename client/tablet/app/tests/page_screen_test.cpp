@@ -469,6 +469,17 @@ void finger(QQuickWindow &window, QPointF point, QEventPoint::State state) {
     qt_handleTouchEventv2(&window, &screen, {QEventPoint(1, state, point, window.mapToGlobal(point))}, {});
 }
 
+// Two fingers down and up together.
+void tapTwo(QQuickWindow &window, QPointF point) {
+    static QPointingDevice *screen = QTest::createTouchDevice();
+    for (const auto state : {QEventPoint::Pressed, QEventPoint::Released}) {
+        QList<QEventPoint> points;
+        for (const QPointF at : {point, point + QPointF(60, 0)})
+            points.append(QEventPoint(int(points.size()), state, at, window.mapToGlobal(at)));
+        qt_handleTouchEventv2(&window, screen, points, Qt::NoModifier);
+    }
+}
+
 // Pen samples 3 px apart from one point to another.
 QList<QPointF> along(QPointF from, QPointF to) {
     const int steps = std::max(1, qCeil(QLineF(from, to).length() / 3));
@@ -3371,6 +3382,11 @@ int main(int argc, char **argv) {
         check(enabled("Redo") && press("Redo") && strokes() == kept + 2 && !enabled("Redo"), "Redo draws it again");
         page()->property("workarea").value<WorkareaState *>()->eraseAllRequested();
         check(strokes() == 0 && press("Undo") && strokes() == kept + 2, "Undo brings back everything Erase all took");
+        const QPointF middle = ink->mapToScene(QPointF(ink->width() / 2, ink->height() / 2));
+        tapTwo(shell, middle);
+        check(strokes() == kept + 2, "one tap of two fingers undoes nothing");
+        tapTwo(shell, middle);
+        check(strokes() == kept + 1 && enabled("Redo"), "tapping twice with two fingers undoes the last stroke");
         pass(before, "the rail undoes and redoes strokes and erasures");
 
         before = failures;
