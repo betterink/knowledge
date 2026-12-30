@@ -148,11 +148,8 @@ QVariantList InkStore::strokes() const {
 }
 
 QStringList InkStore::outstanding() const {
-    QStringList hashes;
-    for (const auto &[id, stroke] : m_ink.strokes)
-        hashes << stroke.placedOn;
-    hashes.removeDuplicates();
-    return hashes;
+    const std::set<QString> hashes = placements(m_ink);
+    return {hashes.begin(), hashes.end()};
 }
 
 // Starts the clock without saving it.

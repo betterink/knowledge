@@ -204,15 +204,43 @@ struct Edit {
     }
 };
 
+// A stroke the writer drew.
+struct Drawn {
+    InkStroke stroke;
+    friend bool operator==(const Drawn &a, const Drawn &b) { return a.stroke == b.stroke; }
+};
+// Strokes an eraser took, and what it left of them.
+struct Erased {
+    std::vector<InkStroke> taken, kept;
+    friend bool operator==(const Erased &a, const Erased &b) { return a.taken == b.taken && a.kept == b.kept; }
+};
+using InkChange = std::variant<Drawn, Erased>;
+
+// One change of the writer's, to undo or redo.
+struct InkStep {
+    InkChange change;
+    // Groups it left empty, put back on the way back.
+    std::vector<Change> withdrawn;
+    friend bool operator==(const InkStep &a, const InkStep &b) {
+        return a.change == b.change && a.withdrawn == b.withdrawn;
+    }
+};
+// The next step to cross is last; never saved.
+struct InkHistory {
+    std::vector<InkStep> undo, redo;
+    friend bool operator==(const InkHistory &a, const InkHistory &b) { return a.undo == b.undo && a.redo == b.redo; }
+};
+
 struct InkState {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
     std::map<EditId, Edit> edits;
+    InkHistory history;
     friend bool operator==(const InkState &a, const InkState &b) {
         return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox
-               && a.edits == b.edits;
+               && a.edits == b.edits && a.history == b.history;
     }
 };
 
@@ -221,6 +249,8 @@ enum class Accepts { Nothing, Convertible, LocalOnly };
 Accepts accepts(const InkState &ink, const GroupId &group);
 // Whether Retry reopens the group.
 bool retryable(const InkState &ink, const Change &change);
+// The revisions shown and undoable ink is placed on.
+std::set<QString> placements(const InkState &ink);
 
 struct Draw {
     InkStroke stroke;
@@ -233,6 +263,9 @@ struct Erase {
     // What is left of them, in the groups they were in.
     std::vector<InkStroke> kept = {};
 };
+// Reverses the writer's last change that still fits the ink.
+struct Undo {};
+struct Redo {};
 // The first capture fixes the clock origin.
 struct StartClock {
     qint64 ms;
@@ -312,7 +345,7 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Dismiss, Apply,
-                               Receipt, Rebase>;
+using InkAction = std::variant<Draw, Erase, Undo, Redo, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry,
+                               Dismiss, Apply, Receipt, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);

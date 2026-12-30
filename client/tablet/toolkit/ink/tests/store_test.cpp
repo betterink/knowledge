@@ -295,8 +295,40 @@ void reopening() {
     check(reopened.strokeCount() == 2 && reopened.state().groups.at(group) == Change{group, 3, stale.phase},
           "a stroke dispatched into a stale group is stored and keeps it Stale");
     reopened.erase({sketch.uuid.toString(QUuid::WithoutBraces), word.uuid.toString(QUuid::WithoutBraces)});
-    check(reopened.state() == InkState{} && readRecords(disk, &error) == InkState{},
+    InkState left = reopened.state();
+    left.history = {};
+    check(left == InkState{} && readRecords(disk, &error) == InkState{},
           "erasing the reopened sketch removes it from disk");
+    reopened.undo();
+    check(reopened.strokeCount() == 2 && readRecords(disk, &error)->strokes == reopened.state().strokes,
+          "undoing that brings it back to disk");
+}
+
+// Undo and redo on a disk that fills, then frees.
+void travelling() {
+    bool full = false;
+    InkStore store({}, [&](const InkState &, const InkState &) { return !full; });
+    QStringList notified;
+    QObject::connect(&store, &InkStore::changed, [&] {
+        notified << QString("%1%2%3").arg(store.strokeCount()).arg(store.canUndo()).arg(store.canRedo());
+    });
+    check(!store.canUndo() && !store.canRedo(), "a store without ink has nothing to undo or redo");
+    store.undo();
+    store.draw({{"id", "0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69"}, {"sourceHash", "s1"}},
+               "7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6");
+    store.undo();
+    store.redo();
+    check(notified == QStringList{"110", "001", "110"}, "each step notifies once with what can be undone and redone");
+    full = true;
+    store.undo();
+    check(store.strokeCount() == 1 && store.canUndo() && !store.canRedo() && !store.writable(),
+          "an undo that cannot be saved is refused");
+    full = false;
+    store.resave();
+    check(store.strokeCount() == 0 && store.canRedo() && store.outstanding() == QStringList{"s1"},
+          "and saved later, with its stroke still following the note");
+    store.clear();
+    check(!store.canUndo() && !store.canRedo(), "a cleared store has no history");
 }
 
 // Pen-downs after a relaunch, wherever its clock lands.
@@ -354,6 +386,7 @@ int main(int argc, char **argv) {
     decide();
     saving();
     reopening();
+    travelling();
     relaunching();
     return failures ? 1 : 0;
 }

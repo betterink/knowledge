@@ -4,6 +4,8 @@
 
 namespace {
 
+constexpr size_t undoLimit = 100;
+
 bool hasStrokes(const InkState &ink, const GroupId &group) {
     return std::any_of(ink.strokes.begin(), ink.strokes.end(),
                        [&](const auto &entry) { return entry.second.groupId == group; });
@@ -69,23 +71,131 @@ Change *current(InkState &ink, const GroupId &group, int revision) {
     return change != ink.groups.end() && change->second.revision == revision ? &change->second : nullptr;
 }
 
+// Strokes a change swaps; one ID may be in both.
+struct Swap {
+    std::vector<InkStroke *> before, after;
+};
+
+std::vector<InkStroke *> pointers(std::vector<InkStroke> &strokes) {
+    std::vector<InkStroke *> result;
+    for (InkStroke &stroke : strokes)
+        result.push_back(&stroke);
+    return result;
+}
+
+Swap swapOf(Drawn &drawn) { return {{}, {&drawn.stroke}}; }
+Swap swapOf(Erased &erased) { return {pointers(erased.taken), pointers(erased.kept)}; }
+
+Swap forward(InkStep &step) {
+    return std::visit([](auto &change) { return swapOf(change); }, step.change);
+}
+
+Swap backward(InkStep &step) {
+    const Swap swap = forward(step);
+    return {swap.after, swap.before};
+}
+
+// Every stroke the step holds.
+std::vector<InkStroke *> strokesOf(InkStep &step) {
+    Swap swap = forward(step);
+    swap.before.insert(swap.before.end(), swap.after.begin(), swap.after.end());
+    return swap.before;
+}
+
+// Which way a step is crossed.
+using Way = Swap (*)(InkStep &);
+
+// Swaps the step's strokes and settles their groups.
+void cross(InkState &ink, InkStep &step, Way way) {
+    const Swap swap = way(step);
+    for (const Change &group : std::exchange(step.withdrawn, {}))
+        ink.groups.emplace(group.id, group);
+    StrokeIds leaving;
+    for (InkStroke *stroke : swap.before) {
+        // It may have moved or changed groups since.
+        *stroke = ink.strokes.at(stroke->id);
+        leaving.insert(stroke->id);
+    }
+    std::set<GroupId> touched = take(ink, leaving);
+    for (const InkStroke *stroke : swap.after) {
+        ink.strokes.emplace(stroke->id, *stroke);
+        touched.insert(stroke->groupId);
+    }
+    for (const GroupId &group : touched) {
+        if (hasStrokes(ink, group)) {
+            revise(ink, ink.groups.at(group));
+            continue;
+        }
+        step.withdrawn.push_back(ink.groups.at(group));
+        withdraw(ink, group);
+    }
+}
+
+// Whether crossing the step would swap exactly its strokes.
+bool fits(const InkState &ink, InkStep &step, Way way) {
+    const Swap swap = way(step);
+    StrokeIds leaving;
+    for (const InkStroke *stroke : swap.before)
+        leaving.insert(stroke->id);
+    const auto shown = [&](const StrokeId &id) { return ink.strokes.count(id) > 0; };
+    return std::all_of(leaving.begin(), leaving.end(), shown)
+           && std::all_of(swap.after.begin(), swap.after.end(), [&](const InkStroke *stroke) {
+                  const auto its = [&](const Change &group) { return group.id == stroke->groupId; };
+                  return (!shown(stroke->id) || leaving.count(stroke->id))
+                         && (ink.groups.count(stroke->groupId)
+                             || std::any_of(step.withdrawn.begin(), step.withdrawn.end(), its));
+              });
+}
+
+void dropVoidSteps(InkState &ink, std::vector<InkStep> &steps, Way way) {
+    while (!steps.empty() && !fits(ink, steps.back(), way))
+        steps.pop_back();
+}
+
+void travel(InkState &ink, std::vector<InkStep> &from, std::vector<InkStep> &to, Way way) {
+    if (from.empty()) return;
+    InkStep step = std::move(from.back());
+    from.pop_back();
+    cross(ink, step, way);
+    to.push_back(std::move(step));
+}
+
+void apply(InkState &ink, const Undo &) { travel(ink, ink.history.undo, ink.history.redo, backward); }
+
+void apply(InkState &ink, const Redo &) { travel(ink, ink.history.redo, ink.history.undo, forward); }
+
+// Makes the writer's change the next step to undo.
+void record(InkState &ink, InkChange change) {
+    InkStep step{std::move(change), {}};
+    cross(ink, step, forward);
+    ink.history.redo.clear();
+    std::vector<InkStep> &undo = ink.history.undo;
+    undo.push_back(std::move(step));
+    if (undo.size() > undoLimit) undo.erase(undo.begin());
+}
+
 void apply(InkState &ink, const Draw &draw) {
     const InkStroke &stroke = draw.stroke;
-    if (!ink.strokes.emplace(stroke.id, stroke).second) return;
+    if (ink.strokes.count(stroke.id)) return;
     if (draw.originMs) ink.originMs = draw.originMs;
-    if (const auto group = ink.groups.find(stroke.groupId); group != ink.groups.end())
-        return revise(ink, group->second);
     const Phase phase = draw.localOnly ? Phase(LocalOnly{}) : Phase(Drafting{});
-    ink.groups.emplace(stroke.groupId, Change{stroke.groupId, 1, phase});
+    // Its first stroke makes this revision 1.
+    ink.groups.emplace(stroke.groupId, Change{stroke.groupId, 0, phase});
+    record(ink, Drawn{stroke});
 }
 
 void apply(InkState &ink, const Erase &erase) {
-    const std::set<GroupId> touched = take(ink, erase.strokeIds);
+    Erased erased;
+    std::set<GroupId> touched;
+    for (const StrokeId &id : erase.strokeIds)
+        if (const auto stroke = ink.strokes.find(id); stroke != ink.strokes.end()) {
+            erased.taken.push_back(stroke->second);
+            touched.insert(stroke->second.groupId);
+        }
     for (const InkStroke &stroke : erase.kept)
-        if (touched.count(stroke.groupId)) ink.strokes.emplace(stroke.id, stroke);
-    for (const GroupId &group : touched)
-        if (hasStrokes(ink, group)) revise(ink, ink.groups.at(group));
-        else withdraw(ink, group);
+        if (touched.count(stroke.groupId) && (!ink.strokes.count(stroke.id) || erase.strokeIds.count(stroke.id)))
+            erased.kept.push_back(stroke);
+    if (!erased.taken.empty()) record(ink, std::move(erased));
 }
 
 // Longer than any pause within one burst of strokes.
@@ -288,6 +398,14 @@ void apply(InkState &ink, const Receipt &receipt) {
     for (const StrokeId &id : proposalOf(applied, receipt.proposalId)->strokeIds)
         if (receipt.retiredStrokeIds.count(id)) retired.insert(id);
     retire(ink, applied, retired);
+    // Applied ink never returns.
+    const auto spent = [&](InkStep &step) {
+        const std::vector<InkStroke *> held = strokesOf(step);
+        return std::any_of(held.begin(), held.end(),
+                           [&](const InkStroke *stroke) { return retired.count(stroke->id); });
+    };
+    for (std::vector<InkStep> *steps : {&ink.history.undo, &ink.history.redo})
+        steps->erase(std::remove_if(steps->begin(), steps->end(), spent), steps->end());
 }
 
 // Moves offset with its unit; returns the splice removing that unit.
@@ -324,20 +442,37 @@ bool covered(const InkState &ink, const std::set<ProposalId> &applied, const Str
     });
 }
 
+// Whether lost anchors' text was rewritten, if any.
+std::optional<bool> move(InkStroke &stroke, const Rebase &rebase) {
+    if (stroke.placedOn != rebase.from) return std::nullopt;
+    stroke.placedOn = rebase.to;
+    std::optional<bool> rewritten;
+    for (std::optional<Anchor> &anchor : stroke.anchors)
+        if (const Splice *removing = anchor ? move(*anchor, rebase.splices) : nullptr)
+            rewritten = rewritten.value_or(false) || removing->length > 0;
+    return rewritten;
+}
+
+// Whether any stroke of the step lost an anchor.
+bool move(InkStep &step, const Rebase &rebase) {
+    bool lost = false;
+    for (InkStroke *stroke : strokesOf(step))
+        lost |= move(*stroke, rebase).has_value();
+    return lost;
+}
+
 void apply(InkState &ink, const Rebase &rebase) {
     if (rebase.from == rebase.to) return;
     // Groups losing anchors; true when any text was rewritten.
     std::map<GroupId, bool> lost;
-    for (auto &[id, stroke] : ink.strokes) {
-        if (stroke.placedOn != rebase.from) continue;
-        stroke.placedOn = rebase.to;
-        for (std::optional<Anchor> &anchor : stroke.anchors) {
-            const Splice *removing = anchor ? move(*anchor, rebase.splices) : nullptr;
-            if (removing && !covered(ink, rebase.applied, id)) lost[stroke.groupId] |= removing->length > 0;
-        }
-    }
+    for (auto &[id, stroke] : ink.strokes)
+        if (const auto rewritten = move(stroke, rebase); rewritten && !covered(ink, rebase.applied, id))
+            lost[stroke.groupId] |= *rewritten;
     for (const auto &[group, rewritten] : lost)
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
+    for (std::vector<InkStep> *steps : {&ink.history.undo, &ink.history.redo})
+        for (auto step = steps->begin(); step != steps->end();)
+            step = move(*step, rebase) ? steps->erase(step) : std::next(step);
 }
 
 // Whether every contributor is as core read it.
@@ -372,8 +507,21 @@ bool retryable(const InkState &ink, const Change &change) {
            || (std::holds_alternative<Delivered>(phase) && !underReview(ink, change));
 }
 
+std::set<QString> placements(const InkState &ink) {
+    std::set<QString> revisions;
+    for (const auto &[id, stroke] : ink.strokes)
+        revisions.insert(stroke.placedOn);
+    for (const std::vector<InkStep> *steps : {&ink.history.undo, &ink.history.redo})
+        for (InkStep step : *steps)
+            for (const InkStroke *stroke : strokesOf(step))
+                revisions.insert(stroke->placedOn);
+    return revisions;
+}
+
 InkState reduce(InkState ink, const InkAction &action) {
     std::visit([&](const auto &each) { apply(ink, each); }, action);
     dropChangedEdits(ink);
+    dropVoidSteps(ink, ink.history.undo, backward);
+    dropVoidSteps(ink, ink.history.redo, forward);
     return ink;
 }
