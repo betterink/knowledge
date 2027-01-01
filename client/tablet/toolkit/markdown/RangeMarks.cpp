@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -54,16 +55,23 @@ Line whole(const Block &block, const QQuickItem *view) {
     return {block.item->mapRectToItem(view, {{}, block.item->size()}), false};
 }
 
+// Whether no block, loaded or not, is at span or before it.
+bool isAbove(SourceSpan span, const QList<int> &starts) {
+    // An insertion above the first block is beside it.
+    return starts.isEmpty() || (span.start < span.end && span.end <= starts.first());
+}
+
 // The laid-out block a span without text belongs to; blocks and starts are in source order.
 const Block *hostOf(SourceSpan span, const QList<Block> &blocks, const QList<int> &starts) {
     const auto next = std::upper_bound(starts.begin(), starts.end(), span.start);
-    const bool above = next == starts.begin();
-    // Only an insertion above the first block is beside it.
-    if (starts.isEmpty() || (above && span.start < span.end)) return nullptr;
-    const qsizetype from = above ? *next : *std::prev(next);
-    const auto host = std::find_if(blocks.rbegin(), blocks.rend(),
-                                   [&](const Block &block) { return block.span.start <= std::max(from, span.start); });
-    return host == blocks.rend() || host->span.start < from ? nullptr : &*host;
+    const qsizetype from = next == starts.begin() ? *next : *std::prev(next);
+    auto host = std::find_if(blocks.rbegin(), blocks.rend(),
+                             [&](const Block &block) { return block.span.start <= std::max(from, span.start); });
+    if (host == blocks.rend() || host->span.start < from) return nullptr;
+    // A quote has no text of its own; the next block is in it.
+    while (host != blocks.rbegin() && host->nests && host->labels.isEmpty())
+        --host;
+    return &*host;
 }
 
 // The lines of the last word before offset, else of the first after it.
@@ -96,8 +104,11 @@ QList<Line> linesOf(SourceSpan span, const QList<Block> &blocks, const QList<int
 
 RangeMarks::RangeMarks(QQuickItem *parent) : QQuickPaintedItem(parent) {
     connect(this, &RangeMarks::changed, this, &QQuickItem::polish);
+    connect(this, &RangeMarks::styleChanged, this, &QQuickItem::update);
     connect(this, &QQuickItem::parentChanged, this, &QQuickItem::polish);
     connect(this, &QQuickItem::visibleChanged, this, &QQuickItem::polish);
+    connect(this, &QQuickItem::widthChanged, this, &QQuickItem::polish);
+    connect(this, &QQuickItem::heightChanged, this, &QQuickItem::polish);
 }
 
 void RangeMarks::updatePolish() {
@@ -119,21 +130,23 @@ void RangeMarks::updatePolish() {
     QList<int> starts = m_starts;
     std::sort(starts.begin(), starts.end());
     QVariantMap places;
-    m_underlines.clear();
+    QList<Underline> underlines;
+    const Line firstLine{m_page->mapRectToItem(this, m_firstLine), false};
     for (const QVariant &value : std::as_const(m_marks)) {
         const QVariantMap mark = value.toMap();
         const QString id = mark.value(u"id"_s).toString();
-        const QList<Line> lines = linesOf(spanOf(mark), blocks, starts, this);
+        const SourceSpan span = spanOf(mark);
+        const QList<Line> lines = isAbove(span, starts) ? QList<Line>{firstLine} : linesOf(span, blocks, starts, this);
         if (lines.isEmpty()) continue;
         QRectF extent;
         for (const Line &line : lines) {
             extent |= line.rect;
-            if (line.text) m_underlines << Underline{id, line.rect};
+            if (line.text && line.rect.intersects(boundingRect())) underlines << Underline{id, line.rect};
         }
         places[id] =
             QVariantMap{{u"first"_s, lines.first().rect}, {u"top"_s, extent.top()}, {u"bottom"_s, extent.bottom()}};
     }
-    update();
+    if (std::exchange(m_underlines, underlines) != underlines) update();
     if (places == m_places) return;
     m_places = places;
     emit placesChanged();
