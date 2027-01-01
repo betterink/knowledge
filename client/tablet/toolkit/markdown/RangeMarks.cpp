@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -96,8 +97,11 @@ QList<Line> linesOf(SourceSpan span, const QList<Block> &blocks, const QList<int
 
 RangeMarks::RangeMarks(QQuickItem *parent) : QQuickPaintedItem(parent) {
     connect(this, &RangeMarks::changed, this, &QQuickItem::polish);
+    connect(this, &RangeMarks::styleChanged, this, &QQuickItem::update);
     connect(this, &QQuickItem::parentChanged, this, &QQuickItem::polish);
     connect(this, &QQuickItem::visibleChanged, this, &QQuickItem::polish);
+    connect(this, &QQuickItem::widthChanged, this, &QQuickItem::polish);
+    connect(this, &QQuickItem::heightChanged, this, &QQuickItem::polish);
 }
 
 void RangeMarks::updatePolish() {
@@ -119,7 +123,7 @@ void RangeMarks::updatePolish() {
     QList<int> starts = m_starts;
     std::sort(starts.begin(), starts.end());
     QVariantMap places;
-    m_underlines.clear();
+    QList<Underline> underlines;
     for (const QVariant &value : std::as_const(m_marks)) {
         const QVariantMap mark = value.toMap();
         const QString id = mark.value(u"id"_s).toString();
@@ -128,12 +132,12 @@ void RangeMarks::updatePolish() {
         QRectF extent;
         for (const Line &line : lines) {
             extent |= line.rect;
-            if (line.text) m_underlines << Underline{id, line.rect};
+            if (line.text && line.rect.intersects(boundingRect())) underlines << Underline{id, line.rect};
         }
         places[id] =
             QVariantMap{{u"first"_s, lines.first().rect}, {u"top"_s, extent.top()}, {u"bottom"_s, extent.bottom()}};
     }
-    update();
+    if (std::exchange(m_underlines, underlines) != underlines) update();
     if (places == m_places) return;
     m_places = places;
     emit placesChanged();

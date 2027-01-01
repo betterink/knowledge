@@ -1,6 +1,7 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
+#include "RangeMarks.h"
 #include "TestApplication.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
@@ -234,6 +235,53 @@ void placesTheRest(MarkedPage &page) {
     check(page.place("intro").isEmpty() && !page.place("wrapped").isEmpty(), "a mark in no block has no place");
 }
 
+struct CountedMarks : RangeMarks {
+    int paints = 0;
+    void paint(QPainter *painter) override {
+        ++paints;
+        RangeMarks::paint(painter);
+    }
+};
+
+void repaintsOnlyChanges(MarkedPage &page) {
+    page.view->setProperty("source", markedSource);
+    page.view->setProperty("contentY", 0);
+    CountedMarks marks;
+    marks.setParentItem(page.window.contentItem());
+    marks.setSize(page.view->size());
+    marks.setProperty("page", page.view->property("contentItem"));
+    QList<int> starts;
+    for (const QVariant &block : page.view->property("blocks").toList())
+        starts << block.toMap().value("start").toInt();
+    marks.setProperty("starts", QVariant::fromValue(starts));
+    page.show({});
+    // How often the marks paint once a property has changed.
+    const auto paints = [&](QObject *item, const char *property, const QVariant &value) {
+        marks.paints = 0;
+        item->setProperty(property, value);
+        page.show({});
+        page.show({});
+        return marks.paints;
+    };
+    QObject *view = page.view.get();
+    check(paints(view, "contentY", 5) == 0, "without marks a scroll repaints nothing");
+    check(paints(&marks, "marks", QVariantList{mark("intro", 0, 5)}) == 1, "a new mark paints once");
+    const QVariant buffer = view->property("cacheBuffer");
+    check(paints(view, "cacheBuffer", 900) == 0 && paints(view, "cacheBuffer", buffer) == 0,
+          "blocks that come and go out of sight repaint no mark");
+    check(paints(view, "contentY", 10) == 1, "a mark that moves repaints");
+    check(paints(&marks, "focused", "intro") == 1, "so does one that gets the focus");
+    check(paints(&marks, "color", QColor(Qt::red)) == 1, "and one in another colour");
+    check(paints(&marks, "height", 20) == 1, "and one on a view that is resized");
+    paints(&marks, "marks", QVariantList{wrapped});
+    const QPointF below = marks.places()["wrapped"].toMap()["first"].toRectF().center();
+    check(marks.markAt(below).isEmpty(), "a mark out of sight takes no tap");
+    check(paints(&marks, "height", 400) == 1 && marks.markAt(below) == "wrapped", "until the view grows over it");
+    paints(&marks, "marks", QVariantList{mark("intro", 0, 5)});
+    check(paints(view, "contentY", 100) == 1 && paints(view, "contentY", 110) == 0,
+          "a mark out of sight repaints only as it leaves");
+}
+
 void marks(QQmlEngine &engine) {
     QQmlComponent component(&engine);
     component.setData("import QtQuick\nimport Ink.Markdown\n"
@@ -263,6 +311,7 @@ void marks(QQmlEngine &engine) {
     placesInsertions(page);
     placesTheRest(page);
     takesTapsOverBlocks(page);
+    repaintsOnlyChanges(page);
 }
 } // namespace
 
