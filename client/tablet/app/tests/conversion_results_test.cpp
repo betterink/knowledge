@@ -71,12 +71,14 @@ void receipts() {
     for (const auto &[wire, state] : states) {
         const QByteArray json = R"({"applicationId":"p","proposals":[{"proposalId":"p","state":")" + wire
                                 + R"(","retiredStrokeIds":[")" + text(A.uuid).toUtf8() + R"("]}]})";
-        const auto receipt = readReceipt(ProposalId{"p"}, json, &error);
-        check(receipt && receipt->proposalId == ProposalId{"p"} && receipt->state == state
-                  && receipt->retiredStrokeIds == StrokeIds{A},
+        const auto receipts = readReceipts({ProposalId{"p"}}, json, &error);
+        check(receipts && receipts->size() == 1 && receipts->front().proposalId == ProposalId{"p"}
+                  && receipts->front().state == state && receipts->front().retiredStrokeIds == StrokeIds{A},
               "receipt state " + wire);
-        check(!readReceipt(ProposalId{"other"}, json, &error) && !error.isEmpty(),
+        check(!readReceipts({ProposalId{"other"}}, json, &error) && !error.isEmpty(),
               "a receipt for another proposal says nothing");
+        check(!readReceipts({ProposalId{"p"}, ProposalId{"other"}}, json, &error),
+              "a receipt without every proposal says nothing");
     }
 }
 
