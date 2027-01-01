@@ -84,7 +84,7 @@ std::vector<InkStroke *> pointers(std::vector<InkStroke> &strokes) {
     return result;
 }
 
-Swap swapOf(Drawn &drawn) { return {{}, {&drawn.stroke}}; }
+Swap swapOf(Drawn &drawn) { return {{}, pointers(drawn.strokes)}; }
 Swap swapOf(Erased &erased) { return {pointers(erased.taken), pointers(erased.kept)}; }
 
 Swap forward(InkStep &step) {
@@ -175,15 +175,20 @@ void record(InkState &ink, InkChange change) {
     if (undo.size() > undoLimit) undo.erase(undo.begin());
 }
 
-void apply(InkState &ink, const Draw &draw) {
-    const InkStroke &stroke = draw.stroke;
-    if (ink.strikes.count(stroke.groupId) || ink.strokes.count(stroke.id)) return;
+void apply(InkState &ink, const DrawMany &draw) {
+    Drawn drawn;
+    for (const InkStroke &stroke : draw.strokes)
+        if (!ink.strikes.count(stroke.groupId) && !ink.strokes.count(stroke.id)) drawn.strokes.push_back(stroke);
+    if (drawn.strokes.empty()) return;
     if (draw.originMs) ink.originMs = draw.originMs;
     const Phase phase = draw.localOnly ? Phase(LocalOnly{}) : Phase(Drafting{});
-    // Its first stroke makes this revision 1.
-    ink.groups.emplace(stroke.groupId, Change{stroke.groupId, 0, phase});
-    record(ink, Drawn{stroke});
+    // Its first strokes make this revision 1.
+    for (const InkStroke &stroke : drawn.strokes)
+        ink.groups.emplace(stroke.groupId, Change{stroke.groupId, 0, phase});
+    record(ink, std::move(drawn));
 }
+
+void apply(InkState &ink, const Draw &draw) { apply(ink, DrawMany{{draw.stroke}, draw.localOnly, draw.originMs}); }
 
 void apply(InkState &ink, const Erase &erase) {
     Erased erased;
