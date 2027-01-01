@@ -176,6 +176,21 @@ void takesTaps(MarkedPage &page) {
     check(page.tapped() == QStringList{"wrapped"}, "only a tap on a mark emits its ID");
 }
 
+void takesTapsOverBlocks(MarkedPage &page) {
+    const QString source = "A [link](http://x.y) and a [[Page]].\n\n> [!note]+ Fold\n> Body";
+    const QStringList words{"link", "Page", "Fold"}, before = page.tapped();
+    page.view->setProperty("source", source);
+    page.show({});
+    const QList<QRectF> blocks = page.blocks();
+    for (const QString &word : words) {
+        page.show({mark(word, source.indexOf(word), source.indexOf(word) + word.size())});
+        page.drag(page.first(word).center(), {});
+    }
+    page.show({});
+    check(page.tapped() == before + words, "a mark takes the tap of a link under it");
+    check(page.blocks() == blocks, "and of a callout that folds");
+}
+
 // The placed property is bound to the mark's top.
 void followsThePage(MarkedPage &page) {
     page.show({wrapped});
@@ -228,6 +243,7 @@ void marks(QQmlEngine &engine) {
                       "    readonly property real placed: markPlaces.wrapped?.top ?? -1\n"
                       "    width: 400; height: 400\n"
                       "    onMarkTapped: id => tapped = [...tapped, id]\n"
+                      "    onLinkActivated: (kind, value) => tapped = [...tapped, value]\n"
                       "    Rectangle { parent: view; anchors.fill: parent; z: -1; color: \"white\" }\n"
                       "}",
                       QUrl());
@@ -246,6 +262,7 @@ void marks(QQmlEngine &engine) {
     followsThePage(page);
     placesInsertions(page);
     placesTheRest(page);
+    takesTapsOverBlocks(page);
 }
 } // namespace
 

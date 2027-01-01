@@ -98,7 +98,8 @@ BlockView {
         parent: markdown.contentItem
         x: markdown.contentX
         y: markdown.contentY
-        z: 1
+        // Over the blocks, which ListView puts at 1.
+        z: 2
         width: markdown.width
         height: markdown.height
         visible: markdown.marks.length > 0
