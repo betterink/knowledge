@@ -13,7 +13,11 @@ StrokeIds toStrokeIds(const std::vector<QString> &ids) {
 
 // Readers take the parsed value and its JSON, whose hunks are kept as core wrote them.
 Proposal toProposal(const api::Proposed &proposed, const QString &label, const QJsonValue &json) {
-    return {ProposalId{proposed.proposalId}, toStrokeIds(proposed.strokeIds), label, json["hunks"].toArray()};
+    std::vector<Replacement> replacements;
+    for (const api::Splice &splice : proposed.splices)
+        replacements.push_back({splice.start, splice.end, splice.text});
+    return {ProposalId{proposed.proposalId}, toStrokeIds(proposed.strokeIds), label, json["hunks"].toArray(),
+            replacements};
 }
 
 using ProposedEdit = std::pair<const EditId, std::vector<Proposal>>;
