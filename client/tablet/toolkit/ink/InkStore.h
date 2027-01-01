@@ -3,6 +3,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
+#include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <functional>
 #include <optional>
@@ -36,7 +37,9 @@ public:
     const InkState &state() const { return m_ink; }
     int strokeCount() const { return int(m_ink.strokes.size()); }
     // A change that cannot be saved leaves state() as it was and waits for resave.
-    void dispatch(const InkAction &action);
+    void dispatch(const InkAction &action) { dispatch(std::vector{action}); }
+    // Saves and shows several actions as one change.
+    void dispatch(const std::vector<InkAction> &actions);
     bool writable() const { return m_save && !unsaved(); }
     bool unsaved() const { return m_unsaved.has_value(); }
     // Saves the refused changes again.
@@ -57,6 +60,8 @@ public:
     Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
         dispatch(Apply{{editId}, {proposalId}});
     }
+    // Applies several edits in one request: proposal IDs by edit ID.
+    Q_INVOKABLE void applyAll(const QVariantMap &proposals);
     Q_INVOKABLE void dismiss(const QString &editId) { dispatch(Dismiss{{editId}}); }
     Q_INVOKABLE void retry(const QString &groupId, int revision) {
         dispatch(Retry{{QUuid::fromString(groupId)}, revision});

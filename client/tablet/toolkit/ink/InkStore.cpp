@@ -206,8 +206,20 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
     dispatch(rebase);
 }
 
-void InkStore::dispatch(const InkAction &action) {
-    if (m_save) settle(reduce(m_unsaved.value_or(m_ink), action));
+void InkStore::applyAll(const QVariantMap &proposals) {
+    const ApplicationId request{QUuid::createUuid()};
+    std::vector<InkAction> actions;
+    for (const auto &[editId, proposalId] : proposals.asKeyValueRange())
+        actions.emplace_back(Apply{{editId}, {proposalId.toString()}, request});
+    dispatch(actions);
+}
+
+void InkStore::dispatch(const std::vector<InkAction> &actions) {
+    if (!m_save) return;
+    InkState next = m_unsaved.value_or(m_ink);
+    for (const InkAction &action : actions)
+        next = reduce(std::move(next), action);
+    settle(std::move(next));
 }
 
 void InkStore::resave() {

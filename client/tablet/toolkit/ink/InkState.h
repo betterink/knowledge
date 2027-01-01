@@ -31,6 +31,7 @@ using ProposalId = Key<struct ProposalTag>;
 using ResultId = Key<struct ResultTag>;
 using JobId = Key<struct JobTag>;
 using SubmissionId = Id<struct SubmissionTag>;
+using ApplicationId = Id<struct ApplicationTag>;
 using StrokeIds = std::set<StrokeId>;
 
 // A UTF-16 caret in the full source, plus displacement.
@@ -187,7 +188,11 @@ struct Open {
 // Possibly sent: only its receipt settles it.
 struct Applying {
     ProposalId proposalId;
-    friend bool operator==(const Applying &a, const Applying &b) { return a.proposalId == b.proposalId; }
+    // The list it is sent in; none when sent alone.
+    std::optional<ApplicationId> requestId = {};
+    friend bool operator==(const Applying &a, const Applying &b) {
+        return a.proposalId == b.proposalId && a.requestId == b.requestId;
+    }
 };
 struct Dismissed {
     friend bool operator==(Dismissed, Dismissed) { return true; }
@@ -307,6 +312,11 @@ struct Dismiss {
 struct Apply {
     EditId editId;
     ProposalId proposalId;
+    std::optional<ApplicationId> requestId = {};
+};
+// Core refused the list unwritten, so its edits go alone.
+struct ApplyEach {
+    ApplicationId requestId;
 };
 // Core's states of a proposal after an apply request.
 enum class ProposalState { Pending, Confirmed, Applied, Spent, Stale, Conflict, Dismissed, Superseded };
@@ -327,6 +337,6 @@ struct Rebase {
     std::set<ProposalId> applied;
 };
 using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Dismiss, Apply,
-                               Receipt, Rebase>;
+                               ApplyEach, Receipt, Rebase>;
 
 InkState reduce(InkState ink, const InkAction &action);

@@ -272,6 +272,26 @@ void receipts() {
     }
 }
 
+// Edits E and F accepted in one list, and edit L alone.
+void lists() {
+    const EditId L = key<EditId>("l");
+    const ProposalId Q = key<ProposalId>("q"), M = key<ProposalId>("m");
+    const ApplicationId list = id<ApplicationId>("list"), other = id<ApplicationId>("other");
+    const Recognised result{
+        R, {{E, {proposal("p", {A}, {})}}, {F, {proposal("q", {B}, {})}}, {L, {proposal("m", {A, B}, {})}}}, {}};
+    InkState ink = apply(apply(sentAB(), deliver(result)), Apply{E, P, list});
+    ink = apply(apply(ink, Apply{F, Q, list}), Apply{L, M});
+    check(ink.edits.at(F).state == EditState(Applying{Q, list}) && ink.edits.at(L).state == EditState(Applying{M}),
+          "an edit records the list it was accepted in");
+    check(apply(ink, Receipt{Q, ProposalState::Conflict, {}}).edits.at(F).state
+              == EditState(Outdated{Outdated::Reason::Conflict}),
+          "a receipt settles an edit of a list by its proposal");
+    const InkState split = apply(ink, ApplyEach{list});
+    check(split.edits.at(E).state == EditState(Applying{P}) && split.edits.at(F).state == EditState(Applying{Q}),
+          "a refused list leaves its edits applying alone");
+    check(reduce(ink, ApplyEach{other}) == ink, "refusing another list changes nothing");
+}
+
 // Group G's strokes a, b and c; proposal P covers a and b.
 void mixed() {
     InkState ink = apply(apply(apply(apply({}, draw("a")), draw("b")), draw("c")), queue({{G, 3}}));
@@ -618,6 +638,7 @@ int main() {
     merges();
     reviews();
     receipts();
+    lists();
     mixed();
     changesWhileApplying();
     siblings();
@@ -633,6 +654,6 @@ int main() {
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
                "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, carried edits, residue, recovery, clock restarts";
+            << "revisions, applications, carried edits, residue, recovery, clock restarts, lists";
     return 0;
 }

@@ -230,7 +230,13 @@ void apply(InkState &ink, const Dismiss &dismiss) {
 
 void apply(InkState &ink, const Apply &apply) {
     Edit *edit = openEdit(ink, apply.editId);
-    if (edit && proposalOf(*edit, apply.proposalId)) edit->state = Applying{apply.proposalId};
+    if (edit && proposalOf(*edit, apply.proposalId)) edit->state = Applying{apply.proposalId, apply.requestId};
+}
+
+void apply(InkState &ink, const ApplyEach &refused) {
+    for (auto &[id, edit] : ink.edits)
+        if (auto *sent = std::get_if<Applying>(&edit.state); sent && sent->requestId == refused.requestId)
+            sent->requestId.reset();
 }
 
 // Other edits outlive a contributor whose last stroke was applied.
@@ -273,9 +279,10 @@ std::optional<Outdated::Reason> outdated(ProposalState state) {
 
 // Only an applied proposal takes ink, and only strokes it covers.
 void apply(InkState &ink, const Receipt &receipt) {
-    const EditState awaited = Applying{receipt.proposalId};
-    const auto entry = std::find_if(ink.edits.begin(), ink.edits.end(),
-                                    [&](const auto &each) { return each.second.state == awaited; });
+    const auto entry = std::find_if(ink.edits.begin(), ink.edits.end(), [&](const auto &each) {
+        const auto *awaiting = std::get_if<Applying>(&each.second.state);
+        return awaiting && awaiting->proposalId == receipt.proposalId;
+    });
     if (entry == ink.edits.end()) return;
     if (receipt.state != ProposalState::Applied) {
         const std::optional<Outdated::Reason> reason = outdated(receipt.state);
