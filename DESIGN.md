@@ -200,7 +200,7 @@ components:
 
 The vault reads like the index of a carefully typeset book: black OpenMono on pure white, quiet density, hierarchy carried by weight, size and grey rather than by boxes or colour. The panel is reMarkable Paper Pro colour e-ink (1620x2160, 229 ppi), so every decision is made for a reflective, slow-refreshing surface: flat ink, hairlines, no motion, no soft edges.
 
-One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element of the shell. The only other colour in the interface is on the text of an edit, red where it is removed and green where it is added. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
+One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element of the shell. Beyond the pen and drawing palettes, the only other colour is on the text of an edit, red where it is removed and green where it is added. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
 
 All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scale = max(0.65, min(w, h) / 900)`; on the Paper Pro, 1dp is 1.8 device px. Frontmatter `px` values are dp.
 
@@ -220,7 +220,6 @@ A printed page: paper, ink, a short grey ladder, one register blue, and a correc
 - **Register Blue** (accent): the location marker only. Mapped to ink when `Tokens.monochrome` is set, so it degrades to a black square on monochrome panels.
 
 ### Diff
-Both take the hue of the pen's own red and green. Each is as dark as a text grey, so the pair also differs in tone.
 - **Strike Red** (removed): text an edit removes. As dark as Pencil, 5.36:1 on Paper. Mapped to Pencil when `Tokens.monochrome` is set.
 - **Insert Green** (added): text an edit adds. Near Graphite, 8.83:1 on Paper. Mapped to Ink when `Tokens.monochrome` is set.
 
