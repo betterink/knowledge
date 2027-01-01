@@ -547,6 +547,14 @@ QString markAt(QQuickItem *screen, QPointF point) {
     return id;
 }
 
+// The page's open menu; null when closed.
+QQuickItem *editMenu(QQuickWindow &window, QQuickItem *screen) {
+    window.grabWindow();
+    for (QQuickItem *item : descendants(screen))
+        if (item->isVisible() && QByteArray(item->metaObject()->className()).startsWith("EditMenu")) return item;
+    return nullptr;
+}
+
 using Candidates = std::map<QString, api::TargetCandidate>;
 
 // A group's candidates by id, each within core's range rules.
@@ -1030,8 +1038,9 @@ void drawnAfterARelaunch(QQuickWindow &window, QQuickItem *screen, FileInkStates
 // What each edit replaces, by the ID it shares with its proposal.
 using Edits = std::map<QString, std::vector<Replacement>>;
 
-// Converts a stroke's group and leaves its edits open to review.
-void openReview(InkStore &store, const QVariantMap &drawn, const Edits &edits, const QString &hash) {
+// Converts a stroke's group and leaves its edits open to review; readings are the choices of one more.
+void openReview(InkStore &store, const QVariantMap &drawn, const Edits &edits, const QString &hash,
+                const Edits &readings = {}) {
     const GroupId group{QUuid::fromString(drawn["groupId"].toString())};
     const StrokeId stroke{QUuid::fromString(drawn["id"].toString())};
     const SubmissionId request{QUuid::createUuid()};
@@ -1042,6 +1051,8 @@ void openReview(InkStore &store, const QVariantMap &drawn, const Edits &edits, c
     Recognised answer{{"r"}, {}, {}};
     for (const auto &[id, ranges] : edits)
         answer.edits[{id}] = {Proposal{{id}, {stroke}, {}, {}, ranges}};
+    for (const auto &[id, ranges] : readings)
+        answer.edits[{"choice"}].push_back(Proposal{{id}, {stroke}, "Reading " + id, {}, ranges});
     store.dispatch(Deliver{request, {{group, revision, answer}}});
 }
 
@@ -1257,6 +1268,25 @@ void deliveredLate(const MovedInk &moved) {
     pass(before, "an edit delivered after the page settled is carried to the shown revision");
 }
 
+void staysOpen(const MovedInk &moved) {
+    const int before = failures;
+    const auto menuOver = [&](const QByteArray &body) {
+        const auto z = qsizetype(body.indexOf("zephyr"));
+        const QRectF word = moved.word(1, z, z + 6);
+        QQuickItem *menu = editMenu(moved.window, moved.screen);
+        return menu && shows(menu, "zephyr")
+               && std::abs(menu->mapToItem(moved.ink, QPointF()).y() - word.bottom() - 6) <= 1;
+    };
+    const QByteArray sixth = "Four. Three. Two. One. " + MovedInk::above + MovedInk::prose, seventh = "Five. " + sixth;
+    QMetaObject::invokeMethod(moved.screen, "review");
+    check(menuOver(sixth), "the menu opens on a carried edit");
+    // The steps so far removed the word for a while.
+    moved.vault.steps[MovedInk::path] = QJsonArray();
+    moved.edit(seventh, {transformation(sixth, seventh, 0, 0, 6)});
+    check(moved.shown(seventh) && menuOver(seventh), "it stays on the edit in the next revision");
+    pass(before, "a new revision leaves the menu open on its edit");
+}
+
 // Notes/Reviewed.md, with edits core proposed for its ink.
 struct ReviewedPage {
     static inline const QString path = "Notes/Reviewed.md";
@@ -1276,9 +1306,11 @@ struct ReviewedPage {
         return {start, start + word.size(), "new"};
     }
     // Replaces the ink and its edits; none leaves the page bare.
-    void open(const Edits &edits, const QString &hash = sha256(source)) const {
+    void open(const Edits &edits, const QString &hash = sha256(source), const Edits &readings = {}) const {
         store->erase(strokeIds(ink));
-        if (!edits.empty()) openReview(*store, penStroke(window, ink, along({300, 20}, {360, 20})), edits, hash);
+        if (edits.empty() && readings.empty()) return;
+        openReview(*store, penStroke(window, ink, along({300, 20}, {360, 20})), edits, hash, readings);
+        window.grabWindow(); // Marks are placed in a frame.
     }
     QRectF place(const QByteArray &word) const {
         const Replacement at = over(word);
@@ -1317,6 +1349,54 @@ struct ReviewedPage {
         return !line.isNull() && line.top() >= 0 && line.bottom() <= ink->height();
     }
     qreal top() const { return view->property("contentY").toReal(); }
+    void scroll(qreal by) const { view->setProperty("contentY", top() + by); }
+    QList<QRectF> blockRects() const {
+        QList<QRectF> rects;
+        for (QQuickItem *item : descendants(view))
+            if (item->property("block").isValid()) rects << item->mapRectToItem(view, {{}, item->size()});
+        return rects;
+    }
+    // What core sees: a grab on the Mac, a painted copy on the tablet.
+    QList<QImage> pictures() const {
+        const PageImage grabbed = pageImage(view);
+        return {grabbed.image, pagePicture(view, grabbed.pixelsPerUnit)};
+    }
+
+    // The rail's Review button.
+    void review() const { QMetaObject::invokeMethod(screen, "review"); }
+    QQuickItem *menu() const { return editMenu(window, screen); }
+    bool says(const QString &text) const { return menu() && shows(menu(), text); }
+    QRectF area() const { return menu() ? menu()->mapRectToItem(ink, {{}, menu()->size()}) : QRectF(); }
+    QFont font(const QString &text) const {
+        const QQuickItem *item = menu() ? showing(menu(), text) : nullptr;
+        return item ? item->property("font").value<QFont>() : QFont();
+    }
+    bool removes(const QString &text) const { return font(text).strikeOut() && !font(text).underline(); }
+    bool adds(const QString &text) const { return font(text).underline() && !font(text).strikeOut(); }
+    // The middle of a button or reading in the menu.
+    QPointF button(const QString &name) const {
+        const QQuickItem *item = menu() ? showing(menu(), name) : nullptr;
+        return item ? item->mapToItem(ink, QPointF(item->width() / 2, item->height() / 2)) : QPointF();
+    }
+    // A finger, which reaches the page under the pen's tools.
+    void touch(QPointF at) const {
+        finger(window, ink->mapToScene(at), QEventPoint::State::Pressed);
+        finger(window, ink->mapToScene(at), QEventPoint::State::Released);
+    }
+    // Taps a button, then waits until the menu takes taps again.
+    void decide(const QString &name) const {
+        touch(button(name));
+        waitUntil([] { return false; }, 600);
+    }
+    // The state of an edit; empty once it is gone.
+    QVariantMap edit(const QString &id) const {
+        for (const QVariant &each : list(store->property("edits")))
+            if (each.toMap().value("id") == id) return each.toMap();
+        return {};
+    }
+    bool applies(const QString &id, const QString &proposal) const {
+        return edit(id).value("state") == "applying" && edit(id).value("proposalId") == proposal;
+    }
 };
 
 void marksOpenEdits(const ReviewedPage &page) {
@@ -1361,27 +1441,19 @@ void sparesOtherEdits(const ReviewedPage &page) {
 
 void leavesThePage(const ReviewedPage &page) {
     const int before = failures;
-    const auto blockRects = [&] {
-        QList<QRectF> rects;
-        for (QQuickItem *item : descendants(page.view))
-            if (item->property("block").isValid()) rects << item->mapRectToItem(page.view, {{}, item->size()});
-        return rects;
-    };
-    // What core sees: a grab on the Mac, a painted copy on the tablet.
-    const auto pictures = [&] {
-        const PageImage grabbed = pageImage(page.view);
-        return QList{grabbed.image, pagePicture(page.view, grabbed.pixelsPerUnit)};
-    };
     page.open({});
-    const auto rects = blockRects();
-    const auto bare = pictures();
+    const auto rects = page.blockRects();
+    const auto bare = page.pictures();
+    const auto untouched = [&] { return page.blockRects() == rects && page.pictures() == bare; };
     page.open({{"one", {ReviewedPage::over("bravo")}}, {"two", {ReviewedPage::over("echo")}}});
-    check(page.barred({"bravo", "echo"}) && blockRects() == rects, "marks move no block");
-    check(pictures() == bare, "and are in no picture of the page");
-    page.store->dismiss("one");
-    page.store->dismiss("two");
-    check(page.barred({}) && blockRects() == rects && pictures() == bare, "nor does clearing them");
-    pass(before, "marks leave the page and its pictures as they were");
+    check(page.barred({"bravo", "echo"}) && untouched(), "marks move no block and are in no picture of the page");
+    page.review();
+    check(page.says("01 / 02 · REPLACE") && untouched(), "nor does the open menu");
+    page.decide("Reject");
+    check(page.says("01 / 01 · REPLACE") && untouched(), "nor its move to the next edit");
+    page.decide("Reject");
+    check(!page.menu() && page.barred({}) && untouched(), "nor clearing them");
+    pass(before, "marks and the menu leave the page and its pictures as they were");
 }
 
 void bringsIntoView(const ReviewedPage &page) {
@@ -1404,6 +1476,207 @@ void bringsIntoView(const ReviewedPage &page) {
     check(page.inView("zulu"), "an edit inside a tall paragraph comes into view");
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "Review brings the first waiting edit into view");
+}
+
+void opensTheMenu(const ReviewedPage &page) {
+    const int before = failures;
+    page.open({{"one", {ReviewedPage::over("bravo")}}, {"two", {ReviewedPage::over("echo")}}});
+    const QString first = "01 / 02 · REPLACE", second = "02 / 02 · REPLACE";
+    const QPointF bravo = page.place("bravo").center(), echo = page.place("echo").center();
+    // The gutter's rule is 16 past the column.
+    const QPointF beside(40 + page.screen->property("textWidth").toReal() + 16 - 18, echo.y());
+    const QPointF blank = echo + QPointF(250, 0);
+    const auto widths = [&] {
+        QList<int> widths;
+        for (const QRect &bar : page.bars())
+            widths << bar.width();
+        return widths;
+    };
+    check(!page.menu() && widths() == QList{4, 4}, "edits arrive without a menu");
+    page.touch(bravo);
+    check(page.says(first) && page.view->property("focusedMark") == "one:0" && widths() == QList{10, 4},
+          "a tap on an underline opens the menu on its edit, whose marks stand out");
+    page.touch(bravo);
+    check(!page.menu() && page.view->property("focusedMark") == "" && widths() == QList{4, 4},
+          "the next one closes it");
+    page.touch(beside);
+    check(page.says(second) && widths() == QList{4, 10}, "a tap near a bar opens its edit");
+    page.touch(beside);
+    check(!page.menu(), "and closes it");
+    page.review();
+    check(page.says(first), "Review opens the first edit");
+    page.touch(beside);
+    check(page.says(second) && !page.says(first), "a tap on another edit's marks moves the menu there");
+    page.touch(page.button(second));
+    check(page.says(second), "a tap inside the menu leaves it open");
+    page.review();
+    check(!page.menu(), "Review closes an open menu");
+    page.touch(echo);
+    page.touch(blank);
+    check(!page.menu(), "a tap elsewhere closes it");
+    page.touch(blank);
+    check(!page.menu(), "and opens none");
+    pass(before, "a tap on a mark, a bar or Review opens one menu, and the next closes it");
+}
+
+void saysWhatChanges(const ReviewedPage &page) {
+    int before = failures;
+    const Replacement bravo = ReviewedPage::over("bravo"), echo = ReviewedPage::over("echo");
+    page.open({{"insert", {{bravo.start, bravo.start, "new "}}}, {"rest", {echo}}});
+    page.review();
+    check(page.says("01 / 02 · INSERT") && page.adds("new") && !page.says("bravo"), "an insert only adds");
+    page.open({{"delete", {{bravo.start, bravo.end, ""}}}});
+    page.review();
+    check(page.says("01 / 01 · DELETE") && page.removes("bravo") && !page.says("new"), "a delete only removes");
+    page.open({{"replace", {bravo, {echo.start, echo.end, "a <b>&"}}}});
+    page.review();
+    check(page.says("01 / 01 · REPLACE") && page.removes("bravo") && page.adds("new") && page.removes("echo")
+              && page.adds("a <b>&") && page.button("echo").y() > page.button("bravo").y(),
+          "a replace strikes out the note's text and underlines the new, one line for each range");
+    page.open({{"mixed", {{bravo.start, bravo.start, "new"}, {echo.start, echo.end, ""}}}});
+    page.review();
+    check(page.says("01 / 01 · REPLACE"), "so does an edit that adds here and removes there");
+    pass(before, "the menu names the edit's place, count and kind, and shows its diff");
+
+    before = failures;
+    const QString remark = QString("A long remark. ").repeated(40).trimmed();
+    const Replacement tall = ReviewedPage::over("Words fill a tall paragraph. Words fill a tall paragraph");
+    page.open({{"long", {{tall.end - 9, tall.end, remark}}}});
+    page.review();
+    const QQuickItem *text = page.menu() ? showing(page.menu(), remark) : nullptr;
+    check(text && text->property("lineCount") == 2 && text->property("truncated").toBool() && page.removes("paragraph"),
+          "long text is cut, and what it replaces still shows");
+    check(page.area().right() <= page.view->width() && page.area().width() > 320
+              && page.area().left() < wordOver(page.screen, page.ink, tall.end - 9, tall.end).left(),
+          "a wide menu starts before its range to stay on the page");
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    pass(before, "a long change is cut to fit the page");
+}
+
+void decidesInTurn(const ReviewedPage &page) {
+    int before = failures;
+    const Edits edits{
+        {"a", {ReviewedPage::over("zulu")}}, {"b", {ReviewedPage::over("bravo")}}, {"c", {ReviewedPage::over("echo")}}};
+    page.open(edits);
+    page.touch(page.place("echo").center());
+    check(page.says("02 / 03 · REPLACE"), "the menu opens on the second edit");
+    page.decide("Accept");
+    check(page.applies("c", "c") && page.says("02 / 02 · REPLACE") && page.removes("zulu") && page.inView("zulu"),
+          "Accept applies the edit's proposal and shows the next edit");
+    page.decide("Reject");
+    check(page.edit("a").value("state") == "dismissed" && page.says("01 / 01 · REPLACE") && page.removes("bravo")
+              && page.inView("bravo"),
+          "Reject dismisses the last edit in the note and goes back to the first");
+    page.decide("Accept");
+    check(page.applies("b", "b") && !page.menu(), "the last decision closes the menu");
+    pass(before, "each decision moves the menu to the next waiting edit");
+
+    before = failures;
+    page.open({{"d", {ReviewedPage::over("bravo")}}, {"e", {ReviewedPage::over("charlie")}}});
+    page.review();
+    const QPointF accept = page.button("Accept");
+    page.touch(accept);
+    page.touch(accept);
+    page.touch(page.button("Accept"));
+    check(page.applies("d", "d") && page.edit("e").value("state") == "open" && page.removes("charlie"),
+          "a double tap decides one edit and leaves the menu open");
+    waitUntil([] { return false; }, 600);
+    pass(before, "a double tap decides once");
+}
+
+void choosesAReading(const ReviewedPage &page) {
+    const int before = failures;
+    const Replacement bravo = ReviewedPage::over("bravo");
+    page.open({{"f", {ReviewedPage::over("echo")}}}, sha256(ReviewedPage::source),
+              {{"new", {bravo}}, {"newt", {{bravo.start, bravo.end, "newt"}}}});
+    page.review();
+    check(page.says("01 / 02 · 2 READINGS") && page.says("Which edit did you mean?") && page.removes("bravo")
+              && page.adds("new") && page.adds("newt") && !page.says("Accept"),
+          "an edit with two readings asks which was meant");
+    page.decide("Reject");
+    check(page.edit("choice").value("state") == "dismissed" && page.says("01 / 01 · REPLACE"),
+          "Reject dismisses them all");
+    page.open({}, sha256(ReviewedPage::source), {{"new", {bravo}}, {"newt", {bravo}}});
+    page.review();
+    page.decide("Reading newt");
+    check(page.applies("choice", "newt") && !page.menu(), "a tap on a reading applies it");
+    pass(before, "a reading is chosen in the menu");
+}
+
+void showsOnlyWaiting(const ReviewedPage &page) {
+    const int before = failures;
+    const Edits two{{"g", {ReviewedPage::over("bravo")}}, {"h", {ReviewedPage::over("echo")}}};
+    page.open(two);
+    page.review();
+    page.store->dismiss("g");
+    check(!page.says("bravo") && page.barred({"echo"}), "an edit rejected elsewhere is not shown");
+    page.open(two);
+    page.review();
+    page.store->apply("g", "g");
+    page.store->dispatch(Receipt{{"g"}, ProposalState::Stale, {}});
+    check(!page.says("bravo") && page.barred({"echo"}), "nor an outdated one");
+    page.open(two);
+    page.review();
+    page.open({});
+    check(!page.menu(), "nor one that is gone");
+    pass(before, "the menu only shows an edit that still waits");
+}
+
+void placesTheMenu(const ReviewedPage &page) {
+    const int before = failures;
+    page.open({{"one", {ReviewedPage::over("bravo")}}, {"two", {ReviewedPage::over("Words")}}});
+    const auto at = [](qreal a, qreal b) { return std::abs(a - b) <= 1; };
+    const auto below = [&](const QByteArray &word) {
+        return at(page.area().top(), page.place(word).bottom() + 6) && at(page.area().left(), page.place(word).left());
+    };
+    page.review();
+    check(below("bravo"), "the menu is under the start of its range");
+    page.scroll(20);
+    check(page.inView("bravo") && below("bravo"), "it scrolls with its line");
+    page.scroll(200);
+    check(!page.menu(), "and leaves the page with it");
+    page.review();
+    page.decide("Reject");
+    page.scroll(page.place("Words").bottom() - page.ink->height() + 40);
+    const QList<QRectF> rects = page.blockRects();
+    check(page.inView("Words") && at(page.area().bottom(), page.place("Words").top() - 6)
+              && at(page.area().left(), page.place("Words").left()),
+          "without room below it is above the line");
+    page.review();
+    check(!page.menu() && page.blockRects() == rects, "closing it moves no block");
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    pass(before, "the menu stays beside its line and inside the page");
+}
+
+void takesThePen(const ReviewedPage &page) {
+    const int before = failures;
+    page.open({{"one", {ReviewedPage::over("bravo")}}, {"two", {ReviewedPage::over("echo")}}});
+    const qsizetype strokes = strokeIds(page.ink).size();
+    // A tap shakes a little.
+    const auto tap = [&](QPointF at) { tabletStroke(page.window, page.ink, {at, at + QPointF(1, 1), at}); };
+    const auto written = [&] { return strokeIds(page.ink).size() - strokes; };
+    const QPointF bravo = page.place("bravo").center(), echo = page.place("echo").center();
+    const QPointF bar(40 + page.screen->property("textWidth").toReal() + 16, echo.y()), blank = echo + QPointF(250, 0);
+    tap(bar);
+    check(page.says("02 / 02 · REPLACE") && written() == 0, "a pen tap on a bar opens its edit");
+    tap(bravo);
+    check(page.says("01 / 02 · REPLACE") && written() == 0, "so does one on an underline");
+    tap(blank);
+    check(!page.menu() && written() == 0, "one elsewhere closes the menu");
+    tap(blank);
+    check(written() == 1, "without a menu it is a dot");
+    tap(echo);
+    tabletStroke(page.window, page.ink, along(bravo, bravo + QPointF(40, 0)));
+    check(written() == 2 && !page.menu(), "a stroke from underlined text writes, and closes the menu");
+    tabletStroke(page.window, page.ink, along(bar, bar + QPointF(0, 40)));
+    check(written() == 3 && !page.menu(), "so does one from a bar");
+    tap(bravo);
+    const QRectF menu = page.area();
+    tabletStroke(page.window, page.ink, along(menu.topLeft() + QPointF(20, 5), menu.topRight() + QPointF(60, 5)));
+    check(page.says("01 / 02 · REPLACE") && written() == 3, "the pen does not write on the menu");
+    tap(page.button("Accept"));
+    check(page.applies("one", "one") && written() == 3, "its buttons take the pen");
+    pass(before, "a pen tap works the marks and the menu, and a stroke still writes");
 }
 
 // A scene of outlined boxes.
@@ -3625,12 +3898,15 @@ int main(int argc, char **argv) {
                   return !word.isNull() && word.top() >= 0 && word.bottom() <= longInk->height();
               }),
               "Review scrolls to the first edit in the note");
-        pageStore()->dismiss("b");
-        check(counts("[01]"), "a decided edit leaves the count");
+        const auto menu = [&](const QString &text) { return waitUntil([&] { return shows(page(), text); }); };
+        check(menu("01 / 02 · REPLACE") && press("Review") && !shows(page(), "01 / 02 · REPLACE"),
+              "it opens the menu there, and a second tap closes it");
+        check(press("Review") && press("Reject") && counts("[01]") && menu("01 / 01 · REPLACE"),
+              "an edit decided in the menu leaves the count");
         pageStore()->erase(strokeIds(longInk));
         check(!enabled("Review"), "the last one disables Review");
         check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
-        pass(before, "the rail counts the page's open edits and Review shows the first");
+        pass(before, "the rail counts the page's open edits and Review opens the first");
 
         before = failures;
         const auto at = [&](const QString &path) {
@@ -4671,11 +4947,14 @@ int main(int argc, char **argv) {
             unplaced(moved);
             revertedSource(moved);
             deliveredLate(moved);
+            staysOpen(moved);
         }
     }
     {
         vault.files[ReviewedPage::path] = ReviewedPage::source;
         workarea.setTool(WorkareaState::Tool::Pen);
+        // Pen taps reach the menu as mouse events, as in main.cpp.
+        const TabletNavigation navigation(&window, nullptr);
         const auto screen = open(queries, ReviewedPage::path);
         check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page to review is laid out");
         const ReviewedPage page{window, screen.get()};
@@ -4683,6 +4962,13 @@ int main(int argc, char **argv) {
         sparesOtherEdits(page);
         leavesThePage(page);
         bringsIntoView(page);
+        opensTheMenu(page);
+        saysWhatChanges(page);
+        decidesInTurn(page);
+        choosesAReading(page);
+        showsOnlyWaiting(page);
+        placesTheMenu(page);
+        takesThePen(page);
     }
     {
         vault.files[PenPage::path] = PenPage::text;

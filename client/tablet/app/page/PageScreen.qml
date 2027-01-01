@@ -32,14 +32,20 @@ Rectangle {
     readonly property int unplaced: pageInk.inkStore.strokeCount - pageInk.strokeCount
     // Open edits, as text so an unrelated change redraws nothing.
     readonly property string waiting: JSON.stringify(
-        pageInk.inkStore.edits.filter(edit => edit.state === "open").map(
-            edit => ({ id: edit.id, placedOn: edit.placedOn, ranges: edit.proposals[0].replacements })))
+        pageInk.inkStore.edits.filter(edit => edit.state === "open").map(edit => ({
+            id: edit.id, placedOn: edit.placedOn, proposals: edit.proposals.map(
+                each => ({ id: each.id, label: each.label, replacements: each.replacements }))
+        })))
+    readonly property var placed: JSON.parse(screen.waiting).filter(edit => edit.placedOn === screen.file?.hash)
     // Their ranges on the shown revision, each named edit:index.
     readonly property var marks: [].concat(
-        ...JSON.parse(screen.waiting).filter(edit => edit.placedOn === screen.file?.hash).map(
-            edit => edit.ranges.map((range, index) => ({
-                id: edit.id + ":" + index, start: range.start, end: range.end
-            })))).sort((a, b) => a.start - b.start)
+        ...screen.placed.map(edit => edit.proposals[0].replacements.map((range, index) => ({
+            id: edit.id + ":" + index, edit: edit.id, start: range.start, end: range.end
+        })))).sort((a, b) => a.start - b.start)
+    // The IDs of the marked edits in source order.
+    readonly property var queue: [...new Set(screen.marks.map(mark => mark.edit))]
+    // The ID of the edit whose menu is open; empty for none.
+    property string focusedEdit
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property alias scrolling: markdown.moving
@@ -102,9 +108,43 @@ Rectangle {
                                                 && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
     }
-    // Scrolls the first waiting edit into view.
+    // Opens the first waiting edit's menu, or closes the open one.
     function review() {
-        const mark = screen.marks[0]
+        screen.show(menu.visible ? "" : screen.queue[0] ?? "")
+    }
+    // The mark a tap at a point in the view means, by its text or its bar.
+    function markAt(at: point): string {
+        const text = markdown.markAt(at)
+        if (text || Math.abs(at.x - gutter.middle) > Tokens.target / 2) return text
+        return screen.marks.reduce((nearest, mark) => {
+            const place = markdown.markPlaces[mark.id]
+            const away = place ? Math.max(place.top - at.y, at.y - place.bottom, 0) : Infinity
+            return away < nearest.away ? { id: mark.id, away: away } : nearest
+        }, { id: "", away: Tokens.space8 }).id
+    }
+    function tap(at: point): bool {
+        const inside = menu.visible && menu.contains(menu.mapFromItem(markdown, at))
+        return inside || screen.choose(screen.markAt(at))
+    }
+    // Moves the menu to a mark's edit, else closes it; false when it did neither.
+    function choose(id: string): bool {
+        if (menu.settling) return true
+        const open = menu.visible
+        const edit = screen.marks.find(mark => mark.id === id)?.edit ?? ""
+        screen.show(open && edit === screen.focusedEdit ? "" : edit)
+        return open || edit !== ""
+    }
+    // Decides the open edit and moves on to the next one waiting.
+    function decide(decision: var) {
+        const edit = screen.focusedEdit
+        const next = screen.queue[menu.position % menu.count]
+        decision(edit)
+        screen.show(next === edit ? "" : next)
+    }
+    // Opens an edit's menu and scrolls the edit into view; an empty ID closes the menu.
+    function show(edit: string) {
+        screen.focusedEdit = edit
+        const mark = screen.marks.find(each => each.edit === edit)
         const line = markdown.markPlaces[mark?.id]?.first
         if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
         const index = Math.max(0, markdown.model.filter(block => block.start <= mark.start).length - 1)
@@ -140,8 +180,11 @@ Rectangle {
     color: Tokens.paper
     Component.onCompleted: screen.adopt()
     onVisibleChanged: screen.adopt()
-    // Later, as adopting moves edits itself.
-    onWaitingChanged: Qt.callLater(screen.adopt)
+    onWaitingChanged: {
+        if (!JSON.parse(screen.waiting).some(edit => edit.id === screen.focusedEdit)) screen.focusedEdit = ""
+        // Later, as adopting moves edits itself.
+        Qt.callLater(screen.adopt)
+    }
     Query {
         id: query
         client: screen.client
@@ -208,6 +251,7 @@ Rectangle {
         room: pageInk.inkBelow + markdown.height * 2 / 3
         visible: screen.status === "shown" || screen.status === "saved"
         marks: screen.marks
+        focusedMark: screen.marks.find(mark => mark.edit === screen.focusedEdit)?.id ?? ""
         // Drops a leading H1 that repeats the title above.
         blocks: {
             const blocks = screen.file?.blocks ?? []
@@ -220,6 +264,9 @@ Rectangle {
         onLinkActivated: (kind, value) => {
             if (kind === "wikilink") screen.openLink(value)
         }
+        onMarkTapped: id => {
+            if (!pageInk.drawing) screen.choose(id)
+        }
         header: InkText {
             width: screen.textWidth
             bottomPadding: Tokens.space8
@@ -230,7 +277,12 @@ Rectangle {
             text: screen.label
         }
         TapHandler {
-            onTapped: screen.selectedEmbed = ""
+            onTapped: eventPoint => {
+                screen.selectedEmbed = ""
+                const at = markdown.mapFromItem(markdown.contentItem, eventPoint.position)
+                // A palm here during a stroke does nothing.
+                if (!pageInk.drawing && !markdown.markAt(at)) screen.tap(at)
+            }
         }
         // The writing margin's rule scrolls with the page.
         Rule {
@@ -244,6 +296,8 @@ Rectangle {
     }
     // Beside the view, so its pictures lack the bars.
     Item {
+        id: gutter
+        readonly property real middle: markdown.leftMargin + marginRule.x + marginRule.width / 2
         anchors.fill: markdown
         visible: markdown.visible
         clip: true
@@ -253,9 +307,9 @@ Rectangle {
                 id: bar
                 required property var modelData
                 readonly property var place: markdown.markPlaces[bar.modelData.id]
-                x: markdown.leftMargin + marginRule.x + (marginRule.width - bar.width) / 2
+                x: gutter.middle - bar.width / 2
                 y: bar.place?.top ?? 0
-                width: Tokens.space4
+                width: bar.modelData.id === markdown.focusedMark ? Tokens.dp(10) : Tokens.space4
                 height: (bar.place?.bottom ?? 0) - bar.y
                 color: Tokens.ink
             }
@@ -273,8 +327,33 @@ Rectangle {
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
+        covers: [menu]
+        lifted: (at, still) => {
+            if (still) return screen.tap(at)
+            screen.show("")
+            return false
+        }
         onDrawingChanged: screen.adopt()
         onInkStoreChanged: screen.adopt()
+    }
+    EditMenu {
+        id: menu
+        // Where its range starts; none while that line is not laid out.
+        readonly property var line: markdown.markPlaces[markdown.focusedMark]?.first
+        readonly property real gap: Tokens.dp(6)
+        readonly property real below: (menu.line?.bottom ?? 0) + menu.gap
+        readonly property real edge: Math.min(markdown.width, markdown.leftMargin + screen.textWidth
+                                              + screen.columns.gutter + screen.columns.margin)
+        visible: markdown.visible && menu.line?.bottom > 0 && menu.line.top < markdown.height
+        x: Math.round(Math.max(markdown.leftMargin, Math.min(menu.line?.left ?? 0, menu.edge - menu.width)))
+        y: markdown.y + Math.round(menu.below + menu.height <= markdown.height
+                                   ? menu.below : Math.max(0, (menu.line?.top ?? 0) - menu.gap - menu.height))
+        edit: screen.placed.find(edit => edit.id === screen.focusedEdit) ?? null
+        removed: menu.replacements.map(range => pageInk.source.slice(range.start, range.end))
+        position: screen.queue.indexOf(screen.focusedEdit) + 1
+        count: screen.queue.length
+        onAccepted: proposalId => screen.decide(edit => screen.inkStore.apply(edit, proposalId))
+        onRejected: screen.decide(edit => screen.inkStore.dismiss(edit))
     }
     PageConversion {
         id: conversion
