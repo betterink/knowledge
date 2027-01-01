@@ -132,6 +132,7 @@ bool read(Reader &, const QJsonValue &, Stroke &);
 bool read(Reader &, const QJsonValue &, PenSample &);
 bool read(Reader &, const QJsonValue &, CaptureFrame &);
 bool read(Reader &, const QJsonValue &, PngImage &);
+bool read(Reader &, const QJsonValue &, ApplyRequest &);
 bool read(Reader &, const QJsonValue &, ConflictResolution &);
 bool read(Reader &, const QJsonValue &, ResolutionChoice &);
 bool read(Reader &, const QJsonValue &, DrawingSave &);
@@ -910,6 +911,14 @@ bool read(Reader &r, const QJsonValue &json, PngImage &out) {
     return field(r, object, "pngBase64", out.pngBase64);
 }
 
+bool read(Reader &r, const QJsonValue &json, ApplyRequest &out) {
+    if (!json.isObject()) return r.fail("expected object");
+    const QJsonObject object = json.toObject();
+    return field(r, object, "requestId", out.requestId)
+        && field(r, object, "notePath", out.notePath)
+        && field(r, object, "proposalIds", out.proposalIds);
+}
+
 bool read(Reader &r, const QJsonValue &json, ConflictResolution &out) {
     if (!json.isObject()) return r.fail("expected object");
     const QJsonObject object = json.toObject();
@@ -982,6 +991,7 @@ QJsonValue write(const Stroke &);
 QJsonValue write(const PenSample &);
 QJsonValue write(const CaptureFrame &);
 QJsonValue write(const PngImage &);
+QJsonValue write(const ApplyRequest &);
 QJsonValue write(const ConflictResolution &);
 QJsonValue write(const ResolutionChoice &);
 QJsonValue write(const DrawingSave &);
@@ -1136,6 +1146,13 @@ QJsonValue write(const PngImage &value) {
         {"pngBase64", value.pngBase64},
     };
 }
+QJsonValue write(const ApplyRequest &value) {
+    return QJsonObject{
+        {"requestId", value.requestId},
+        {"notePath", value.notePath},
+        {"proposalIds", write(value.proposalIds)},
+    };
+}
 QJsonValue write(const ConflictResolution &value) {
     return QJsonObject{
         {"requestId", value.requestId},
@@ -1189,6 +1206,9 @@ QJsonValue write(const RedeemPairingCode &value) {
 QByteArray encode(const ConversionRequest &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
+QByteArray encode(const ApplyRequest &request) {
+    return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
+}
 QByteArray encode(const ConflictResolution &request) {
     return QJsonDocument(write(request).toObject()).toJson(QJsonDocument::Compact);
 }
@@ -1230,6 +1250,7 @@ template std::optional<VaultChange> parse<VaultChange>(const QByteArray &, QStri
 template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
+template std::optional<ApplyRequest> parse<ApplyRequest>(const QByteArray &, QString *);
 template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 template std::optional<DrawingSave> parse<DrawingSave>(const QByteArray &, QString *);
 template std::optional<LibrarySave> parse<LibrarySave>(const QByteArray &, QString *);
