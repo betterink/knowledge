@@ -10,6 +10,8 @@ class RangeMarks : public QQuickPaintedItem {
     Q_PROPERTY(QQuickItem *page MEMBER m_page NOTIFY changed REQUIRED)
     // Where each block of the source starts, loaded or not.
     Q_PROPERTY(QList<int> starts MEMBER m_starts NOTIFY changed REQUIRED)
+    // On the page; the place of marks above every block.
+    Q_PROPERTY(QRectF firstLine MEMBER m_firstLine NOTIFY changed REQUIRED)
     // Maps with id, start and end.
     Q_PROPERTY(QVariantList marks MEMBER m_marks NOTIFY changed REQUIRED)
     Q_PROPERTY(QString focused MEMBER m_focused NOTIFY styleChanged)
@@ -42,6 +44,7 @@ private:
     };
     QQuickItem *m_page = nullptr;
     QList<int> m_starts;
+    QRectF m_firstLine;
     QVariantList m_marks;
     QString m_focused;
     QColor m_color;

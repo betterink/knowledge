@@ -86,6 +86,10 @@ BlockView {
         visible: markdown.visible && markdown.marks.length > 0
         page: markdown.contentItem
         starts: markdown.blocks.map(block => block.start ?? 0)
+        // Where a paragraph's text is when it comes first.
+        firstLine: Qt.rect(0, markdown.originY + (markdown.headerItem?.height ?? 0) + Tokens.space8,
+                           markdown.width - markdown.leftMargin - markdown.rightMargin,
+                           Tokens.dp(Tokens.type.documentBody.leading))
         marks: markdown.marks
         focused: markdown.focusedMark
         color: Tokens.ink

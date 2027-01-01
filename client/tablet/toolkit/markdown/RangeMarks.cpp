@@ -55,16 +55,23 @@ Line whole(const Block &block, const QQuickItem *view) {
     return {block.item->mapRectToItem(view, {{}, block.item->size()}), false};
 }
 
+// Whether no block, loaded or not, is at span or before it.
+bool isAbove(SourceSpan span, const QList<int> &starts) {
+    // An insertion above the first block is beside it.
+    return starts.isEmpty() || (span.start < span.end && span.end <= starts.first());
+}
+
 // The laid-out block a span without text belongs to; blocks and starts are in source order.
 const Block *hostOf(SourceSpan span, const QList<Block> &blocks, const QList<int> &starts) {
     const auto next = std::upper_bound(starts.begin(), starts.end(), span.start);
-    const bool above = next == starts.begin();
-    // Only an insertion above the first block is beside it.
-    if (starts.isEmpty() || (above && span.start < span.end)) return nullptr;
-    const qsizetype from = above ? *next : *std::prev(next);
-    const auto host = std::find_if(blocks.rbegin(), blocks.rend(),
-                                   [&](const Block &block) { return block.span.start <= std::max(from, span.start); });
-    return host == blocks.rend() || host->span.start < from ? nullptr : &*host;
+    const qsizetype from = next == starts.begin() ? *next : *std::prev(next);
+    auto host = std::find_if(blocks.rbegin(), blocks.rend(),
+                             [&](const Block &block) { return block.span.start <= std::max(from, span.start); });
+    if (host == blocks.rend() || host->span.start < from) return nullptr;
+    // A quote has no text of its own; the next block is in it.
+    while (host != blocks.rbegin() && host->nests && host->labels.isEmpty())
+        --host;
+    return &*host;
 }
 
 // The lines of the last word before offset, else of the first after it.
@@ -124,10 +131,12 @@ void RangeMarks::updatePolish() {
     std::sort(starts.begin(), starts.end());
     QVariantMap places;
     QList<Underline> underlines;
+    const Line firstLine{m_page->mapRectToItem(this, m_firstLine), false};
     for (const QVariant &value : std::as_const(m_marks)) {
         const QVariantMap mark = value.toMap();
         const QString id = mark.value(u"id"_s).toString();
-        const QList<Line> lines = linesOf(spanOf(mark), blocks, starts, this);
+        const SourceSpan span = spanOf(mark);
+        const QList<Line> lines = isAbove(span, starts) ? QList<Line>{firstLine} : linesOf(span, blocks, starts, this);
         if (lines.isEmpty()) continue;
         QRectF extent;
         for (const Line &line : lines) {

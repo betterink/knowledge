@@ -230,9 +230,55 @@ void placesTheRest(MarkedPage &page) {
     check(lines.size() > 1 && lines[0].inked == 1 && lines[1].inked < 0.7
               && lines[0].extent.height() > lines[1].extent.height(),
           "only the mark in focus is solid, and it is thicker");
+}
+
+// A host may leave out blocks, such as a title it shows itself.
+void placesUndrawnSource(MarkedPage &page) {
+    const auto isTop = [&page](const QString &id, const QRectF &line) {
+        const QVariantMap place = page.place(id);
+        return page.first(id).topLeft() == line.topLeft() && page.first(id).height() == line.height()
+               && place["top"] == line.top() && place["bottom"] == line.bottom();
+    };
+    page.view->setProperty("header", page.view->property("title"));
+    page.view->setProperty("source", "Fresh");
+    page.show({mark("text", 0, 5)});
+    const QRectF line = page.first("text");
+    page.view->setProperty("source", "");
+    const QImage empty = page.show({});
+    check(page.show({mark("end", 0, 0)}) == empty && isTop("end", line),
+          "on an empty page a mark is where the first line goes, with no underline");
+    page.view->setProperty("source", "# Fresh\n");
+    page.view->setProperty("blocks", QVariantList());
+    page.show({mark("end", 8, 8), mark("title", 2, 7)});
+    check(isTop("end", line) && isTop("title", line), "so are marks on a page whose one block is left out");
+
+    const qsizetype some = markedSource.indexOf("Some");
+    page.view->setProperty("source", markedSource);
     page.view->setProperty("blocks", page.view->property("blocks").toList().mid(1));
-    page.show({mark("intro", 0, 5), wrapped});
-    check(page.place("intro").isEmpty() && !page.place("wrapped").isEmpty(), "a mark in no block has no place");
+    const QVariantList marks{mark("above", 0, 5), mark("into", 0, some + 4), mark("before", 0, 0),
+                             mark("some", some, some + 4)};
+    page.show(marks);
+    check(isTop("above", page.first("some")), "a mark above the first block is at the top of the text");
+    check(page.place("into") == page.place("some") && page.place("before") == page.place("some"),
+          "one that reaches it is on it");
+    // The current block stays loaded wherever the page is.
+    page.view->setProperty("currentIndex", -1);
+    QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
+    page.show(marks);
+    check(page.first("above").bottom() < 0, "the top scrolls away with the page");
+    check(page.place("into").isEmpty() && page.place("before").isEmpty(),
+          "and a mark on a block that is not loaded has no place");
+}
+
+void placesQuotes(MarkedPage &page) {
+    const QString source = "> Quoted words";
+    const qsizetype word = source.indexOf("Quoted");
+    page.view->setProperty("source", source);
+    page.show({mark("word", word, word + 6), mark("insertion", 0, 0), mark("markers", 0, 2)});
+    check(!page.place("word").isEmpty() && page.place("insertion") == page.place("word")
+              && page.place("markers") == page.place("word"),
+          "a mark on a quote's markers is on its first word");
+    check(underlines(page.show({}), page.show({mark("insertion", 0, 0)})).size() == 1, "and is underlined");
 }
 
 struct CountedMarks : RangeMarks {
@@ -290,6 +336,7 @@ void marks(QQmlEngine &engine) {
                       "    property var tapped: []\n"
                       "    readonly property real placed: markPlaces.wrapped?.top ?? -1\n"
                       "    width: 400; height: 400\n"
+                      "    property Component title: Component { Item { height: 50 } }\n"
                       "    onMarkTapped: id => tapped = [...tapped, id]\n"
                       "    onLinkActivated: (kind, value) => tapped = [...tapped, value]\n"
                       "    Rectangle { parent: view; anchors.fill: parent; z: -1; color: \"white\" }\n"
@@ -311,7 +358,9 @@ void marks(QQmlEngine &engine) {
     placesInsertions(page);
     placesTheRest(page);
     takesTapsOverBlocks(page);
+    placesQuotes(page);
     repaintsOnlyChanges(page);
+    placesUndrawnSource(page);
 }
 } // namespace
 
