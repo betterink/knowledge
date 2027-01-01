@@ -1,9 +1,12 @@
 package ink.knowledge.service.conversion
 
 import ink.knowledge.enums.conversion.ReceiptState
+import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conversion.ApplicationReceipt
+import ink.knowledge.models.conversion.ApplyRequest
+import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredReceipt
 import ink.knowledge.models.conversion.StoredTarget
@@ -17,9 +20,11 @@ import ink.knowledge.util.conversion.application.ApplicationPlan
 import ink.knowledge.util.conversion.application.JobEdits
 import ink.knowledge.util.conversion.application.application
 import ink.knowledge.util.conversion.application.edits
+import ink.knowledge.util.conversion.application.leaf
 import ink.knowledge.util.conversion.application.leavesUnder
 import ink.knowledge.util.conversion.application.planApplications
 import ink.knowledge.util.conversion.decodeNote
+import ink.knowledge.util.conversion.validateApplication
 import java.util.UUID
 
 /** Publishes reviewed proposals into vault notes, each edit at most once. */
@@ -41,6 +46,21 @@ class ApplicationService(
             settle(target.notePath, leaves.map { it.proposal.proposalId }, ATTEMPTS)
             receipt(id)
         }
+
+    /** Applies listed proposals in one write; repeats get its receipt. */
+    fun apply(request: ApplyRequest): ApplicationReceipt {
+        validateApplication(request, targets(request.proposalIds))
+        return journal.settled(request.notePath) {
+            val stored = publications.admit(request)
+            if (stored.request != request) throw ConflictException("Request ID already used: ${request.requestId}")
+            stored.receipt ?: run {
+                settle(request.notePath, request.proposalIds, ATTEMPTS)
+                receipt(request).also { receipt ->
+                    if (receipt.proposals.none { it.state == ProposalState.PENDING }) publications.answer(receipt)
+                }
+            }
+        }
+    }
 
     private fun target(id: String): StoredTarget = targets(listOf(id))[id] ?: throw NotFoundException("Application target not found: $id")
 
@@ -129,6 +149,24 @@ class ApplicationService(
             leaves.map { target.application(it, recorded[it.editId]) },
             journal.publishedHash(leaves.mapNotNull { recorded[it.editId] }),
         )
+    }
+
+    private fun receipt(request: ApplyRequest): ApplicationReceipt {
+        val targets = targets(request.proposalIds)
+        val recorded =
+            targets.values
+                .map { it.jobId }
+                .distinct()
+                .flatMap(publications::receipts)
+                .associateBy { it.edit.editId }
+        val proposals =
+            request.proposalIds.map { id ->
+                val target = targets.getValue(id)
+                val leaf = checkNotNull(target.group.outcome.leaf(id))
+                target.application(leaf, recorded[leaf.editId])
+            }
+        val applied = proposals.any { it.state == ProposalState.APPLIED }
+        return ApplicationReceipt(request.requestId, proposals, if (applied) files.version(request.notePath).hash else null)
     }
 
     private companion object {
