@@ -93,7 +93,7 @@ public:
     Q_INVOKABLE bool pick();
     // Whether a drag from this point carries picked ink.
     Q_INVOKABLE bool holds(QPointF point);
-    // Shows picked ink this far from its place until dropped.
+    // Shifts picked ink until dropped; ignores a tap's slip.
     Q_INVOKABLE void carry(QPointF shift);
     // Saves picked ink where it shows, as one change.
     Q_INVOKABLE void drop();

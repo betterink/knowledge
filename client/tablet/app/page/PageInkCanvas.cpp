@@ -1,8 +1,10 @@
 #include "PageInkCanvas.h"
 #include "InkStore.h"
 #include "TargetCandidates.h"
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
+#include <QtGui/QStyleHints>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -815,6 +817,9 @@ bool PageInkCanvas::holds(QPointF point) {
 }
 
 void PageInkCanvas::carry(QPointF shift) {
+    // A tap may slip this far.
+    const qreal slip = QGuiApplication::styleHints()->startDragDistance() * m_unit;
+    if (m_picked.shift.isNull() && std::hypot(shift.x(), shift.y()) <= slip) return;
     m_picked.shift = shift;
     polish();
 }

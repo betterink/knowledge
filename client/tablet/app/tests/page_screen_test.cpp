@@ -4029,6 +4029,16 @@ void movesPickedInk(PenPage &page) {
     const QImage still = page.picture();
     page.draw({grip, grip});
     check(page.store->state().strokes == drawn && page.picked() == from, "a tap on picked ink changes nothing");
+    const QList<QPointF> tremble{grip, grip + QPointF(1, 1), grip + QPointF(2, 0), grip + QPointF(1, -1),
+                                 grip + QPointF(2, 1)};
+    bool unmoved = true;
+    page.press(tremble, [&] {
+        page.clock += 4;
+        unmoved = unmoved && page.picture() == still;
+    });
+    page.lift(tremble.last());
+    check(unmoved && page.store->state().strokes == drawn && page.picked() == from && page.picture() == still,
+          "a trembling tap on picked ink changes nothing");
 
     bool whole = true;
     page.press(along(grip, grip + shift), [&] { whole = whole && page.whole(); });
