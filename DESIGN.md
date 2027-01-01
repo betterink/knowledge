@@ -337,7 +337,7 @@ Paper with a one-hairline Ink border, 12dp around its text and 4dp under its but
 
 A finger or pen tap on an edit's underline, or within 20dp of its bar, opens the menu. A decision moves it to the next edit waiting, and the last one closes it. So does a tap elsewhere on the page or a second one on the same marks. A pen stroke still writes over marked text, and closes the menu.
 
-Accepted edits are written together when the menu closes, so the text changes once, after the review; leaving the page closes it too. Reject changes no file and takes effect at once. Accept all in the header accepts every waiting edit with one reading, then closes the menu or moves it to the first edit with several.
+Accepted edits are written together when the menu closes, so the text changes once, after the review; leaving the page or erasing all strokes closes it too. Reject changes no file and takes effect at once. Accept all in the header accepts every waiting edit with one reading, then closes the menu or moves it to the first edit with several.
 
 ### Navigation
 The sidebar tree and breadcrumb are covered by the Obsidian Tree and Breadcrumb Above Title rules. The vault row holds a 12dp square: Register Blue while the vault root is open, Ink otherwise.

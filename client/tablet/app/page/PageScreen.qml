@@ -379,11 +379,9 @@ Rectangle {
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
         covers: [menu]
-        lifted: (at, still) => {
-            if (still) return screen.tap(at)
-            screen.show("")
-            return false
-        }
+        lifted: (at, still) => still && screen.tap(at)
+        // Sends accepted edits, which an erasure would drop.
+        onChanging: screen.show("")
         onDrawingChanged: screen.adopt()
         onInkStoreChanged: screen.adopt()
     }
