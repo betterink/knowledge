@@ -140,7 +140,8 @@ void review() {
     const SubmissionId request = send("accepted");
     store.dispatch(Accept{request, {"job"}, "{}"});
     const StrokeIds strokes{{QUuid::fromString(stroke)}};
-    const Proposal first{{"p"}, strokes, "x", {QJsonObject{{"startLine", 2}}}}, second{{"q"}, strokes, {}, {}};
+    const Proposal first{{"p"}, strokes, "x", {QJsonObject{{"startLine", 2}}}, {{3, 7, "new"}}},
+        second{{"q"}, strokes, {}, {}};
     store.dispatch(Deliver{request, {{drawn, 1, Recognised{{"r"}, {{{"e"}, {first}}, {{"f"}, {second}}}, {}}}}});
     store.dispatch(Apply{{"e"}, {"p"}});
     store.dispatch(Apply{{"f"}, {"q"}});
@@ -150,15 +151,17 @@ void review() {
     const QVariantMap shown{{"id", "p"},
                             {"label", "x"},
                             {"strokeIds", QStringList{stroke}},
-                            {"hunks", QVariantList{QVariantMap{{"startLine", 2}}}}};
+                            {"hunks", QVariantList{QVariantMap{{"startLine", 2}}}},
+                            {"replacements", QVariantList{QVariantMap{{"start", 3}, {"end", 7}, {"text", "new"}}}}};
     const QVariantMap contributor{{"id", group}, {"revision", 1}};
     check(store.edits().at(0)
               == QVariantMap{{"id", "e"},
                              {"state", "applying"},
                              {"proposalId", "p"},
+                             {"placedOn", "s1"},
                              {"contributors", QVariantList{contributor}},
                              {"proposals", QVariantList{shown}}},
-          "an applying edit names its proposal, contributors and preview");
+          "an applying edit names its proposal, contributors, preview and replaced ranges");
     const QVariantMap outdated = store.edits().at(1).toMap();
     check(outdated.value("state") == "outdated" && outdated.value("reason") == "conflict",
           "a conflicted edit is outdated with the reason");
@@ -193,6 +196,32 @@ void decide() {
     store.retry(group, 1);
     check(store.state().groups.at(drawn).revision == 2 && store.edits().isEmpty() && !retryable(),
           "a retry reopens the group at its next revision");
+}
+
+// An edit answered after its ink moved to a newer revision.
+void catchingUp() {
+    InkStore store;
+    const GroupId drawn{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const StrokeId stroke{QUuid("0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69")};
+    const SubmissionId request{QUuid::createUuidV5(QUuid(), QString("request"))};
+    const auto rebase = [&] { store.rebase("s1", "s2", {QJsonObject{{"start", 0}, {"end", 0}, {"length", 2}}}, {}); };
+    store.dispatch(Draw{{stroke, drawn, "s1", {}, {}}});
+    store.dispatch(Queue{request, "note.md", "s1", {{drawn, 1}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    rebase();
+    const Proposal proposal{{"p"}, {stroke}, {}, {}, {{3, 7, "new"}}};
+    store.dispatch(Deliver{request, {{drawn, 1, Recognised{{"r"}, {{{"e"}, {proposal}}}, {}}}}});
+    check(store.outstanding() == QStringList{"s2", "s1"}, "an open edit behind its ink is outstanding");
+    rebase();
+    check(store.outstanding() == QStringList{"s2"}
+              && store.state().edits.at({"e"}).proposals.at(0).replacements == std::vector<Replacement>{{5, 9, "new"}},
+          "the change its ink already took carries it forward");
+    store.dispatch(Apply{{"e"}, {"p"}});
+    store.rebase("s2", "s3", {QJsonObject{{"start", 0}, {"end", 0}, {"length", 2}}}, {});
+    check(store.outstanding() == QStringList{"s3"}, "an applying edit waits for its receipt instead");
+    store.dispatch(Receipt{{"p"}, ProposalState::Pending, {}});
+    check(store.outstanding() == QStringList{"s3", "s2"}, "a reopened edit is outstanding again");
 }
 
 // A disk that fills up under an open store.
@@ -352,6 +381,7 @@ int main(int argc, char **argv) {
     }
     review();
     decide();
+    catchingUp();
     saving();
     reopening();
     relaunching();

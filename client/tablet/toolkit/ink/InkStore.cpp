@@ -89,10 +89,14 @@ QVariantMap toMap(const Proposal &proposal) {
     QStringList strokeIds;
     for (const StrokeId &id : proposal.strokeIds)
         strokeIds << id.uuid.toString(QUuid::WithoutBraces);
+    QVariantList replacements;
+    for (const Replacement &range : proposal.replacements)
+        replacements << QVariantMap{{"start", qint64(range.start)}, {"end", qint64(range.end)}, {"text", range.text}};
     return {{"id", proposal.id.value},
             {"label", proposal.label},
             {"strokeIds", strokeIds},
-            {"hunks", proposal.hunks.toVariantList()}};
+            {"hunks", proposal.hunks.toVariantList()},
+            {"replacements", replacements}};
 }
 
 } // namespace
@@ -120,6 +124,7 @@ QVariantList InkStore::edits() const {
             proposals << toMap(proposal);
         QVariantMap described = std::visit(Describe{}, edit.state);
         described["id"] = id.value;
+        described["placedOn"] = edit.placedOn;
         described["contributors"] = contributors;
         described["proposals"] = proposals;
         edits << described;
@@ -151,6 +156,8 @@ QStringList InkStore::outstanding() const {
     QStringList hashes;
     for (const auto &[id, stroke] : m_ink.strokes)
         hashes << stroke.placedOn;
+    for (const auto &[id, edit] : m_ink.edits)
+        if (std::holds_alternative<Open>(edit.state)) hashes << edit.placedOn;
     hashes.removeDuplicates();
     return hashes;
 }

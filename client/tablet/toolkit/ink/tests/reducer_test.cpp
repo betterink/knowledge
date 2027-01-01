@@ -524,6 +524,60 @@ void applications() {
     check(phase(deletion) == deleted && deletion.edits.empty(), "an external deletion drops an open edit");
 }
 
+// Edit E, open over group G on s1, replacing these ranges.
+InkState proposing(const std::vector<Replacement> &replacements) {
+    Proposal change = proposal("p", {A, B});
+    change.replacements = replacements;
+    return apply(sentAB(), deliver(Recognised{R, {{E, {change}}}, {}}));
+}
+
+// Edits carried from s1 to s2 with the text they replace.
+void carrying() {
+    const auto moved = [](const std::vector<Replacement> &replacements, const std::vector<Splice> &splices) {
+        return apply(proposing(replacements), Rebase{"s1", "s2", splices}).edits.at(E);
+    };
+    const InkState ink = proposing({{3, 7, "new"}, {9, 9, "more"}});
+    const Edit open = ink.edits.at(E);
+    check(open.placedOn == "s1", "a delivered edit is placed on its base");
+    Edit shifted = open;
+    shifted.placedOn = "s2";
+    shifted.proposals.at(0).replacements = {{5, 9, "new"}, {11, 11, "more"}};
+    check(apply(ink, Rebase{"s1", "s2", {{0, 1, 3}}}).edits.at(E) == shifted,
+          "a change before an edit moves its ranges and keeps its base");
+    using Ranges = std::vector<Replacement>;
+    const auto ranges = [](const Edit &edit) { return edit.proposals.at(0).replacements; };
+    check(ranges(moved({{3, 7, {}}}, {{8, 9, 0}})) == Ranges{{3, 7, {}}}, "a change after a range leaves it in place");
+    check(ranges(moved({{3, 7, {}}}, {{3, 3, 2}, {7, 7, 2}})) == Ranges{{5, 9, {}}},
+          "text inserted at a range's edges stays outside it");
+    check(ranges(moved({{5, 5, "a"}}, {{5, 5, 2}})) == Ranges{{7, 7, "a"}},
+          "an insertion moves past one at its offset");
+    check(ranges(moved({{5, 5, "a"}}, {{2, 5, 1}, {5, 8, 0}})) == Ranges{{3, 3, "a"}},
+          "an insertion survives changes on either side of it");
+
+    const EditState outdated = Outdated{Outdated::Reason::Stale};
+    for (const Splice &splice :
+         {Splice{4, 6, 1}, Splice{5, 5, 2}, Splice{1, 4, 0}, Splice{6, 9, 3}, Splice{0, 20, 0}}) {
+        const Edit rewritten = moved({{3, 7, "new"}}, {splice});
+        check(rewritten.state == outdated && rewritten.placedOn == "s1"
+                  && rewritten.proposals.at(0).replacements == Ranges{{3, 7, "new"}},
+              "a change inside a range outdates the edit where it stood");
+    }
+    check(moved({{5, 5, "a"}}, {{3, 7, 1}}).state == outdated, "rewriting around an insertion outdates it");
+    check(moved({{1, 2, {}}, {3, 7, {}}}, {{0, 0, 4}, {4, 6, 1}}).state == outdated,
+          "one rewritten range outdates its edit");
+
+    const Edit landed = apply(ink, Rebase{"s1", "s2", {{3, 7, 3}, {9, 9, 4}}, {P}}).edits.at(E);
+    check(landed.state == EditState(Open{}) && landed.placedOn == "s2",
+          "an edit's own application does not outdate it");
+    check(apply(ink, Rebase{"s1", "s2", {{3, 7, 3}}, {key<ProposalId>("other")}}).edits.at(E).state == outdated,
+          "another edit's application over its text does");
+    const InkState applying = apply(ink, Apply{E, P});
+    check(apply(applying, Rebase{"s1", "s2", {{4, 6, 1}}}).edits == applying.edits,
+          "an applying edit stays as it was sent");
+    check(apply(ink, Rebase{"s0", "s2", {{4, 6, 1}}}).edits == ink.edits,
+          "an edit placed on another source is untouched");
+}
+
 // Group G's sketch stroke b crosses text its applied edit E rewrites.
 void residue() {
     const InkState ink = apply(apply(sentAB({text(10), text(30)}), deliver(recognised({A}))), Apply{E, P});
@@ -573,11 +627,12 @@ int main() {
     rebasing();
     revisions();
     applications();
+    carrying();
     residue();
     recovering();
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
                "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, residue, recovery, clock restarts";
+            << "revisions, applications, carried edits, residue, recovery, clock restarts";
     return 0;
 }
