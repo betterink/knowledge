@@ -75,7 +75,7 @@ class ApplicationService(
         recordReview(notePath, planned, candidate)
     }
 
-    /** Unsettled edits of [proposalIds] by job, in list order. */
+    /** Unsettled edits; jobs follow [proposalIds], edits follow stored order. */
     private fun pending(proposalIds: List<String>): List<JobEdits> {
         val targets = targets(proposalIds)
         return proposalIds
