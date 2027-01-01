@@ -29,6 +29,17 @@ struct InkPath {
     QRectF area; // What it covers.
 };
 
+// Ink as it showed when copied, in pen order.
+struct CopiedInk {
+    Q_GADGET
+    QML_VALUE_TYPE(copiedInk)
+    Q_PROPERTY(bool isEmpty READ isEmpty)
+public:
+    QList<InkPath> strokes;
+    QRectF area; // What they cover.
+    bool isEmpty() const { return strokes.isEmpty(); }
+};
+
 // Page ink in content coordinates, anchored to the labels under it.
 class PageInkCanvas : public QQuickPaintedItem {
     Q_OBJECT
@@ -83,6 +94,8 @@ public:
     Q_INVOKABLE void clearSamples();
     // [{x, y, pressure, elapsedMs}] as captured.
     Q_INVOKABLE QVariantList samples() const;
+    // Whether the samples stay within a tap's slip.
+    Q_INVOKABLE bool tapped() const;
     // Visible blocks the samples cover, or lasso when selecting, ordered by source start.
     Q_INVOKABLE QVariantList targets(bool selecting) const;
     // Saves what the eraser leaves; onText lets it strike text.
@@ -99,6 +112,9 @@ public:
     Q_INVOKABLE void drop();
     Q_INVOKABLE void erasePicked();
     Q_INVOKABLE void letGo();
+    Q_INVOKABLE CopiedInk copyPicked() const;
+    // Adds a picked copy centred here, as one group.
+    Q_INVOKABLE void paste(const CopiedInk &ink, QPointF at, qreal elapsedMs);
     // A typed anchor or null per sample.
     Q_INVOKABLE QVariantList sampleAnchors() const;
     // The accepting group the samples join; empty starts one.
@@ -149,6 +165,9 @@ private:
         QPointF shift;
     };
     void readStrokes();
+    bool touches(const QString &kind, const QList<QPointF> &points) const;
+    // How far a tap may slip.
+    qreal tapSlip() const;
     // Picked ink where it shows, with its outline.
     QRectF outlined() const;
     // Moves what this eraser path takes from m_paths to m_faded.

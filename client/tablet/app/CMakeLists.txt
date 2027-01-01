@@ -1,5 +1,6 @@
 qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
+set_source_files_properties(page/InkClipboard.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # The app's types and screens are a static QML plugin, so tests can load them; main.cpp imports KnowledgeAppPlugin.
 qt_add_qml_module(knowledge-app
     URI KnowledgeApp
@@ -37,7 +38,7 @@ qt_add_qml_module(knowledge-app
         ui/Main.qml workspace/screens/WorkspaceScreen.qml workspace/screens/VaultSidebar.qml
         workspace/screens/FolderTree.qml workspace/screens/FolderView.qml
         workspace/screens/DeletedDrawings.qml page/PageScreen.qml page/BaseBlock.qml
-        page/PageEmbed.qml page/DrawingBlock.qml page/EditMenu.qml page/ImagePicker.qml page/PageInk.qml page/SelectionBar.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
+        page/PageEmbed.qml page/DrawingBlock.qml page/EditMenu.qml page/ImagePicker.qml page/PageInk.qml page/SelectionBar.qml page/InkClipboard.qml page/blocks.js workarea/WorkareaScreen.qml workarea/ContextPanel.qml workarea/ChangesList.qml
         workarea/ConflictReview.qml ui/PairingWindow.qml connection/PairingScreen.qml connection/KeyPad.qml)
 # Lets qmllint and qmlcachegen resolve qrc:/toolkit imports.
 set_property(TARGET knowledge-app APPEND PROPERTY _qt_generated_qrc_files

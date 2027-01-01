@@ -251,6 +251,29 @@ InkStroke moved(InkStroke stroke, const QList<geometry::Sample> &samples, QPoint
     return stroke;
 }
 
+// A copied stroke as a new one, elsewhere and later.
+InkStroke pasted(const InkPath &copy, QPointF shift, qreal laterMs, const GroupId &groupId, const QString &sourceHash,
+                 const Page &page) {
+    InkStroke stroke{{QUuid::createUuid()}, groupId, sourceHash, {}, {}};
+    QJsonArray points, anchors;
+    std::optional<Anchor> anchor;
+    for (const geometry::InkPoint &point : copy.points) {
+        const QPointF at = point.at + shift;
+        anchor = anchorIn(page, at, anchor);
+        stroke.anchors.push_back(anchor);
+        anchors.append(anchor ? toJson(*anchor) : QJsonValue());
+        points.append(QJsonObject{
+            {"x", at.x()}, {"y", at.y()}, {"pressure", point.pressure}, {"elapsedMs", point.elapsedMs + laterMs}});
+    }
+    stroke.capture = {{"id", stroke.id.uuid.toString(QUuid::WithoutBraces)},
+                      {"sourceHash", sourceHash},
+                      {"points", points},
+                      {"anchors", anchors},
+                      {"pen", InkPen::toJson(copy.pen)},
+                      {"startWidth", copy.points.first().width}};
+    return stroke;
+}
+
 SourceSpan toSpan(const QVariantMap &map) { return {map.value("start").toLongLong(), map.value("end").toLongLong()}; }
 
 // Every block that ink can target, nested ones included.
@@ -707,6 +730,15 @@ QVariantList PageInkCanvas::samples() const {
     return result;
 }
 
+qreal PageInkCanvas::tapSlip() const { return QGuiApplication::styleHints()->startDragDistance() * m_unit; }
+
+bool PageInkCanvas::tapped() const {
+    const qreal slip = tapSlip();
+    return std::all_of(m_samples.begin(), m_samples.end(), [&](const geometry::Sample &sample) {
+        return QLineF(m_samples.first().point.at, sample.point.at).length() <= slip;
+    });
+}
+
 QVariantList PageInkCanvas::targets(bool selecting) const {
     const QList<QPointF> points = samplePoints();
     if (points.isEmpty()) return {};
@@ -817,9 +849,7 @@ bool PageInkCanvas::holds(QPointF point) {
 }
 
 void PageInkCanvas::carry(QPointF shift) {
-    // A tap may slip this far.
-    const qreal slip = QGuiApplication::styleHints()->startDragDistance() * m_unit;
-    if (m_picked.shift.isNull() && std::hypot(shift.x(), shift.y()) <= slip) return;
+    if (m_picked.shift.isNull() && std::hypot(shift.x(), shift.y()) <= tapSlip()) return;
     m_picked.shift = shift;
     polish();
 }
@@ -851,6 +881,41 @@ void PageInkCanvas::erasePicked() {
 void PageInkCanvas::letGo() {
     m_picked = {};
     polish();
+}
+
+CopiedInk PageInkCanvas::copyPicked() const {
+    const Page page = laidOut(m_content);
+    CopiedInk ink;
+    for (const PageStroke &stroke : m_strokes) {
+        if (!m_picked.strokeIds.contains(stroke.id)) continue;
+        QList<geometry::Sample> samples = stroke.samples;
+        // Samples not laid out stay where they were drawn.
+        for (geometry::Sample &sample : samples)
+            if (!geometry::placeSample(sample, placeIn(page))) sample.anchor.reset();
+        for (const QList<geometry::InkPoint> &points : placed(samples, page, m_unit)) {
+            ink.strokes.append({stroke.id, stroke.pen, 0, points, bounds(points, m_unit)});
+            ink.area |= ink.strokes.last().area;
+        }
+    }
+    return ink;
+}
+
+void PageInkCanvas::paste(const CopiedInk &ink, QPointF at, qreal elapsedMs) {
+    const Page page = laidOut(m_content);
+    const GroupId groupId{QUuid::createUuid()};
+    const QPointF shift = at - ink.area.center();
+    std::vector<InkStroke> strokes;
+    bool localOnly = false;
+    letGo();
+    for (const InkPath &copy : ink.strokes) {
+        // Each follows the last without the pause between them.
+        const qreal laterMs = elapsedMs - copy.points.first().elapsedMs;
+        elapsedMs = copy.points.last().elapsedMs + laterMs;
+        strokes.push_back(pasted(copy, shift, laterMs, groupId, m_sourceHash, page));
+        m_picked.strokeIds.insert(strokes.back().id.uuid.toString(QUuid::WithoutBraces));
+        localOnly |= touches("baseEmbed", QPolygonF(positions(copy.points)).translated(shift));
+    }
+    m_inkStore->drawMany(strokes, localOnly);
 }
 
 QString PageInkCanvas::groupFor(bool localOnly) {
@@ -939,8 +1004,9 @@ QVariantList PageInkCanvas::sampleAnchors() const {
     return result;
 }
 
-bool PageInkCanvas::touches(const QString &kind) const {
-    const QList<QPointF> points = samplePoints();
+bool PageInkCanvas::touches(const QString &kind) const { return touches(kind, samplePoints()); }
+
+bool PageInkCanvas::touches(const QString &kind, const QList<QPointF> &points) const {
     return std::any_of(m_blocks.begin(), m_blocks.end(), [&](const PageBlock &each) {
         return each.kind == kind
                && std::any_of(points.begin(), points.end(), [&](QPointF p) { return each.block.rect.contains(p); });

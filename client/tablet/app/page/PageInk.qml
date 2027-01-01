@@ -25,7 +25,7 @@ Item {
     property list<Item> covers
     // Told where the pen came down and whether it stayed; true draws no ink.
     property var lifted: (at, still) => false
-    // Before a stroke, Delete or Erase all takes effect.
+    // Before a stroke, Cut, Delete or Erase all takes effect.
     signal changing()
     // A drawing's ink has one look, whatever the rail's pen.
     property penStyle drawingPen
@@ -39,6 +39,28 @@ Item {
     property int gesture: PageInk.Gesture.Lasso
     // Where a drag took hold of the picked ink.
     property point grip
+    // The tap the bar offers to paste at, or null.
+    property var pasteTap: null
+    // What the bar is for.
+    enum BarSubject { Nothing, PickedInk, PasteTap }
+    readonly property int barSubject: {
+        if (!input.enabled || ink.gesture === PageInk.Gesture.Drag) return PageInk.BarSubject.Nothing
+        if (canvas.pickedArea.width > 0) return PageInk.BarSubject.PickedInk
+        return ink.pasteTap ? PageInk.BarSubject.PasteTap : PageInk.BarSubject.Nothing
+    }
+    enum Action { Cut, Copy, Delete, Paste }
+    // By subject.
+    readonly property var actions: ({
+        [PageInk.BarSubject.Nothing]: [],
+        [PageInk.BarSubject.PickedInk]: [
+            { value: PageInk.Action.Cut, text: "Cut", icon: "scissors" },
+            { value: PageInk.Action.Copy, text: "Copy", icon: "copy" },
+            { value: PageInk.Action.Delete, text: "Delete", icon: "trash-2" }
+        ],
+        [PageInk.BarSubject.PasteTap]: [
+            { value: PageInk.Action.Paste, text: "Paste", icon: "clipboard" }
+        ]
+    })
     // True from pen-down to pen-up.
     readonly property bool drawing: input.drawingActive
     readonly property var blocks: {
@@ -78,7 +100,7 @@ Item {
             ink.gesture = PageInk.Gesture.Drag
             ink.grip = at
         } else {
-            canvas.letGo()
+            ink.letGo()
         }
     }
     function sample(at: point, pressure: real, elapsedMs: real) {
@@ -100,10 +122,35 @@ Item {
         canvas.addSample(at, pressure, elapsedMs)
     }
 
+    function act(action: int) {
+        switch (action) {
+        case PageInk.Action.Cut:
+            ink.changing()
+            InkClipboard.ink = canvas.copyPicked()
+            canvas.erasePicked()
+            break
+        case PageInk.Action.Copy:
+            InkClipboard.ink = canvas.copyPicked()
+            break
+        case PageInk.Action.Delete:
+            ink.changing()
+            canvas.erasePicked()
+            break
+        case PageInk.Action.Paste:
+            canvas.paste(InkClipboard.ink, Qt.point(ink.pasteTap.x, ink.pasteTap.y), ink.pasteTap.elapsedMs)
+            ink.pasteTap = null
+        }
+    }
+
+    function letGo() {
+        ink.pasteTap = null
+        canvas.letGo()
+    }
+
     function resetOverlay() {
         input.cancelCapture()
         ink.selection = []
-        canvas.letGo()
+        ink.letGo()
     }
 
     onSourceHashChanged: ink.resetOverlay()
@@ -113,7 +160,7 @@ Item {
     }
     onPathChanged: ink.resetOverlay()
     // Pages kept for Back are hidden.
-    onVisibleChanged: canvas.letGo()
+    onVisibleChanged: ink.letGo()
 
     // Whether the pen only tapped; an eraser always erases.
     function still(samples: var): bool {
@@ -140,8 +187,10 @@ Item {
         } else if (ink.drawn) {
             ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
-            if (canvas.sampleCount >= 3)
-                ink.selection = canvas.pick() ? [] : canvas.targets(true)
+            const tapped = canvas.tapped()
+            ink.selection = tapped || canvas.pick() ? [] : canvas.targets(true)
+            if (tapped && !InkClipboard.ink.isEmpty)
+                ink.pasteTap = samples[0]
         } else {
             const localOnly = canvas.touches("baseEmbed")
             const groupId = canvas.groupFor(localOnly) || Uuid.create()
@@ -250,15 +299,13 @@ Item {
     }
     SelectionBar {
         id: bar
-        readonly property rect area: canvas.pickedArea
+        readonly property rect area: ink.pasteTap ? Qt.rect(ink.pasteTap.x, ink.pasteTap.y, 0, 0) : canvas.pickedArea
         readonly property real above: bar.area.top - ink.view.contentY - bar.height - Tokens.space8
         readonly property real below: bar.area.bottom - ink.view.contentY + Tokens.space8
-        visible: input.enabled && bar.area.width > 0 && ink.gesture === PageInk.Gesture.Lasso
+        actions: ink.actions[ink.barSubject]
+        visible: ink.barSubject !== PageInk.BarSubject.Nothing
         x: Math.max(0, Math.min(ink.width - bar.width, bar.area.left - ink.view.contentX))
         y: Math.max(0, Math.min(ink.height - bar.height, bar.above >= 0 ? bar.above : bar.below))
-        onDeleteRequested: {
-            ink.changing()
-            canvas.erasePicked()
-        }
+        onChosen: value => ink.act(value)
     }
 }
