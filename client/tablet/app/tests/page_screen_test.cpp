@@ -1415,6 +1415,30 @@ struct ReviewedPage {
 // The bar of an accepted edit that is not sent yet.
 const QColor pencil("#6b6b6b");
 
+void holdsAcrossRevisions(const MovedInk &moved) {
+    const int before = failures;
+    const QByteArray seventh = "Five. Four. Three. Two. One. " + MovedInk::above + MovedInk::prose,
+                     eighth = "Six. " + seventh;
+    const auto over = [&](const QByteArray &word) {
+        const qsizetype start = seventh.indexOf(word);
+        return Replacement{start, start + word.size(), "new"};
+    };
+    const ReviewedPage page{moved.window, moved.screen};
+    page.open({{"a", {over("narrows")}}, {"b", {over("zephyr")}}}, sha256(seventh));
+    page.review();
+    page.decide("Accept");
+    int writes = 0;
+    const auto counting = QObject::connect(page.store, &InkStore::changed, [&] { writes += !page.sent().isEmpty(); });
+    moved.edit(eighth, {transformation(seventh, eighth, 0, 0, 5)});
+    check(moved.shown(eighth) && page.says("01 / 01 · REPLACE") && page.removes("zephyr")
+              && page.bars(pencil).size() == 1 && page.waits("a") && writes == 0,
+          "a new revision keeps the menu and the accepted edit");
+    page.touch({5, 5});
+    check(page.sent() == "a:a" && writes == 1 && page.waits("b") && !page.menu(), "closing the menu sends it once");
+    QObject::disconnect(counting);
+    pass(before, "an accepted edit waits through a new revision for the menu to close");
+}
+
 void marksOpenEdits(const ReviewedPage &page) {
     const int before = failures;
     page.open({{"one", {ReviewedPage::over("bravo")}}});
@@ -1774,6 +1798,14 @@ void acceptsAll(const ReviewedPage &page) {
     page.decide("Accept");
     check(page.says("01 / 02 · REPLACE") && !page.acceptAll(), "two waiting edits are too few");
     page.touch({5, 5});
+    page.open(three);
+    page.review();
+    const auto stroke = along({300, 500}, {360, 500});
+    tabletSample(page.window, page.ink, stroke.first(), QEvent::TabletPress, 1000, 0.5);
+    tap(page.window, page.acceptAll());
+    check(page.says("01 / 03 · REPLACE") && page.bars(pencil).isEmpty(), "a palm on it during a stroke does nothing");
+    tabletSample(page.window, page.ink, stroke.last(), QEvent::TabletRelease, 1001, 0);
+    check(page.sent().isEmpty() && !page.menu(), "nor once the stroke ends");
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "Accept all decides the edits that need no choice");
 }
@@ -4601,6 +4633,27 @@ int main(int argc, char **argv) {
         pass(before, "Erase all strokes empties the shown page for good");
 
         before = failures;
+        const qsizetype word = overlay()->property("source").toString().indexOf("First paragraph");
+        check(word >= 0 && rail("Pen"), "the pen is chosen");
+        openReview(*pageStore(), penStroke(shell, overlay(), line(0)),
+                   {{"a", {{word, word + 5, "Second"}}}, {"b", {{word + 6, word + 15, "line"}}}},
+                   overlay()->property("sourceHash").toString());
+        const qsizetype posted = core.requests.size();
+        check(rail("Review") && rail("Accept") && menu("01 / 01 · REPLACE") && rail("Eraser") && rail("Eraser")
+                  && eraserMenu() && core.requests.size() == posted,
+              "an edit is accepted and not sent when the eraser's menu opens");
+        check(touchIn(eraserMenu(), "eraseAll") && inkCount() == 0
+                  && waitUntil([&] { return core.requests.size() > posted; }),
+              "Erase all strokes sends it and erases the ink");
+        const auto accepted = api::parse<api::ApplyRequest>(core.requests.last().body);
+        check(core.requests.size() == posted + 1 && accepted
+                  && accepted->proposalIds == decltype(accepted->proposalIds){"a"},
+              "core gets the accepted edit alone, in one request");
+        check(waitUntil([&] { return pageStore()->state().edits.empty(); }) && !shows(page(), "01 / 01 · REPLACE"),
+              "no edit or menu is left");
+        pass(before, "Erase all strokes first sends the edits accepted in the open menu");
+
+        before = failures;
         check(press("Files") && treeOpen() && rail("Pen"), "the explorer is back beside a page with the pen");
         const QSize size = shell.size();
         shell.resize(1620, 2160);
@@ -5147,6 +5200,7 @@ int main(int argc, char **argv) {
             revertedSource(moved);
             deliveredLate(moved);
             staysOpen(moved);
+            holdsAcrossRevisions(moved);
         }
     }
     {

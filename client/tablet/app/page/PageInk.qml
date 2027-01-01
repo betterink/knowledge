@@ -25,6 +25,8 @@ Item {
     property list<Item> covers
     // Told where the pen came down and whether it stayed; true draws no ink.
     property var lifted: (at, still) => false
+    // Before a stroke or Erase all takes effect.
+    signal changing()
     // A drawing's ink has one look, whatever the rail's pen.
     property penStyle drawingPen
     // The drawing the stroke started on.
@@ -106,6 +108,7 @@ Item {
         const samples = canvas.samples()
         if (ink.lifted(ink.mapFromItem(ink.view.contentItem, samples[0].x, samples[0].y), ink.still(samples)))
             return
+        ink.changing()
         if (ink.tool === WorkareaState.Tool.Eraser) {
             canvas.erase()
             if (canvas.encircles()) ink.drawn?.eraseInside([].concat(...ink.sceneRuns))
@@ -181,6 +184,7 @@ Item {
         // Pages kept for Back are hidden.
         enabled: ink.visible && ink.inkStore.writable
         function onEraseAllRequested() {
+            ink.changing()
             canvas.eraseAll()
         }
     }
