@@ -108,7 +108,7 @@ private fun List<Leaf>.coupled(): List<List<Leaf>> =
             groups.filter { group -> group.any(leaf::dependsOn) }.fold(emptyList<List<Leaf>>()) { joined, group ->
                 if (group.any { it.overlaps(joined.flatten() + leaf) }) joined else joined + listOf(group)
             }
-        (groups - joined.toSet()) + listOf(joined.flatten() + leaf)
+        ((groups - joined.toSet()) + listOf(joined.flatten() + leaf)).sortedBy { indexOf(it.first()) }
     }
 
 /** Keeps the first of the edits that overlap. */
