@@ -28,6 +28,7 @@ Item {
     signal fileOpened(var node)
     signal headingChosen(string heading)
     signal convertRequested()
+    signal reviewRequested()
     signal rotateRequested()
     signal exitRequested()
 
@@ -72,6 +73,30 @@ Item {
         Connections {
             target: menu
             function onAboutToShow() { settings.close() }
+        }
+    }
+
+    // A rail button over its count; with none it is disabled.
+    component CountedButton: Column {
+        id: counted
+        required property int count
+        property alias label: button.text
+        property alias glyph: button.icon.name
+        property alias countColor: number.color
+        signal clicked()
+        IconButton {
+            id: button
+            icon.color: counted.count > 0 ? Tokens.ink : Tokens.ink3
+            enabled: counted.count > 0
+            onClicked: counted.clicked()
+        }
+        // Its width keeps an empty line, so nothing below moves.
+        InkText {
+            id: number
+            width: Tokens.target
+            horizontalAlignment: Text.AlignHCenter
+            variant: "meta"
+            text: counted.count > 0 ? "[" + String(counted.count).padStart(2, "0") + "]" : ""
         }
     }
 
@@ -151,21 +176,23 @@ Item {
                 width: Tokens.target
                 height: Tokens.space16
             }
-            Column {
-                IconButton {
-                    text: "Convert"
-                    icon.name: "scan-text"
-                    icon.color: screen.convertible > 0 ? Tokens.ink : Tokens.ink3
-                    enabled: screen.convertible > 0
-                    onClicked: screen.convertRequested()
-                }
-                InkText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: screen.convertible > 0
-                    variant: "meta"
-                    color: Tokens.ink3
-                    text: "[" + String(screen.convertible).padStart(2, "0") + "]"
-                }
+            CountedButton {
+                label: "Convert"
+                glyph: "scan-text"
+                count: screen.convertible
+                countColor: Tokens.ink3
+                onClicked: screen.convertRequested()
+            }
+            Item {
+                width: Tokens.target
+                height: Tokens.space16
+            }
+            CountedButton {
+                label: "Review"
+                glyph: "git-compare"
+                count: contextPanel.undecided
+                countColor: Tokens.ink
+                onClicked: screen.reviewRequested()
             }
         }
         LocationMark {
