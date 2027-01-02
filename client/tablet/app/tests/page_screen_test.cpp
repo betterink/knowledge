@@ -3603,6 +3603,22 @@ void movesStrikes(StruckPage &page) {
     pass(before, "a strike moves with its text");
 }
 
+void dropsUnreachableStrikes(StruckPage &page, FakeVault &vault, QueryClient &queries) {
+    const int before = failures;
+    page.sweep("Alpha", "Alpha", 5);
+    page.apply(page.groupOf("Alpha"));
+    page.store->dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
+    check(page.struck() == QStringList{"Alpha"} && page.drawnOn("Alpha"), "core applied a strike");
+    const QByteArray next = "Written elsewhere.\n";
+    vault.files[StruckPage::path] = next;
+    queries.setVersion({"file", StruckPage::path}, sha256(next));
+    queries.invalidate({"changes", StruckPage::path});
+    check(waitUntil([&] { return page.ink->property("sourceHash") == sha256(next); })
+              && waitUntil([&] { return page.store->state().strikes.empty(); }),
+          "an applied strike goes when nothing leads from its revision to the shown one");
+    pass(before, "a strike core applied ends with its revision");
+}
+
 template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
 
 void erasesEveryGroup() {
@@ -5681,6 +5697,7 @@ int main(int argc, char **argv) {
         keepsOtherRevisions(page);
         leavesAppliedStrikes(page);
         movesStrikes(page);
+        dropsUnreachableStrikes(page, vault, queries);
     }
     {
         const int before = failures;
