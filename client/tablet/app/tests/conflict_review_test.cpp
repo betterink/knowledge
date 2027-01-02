@@ -73,7 +73,7 @@ struct ConflictServer {
                      {"unavailableHashes", QJsonArray()},
                      {"openConflictIds", open}}};
         }
-        const auto conflict = conflicts.find(path.section('/', 4, 4));
+        const auto conflict = conflicts.find(path.section('/', 3, 3));
         if (conflict == conflicts.end()) return {404, {}};
         if (!path.endsWith("/resolve")) return {200, conflict->second};
         decisions << sent;
