@@ -29,6 +29,7 @@ constexpr auto source = R"(
         property alias list: list
         property alias gesture: gesture
         property alias popup: popup
+        property alias pinch: pinch
         ListView {
             id: list
             anchors.fill: parent
@@ -40,6 +41,7 @@ constexpr auto source = R"(
             anchors { fill: parent; topMargin: 100 }
             onDoubleTapped: ++window.doubles
         }
+        PinchGesture { id: pinch; anchors.fill: parent; enabled: false }
         StrokeSurface { anchors.fill: parent; captureOnly: true }
         T.Popup { id: popup; parent: T.Overlay.overlay; y: 200; width: 300; height: 100 }
     })";
@@ -168,6 +170,28 @@ void spoiling() {
     page.tapTwo({100, -50});
     page.tapTwo({100, -50});
     check(page.doubles() == 0, "fingers beside the item are no tap");
+    QTest::qWait(page.interval + 100);
+
+    for (int tap = 0; tap < 2; ++tap) {
+        page.touch({{0, {100, 100}}});
+        page.touch({{1, {160, 100}}});
+        page.touch({});
+    }
+    check(page.doubles() == 0, "a finger that replaces another is no second finger");
+    QTest::qWait(page.interval + 100);
+
+    page.tapTwo();
+    page.touch({{0, {100, 100}}, {1, {160, 100}}});
+    page.down = {{0, {100, 250}}, {1, {160, 250}}};
+    page.touch({});
+    check(page.doubles() == 0, "fingers that lift elsewhere are no tap");
+    QTest::qWait(page.interval + 100);
+
+    page.tapTwo();
+    QTouchEvent cancel(QEvent::TouchCancel, QPointingDevice::primaryPointingDevice());
+    QCoreApplication::sendEvent(page.window.get(), &cancel);
+    page.tapTwo();
+    check(page.doubles() == 0, "a palm that the driver reports starts over");
 }
 
 void blocking() {
@@ -180,6 +204,19 @@ void blocking() {
     page.tapTwo();
     page.tapTwo();
     check(page.doubles() == 1, "new fingers tap once it lifts");
+    page.tapTwo();
+    page.sendPen(QEvent::TabletPress);
+    page.sendPen(QEvent::TabletRelease);
+    page.tapTwo();
+    check(page.doubles() == 1, "a pen stroke between two taps starts over");
+    QTest::qWait(page.interval + 100);
+    page.tapTwo();
+    page.touch({{0, {100, 100}}, {1, {160, 100}}});
+    page.sendPen(QEvent::TabletPress);
+    page.sendPen(QEvent::TabletRelease);
+    page.touch({});
+    check(page.doubles() == 1, "the pen spoils the fingers already down");
+    QTest::qWait(page.interval + 100);
 
     QMetaObject::invokeMethod(page.window->property("popup").value<QObject *>(), "open");
     page.tapTwo({100, 150});
@@ -190,6 +227,28 @@ void blocking() {
     page.tapTwo();
     page.tapTwo();
     check(page.doubles() == 1, "a disabled item takes no tap");
+    page.gesture->setEnabled(true);
+    page.tapTwo();
+    page.touch({{0, {100, 100}}, {1, {160, 100}}});
+    page.gesture->setVisible(false);
+    page.touch({});
+    page.tapTwo();
+    check(page.doubles() == 1, "nor does one hidden while fingers are down, or after");
+}
+
+void sharing() {
+    Page page;
+    QQuickItem *pinch = page.window->property("pinch").value<QQuickItem *>();
+    pinch->setEnabled(true);
+    page.touch({{0, {100, 100}}, {1, {160, 100}}});
+    page.touch({{0, {60, 100}}, {1, {200, 100}}});
+    page.touch({});
+    pinch->setEnabled(false);
+    check(page.scrolled() == 0, "a pinch made later takes its fingers first");
+    QTest::qWait(page.interval + 100);
+    page.tapTwo();
+    page.tapTwo();
+    check(page.doubles() == 1, "the taps after it still make a double tap");
 }
 
 } // namespace
@@ -200,5 +259,6 @@ int main(int argc, char **argv) {
     tapping();
     spoiling();
     blocking();
+    sharing();
     return failures ? 1 : 0;
 }
