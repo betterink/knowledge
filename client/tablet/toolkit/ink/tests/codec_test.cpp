@@ -25,7 +25,8 @@ InkState everything() {
                                     Rejected{"unsupported_target"},
                                     Stale{Stale::Reason::TextDeleted},
                                     Stale{Stale::Reason::TextRewritten},
-                                    LocalOnly{}};
+                                    LocalOnly{},
+                                    Applied{}};
     InkState ink;
     ink.originMs = 1'766'000'000'123;
     for (size_t i = 0; i < phases.size(); ++i) {
@@ -42,6 +43,8 @@ InkState everything() {
                        TextAnchor{9, TextAnchor::Affinity::After, 2, 1.0 / 3}, std::nullopt, MarginAnchor{7, -30, 6}},
                       "s2"};
     ink.strokes[B] = {B, first, "s1", {}, {}, "s1"};
+    const GroupId struck = ink.groups.rbegin()->first;
+    ink.strikes[struck] = {struck, 3, qsizetype(1) << 40, "s2"};
     const std::vector<Member> members{{first, 3}, {id<GroupId>("1"), 1}};
     // Their order is not the order of their IDs.
     ink.outbox = {{U, "Notes/a.md", "s1", members, bytes, Pending{}},
@@ -154,6 +157,18 @@ void savesOnlyChanges() {
     check(step(ink, StartClock{9}) == QStringList{"clock"}
               && step(ink, restarted) == QStringList{"clock", "stroke", "group"},
           "a restarted clock is saved with the stroke drawn from it");
+    const GroupId struck = id<GroupId>("struck"), rest = id<GroupId>("rest");
+    check(step(ink, Restrike{{}, {{struck, 3, 7, "s1"}}}) == QStringList{"strike", "group"},
+          "a new strike saves itself and its group");
+    check(step(ink, Restrike{{struck}, {{rest, 3, 4, "s1"}}}) == QStringList{"-strike", "strike", "-group", "group"},
+          "a trimmed strike is replaced in one save");
+    ink.strikes[rest].placedOn = "s2";
+    ink.groups[rest].phase = Delivered{};
+    ink.edits[{"e"}] = {{"e"}, "a.md", "s2", {{rest, 1}}, {{Q, {}, {}, {}}}, Applying{Q}};
+    check(step(ink, Receipt{Q, ProposalState::Applied, {}}) == QStringList{"group", "-edit"},
+          "a strike's receipt saves its phase and removes its edit together");
+    check(step(ink, Rebase{"s2", "s3", {{3, 4, 0}}, {Q}}) == QStringList{"-strike", "-group"},
+          "a rebase removes an applied strike and its group together");
 }
 
 void reportsUnreadable() {

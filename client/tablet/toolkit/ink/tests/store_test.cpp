@@ -108,6 +108,40 @@ constexpr auto source = R"qml(
                 if (find(malformedId).sourceHash !== "s4"
                         || JSON.stringify(find(malformedId).anchors) !== JSON.stringify(malformed))
                     return "malformed anchors should parse as none and never move"
+                return strike()
+            }
+
+            property InkStore struck: InkStore {}
+
+            function strike(): string {
+                const inkedId = "5c2a9e41-7b3d-4f60-8e1a-2d4c6b8f0a13"
+                const otherId = "3f8e2d1c-5b4a-4e9f-8d7c-6b5a4f3e2d1c"
+                const range = { groupId: groupId, start: 3, end: 7, placedOn: "s1" }
+                const shows = strike => JSON.stringify(struck.strikes)
+                        === JSON.stringify([strike].map(({ end, groupId, phase, placedOn, reason, start }) =>
+                                                        ({ end, groupId, phase, placedOn, reason, start })))
+                struck.draw(Object.assign({}, capture, { sourceHash: "s0" }), inkedId)
+                struck.restrike([], [range])
+                if (!shows(Object.assign({ phase: "drafting" }, range)))
+                    return "a strike should show its range, revision and phase: " + JSON.stringify(struck.strikes)
+                if (struck.outstanding().join() !== "s0,s1")
+                    return "a strike's revision should be outstanding beside the ink's"
+                for (const wrong of [{ groupId: "" }, { start: -1 }, { start: 0.5 }, { start: "3" }, { start: 7 },
+                                     { end: null }, { placedOn: "" }]) {
+                    const other = { groupId: otherId, start: 3, end: 7, placedOn: "s1" }
+                    struck.restrike([groupId], [other, Object.assign({}, range, wrong)])
+                    if (!shows(Object.assign({ phase: "drafting" }, range)))
+                        return "a malformed strike should leave every strike as it was: " + JSON.stringify(wrong)
+                }
+                struck.rebase("s1", "s2", [{ start: 0, end: 0, length: 3 }], [])
+                if (!shows({ groupId: groupId, start: 6, end: 10, placedOn: "s2", phase: "drafting" }))
+                    return "a rebase should move a strike: " + JSON.stringify(struck.strikes)
+                struck.rebase("s2", "s3", [{ start: 7, end: 12, length: 0 }], [])
+                if (!shows({ groupId: groupId, start: 6, end: 7, placedOn: "s3", phase: "stale", reason: "textDeleted" }))
+                    return "a stale strike should show why: " + JSON.stringify(struck.strikes)
+                struck.restrike([groupId], [])
+                if (struck.strikes.length !== 0 || struck.outstanding().join() !== "s0")
+                    return "unstriking should remove the strike and its revision"
                 return ""
             }
         }
@@ -256,6 +290,35 @@ void applyingAll() {
     check(again.state().edits.at({"d"}).state == EditState(Applying{{"pd"}}), "an edit applied alone names no list");
 }
 
+// An applied strike across a restart.
+void landing() {
+    const GroupId struck{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const SubmissionId request{QUuid::createUuidV5(QUuid(), QString("request"))};
+    InkStore store;
+    store.dispatch(Restrike{{}, {{struck, 3, 7, "s1"}}});
+    store.dispatch(Queue{request, "note.md", "s1", {{struck, 1}}, "body"});
+    store.dispatch(Attempt{request});
+    store.dispatch(Accept{request, {"job"}, "{}"});
+    store.dispatch(Deliver{request, {{struck, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
+    store.apply("e", "p");
+    store.dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
+    QString error;
+    const auto saved = readRecords(changedRecords({}, store.state()), &error);
+    check(saved == store.state(), "an applied strike reads back as it was saved " + error);
+    for (const bool reached : {true, false}) {
+        InkStore restarted(saved.value_or(InkState()), [](const InkState &, const InkState &) { return true; });
+        const QVariantMap group = restarted.groups().value(0).toMap(), strike = restarted.strikes().value(0).toMap();
+        check(group["phase"] == "applied" && group["retryable"] == false && strike["phase"] == "applied"
+                  && strike["start"] == 3 && strike["end"] == 7 && restarted.edits().isEmpty(),
+              "an applied strike shows its range and nothing to review");
+        check(restarted.outstanding() == QStringList{"s1"}, "an applied strike's revision stays outstanding");
+        if (reached) restarted.rebase("s1", "s2", {QJsonObject{{"start", 2}, {"end", 7}, {"length", 0}}}, {"p"});
+        else restarted.strand("s1");
+        check(restarted.state() == InkState{} && restarted.outstanding().isEmpty(),
+              "the page's next revision finishes an applied strike");
+    }
+}
+
 // A disk that fills up under an open store.
 void saving() {
     const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
@@ -398,6 +461,7 @@ void relaunching() {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     QQmlEngine engine;
+    QObject::connect(&engine, &QQmlEngine::warnings, [] { check(false, "the script runs without errors"); });
     QQmlComponent component(&engine);
     component.setData(source, QUrl(QStringLiteral("qrc:/InkStoreTest.qml")));
     const std::unique_ptr<QObject> root(component.create());
@@ -415,6 +479,7 @@ int main(int argc, char **argv) {
     decide();
     catchingUp();
     applyingAll();
+    landing();
     saving();
     reopening();
     relaunching();
