@@ -489,10 +489,13 @@ std::optional<bool> move(InkStroke &stroke, const Rebase &rebase) {
     return rewritten;
 }
 
-// Whether any stroke of the step lost an anchor.
-bool move(InkStep &step, const Rebase &rebase) {
+// Whether a stroke the step would bring back lost an anchor.
+bool move(InkStep &step, const Rebase &rebase, Way way) {
+    const Swap swap = way(step);
+    for (InkStroke *stroke : swap.before)
+        move(*stroke, rebase);
     bool lost = false;
-    for (InkStroke *stroke : strokesOf(step))
+    for (InkStroke *stroke : swap.after)
         lost |= move(*stroke, rebase).has_value();
     return lost;
 }
@@ -506,9 +509,12 @@ void apply(InkState &ink, const Rebase &rebase) {
             lost[stroke.groupId] |= *rewritten;
     for (const auto &[group, rewritten] : lost)
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
-    for (std::vector<InkStep> *steps : {&ink.history.undo, &ink.history.redo})
-        for (auto step = steps->begin(); step != steps->end();)
-            step = move(*step, rebase) ? steps->erase(step) : std::next(step);
+    const auto follow = [&](std::vector<InkStep> &steps, Way way) {
+        steps.erase(std::remove_if(steps.begin(), steps.end(), [&](InkStep &step) { return move(step, rebase, way); }),
+                    steps.end());
+    };
+    follow(ink.history.undo, backward);
+    follow(ink.history.redo, forward);
     for (auto &[id, edit] : ink.edits)
         if (std::holds_alternative<Open>(edit.state) && edit.placedOn == rebase.from) carry(edit, rebase);
 }

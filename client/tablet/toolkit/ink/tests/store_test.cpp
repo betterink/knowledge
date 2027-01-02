@@ -346,7 +346,10 @@ void reopening() {
 
     QString error;
     const std::optional<InkState> read = readRecords(disk, &error);
-    check(read == store.state(), "the surviving sketch reads back as it was saved " + error);
+    InkState kept = store.state();
+    check(kept.history.undo.size() == 1, "and can still be undone");
+    kept.history = {};
+    check(read == kept, "the surviving sketch reads back as it was saved " + error);
     InkStore reopened(read.value_or(InkState{}), save);
     const QVariantMap shown = reopened.strokes().value(0).toMap();
     check(accepts(reopened.state(), group) == Accepts::Nothing && shown.value("accepts") == "nothing"
