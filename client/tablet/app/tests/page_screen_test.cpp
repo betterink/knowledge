@@ -3688,6 +3688,223 @@ void movesStrikes(StruckPage &page) {
     pass(before, "a strike moves with its text");
 }
 
+// Proposes one edit per group and applies any.
+struct ApplyingCore : FakeCore {
+    // Replies to lose after core has applied.
+    int lost = 0;
+    // What the edit of each ink group changes.
+    QJsonArray reading;
+    QHash<QString, QJsonObject> proposals;
+    ApplyingCore() {
+        answer = [this](const CoreRequest &request) {
+            if (request.path == "/v1/conversions") return CoreAnswer{202, job(QJsonDocument::fromJson(request.body))};
+            if (lost > 0 && lost--) return CoreAnswer();
+            const QString id = QString::fromLatin1(request.path.split('/').last());
+            const QJsonObject applied{
+                {"proposalId", id}, {"state", "applied"}, {"retiredStrokeIds", proposals[id]["strokeIds"]}};
+            const QJsonObject receipt{{"applicationId", id}, {"proposals", QJsonArray{applied}}};
+            return CoreAnswer{200, QJsonDocument(receipt).toJson()};
+        };
+    }
+    // Deletes struck words and the space after, as core does.
+    static QJsonObject deletion(const QJsonValue &struck) {
+        return {{"start", struck["start"]}, {"end", struck["end"].toInt() + 1}, {"text", ""}};
+    }
+    QByteArray job(const QJsonDocument &sent) {
+        QJsonArray groups;
+        for (const QJsonValue &group : sent["actions"].toArray()) {
+            QJsonArray strokes;
+            for (const QJsonValue &stroke : group["strokes"].toArray())
+                strokes << stroke["id"];
+            const bool strike = group["kind"] == "explicit_command";
+            const QJsonObject edit{{"kind", "proposed"},
+                                   {"proposalId", group["groupId"]},
+                                   {"baseSourceHash", sent["baseSourceHash"]},
+                                   {"strokeIds", strokes},
+                                   {"splices", strike ? QJsonArray{deletion(group["candidates"][0])} : reading},
+                                   {"resultHash", "r"},
+                                   {"hunks", QJsonArray()},
+                                   {"position", 0}};
+            proposals[group["groupId"].toString()] = edit;
+            groups << QJsonObject{{"groupId", group["groupId"]},
+                                  {"revision", group["revision"]},
+                                  {"outcome", QJsonObject{{"kind", "recognised"},
+                                                          {"recognitionId", group["groupId"]},
+                                                          {"edits", QJsonArray{edit}},
+                                                          {"unresolvedStrokeIds", QJsonArray()}}}};
+        }
+        return QJsonDocument(QJsonObject{{"jobId", "job"}, {"requestId", sent["requestId"]}, {"groups", groups}})
+            .toJson();
+    }
+};
+
+// The struck page in the app's window.
+struct ConvertedPage : StruckPage {
+    FakeVault &vault;
+    ApplyingCore &core;
+    int revision = 60;
+    bool press(const QString &name) const {
+        QQuickItem *button = nullptr;
+        const bool ready = waitUntil([&] {
+            window.grabWindow();
+            return (button = showing(window.contentItem(), name)) && button->isEnabled();
+        });
+        if (ready) tap(window, button);
+        return ready;
+    }
+    // Whether the rail offers this many marks to convert.
+    bool offers(int marks) const {
+        const auto *button = showing(window.contentItem(), "Convert");
+        const QString count = QString("[%1]").arg(marks, 2, 10, QChar('0'));
+        const bool some = marks > 0;
+        return button && button->isEnabled() == some && shows(window.contentItem(), count) == some;
+    }
+    // The strike's group as core's requests name it.
+    QByteArray named(const QString &slice) const { return groupOf(slice).uuid.toByteArray(QUuid::WithoutBraces); }
+    // Replaces length units of core's note and announces it.
+    void edit(int start, int length, const QString &put, const QJsonArray &applied = {}) {
+        const QByteArray from = vault.files[path];
+        const QByteArray to = QString::fromUtf8(from).replace(start, length, put).toUtf8();
+        QJsonObject step = transformation(from, to, start, start + length, int(put.size()));
+        step["appliedProposalIds"] = applied;
+        vault.files[path] = to;
+        vault.steps[path] = {step};
+        vault.change(++revision, {{path, version(path, to)}});
+    }
+    // Writes an applied proposal into core's note.
+    void land(const QString &proposal) {
+        const QJsonValue splice = QJsonValue(core.proposals[proposal])["splices"][0];
+        const int start = splice["start"].toInt(), end = splice["end"].toInt();
+        edit(start, end - start, splice["text"].toString(), {proposal});
+    }
+    // The IDs of the edits marked for review.
+    QVariantList marked() const { return list(screen->property("queue")); }
+    // Whether one strike is all that is left, applied by core.
+    bool applied() const {
+        const auto &groups = store->state().groups;
+        return groups.size() == 1 && std::holds_alternative<Applied>(groups.begin()->second.phase);
+    }
+    // Whether core's note shows and opens with line.
+    bool opensWith(const QString &line) const {
+        return waitUntil([&] {
+            const QVariantList inlines = blocks(screen).value(0).toMap()["inlines"].toList();
+            return ink->property("sourceHash") == sha256(vault.files[path]) && inlines.size() == 1
+                   && inlines[0].toMap()["text"] == line;
+        });
+    }
+};
+
+void endsUntracedStrike(ConvertedPage &page) {
+    const int before = failures;
+    page.sweep("charlie", "delta");
+    check(page.press("Convert") && waitUntil([&] { return page.applied(); }), "core deletes two words");
+    page.edit(12, 14, {});
+    page.vault.steps[StruckPage::path] = {};
+    check(page.opensWith("Alpha bravo echo.") && waitUntil([&] { return page.store->state().groups.empty(); }),
+          "a strike goes even when core cannot say how the page changed");
+    page.edit(12, 0, "charlie delta ");
+    check(page.opensWith("Alpha bravo charlie delta echo."), "the words come back");
+    page.core.requests.clear();
+    pass(before, "a strike never outlasts the words core deleted");
+}
+
+void reviewsInkOnStruckText(ConvertedPage &page) {
+    const int before = failures;
+    const InkStore &store = *page.store;
+    const QRectF charlie = page.at("charlie");
+    page.sweep("charlie", "charlie", 5);
+    page.write(along({charlie.left() + 2, charlie.center().y()}, {charlie.right() - 2, charlie.center().y()}));
+    page.core.reading = {QJsonObject{{"start", 12}, {"end", 19}, {"text", "foxtrot"}}};
+    check(waitUntil([&] { return page.offers(2); }) && page.press("Convert")
+              && waitUntil([&] { return store.state().edits.size() == 2; }),
+          "a struck word and the word written over it are converted together");
+    const QString ink = recorded(page.ink).value(0).toMap()["groupId"].toString();
+    waitUntil([] { return false; }, 300);
+    check(page.struck() == QStringList{"charlie"} && page.core.requests.size() == 1,
+          "the strike waits while that ink is in review");
+    check(page.marked() == QVariantList{ink}, "the ink's edit alone is marked for review");
+    page.store->apply(ink, ink);
+    check(waitUntil([&] { return store.state().strokes.empty(); }), "core takes the ink's edit");
+    page.land(ink);
+    check(page.opensWith("Alpha bravo foxtrot delta echo.") && store.state().groups.empty()
+              && store.state().edits.empty() && page.core.requests.size() == 2,
+          "the new word replaces the struck one, which core is never asked to delete");
+    page.edit(12, 7, "charlie");
+    check(page.opensWith("Alpha bravo charlie delta echo."), "the first word comes back");
+    page.core.reading = {};
+    page.core.requests.clear();
+    pass(before, "ink over struck text is reviewed before the text goes");
+}
+
+void deletesConvertedText(ConvertedPage &page) {
+    const int before = failures;
+    const InkStore &store = *page.store;
+    const QString words = "bravo charlie delta";
+    page.sweep("bravo", "delta");
+    const QByteArray strike = page.named(words);
+    int marks = 0;
+    const auto marking = QObject::connect(page.store, &InkStore::changed, [&] { marks += int(page.marked().size()); });
+    check(page.struck() == QStringList{words} && page.drawnOn("bravo") && waitUntil([&] { return page.offers(1); }),
+          "the rail counts the struck words to convert");
+    check(page.press("Convert") && waitUntil([&] { return page.applied(); }) && store.state().edits.empty(),
+          "Convert alone gets the strike applied");
+    QObject::disconnect(marking);
+    check(marks == 0, "a strike is never marked for review");
+    check(page.struck() == QStringList{words} && page.drawnOn("bravo") && page.offers(0),
+          "the deleted words stay crossed out with nothing left to convert");
+    const auto sent = api::parse<api::ConversionRequest>(page.core.requests.value(0).body);
+    const auto *command =
+        sent && sent->actions.size() == 1 ? std::get_if<api::ExplicitCommand>(&sent->actions[0]) : nullptr;
+    const auto *deletion = command ? std::get_if<api::DeleteRange>(&command->command) : nullptr;
+    check(deletion && sent->notePath == StruckPage::path && sent->baseSourceHash == sha256(StruckPage::text.toUtf8())
+              && command->candidates.size() == 1 && command->candidates[0].id == deletion->targetId
+              && command->candidates[0].markdown == words,
+          "core is asked to delete exactly the struck words");
+    check(page.core.requests.size() == 2 && page.core.requests[1].path == "/v1/conversions/applications/" + strike,
+          "core is asked once to apply that deletion");
+    page.land(QString::fromLatin1(strike));
+    check(page.opensWith("Alpha echo."), "the page shows the note without the struck words");
+    const QImage bare = page.picture();
+    check(!bare.isNull() && inked(bare, bare.rect()) == 0 && page.whole(), "no line is left on the page");
+    check(page.offers(0) && !toastOpen(page.screen) && store.state().groups.empty() && store.state().edits.empty()
+              && store.state().outbox.empty(),
+          "nothing is left to convert or review");
+    pass(before, "Convert deletes struck text without a review");
+}
+
+void reviewsInkBesideStrikes(ConvertedPage &page) {
+    const int before = failures;
+    const InkStore &store = *page.store;
+    page.edit(6, 0, "bravo charlie delta ");
+    check(page.opensWith("Alpha bravo charlie delta echo."), "the note has its words back");
+    const QRectF kilo = page.at("kilo");
+    page.write(along({kilo.left() + 2, kilo.center().y()}, {kilo.right() - 2, kilo.center().y()}));
+    page.sweep("Alpha", "bravo");
+    const QByteArray second = page.named("Alpha bravo");
+    page.core.requests.clear();
+    page.core.lost = 1;
+    check(waitUntil([&] { return page.offers(2); }) && page.press("Convert")
+              && waitUntil([&] { return page.core.requests.size() == 2; }),
+          "ink and a strike are converted together");
+    page.land(QString::fromLatin1(second));
+    check(page.opensWith("charlie delta echo.") && store.state().strikes.empty() && store.state().edits.size() == 2
+              && page.offers(0),
+          "the strike goes with its words before core's receipt arrives");
+    check(waitUntil([&] { return store.state().edits.size() == 1; }), "the receipt then ends its edit");
+    const QByteArray apply = "/v1/conversions/applications/" + second;
+    check(page.core.requests.size() == 3 && page.core.requests[1].path == apply && page.core.requests[2].path == apply,
+          "core is never asked to apply the ink's edit");
+    const auto k = qsizetype(page.vault.files[StruckPage::path].indexOf("kilo"));
+    const auto &edits = store.state().edits;
+    check(edits.size() == 1 && std::holds_alternative<Open>(edits.begin()->second.state)
+              && recorded(page.ink).size() == 1 && onText(recorded(page.ink)[0].toMap(), k, k + 4),
+          "the ink stays on its word");
+    check(page.press("Context panel") && waitUntil([&] { return shows(page.window.contentItem(), "Changes, 1"); })
+              && page.offers(0),
+          "the ink's edit alone waits for review");
+    pass(before, "Convert leaves ink for review beside a strike it applies");
+}
+
 void dropsUnreachableStrikes(StruckPage &page, FakeVault &vault, QueryClient &queries) {
     const int before = failures;
     page.sweep("Alpha", "Alpha", 5);
@@ -5818,6 +6035,31 @@ int main(int argc, char **argv) {
         leavesAppliedStrikes(page);
         movesStrikes(page);
         dropsUnreachableStrikes(page, vault, queries);
+    }
+    {
+        vault.files[StruckPage::path] = StruckPage::text.toUtf8();
+        queries.setVersion({"file", StruckPage::path}, sha256(StruckPage::text.toUtf8()));
+        const auto railDatabase = openInkDatabase({}, {}, &error);
+        FileInkStates railInk(*railDatabase);
+        ApplyingCore core;
+        HttpClient coreHttp(core.url());
+        const VaultEvents coreEvents(nullptr);
+        ConversionOutbox::serve(railInk, coreHttp, coreEvents);
+        EpaperDisplayControl display;
+        DrawingStore drawingStore(&http, queries, *railDatabase, store);
+        const auto main = openMain(railInk, drawingStore, display);
+        auto &shell = *qobject_cast<QQuickWindow *>(main.get());
+        QMetaObject::invokeMethod(&shell, "openFile", Q_ARG(QVariant, store.file(StruckPage::path)));
+        const auto page = [&] { return shell.property("page").value<QQuickItem *>(); };
+        check(waitUntil([&] { return page() && status(page()) == "shown" && labelAt(page(), 3); }),
+              "the page to convert is laid out");
+        auto &tools = *page()->property("workarea").value<WorkareaState *>();
+        tools.setTool(WorkareaState::Tool::Eraser);
+        ConvertedPage converted{{{shell, tools, page()}}, vault, core};
+        endsUntracedStrike(converted);
+        reviewsInkOnStruckText(converted);
+        deletesConvertedText(converted);
+        reviewsInkBesideStrikes(converted);
     }
     {
         const int before = failures;

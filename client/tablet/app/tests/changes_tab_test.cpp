@@ -206,6 +206,21 @@ void waiting(const Setup &setup) {
     tab.shows({"Changes, 0", "Converting", "[01]"}, "sent ink shows as converting");
 }
 
+void appliedStrike(const Setup &setup) {
+    Tab tab(setup.engine, setup.workspace);
+    const GroupId struck{QUuid::createUuid()};
+    const SubmissionId request{QUuid::createUuid()};
+    tab.ink.dispatch(Restrike{{}, {{struck, 3, 7, "s1"}}});
+    tab.ink.dispatch(Queue{request, "note.md", "s1", {{struck, 1}}, "body"});
+    tab.ink.dispatch(Attempt{request});
+    tab.ink.dispatch(Accept{request, {"job"}, "job"});
+    tab.ink.dispatch(Deliver{request, {{struck, 1, Recognised{{"r"}, {{{"e"}, {proposal("p", {}, {})}}}, {}}}}});
+    tab.ink.dispatch(Apply{{"e"}, {"p"}});
+    tab.ink.dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
+    check(tab.ink.state().strikes.count(struck), "the page still holds the deleted text");
+    tab.shows({"Changes, 0", "No changes on this page."}, "a strike core applied leaves nothing to do");
+}
+
 void direct(const Setup &setup) {
     Tab tab(setup.engine, setup.workspace);
     tab.answer(
@@ -518,6 +533,7 @@ int main(int argc, char **argv) {
     QQmlEngine engine;
     const Setup setup{engine, workspace};
     waiting(setup);
+    appliedStrike(setup);
     direct(setup);
     doubleTaps(setup);
     choices(setup);

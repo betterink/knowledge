@@ -16,6 +16,18 @@ bool showsInk(const api::InkGroup &evidence, const InkState &ink, const GroupId 
     return shown == held;
 }
 
+// Core deletes this slice, widened to whole words.
+api::ExplicitCommand deletion(const Strike &strike, int revision, const QString &source) {
+    const QString target = "strike";
+    const api::TargetCandidate struck{target,
+                                      {},
+                                      api::TargetKind::RANGE,
+                                      int(strike.start),
+                                      int(strike.end),
+                                      source.mid(strike.start, strike.end - strike.start)};
+    return {strike.groupId.uuid.toString(QUuid::WithoutBraces), revision, {struck}, api::DeleteRange{target}};
+}
+
 } // namespace
 
 std::set<GroupId> convertible(const InkState &ink) {
@@ -34,7 +46,7 @@ std::set<GroupId> convertible(const InkState &ink) {
 }
 
 std::optional<Queue> conversionRequest(const InkState &ink, const QString &notePath, const QString &baseSourceHash,
-                                       const std::vector<api::InkGroup> &evidence) {
+                                       const QString &source, const std::vector<api::InkGroup> &evidence) {
     const SubmissionId id{QUuid::createUuid()};
     Queue queue{id, notePath, baseSourceHash, {}, {}};
     api::ConversionRequest request{id.uuid.toString(QUuid::WithoutBraces), notePath, baseSourceHash, {}};
@@ -46,6 +58,12 @@ std::optional<Queue> conversionRequest(const InkState &ink, const QString &noteP
         group.revision = revision;
         queue.members.push_back({groupId, revision});
         request.actions.emplace_back(std::move(group));
+    }
+    for (const auto &[group, strike] : ink.strikes) {
+        if (!groups.count(group) || strike.placedOn != baseSourceHash) continue;
+        const int revision = ink.groups.at(group).revision;
+        queue.members.push_back({group, revision});
+        request.actions.emplace_back(deletion(strike, revision, source));
     }
     if (queue.members.empty()) return std::nullopt;
     queue.body = api::encode(request);

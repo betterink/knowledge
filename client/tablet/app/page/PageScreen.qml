@@ -33,10 +33,11 @@ Rectangle {
     // Open edits, as text so an unrelated change redraws nothing.
     readonly property string waiting: JSON.stringify(
         pageInk.inkStore.edits.filter(edit => edit.state === "open").map(edit => ({
-            id: edit.id, placedOn: edit.placedOn, proposals: edit.proposals.map(
+            id: edit.id, placedOn: edit.placedOn, unreviewed: screen.strikes(edit), proposals: edit.proposals.map(
                 each => ({ id: each.id, label: each.label, replacements: each.replacements }))
         })))
-    readonly property var placed: JSON.parse(screen.waiting).filter(edit => edit.placedOn === screen.file?.hash)
+    readonly property var placed: JSON.parse(screen.waiting).filter(
+        edit => edit.placedOn === screen.file?.hash && !edit.unreviewed)
     // Their ranges on the shown revision, each named edit:index.
     readonly property var marks: [].concat(
         ...screen.placed.map(edit => edit.proposals[0].replacements.map((range, index) => ({
@@ -74,6 +75,11 @@ Rectangle {
     signal drawingOpened(PageDrawing drawing)
     signal folderOpened(string path)
 
+    // Whether an edit only deletes struck text.
+    function strikes(edit: var): bool {
+        return edit.proposals.length === 1 && edit.contributors.some(
+            member => pageInk.inkStore.strikes.some(strike => strike.groupId === member.id))
+    }
     // Asks how the revisions ink is still placed on reach the newest one.
     function trace(hash: string): bool {
         const from = pageInk.inkStore.outstanding().filter(placed => placed !== hash)
@@ -428,6 +434,7 @@ Rectangle {
         evidence: pageInk.evidence
         notePath: screen.path
         sourceHash: pageInk.sourceHash
+        source: pageInk.source
         onLeftOut: groups => toast.show((groups === 1 ? "1 mark wasn't sent." : groups + " marks weren't sent.")
                                         + " Scroll until you see all of your ink, then tap Convert again.", null)
     }

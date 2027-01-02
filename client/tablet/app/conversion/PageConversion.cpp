@@ -24,6 +24,7 @@ void PageConversion::queue() {
     for (const GroupId &group : convertible(ink))
         if (auto each = m_evidence->evidence(group.uuid.toString(QUuid::WithoutBraces), ink.groups.at(group).revision))
             shown.push_back(std::move(*each));
-    if (const auto request = conversionRequest(ink, m_notePath, m_sourceHash, shown)) m_ink->dispatch(*request);
+    if (const auto request = conversionRequest(ink, m_notePath, m_sourceHash, m_source, shown))
+        m_ink->dispatch(*request);
     if (const int groups = count()) emit leftOut(groups);
 }
