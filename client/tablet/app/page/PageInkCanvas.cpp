@@ -368,6 +368,11 @@ geometry::Coverage enclose(QList<ErasableWord> &words, const QPolygonF &outline,
     geometry::Coverage covered;
     for (ErasableWord &word : words)
         if (word.any(inside)) hold(word, word.any(inkOver), covered);
+    covered.ink += std::count_if(faded.begin(), faded.end(), [&words](const InkPath &path) {
+        return std::none_of(words.begin(), words.end(), [&path](const ErasableWord &word) {
+            return word.held && word.any([&path](const QRectF &rect) { return path.area.intersects(rect); });
+        });
+    });
     return covered;
 }
 

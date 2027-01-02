@@ -3503,6 +3503,17 @@ void strikesOutlinedText(StruckPage &page) {
     page.lasso(kilo.adjusted(-9, -9, 9, 9));
     check(page.struck().isEmpty() && page.store->state().strokes.empty(),
           "an outline around a ringed word takes the ring alone");
+    const QRectF echo = page.at("echo");
+    for (const qreal x : {30, 60})
+        page.write(along(echo.topRight() + QPointF(x, 2), echo.bottomRight() + QPointF(x, -2)));
+    page.lasso(echo.adjusted(-3, -3, 80, 3));
+    check(page.struck().isEmpty() && page.store->state().strokes.empty(),
+          "an outline around a word and more ink beside it takes the ink alone: " + page.struck().join(" | "));
+    page.write(along(echo.topRight() + QPointF(30, 2), echo.bottomRight() + QPointF(30, -2)));
+    page.lasso((page.at("delta") | echo).adjusted(-3, -3, 80, 3));
+    check(page.struck() == QStringList{"delta echo"} && page.store->state().strokes.empty(),
+          "an outline around less ink than text strikes " + page.struck().join(" | "));
+    page.clear();
     pass(before, "the selection eraser acts on what it mostly encloses");
 }
 
