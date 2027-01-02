@@ -555,6 +555,15 @@ QQuickItem *editMenu(QQuickWindow &window, QQuickItem *screen) {
     return nullptr;
 }
 
+// Waits until a menu or list takes taps again.
+void awaitTaps(QQuickItem *screen) {
+    waitUntil([screen] {
+        const auto items = descendants(screen);
+        return std::none_of(items.begin(), items.end(),
+                            [](const QQuickItem *item) { return item->property("settling").toBool(); });
+    });
+}
+
 using Candidates = std::map<QString, api::TargetCandidate>;
 
 // A group's candidates by id, each within core's range rules.
@@ -1290,11 +1299,15 @@ void staysOpen(const MovedInk &moved) {
 // Notes/Reviewed.md, with edits core proposed for its ink.
 struct ReviewedPage {
     static inline const QString path = "Notes/Reviewed.md";
+    // Taller than the page, with most text at its end.
+    static inline const QByteArray table = "| Key | Value |\n| --- | --- |\n" + QByteArray("| a | b |\n").repeated(60)
+                                           + "| yankee | xray |\n"
+                                           + ("| c | " + QByteArray("long ").repeated(60) + "|\n").repeated(25);
     // The last paragraph is taller than the page.
     static inline const QByteArray source = "Alpha bravo charlie.\n\nDelta echo foxtrot.\n\n"
                                             + QByteArray("Filler.\n\n").repeated(40)
                                             + QByteArray("Words fill a tall paragraph. ").repeated(300) + "Then zulu. "
-                                            + QByteArray("More follow it. ").repeated(100) + "\n";
+                                            + QByteArray("More follow it. ").repeated(100) + "\n\n" + table;
     QQuickWindow &window;
     QQuickItem *screen;
     QQuickItem *ink = screen->findChild<QQuickItem *>("pageInk");
@@ -1394,7 +1407,7 @@ struct ReviewedPage {
     // Taps a button, then waits until the menu takes taps again.
     void decide(const QString &name) const {
         touch(button(name));
-        waitUntil([] { return false; }, 600);
+        awaitTaps(screen);
     }
     // The state of an edit; empty once it is gone.
     QVariantMap edit(const QString &id) const {
@@ -1528,6 +1541,32 @@ void bringsIntoView(const ReviewedPage &page) {
     page.store->dismiss("b");
     review();
     check(page.inView("zulu"), "an edit inside a tall paragraph comes into view");
+    page.open({{"c", {ReviewedPage::over("yankee")}}});
+    const auto shown = [&] { return page.inView("yankee") && page.says("01 / 01 · REPLACE"); };
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    review();
+    check(shown(), "so does one in a table whose text is mostly below it");
+    page.scroll(1000);
+    review();
+    check(shown(), "also from elsewhere in the table");
+    const qsizetype echo = ReviewedPage::over("echo").start, words = ReviewedPage::over("Words").start;
+    for (const int by : {900, 1000, 1200, 3000}) {
+        page.open({{"d", {{echo, ReviewedPage::source.size(), "new"}}}});
+        QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+        page.scroll(by);
+        review();
+        check(page.inView("echo") && page.says("01 / 01 · REPLACE"),
+              QString("so does the first line of an edit over many blocks, from %1 below").arg(by));
+    }
+    page.open({{"d", {{echo, words, "new"}}}, {"e", {ReviewedPage::over("Words")}}});
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    page.scroll(1200);
+    page.window.grabWindow();
+    page.touch(page.place("Words").center());
+    check(page.says("02 / 02 · REPLACE") && page.place("echo").isNull(), "the edit after it opens far from that line");
+    page.decide("Accept");
+    check(page.inView("echo") && page.says("01 / 01 · REPLACE"), "the step to it shows that line too");
+    page.decide("Reject");
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "Review brings the first waiting edit into view");
 }
@@ -1570,6 +1609,12 @@ void opensTheMenu(const ReviewedPage &page) {
     check(!page.menu(), "a tap elsewhere closes it");
     page.touch(blank);
     check(!page.menu(), "and opens none");
+    page.open({{"pair", {ReviewedPage::over("bravo"), ReviewedPage::over("echo")}}});
+    page.touch(echo);
+    check(page.view->property("focusedMark") == "pair:1" && widths() == QList{10, 10},
+          "a tap on an edit's second range opens the menu there, and both its bars stand out");
+    page.touch(echo);
+    check(!page.menu(), "the next one closes it too");
     pass(before, "a tap on a mark, a bar or Review opens one menu, and the next closes it");
 }
 
@@ -1642,7 +1687,7 @@ void decidesInTurn(const ReviewedPage &page) {
     page.touch(page.button("Accept"));
     check(page.waits("d") && page.waits("e") && page.says("01 / 01 · REPLACE") && page.removes("charlie"),
           "a double tap decides one edit and leaves the menu open");
-    waitUntil([] { return false; }, 600);
+    awaitTaps(page.screen);
     pass(before, "a double tap decides once");
 }
 
@@ -1767,7 +1812,7 @@ void showsHeldEdits(const ReviewedPage &page) {
     page.touch(undo);
     check(page.says("01 / 03 · REPLACE") && page.says("Accept") && page.bars(pencil).isEmpty() && page.waits("one"),
           "Undo makes it wait again, and a double tap rejects nothing");
-    waitUntil([] { return false; }, 600);
+    awaitTaps(page.screen);
     page.touch(page.place("Filler").center());
     page.decide("Reading newt");
     page.touch(page.place("Filler").center());
@@ -1857,6 +1902,22 @@ void placesTheMenu(const ReviewedPage &page) {
           "without room below it is above the line");
     page.review();
     check(!page.menu() && page.blockRects() == rects, "closing it moves no block");
+    page.open({{"far", {ReviewedPage::over("bravo"), ReviewedPage::over("Words")}},
+               {"next", {ReviewedPage::over("echo"), ReviewedPage::over("zulu")}}});
+    page.scroll(300);
+    page.window.grabWindow();
+    const qreal top = page.top();
+    const QPointF words = page.place("Words").center();
+    for (const QPointF tapped : {words, QPointF(40 + page.screen->property("textWidth").toReal() + 16, words.y())}) {
+        page.touch(tapped);
+        check(below("Words") && page.top() == top, "a tap on a range far from the edit's first one scrolls nothing");
+        page.touch(tapped);
+    }
+    page.review();
+    check(below("bravo"), "Review opens the menu at the edit's first range");
+    page.decide("Reject");
+    check(below("echo"), "so does the step to the next edit");
+    page.touch({5, 5});
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "the menu stays beside its line and inside the page");
 }
@@ -1902,6 +1963,19 @@ void findsFootnotes(const ReviewedPage &page, const QByteArray &source) {
     page.review();
     check(page.says("01 / 01 · INSERT") && page.bars().size() == 1, "Review goes to its reference");
     pass(before, "an edit in a footnote opens beside the footnote");
+}
+
+// Without a margin, footnotes follow the last block.
+void staysByFootnote(const ReviewedPage &page, const QByteArray &source) {
+    const int before = failures;
+    const qsizetype start = source.indexOf("Lastly");
+    page.open({{"a", {{start, start + 6, "new"}}}}, sha256(source));
+    QMetaObject::invokeMethod(page.view, "positionViewAtEnd");
+    page.window.grabWindow();
+    const qreal top = page.top();
+    page.touch(wordOver(page.screen, page.ink, start, start + 6).center());
+    check(page.says("01 / 01 · REPLACE") && page.top() == top, "a tap on it opens the menu and scrolls nothing");
+    pass(before, "an edit in a footnote defined mid-note opens where it is drawn");
 }
 
 // An edit where the page draws no block.
@@ -4656,7 +4730,7 @@ int main(int argc, char **argv) {
               "it opens the menu there, and a second tap closes it");
         check(press("Review") && press("Reject") && counts("[01]") && menu("01 / 01 · REPLACE"),
               "an edit decided in the menu leaves the count");
-        waitUntil([] { return false; }, 600); // The menu takes taps again.
+        awaitTaps(root);
         const qsizetype sixth = longPage.indexOf("Paragraph 6.");
         pageStore()->erase(strokeIds(longInk));
         openReview(*pageStore(), penStroke(shell, longInk, along({100, 300}, {160, 300})),
@@ -4669,7 +4743,7 @@ int main(int argc, char **argv) {
               "so does one accepted but not sent");
         check(press("Context panel") && press("Changes, 2") && !shows(page(), "Accept all"),
               "the panel counts it as decided too");
-        waitUntil([] { return false; }, 600); // The list takes taps again.
+        awaitTaps(root);
         QList<QQuickItem *> rows;
         shell.grabWindow();
         for (QQuickItem *item : descendants(root))
@@ -4681,7 +4755,7 @@ int main(int argc, char **argv) {
         check(menu("02 / 02 · REPLACE") && !shows(root, "Close panel")
                   && wordOver(page(), longInk, last, last + 9).top() > 0,
               "a tap on a row closes the panel over the page and opens the menu on its edit");
-        waitUntil([] { return false; }, 600);
+        awaitTaps(root);
         check(press("Accept") && menu("01 / 01 · REPLACE"), "Accept goes on to the edit left");
         check(!waitUntil([&] { return core.requests.size() > earlier; }, 600) && counts("[01]"),
               "nothing is sent while the menu is open");
@@ -4709,7 +4783,7 @@ int main(int argc, char **argv) {
                        {{"a", {range}}, {"b", {range}}}, sha256(source));
             check(counts("[02]") && press("Context panel") && press("Changes, 2") && !shows(root, "Reject"),
                   "the rail and the Changes tab count both edits" + in);
-            waitUntil([] { return false; }, 600); // The list takes taps again.
+            awaitTaps(root);
             check(press("Show on page") && menu("01 / 02 · " + kind) && !shows(root, "Close panel"),
                   "a tap on a row opens the menu" + in);
             const qsizetype posted = core.requests.size();
@@ -4748,23 +4822,28 @@ int main(int argc, char **argv) {
         pass(before, "the rail counts only the edits that Review can open");
 
         before = failures;
-        waitUntil([] { return false; }, 600);
-        const auto tapRow = [&] {
+        awaitTaps(root);
+        const auto tapOn = [&](const QString &text) {
             for (QQuickItem *item : descendants(root))
-                if (item->isVisible() && item->isEnabled() && item->property("text") == "Show on page")
+                if (item->isVisible() && item->isEnabled() && item->property("text") == text)
                     return tap(shell, item), true;
             return false;
         };
+        const auto tapRow = [&] { return tapOn("Show on page"); };
+        const auto edits = [&] { return pageStore()->state().edits; };
+        const auto undecided = edits();
         const auto drawnLine = along({100, 600}, {160, 600});
         tabletSample(shell, longInk, drawnLine.first(), QEvent::TabletPress, 90000, 0.5);
         check(tapRow() && !editMenu(shell, page()), "a palm on a row during a stroke does nothing");
+        check(tapOn("Reject") && edits() == undecided, "nor does one on Reject");
         tabletSample(shell, longInk, drawnLine.last(), QEvent::TabletRelease, 90100, 0);
         check(!editMenu(shell, page()) && tapRow() && menu("01 / 01 · REPLACE"), "after the stroke a tap opens it");
+        check(press("Review") && tapOn("Reject") && !(edits() == undecided), "and a tap on Reject decides");
         pageStore()->erase(strokeIds(longInk));
         check(press("Backlinks, 0") && press("Close panel") && press("Files") && treeOpen() && press("Pointer")
                   && press("Back") && page() && page()->property("path") == pagePath,
               "Back returns beside the explorer");
-        pass(before, "a row in Changes takes no palm while the pen is down");
+        pass(before, "Changes takes no palm while the pen is down");
 
         before = failures;
         const auto at = [&](const QString &path) {
@@ -5853,7 +5932,7 @@ int main(int argc, char **argv) {
         acceptsAll(page);
         placesTheMenu(page);
         takesThePen(page);
-        waitUntil([] { return false; }, 600);
+        awaitTaps(screen.get());
         page.open({{"a", {ReviewedPage::over("bravo")}}, {"b", {ReviewedPage::over("echo")}}});
         page.review();
         page.decide("Accept");
@@ -5874,6 +5953,17 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page with a footnote is laid out");
         findsFootnotes({window, screen.get()}, source);
         window.resize(size);
+    }
+    {
+        const QString path = "Notes/Defined.md";
+        const QByteArray filler = QByteArray("Filler.\n\n").repeated(60);
+        const QByteArray source = "Opens[^1].\n\n" + filler + "[^1]: Lastly this.\n\n" + filler;
+        vault.files[path] = source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const TabletNavigation navigation(&window, nullptr);
+        const auto screen = open(queries, path);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page with a footnote mid-note is laid out");
+        staysByFootnote({window, screen.get()}, source);
     }
     for (const auto &[name, source, range, kind] : undrawn) {
         const QString path = "Notes/" + name + ".md";

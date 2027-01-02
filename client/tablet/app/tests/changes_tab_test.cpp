@@ -83,7 +83,8 @@ struct Tab {
                                                    {"path", "Notes/Plan.md"},
                                                    {"blocks", QVariantList()},
                                                    {"inkStore", QVariant::fromValue(&ink)},
-                                                   {"held", QVariantMap()}})));
+                                                   {"held", QVariantMap()},
+                                                   {"drawing", false}})));
         if (!panel) qFatal() << component.errors();
         window.resize(width, 900);
         panel->setParentItem(window.contentItem());
@@ -320,6 +321,21 @@ void withoutAMark(const Setup &setup) {
     check(tab.buttons("Reject").isEmpty() && tab.opens(0, "b"), "an edit that gets its mark back opens again");
 }
 
+void duringAStroke(const Setup &setup) {
+    Tab tab(setup.engine, setup.workspace);
+    tab.answer({{"a", rewrite("a")}, {"b", Unresolved{}}});
+    tab.panel->setProperty("unmarked", QVariantList{"a"});
+    tab.panel->setProperty("drawing", true);
+    const InkState before = tab.ink.state();
+    tab.tapAt(tab.settled("Reject"));
+    check(tab.ink.state() == before, "a palm on Reject during a stroke does nothing");
+    tab.tapAt(tab.settled("Convert again"));
+    check(tab.ink.state() == before, "nor does one on Convert again");
+    tab.panel->setProperty("drawing", false);
+    check(tab.does("Convert again", 0, {Retry{id<GroupId>("b"), 1}}) && tab.does("Reject", 0, {Dismiss{{"a"}}}),
+          "after the stroke both take a tap");
+}
+
 void noteOrder(const Setup &setup) {
     Tab tab(setup.engine, setup.workspace);
     std::vector<std::pair<QString, Outcome>> outcomes;
@@ -522,6 +538,7 @@ int main(int argc, char **argv) {
     doubleTaps(setup);
     choices(setup);
     withoutAMark(setup);
+    duringAStroke(setup);
     noteOrder(setup);
     sharedInk(setup);
     outdated(setup);
