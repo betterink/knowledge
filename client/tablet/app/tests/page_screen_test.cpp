@@ -555,6 +555,15 @@ QQuickItem *editMenu(QQuickWindow &window, QQuickItem *screen) {
     return nullptr;
 }
 
+// Waits until a menu or list takes taps again.
+void awaitTaps(QQuickItem *screen) {
+    waitUntil([screen] {
+        const auto items = descendants(screen);
+        return std::none_of(items.begin(), items.end(),
+                            [](const QQuickItem *item) { return item->property("settling").toBool(); });
+    });
+}
+
 using Candidates = std::map<QString, api::TargetCandidate>;
 
 // A group's candidates by id, each within core's range rules.
@@ -1394,7 +1403,7 @@ struct ReviewedPage {
     // Taps a button, then waits until the menu takes taps again.
     void decide(const QString &name) const {
         touch(button(name));
-        waitUntil([] { return false; }, 600);
+        awaitTaps(screen);
     }
     // The state of an edit; empty once it is gone.
     QVariantMap edit(const QString &id) const {
@@ -1642,7 +1651,7 @@ void decidesInTurn(const ReviewedPage &page) {
     page.touch(page.button("Accept"));
     check(page.waits("d") && page.waits("e") && page.says("01 / 01 · REPLACE") && page.removes("charlie"),
           "a double tap decides one edit and leaves the menu open");
-    waitUntil([] { return false; }, 600);
+    awaitTaps(page.screen);
     pass(before, "a double tap decides once");
 }
 
@@ -1767,7 +1776,7 @@ void showsHeldEdits(const ReviewedPage &page) {
     page.touch(undo);
     check(page.says("01 / 03 · REPLACE") && page.says("Accept") && page.bars(pencil).isEmpty() && page.waits("one"),
           "Undo makes it wait again, and a double tap rejects nothing");
-    waitUntil([] { return false; }, 600);
+    awaitTaps(page.screen);
     page.touch(page.place("Filler").center());
     page.decide("Reading newt");
     page.touch(page.place("Filler").center());
@@ -4195,7 +4204,7 @@ int main(int argc, char **argv) {
               "it opens the menu there, and a second tap closes it");
         check(press("Review") && press("Reject") && counts("[01]") && menu("01 / 01 · REPLACE"),
               "an edit decided in the menu leaves the count");
-        waitUntil([] { return false; }, 600); // The menu takes taps again.
+        awaitTaps(root);
         const qsizetype sixth = longPage.indexOf("Paragraph 6.");
         pageStore()->erase(strokeIds(longInk));
         openReview(*pageStore(), penStroke(shell, longInk, along({100, 300}, {160, 300})),
@@ -4208,7 +4217,7 @@ int main(int argc, char **argv) {
               "so does one accepted but not sent");
         check(press("Context panel") && press("Changes, 2") && !shows(page(), "Accept all"),
               "the panel counts it as decided too");
-        waitUntil([] { return false; }, 600); // The list takes taps again.
+        awaitTaps(root);
         QList<QQuickItem *> rows;
         shell.grabWindow();
         for (QQuickItem *item : descendants(root))
@@ -4220,7 +4229,7 @@ int main(int argc, char **argv) {
         check(menu("02 / 02 · REPLACE") && !shows(root, "Close panel")
                   && wordOver(page(), longInk, last, last + 9).top() > 0,
               "a tap on a row closes the panel over the page and opens the menu on its edit");
-        waitUntil([] { return false; }, 600);
+        awaitTaps(root);
         check(press("Accept") && menu("01 / 01 · REPLACE"), "Accept goes on to the edit left");
         check(!waitUntil([&] { return core.requests.size() > earlier; }, 600) && counts("[01]"),
               "nothing is sent while the menu is open");
@@ -4248,7 +4257,7 @@ int main(int argc, char **argv) {
                        {{"a", {range}}, {"b", {range}}}, sha256(source));
             check(counts("[02]") && press("Context panel") && press("Changes, 2") && !shows(root, "Reject"),
                   "the rail and the Changes tab count both edits" + in);
-            waitUntil([] { return false; }, 600); // The list takes taps again.
+            awaitTaps(root);
             check(press("Show on page") && menu("01 / 02 · " + kind) && !shows(root, "Close panel"),
                   "a tap on a row opens the menu" + in);
             const qsizetype posted = core.requests.size();
@@ -4287,7 +4296,7 @@ int main(int argc, char **argv) {
         pass(before, "the rail counts only the edits that Review can open");
 
         before = failures;
-        waitUntil([] { return false; }, 600);
+        awaitTaps(root);
         const auto tapRow = [&] {
             for (QQuickItem *item : descendants(root))
                 if (item->isVisible() && item->isEnabled() && item->property("text") == "Show on page")
@@ -5392,7 +5401,7 @@ int main(int argc, char **argv) {
         acceptsAll(page);
         placesTheMenu(page);
         takesThePen(page);
-        waitUntil([] { return false; }, 600);
+        awaitTaps(screen.get());
         page.open({{"a", {ReviewedPage::over("bravo")}}, {"b", {ReviewedPage::over("echo")}}});
         page.review();
         page.decide("Accept");

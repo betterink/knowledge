@@ -29,6 +29,8 @@ Flickable {
     readonly property int converting: changes.groups.filter(group => group.phase === "queued").length
     readonly property int unsent: changes.groups.filter(group => group.phase === "drafting" && !group.refusal).length
     readonly property real rowWidth: changes.width - 2 * changes.inset
+    // The list just moved, so a double tap acts once.
+    readonly property alias settling: settle.running
     readonly property var reasons: ({
         spent: "Another choice for this ink is already in the note.",
         stale: "The note changed after this ink was read.",
@@ -290,10 +292,9 @@ Flickable {
         color: Tokens.ink3
         text: "No changes on this page."
     }
-    // A list that just moved ignores taps, so a double tap acts once.
     MouseArea {
         anchors.fill: column
-        enabled: settle.running
+        enabled: changes.settling
     }
     Timer {
         id: settle
