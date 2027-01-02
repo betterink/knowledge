@@ -15,6 +15,7 @@ import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.Image
 import org.commonmark.node.Link
+import org.commonmark.node.ListBlock
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
@@ -107,8 +108,40 @@ internal class SourceBlocks(
                 }
             }.toMap()
 
+    /** Whole lines of each block, outermost first. */
+    val blockLines: Map<Block, TextRange> by lazy {
+        nodes.filterIsInstance<Block>().mapNotNull { block -> block.span()?.let { block to linesOf(it.start, it.end) } }.toMap()
+    }
+
+    /** Blocks other than lists that only indentation precedes. */
+    val lineBlocks: Map<Block, TextRange> by lazy {
+        blockLines.filter { (block, lines) ->
+            block !is ListBlock && block.span()?.let { markdown.substring(lines.start, it.start).isBlank() } == true
+        }
+    }
+
+    /** Count of each block type; lists may join or split. */
+    val blockCounts: Map<Class<Node>, Int> by lazy {
+        nodes.filter { it is Block && it !is ListBlock }.groupingBy { it.javaClass }.eachCount()
+    }
+
+    /** Line ending of the note's first line. */
+    val eol = if (markdown.substringBefore('\n').endsWith('\r')) "\r\n" else "\n"
+
     /** Whether an unclosed fence or HTML block takes in added paragraphs. */
     val endsOpen by lazy { parser.parse(markdown.substring(bodyStart) + "\n\na").lastChild !is Paragraph }
+
+    /** Whole lines holding [start, end), without trailing blank lines. */
+    fun linesOf(
+        start: Int,
+        end: Int,
+    ): TextRange {
+        val length = markdown.substring(start, end).trimEnd().length
+        return TextRange(sourceLines.around(start).first, sourceLines.around(start + maxOf(0, length - 1)).second)
+    }
+
+    /** Line break that text at [offset] needs after an unended line. */
+    fun openLine(offset: Int): String = eol.takeIf { offset == markdown.length && offset > 0 && !markdown.endsWith('\n') }.orEmpty()
 
     /** Heading and paragraph text per line within [start, end). */
     fun textLines(

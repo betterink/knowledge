@@ -29,8 +29,10 @@ import ink.knowledge.util.conversion.markdown.SourceBlocks
 import ink.knowledge.util.conversion.markdown.SourceLines
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.conversion.markdown.cleanDelete
+import ink.knowledge.util.conversion.markdown.deleteBlock
 import ink.knowledge.util.conversion.markdown.isWordAt
 import ink.knowledge.util.conversion.markdown.isWordBefore
+import ink.knowledge.util.conversion.markdown.moveBlock
 import ink.knowledge.util.conversion.markdown.previewHunks
 import ink.knowledge.util.conversion.markdown.snap
 import ink.knowledge.util.hash.sha256
@@ -48,7 +50,7 @@ internal fun ExplicitCommand.compile(
     val targets = candidates.associateBy(TargetCandidate::id)
     return propose(source, request, proposalId(request.requestId, groupId, revision, 0), emptyList(), candidates) { blocks ->
         when (val edit = command) {
-            is DeleteRange -> targets.getValue(edit.targetId).let { listOf(blocks.cleanDelete(it.start, it.end)) }
+            is DeleteRange -> listOf(blocks.delete(targets.getValue(edit.targetId)))
             is MoveRange ->
                 targets
                     .getValue(edit.targetId)
@@ -78,7 +80,7 @@ internal fun Operation.compile(
             is InsertText -> listOf(blocks.insert(target.start, edit.text.singleLine()))
             is ReplaceRange -> listOf(Splice(target.start, target.end, edit.text.singleLine()))
             is WrapRange -> listOf(target.highlight(blocks))
-            is DeleteRange -> listOf(blocks.cleanDelete(target.start, target.end))
+            is DeleteRange -> listOf(blocks.delete(target))
             is ToggleTask -> listOf(blocks.toggle(target))
             is Footnote -> blocks.footnote(target.end, edit.text.singleLine(), earlier)
             is AddComment -> blocks.comment(target, edit.text.singleLine(), earlier)
@@ -192,10 +194,15 @@ private fun SourceBlocks.toggle(box: TargetCandidate): Splice {
     return Splice(box.start, box.end, if (box.markdown == "[ ]") "[x]" else "[ ]")
 }
 
+/** Blocks go as whole lines, other targets as text. */
+private fun SourceBlocks.delete(target: TargetCandidate) =
+    if (target.kind == TargetKind.BLOCK) deleteBlock(target.start, target.end) else cleanDelete(target.start, target.end)
+
 private fun TargetCandidate.moveTo(
     gap: Int,
     blocks: SourceBlocks,
 ): List<Splice> {
+    if (kind == TargetKind.BLOCK) return blocks.moveBlock(start, end, gap) ?: throw Rejection(RejectionReason.INCOMPATIBLE_OPERATION)
     val delete = blocks.cleanDelete(start, end)
     ensure(gap < delete.start || gap > delete.end, RejectionReason.INCOMPATIBLE_OPERATION)
     val insert = blocks.insert(gap, blocks.snap(start, end).let { (from, to) -> blocks.markdown.substring(from, to) })
@@ -306,9 +313,7 @@ private fun SourceBlocks.addLines(
     first: Boolean = true,
 ): Splice {
     val (at, prefix) = place
-    val eol = if (markdown.substringBefore('\n').endsWith('\r')) "\r\n" else "\n"
-    val open = eol.takeIf { at == markdown.length && markdown.isNotEmpty() && !markdown.endsWith('\n') }.orEmpty()
     val apart = eol.takeIf { prefix == null && !(first && isBlankBefore(at)) }.orEmpty()
     val close = apart.takeIf { markdown.substring(at, SourceLines(markdown).around(at).second).isNotBlank() }.orEmpty()
-    return Splice(at, at, open + apart + prefix.orEmpty() + line + eol + close)
+    return Splice(at, at, openLine(at) + apart + prefix.orEmpty() + line + eol + close)
 }
