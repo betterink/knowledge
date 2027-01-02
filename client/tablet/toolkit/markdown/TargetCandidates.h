@@ -1,5 +1,6 @@
 #pragma once
 #include "InlineLayout.h"
+#include <functional>
 
 enum class TargetKind { Word, Range, Gap, TaskBox, Block };
 
@@ -35,6 +36,20 @@ struct Target {
 
 // Painted words; given the source, hidden letters and footnote markers split them.
 QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source = {});
+
+// A word as its Word target would report it.
+struct PaintedWord {
+    SourceSpan span;
+    QList<QRectF> bounds; // One per line, in content coordinates.
+    bool safe;
+};
+
+// Words of block's own labels, in source order.
+QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source);
+
+// Ranges deleting chosen words and their tags, cutting no frame.
+QList<SourceSpan> strikeRanges(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source,
+                               const std::function<bool(const PaintedWord &)> &chosen);
 
 // Targets under strokes on the laid-out page, by kind and position.
 QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
