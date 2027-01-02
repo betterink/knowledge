@@ -87,7 +87,7 @@ The app needs a reMarkable Paper Pro with SSH access. [Vellum](https://github.co
    JSON
    ```
 
-The app takes the place of the tablet's interface, which returns when the app exits.
+The app takes the place of the tablet's interface, which returns when the app exits, crashes or freezes for 30 seconds.
 
 AppLoad is off after a restart. Run `/home/root/xovi/start` to bring the icons back. Before a tablet OS update, run `vellum check-os <version>` to see whether the installed packages support it. Afterwards, run `vellum upgrade` and `vellum reenable`, then repeat the last two commands of step 4.
 
@@ -154,6 +154,7 @@ The index updates on file events and on a full rescan every `VAULT_RESCAN_SECOND
 | `client/tablet/toolkit/interaction/` | Ink, pen navigation, pinch gesture and QML components (`rm::interaction`) |
 | `client/tablet/toolkit/display/` | Panel drawing modes and ghost cleanup, tied to a verified vendor library (`rm::display`) |
 | `client/tablet/toolkit/design/` | `Ink.Design` QML module (`rm::design`): tokens, Geist, OpenMono and Excalifont fonts, Lucide icons and controls; `InkDesign::install` registers it |
+| `client/tablet/toolkit/lifecycle/` | Tells systemd that the app still responds (`rm::lifecycle`) |
 | `client/tablet/toolkit/network/` | HTTP(S) client over Qt Network (`rm::network`) |
 | `client/tablet/toolkit/discovery/` | Core instances on the LAN, found over multicast DNS (`rm::discovery`) |
 | `client/tablet/toolkit/storage/` | SQLite database with versioned migrations, statically linked (`rm::storage`) |
@@ -182,7 +183,7 @@ python3 tools/tablet.py stop
 
 `preview`, `deploy`, `run`, `stop` and `logs` take `--app interaction-benchmark` to target the benchmark instead of `knowledge`.
 
-`run` stops Xochitl and restores it when the app exits. See `client/tablet/toolkit/display/DISPLAY.md` for display-bridge limitations.
+`run` stops Xochitl and restores it when the app exits, crashes or freezes for 30 seconds. See `client/tablet/toolkit/display/DISPLAY.md` for display-bridge limitations.
 
 ### Backend
 

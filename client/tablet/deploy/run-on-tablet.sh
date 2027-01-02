@@ -48,7 +48,9 @@ if test "$pen_input" = evdevtablet; then
     set -- --setenv=QT_QPA_GENERIC_PLUGINS=evdevtablet --setenv=QT_LOGGING_RULES=qt.qpa.input=true
 fi
 systemd-run --collect --unit="$name" \
-    --property=Type=exec \
+    --property=Type=notify \
+    --property=WatchdogSec=30 \
+    --property=WatchdogSignal=SIGKILL \
     --property="ExecStartPre=$systemctl_path stop xochitl" \
     --property="ExecStopPost=$systemctl_path start xochitl" \
     --property=TimeoutStopSec=10 \

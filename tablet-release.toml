@@ -7,3 +7,5 @@ test = "python3 tools/tablet.py test"
 binary = "build/tablet-device/app/knowledge"
 check = "--probe"
 args = ["--fullscreen", "-platform", "epaper"]
+# The app tells systemd that it still responds; see client/tablet/toolkit/lifecycle.
+watchdog = true
