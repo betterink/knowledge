@@ -191,13 +191,16 @@ Rectangle {
     // Opens the menu at a mark in view; none closes it.
     function openAt(mark: var) {
         screen.focused = mark ?? null
-        screen.seeking = !!mark && !screen.reach(mark.id)
-        if (!screen.seeking) return
+        screen.seeking = false
+        if (!mark) return
         const host = markdown.blocks.filter(block => block.start <= mark.start).sort((a, b) => b.start - a.start)[0]
         // A footnote in the margin is beside its reference.
         const start = markdown.roomy && host?.kind === "footnote" ? host.reference : mark.start
         const index = Math.max(0, markdown.model.filter(block => block.start <= start).length - 1)
-        markdown.positionViewAtIndex(index, ListView.Center)
+        // A range over several blocks starts in its first one.
+        const several = markdown.blocks.some(block => block.start > mark.start && block.start < mark.end)
+        screen.seeking = (several && !markdown.itemAtIndex(index)) || !screen.reach(mark.id)
+        if (screen.seeking) markdown.positionViewAtIndex(index, ListView.Center)
     }
     // Core's ID for the file; looked up again when the workspace changes.
     function fileId(workspace: string): string {

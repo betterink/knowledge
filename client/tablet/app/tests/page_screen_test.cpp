@@ -1549,6 +1549,24 @@ void bringsIntoView(const ReviewedPage &page) {
     page.scroll(1000);
     review();
     check(shown(), "also from elsewhere in the table");
+    const qsizetype echo = ReviewedPage::over("echo").start, words = ReviewedPage::over("Words").start;
+    for (const int by : {900, 1000, 1200, 3000}) {
+        page.open({{"d", {{echo, ReviewedPage::source.size(), "new"}}}});
+        QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+        page.scroll(by);
+        review();
+        check(page.inView("echo") && page.says("01 / 01 · REPLACE"),
+              QString("so does the first line of an edit over many blocks, from %1 below").arg(by));
+    }
+    page.open({{"d", {{echo, words, "new"}}}, {"e", {ReviewedPage::over("Words")}}});
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    page.scroll(1200);
+    page.window.grabWindow();
+    page.touch(page.place("Words").center());
+    check(page.says("02 / 02 · REPLACE") && page.place("echo").isNull(), "the edit after it opens far from that line");
+    page.decide("Accept");
+    check(page.inView("echo") && page.says("01 / 01 · REPLACE"), "the step to it shows that line too");
+    page.decide("Reject");
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "Review brings the first waiting edit into view");
 }
@@ -1945,6 +1963,19 @@ void findsFootnotes(const ReviewedPage &page, const QByteArray &source) {
     page.review();
     check(page.says("01 / 01 · INSERT") && page.bars().size() == 1, "Review goes to its reference");
     pass(before, "an edit in a footnote opens beside the footnote");
+}
+
+// Without a margin, footnotes follow the last block.
+void staysByFootnote(const ReviewedPage &page, const QByteArray &source) {
+    const int before = failures;
+    const qsizetype start = source.indexOf("Lastly");
+    page.open({{"a", {{start, start + 6, "new"}}}}, sha256(source));
+    QMetaObject::invokeMethod(page.view, "positionViewAtEnd");
+    page.window.grabWindow();
+    const qreal top = page.top();
+    page.touch(wordOver(page.screen, page.ink, start, start + 6).center());
+    check(page.says("01 / 01 · REPLACE") && page.top() == top, "a tap on it opens the menu and scrolls nothing");
+    pass(before, "an edit in a footnote defined mid-note opens where it is drawn");
 }
 
 // An edit where the page draws no block.
@@ -5461,6 +5492,17 @@ int main(int argc, char **argv) {
         check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page with a footnote is laid out");
         findsFootnotes({window, screen.get()}, source);
         window.resize(size);
+    }
+    {
+        const QString path = "Notes/Defined.md";
+        const QByteArray filler = QByteArray("Filler.\n\n").repeated(60);
+        const QByteArray source = "Opens[^1].\n\n" + filler + "[^1]: Lastly this.\n\n" + filler;
+        vault.files[path] = source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const TabletNavigation navigation(&window, nullptr);
+        const auto screen = open(queries, path);
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page with a footnote mid-note is laid out");
+        staysByFootnote({window, screen.get()}, source);
     }
     for (const auto &[name, source, range, kind] : undrawn) {
         const QString path = "Notes/" + name + ".md";
