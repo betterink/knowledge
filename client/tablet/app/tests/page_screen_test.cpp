@@ -4259,11 +4259,26 @@ int main(int argc, char **argv) {
         check(shows(root, "Changes, 2") && counts("[01]") && press("Review") && menu("01 / 01 · REPLACE")
                   && press("Review"),
               "the rail counts what the menu does, and the tab counts every edit");
+        pass(before, "the rail counts only the edits that Review can open");
+
+        before = failures;
+        waitUntil([] { return false; }, 600);
+        const auto tapRow = [&] {
+            for (QQuickItem *item : descendants(root))
+                if (item->isVisible() && item->isEnabled() && item->property("text") == "Show on page")
+                    return tap(shell, item), true;
+            return false;
+        };
+        const auto drawnLine = along({100, 600}, {160, 600});
+        tabletSample(shell, longInk, drawnLine.first(), QEvent::TabletPress, 90000, 0.5);
+        check(tapRow() && !editMenu(shell, page()), "a palm on a row during a stroke does nothing");
+        tabletSample(shell, longInk, drawnLine.last(), QEvent::TabletRelease, 90100, 0);
+        check(!editMenu(shell, page()) && tapRow() && menu("01 / 01 · REPLACE"), "after the stroke a tap opens it");
         pageStore()->erase(strokeIds(longInk));
         check(press("Backlinks, 0") && press("Close panel") && press("Files") && treeOpen() && press("Pointer")
                   && press("Back") && page() && page()->property("path") == pagePath,
               "Back returns beside the explorer");
-        pass(before, "the rail counts only the edits that Review can open");
+        pass(before, "a row in Changes takes no palm while the pen is down");
 
         before = failures;
         const auto at = [&](const QString &path) {
