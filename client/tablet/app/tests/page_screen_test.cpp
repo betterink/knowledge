@@ -4017,6 +4017,10 @@ int main(int argc, char **argv) {
         shellDatabase->exec("PRAGMA query_only=OFF");
         scribble();
         check(strokes() == kept && !enabled("Undo"), "the pen and Undo stay off until a save works");
+        const QPointF middle = ink->mapToScene(QPointF(ink->width() / 2, ink->height() / 2));
+        tapTwo(shell, middle);
+        tapTwo(shell, middle);
+        check(strokes() == kept, "and so does the double tap");
         check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
               "a retry that works closes the toast");
         check(kept > 0 && strokes() == kept + 1, "only the refused stroke changes the page");
@@ -4030,7 +4034,6 @@ int main(int argc, char **argv) {
         check(enabled("Redo") && press("Redo") && strokes() == kept + 2 && !enabled("Redo"), "Redo draws it again");
         page()->property("workarea").value<WorkareaState *>()->eraseAllRequested();
         check(strokes() == 0 && press("Undo") && strokes() == kept + 2, "Undo brings back everything Erase all took");
-        const QPointF middle = ink->mapToScene(QPointF(ink->width() / 2, ink->height() / 2));
         tapTwo(shell, middle);
         check(strokes() == kept + 2, "one tap of two fingers undoes nothing");
         tapTwo(shell, middle);
