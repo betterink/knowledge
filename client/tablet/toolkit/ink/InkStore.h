@@ -27,6 +27,8 @@ class InkStore : public QObject {
     Q_PROPERTY(QVariantList strikes READ strikes NOTIFY changed)
     // {id, state, placedOn, contributors, proposals}, with proposalId while applying and reason once outdated.
     Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     // Whether new ink would be kept; false from a failed save until one succeeds.
     Q_PROPERTY(bool writable READ writable NOTIFY saveSettled)
 public:
@@ -53,11 +55,15 @@ public:
     QVariantList strikes() const;
     QVariantList edits() const;
     QVariant originMs() const { return m_originMs ? QVariant(*m_originMs) : QVariant(); }
-    // The revisions ink and open edits are placed on, once each.
+    bool canUndo() const { return !m_ink.history.undo.empty(); }
+    bool canRedo() const { return !m_ink.history.redo.empty(); }
+    // Revisions of shown and undoable ink, strikes and open edits.
     Q_INVOKABLE QStringList outstanding() const;
     Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
     Q_INVOKABLE void erase(const QStringList &strokeIds);
+    Q_INVOKABLE void undo() { dispatch(Undo{}); }
+    Q_INVOKABLE void redo() { dispatch(Redo{}); }
     // Adds {groupId, start, end, placedOn} strikes as it removes others.
     Q_INVOKABLE void restrike(const QStringList &removed, const QJsonArray &added);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
