@@ -1867,6 +1867,18 @@ void takesThePen(const ReviewedPage &page) {
     pass(before, "a pen tap works the marks and the menu, and a stroke still writes");
 }
 
+// A footnote in the margin shows only while its reference does.
+void findsFootnotes(const ReviewedPage &page, const QByteArray &source) {
+    const int before = failures;
+    const qsizetype end = source.size();
+    page.open({{"a", {{end, end, "More\n"}}}}, sha256(source));
+    QMetaObject::invokeMethod(page.view, "positionViewAtEnd");
+    check(page.bars().isEmpty(), "the footnote is out of sight at the note's end");
+    page.review();
+    check(page.says("01 / 01 · INSERT") && page.bars().size() == 1, "Review goes to its reference");
+    pass(before, "an edit in a footnote opens beside the footnote");
+}
+
 // An edit where the page draws no block.
 struct Undrawn {
     QString name;
@@ -5323,6 +5335,20 @@ int main(int argc, char **argv) {
         check(page.sent().isEmpty() && page.says("01 / 01 · REPLACE"), "an edit is accepted in an open menu");
         screen.reset();
         check(page.sent() == "a:a", "closing the page sends it");
+    }
+    {
+        const QString path = "Notes/Footnoted.md";
+        const QByteArray source = "Opens[^1].\n\n" + QByteArray("Filler.\n\n").repeated(60) + "[^1]: Lastly this.\n";
+        vault.files[path] = source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, path);
+        const QSize size = window.size();
+        // Wide enough for footnotes in the margin.
+        window.resize(844, 800);
+        screen->setSize(window.size());
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page with a footnote is laid out");
+        findsFootnotes({window, screen.get()}, source);
+        window.resize(size);
     }
     for (const auto &[name, source, range, kind] : undrawn) {
         const QString path = "Notes/" + name + ".md";
