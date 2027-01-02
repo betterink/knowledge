@@ -33,6 +33,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class ApplicationServiceTest : ApplicationFixture() {
+    private val word = edit("word", Splice(6, 10, "sail"))
+
     @Test
     fun acceptAllAppliesEveryUnambiguousEditInOneWriteAndLeavesTheChoicePending() {
         insert(recognised(ship, choice))
@@ -446,16 +448,103 @@ class ApplicationServiceTest : ApplicationFixture() {
         assertEquals("- [ ] test\n- [ ] deploy\n- [ ] ship\n", appliedTasks())
     }
 
-    /** The merge is by line, so the second edit waits. */
     @Test
-    fun editsOfTwoJobsOnOneLineHoldTheSecond() {
-        val word = ship.copy(proposalId = "word", strokeIds = listOf("word-stroke"), splices = listOf(Splice(6, 10, "sail")))
+    fun aListLandsEditsOfTwoJobsOnOneLineInOneWrite() {
         insert(ship, "first")
         insert(word, "second")
         val receipt = service.apply(list("ship", "word"))
-        assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT), receipt.proposals.map { it.state })
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals("- [x] sail\n- [ ] test\n- [ ] deploy\n", appliedTasks())
+        val write = transformations(base).single()
+        assertEquals(listOf("ship", "word"), write.appliedProposalIds)
+        assertEquals(listOf(OffsetSplice(2, 5, 3), OffsetSplice(6, 10, 4)), write.splices)
+    }
+
+    @Test
+    fun separateRequestsLandEditsOfTwoJobsOnOneLine() {
+        insert(ship, "first")
+        insert(word, "second")
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), listOf("word", "ship").map(::applied))
+        assertEquals("- [x] sail\n- [ ] test\n- [ ] deploy\n", appliedTasks())
+        assertEquals(listOf(OffsetSplice(2, 5, 3)), transformations(base).last().splices)
+    }
+
+    @Test
+    fun jobsCapturedBeforeAndAfterAWriteShareItsLine() {
+        insert(edit("today", Splice(10, 10, " today")), "first")
+        insert(word, "second")
+        service.apply("today")
+        Files.writeString(note, "# Now\n" + appliedTasks())
+        insert(edit("tick", Splice(8, 11, "[x]")), "third", source = appliedTasks())
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), listOf("tick", "word").map(::applied))
+        assertEquals("# Now\n- [x] sail today\n- [ ] test\n- [ ] deploy\n", appliedTasks())
+    }
+
+    @Test
+    fun linesOfTwoJobsAtOneOffsetLandInAnyOrder() {
+        val lines = listOf("one", "two", "three").map { edit(it, Splice(tasks.length, tasks.length, "\n$it\n")) }
+        insert(recognised(lines[0], lines[1].copy(position = 1)), "first")
+        insert(lines[2], "second")
+        assertEquals(List(3) { ProposalState.APPLIED }, listOf("one", "three", "two").map(::applied))
+        assertEquals("$tasks\none\n\nthree\n\ntwo\n", appliedTasks())
+    }
+
+    @Test
+    fun aLaterRequestHoldsAnOverlapAndAcknowledgesARepeat() {
+        insert(ship, "first")
+        insert(edit("rewrite", Splice(2, 10, "row")), "second")
+        insert(edit("again", *ship.splices.toTypedArray()), "third")
+        service.apply("ship")
+        val key = fileKey()
+        val receipt = service.apply(list("rewrite", "again"))
+        assertEquals(listOf(ProposalState.CONFLICT, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals(key, fileKey())
+        assertEquals("second", recorded().single().jobId)
+    }
+
+    @Test
+    fun aDesktopChangeOnASharedLineHoldsTheOtherJobsEdit() {
+        insert(ship, "first")
+        insert(word, "second")
+        service.apply("ship")
+        val desktop = ticked("ship").replace("ship", "ship today")
+        Files.writeString(note, desktop)
+        assertEquals(ProposalState.CONFLICT, applied("word"))
+        assertEquals(desktop, appliedTasks())
+        assertEquals(ticked("ship") to desktop, recorded().single().let { it.base to it.observed })
+    }
+
+    @Test
+    fun aChangeTheDesktopMadeIsNeverTakenForAnotherJobsEdit() {
+        insert(ship, "first")
+        insert(word, "second")
+        Files.writeString(note, ticked("ship"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT), listOf("ship", "word").map(::applied))
         assertEquals(ticked("ship"), appliedTasks())
     }
+
+    @Test
+    fun anEditTheDesktopUndidNeverHoldsAnotherJobsEdit() {
+        insert(ship, "first")
+        insert(word, "second")
+        service.apply("ship")
+        Files.writeString(note, tasks)
+        transformations()
+        assertEquals(ProposalState.APPLIED, applied("word"))
+        assertEquals(tasks.replace("ship", "sail"), appliedTasks())
+    }
+
+    private fun edit(
+        id: String,
+        vararg splices: Splice,
+    ) = ship.copy(proposalId = id, strokeIds = listOf("$id-stroke"), splices = splices.toList())
+
+    private fun applied(id: String) =
+        service
+            .apply(id)
+            .proposals
+            .single()
+            .state
 
     private fun list(
         vararg proposalIds: String,

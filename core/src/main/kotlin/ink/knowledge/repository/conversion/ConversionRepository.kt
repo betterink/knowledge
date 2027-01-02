@@ -11,6 +11,7 @@ import ink.knowledge.models.conversion.StoredGroup
 import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.repository.vault.NoteSources
+import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.util.conversion.application.applicationIds
 import org.jetbrains.exposed.v1.core.Expression
 import org.jetbrains.exposed.v1.core.JoinType
@@ -74,6 +75,9 @@ class ConversionRepository(
 
         /** The jobs holding [ids]; an unknown ID has no entry. */
         fun targets(ids: List<String>): Map<String, StoredTarget>
+
+        /** Proposals published since [target] was captured, in landing order. */
+        fun publishedSince(target: StoredTarget): List<Pair<String, StoredTarget>>
     }
 
     private object ExposedTx : Tx {
@@ -184,6 +188,12 @@ class ConversionRepository(
                         applications.getValue(jobId),
                     )
             }
+        }
+
+        override fun publishedSince(target: StoredTarget): List<Pair<String, StoredTarget>> {
+            val ids = SourceRevisions.publishedSince(target.notePath, target.source)
+            val targets = targets(ids)
+            return ids.mapNotNull { id -> targets[id]?.let { id to it } }
         }
 
         private fun targetRows(ids: List<String>): List<ResultRow> =
