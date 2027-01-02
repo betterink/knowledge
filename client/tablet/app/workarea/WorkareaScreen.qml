@@ -327,6 +327,7 @@ Item {
             inkStore: screen.inkStore
             held: screen.held
             queue: screen.queue
+            drawing: screen.drawing
             onCloseRequested: screen.workarea.toggleContext()
             // A choice made over the page closes the panel.
             onHeadingChosen: heading => {
