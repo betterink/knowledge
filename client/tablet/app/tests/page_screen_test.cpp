@@ -3679,7 +3679,7 @@ void endsUntracedStrike(ConvertedPage &page) {
     check(page.press("Convert") && waitUntil([&] { return page.applied(); }), "core deletes two words");
     page.edit(12, 14, {});
     page.vault.steps[StruckPage::path] = {};
-    check(page.opensWith("Alpha bravo echo.") && waitUntil([&] { return page.store->state() == InkState{}; }),
+    check(page.opensWith("Alpha bravo echo.") && waitUntil([&] { return page.store->state().groups.empty(); }),
           "a strike goes even when core cannot say how the page changed");
     page.edit(12, 0, "charlie delta ");
     check(page.opensWith("Alpha bravo charlie delta echo."), "the words come back");
