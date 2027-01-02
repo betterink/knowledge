@@ -14,7 +14,7 @@ namespace {
 constexpr qreal splitTolerance = 8;
 // Fades ink to this alpha, as StrokeSurface::preview does.
 constexpr int fadedInk = 85;
-// Longest gap between the points an eraser counts, in dp.
+// Gap between the points an eraser counts, in dp.
 constexpr qreal trailStep = 3;
 // Black at this alpha turns paper to Wash.
 constexpr int rubberBand = 20;
@@ -319,16 +319,18 @@ bool inked(QPointF at, const QList<InkPath> &paths, qreal radius, qreal unit) {
     });
 }
 
-// The paths' points, with gaps longer than step filled.
+// Points one step apart along the paths.
 QList<QPointF> trail(const QList<InkPath> &paths, qreal step) {
     QList<QPointF> points;
-    for (const InkPath &path : paths)
-        for (qsizetype i = 0; i < path.points.size(); ++i) {
-            const QPointF to = path.points[i].at, from = path.points[std::max<qsizetype>(0, i - 1)].at;
-            const int steps = std::max(1, int(std::ceil(QLineF(from, to).length() / step)));
+    for (const InkPath &path : paths) {
+        points.append(path.points.first().at);
+        for (const geometry::InkPoint &point : path.points) {
+            const QLineF gap(points.last(), point.at);
+            const int steps = int(gap.length() / step);
             for (int each = 1; each <= steps; ++each)
-                points.append(from + (to - from) * each / steps);
+                points.append(gap.pointAt(each * step / gap.length()));
         }
+    }
     return points;
 }
 

@@ -3479,6 +3479,13 @@ void actsOnWhatItCovers(StruckPage &page) {
     page.write(along(page.at("Alpha").center(), page.at("charlie").center()));
     page.sweep("Alpha", "delta");
     check(page.struck().isEmpty() && page.store->state().strokes.empty(), "a sweep mostly over ink spares the text");
+    page.write(along(page.at("Alpha").center(), page.at("charlie").center()));
+    QList<QPointF> rests = along(page.at("Alpha").center(), page.at("delta").center());
+    for (int i = 0; i < 60; ++i)
+        rests.append(page.at("delta").center() + QPointF(i % 2, 0));
+    page.draw(rests);
+    check(page.struck().isEmpty(), "an eraser that rests after such a sweep strikes " + page.struck().join(" | "));
+    page.clear();
     page.sweep("bravo", "delta");
     check(page.struck() == QStringList{"bravo charlie delta"}, "three words are struck");
     page.sweep("bravo", "echo");
