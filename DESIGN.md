@@ -345,7 +345,7 @@ Paper with a one-hairline Ink border, 12dp around its text and 4dp under its but
 - **Diff:** one line for each range, in Body wrapped at 320dp: the text it removes in Strike Red struck through, then the text it adds in Insert Green underlined. Four lines at most, two for each side when both show.
 - **Decisions:** Accept and Reject as Icon Buttons at the right. An edit with several readings asks which was meant in Graphite, over a 40dp row for each with its label in Meta Pencil and its added text in Insert Green underlined, then Reject. Tapping a row accepts that reading. An accepted edit has a single Undo, which makes it wait again.
 
-A finger or pen tap on an edit's underline, or within 20dp of its bar, opens the menu. A decision moves it to the next edit waiting, and the last one closes it. So does a tap elsewhere on the page or a second one on the same marks. A pen stroke still writes over marked text, and closes the menu.
+A finger or pen tap on an edit's underline, or within 20dp to either side of its bar's middle and 8dp above or below the bar, opens the menu. A decision moves it to the next edit waiting, and the last one closes it. So does a tap elsewhere on the page or a second one on the same marks. A pen stroke still writes over marked text, and closes the menu.
 
 Accepted edits are written together when the menu closes, so the text changes once, after the review; leaving the page or erasing all strokes closes it too. Reject changes no file and takes effect at once. Accept all in the header accepts every waiting edit with one reading, then closes the menu or moves it to the first edit with several.
 
