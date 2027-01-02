@@ -3716,7 +3716,7 @@ void reviewsInkOnStruckText(ConvertedPage &page) {
 }
 
 void deletesConvertedText(ConvertedPage &page) {
-    int before = failures;
+    const int before = failures;
     const InkStore &store = *page.store;
     const QString words = "bravo charlie delta";
     page.sweep("bravo", "delta");
@@ -3749,9 +3749,12 @@ void deletesConvertedText(ConvertedPage &page) {
               && store.state().outbox.empty(),
           "nothing is left to convert or review");
     pass(before, "Convert deletes struck text without a review");
+}
 
-    before = failures;
-    page.edit(6, 0, words + " ");
+void reviewsInkBesideStrikes(ConvertedPage &page) {
+    const int before = failures;
+    const InkStore &store = *page.store;
+    page.edit(6, 0, "bravo charlie delta ");
     check(page.opensWith("Alpha bravo charlie delta echo."), "the note has its words back");
     const QRectF kilo = page.at("kilo");
     page.write(along({kilo.left() + 2, kilo.center().y()}, {kilo.right() - 2, kilo.center().y()}));
@@ -5882,6 +5885,7 @@ int main(int argc, char **argv) {
         endsUntracedStrike(converted);
         reviewsInkOnStruckText(converted);
         deletesConvertedText(converted);
+        reviewsInkBesideStrikes(converted);
     }
     {
         const int before = failures;
