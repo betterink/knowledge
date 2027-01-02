@@ -393,12 +393,23 @@ geometry::Coverage rub(QList<ErasableWord> &words, const QList<QPointF> &points,
     return covered;
 }
 
+// Whether core deleted a strike's text, or may have.
+bool deleted(const InkState &ink, const GroupId &strike) {
+    const auto holds = [&strike](const Member &member) { return member.groupId == strike; };
+    return std::holds_alternative<Applied>(ink.groups.at(strike).phase)
+           || std::any_of(ink.edits.begin(), ink.edits.end(), [&holds](const auto &entry) {
+                  const std::vector<Member> &members = entry.second.contributors;
+                  return std::holds_alternative<Applying>(entry.second.state)
+                         && std::any_of(members.begin(), members.end(), holds);
+              });
+}
+
 // The shown revision's text and strikes.
 struct StruckText {
     QString source, hash;
     QList<TargetBlock> blocks;
-    // Applied strikes take no eraser.
-    QList<Strike> strikes, applied;
+    // Strikes on deleted text take no eraser.
+    QList<Strike> strikes, gone;
 
     QList<ErasableWord> wordsIn(const QRectF &reach) const {
         QList<ErasableWord> words;
@@ -406,7 +417,7 @@ struct StruckText {
             if (block.rect.intersects(reach))
                 for (const PaintedWord &word : paintedWords(block, blocks, source))
                     if (const bool struck = meetsAny(word.span, strikes);
-                        (struck || word.safe) && !meetsAny(word.span, applied))
+                        (struck || word.safe) && !meetsAny(word.span, gone))
                         words.append({&block, word, struck});
         return words;
     }
@@ -705,10 +716,8 @@ QList<Strike> PageInkCanvas::strikes() const {
 
 Restrike PageInkCanvas::restrike() const {
     StruckText text{m_source, m_sourceHash, targetBlocks(laidOut(m_content), m_content), {}, {}};
-    for (const Strike &strike : strikes()) {
-        const Phase &phase = m_inkStore->state().groups.at(strike.groupId).phase;
-        (std::holds_alternative<Applied>(phase) ? text.applied : text.strikes).append(strike);
-    }
+    for (const Strike &strike : strikes())
+        (deleted(m_inkStore->state(), strike.groupId) ? text.gone : text.strikes).append(strike);
     QRectF reach;
     for (const InkPath &path : m_samplePaths)
         reach |= path.area;

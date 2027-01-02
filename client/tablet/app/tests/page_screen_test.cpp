@@ -3443,6 +3443,16 @@ struct StruckPage : PenPage {
         workarea.setTool(WorkareaState::Tool::Eraser);
     }
     bool drawnOn(const QString &wanted) const { return alphaAt(ink, at(wanted).center()) > 0; }
+    // Sends core a strike's deletion, still unanswered.
+    void apply(const GroupId &group) const {
+        const SubmissionId request{QUuid::createUuid()};
+        store->dispatch(Queue{request, path, sha256(text.toUtf8()), {{group, 1}}, "body"});
+        store->dispatch(Attempt{request});
+        store->dispatch(Accept{request, {"job"}, "job"});
+        store->dispatch(
+            Deliver{request, {{group, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
+        store->apply("e", "p");
+    }
     void clear() const {
         restore();
         store->erase(strokeIds(ink));
@@ -3553,16 +3563,12 @@ void keepsOtherRevisions(StruckPage &page) {
 
 void leavesAppliedStrikes(StruckPage &page) {
     const int before = failures;
-    const QString hash = sha256(StruckPage::text.toUtf8());
-    const SubmissionId request{QUuid::createUuid()};
     page.sweep("juliet", "kilo");
-    const Member struck{page.groupOf("juliet kilo"), 1};
-    page.store->dispatch(Queue{request, StruckPage::path, hash, {struck}, "body"});
-    page.store->dispatch(Attempt{request});
-    page.store->dispatch(Accept{request, {"job"}, "job"});
-    page.store->dispatch(
-        Deliver{request, {{struck.groupId, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
-    page.store->apply("e", "p");
+    const GroupId struck = page.groupOf("juliet kilo");
+    page.apply(struck);
+    const InkState applying = page.store->state();
+    page.sweep("juliet", "kilo");
+    check(page.store->state() == applying, "the eraser leaves a strike that core may be applying");
     page.store->dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
     const InkState applied = page.store->state();
     check(page.drawnOn("juliet") && page.whole(), "a strike core applied stays drawn");
@@ -3570,10 +3576,9 @@ void leavesAppliedStrikes(StruckPage &page) {
     page.lasso(page.at("juliet kilo"));
     check(page.store->state() == applied, "the eraser leaves a strike core applied");
     page.sweep("india", "lima");
-    check(page.struck() == QStringList{"india", "juliet kilo", "lima"}
-              && page.store->state().groups.count(struck.groupId),
+    check(page.struck() == QStringList{"india", "juliet kilo", "lima"} && page.store->state().groups.count(struck),
           "words around it are struck apart from it: " + page.struck().join(" | "));
-    page.store->strand(hash);
+    page.store->strand(sha256(StruckPage::text.toUtf8()));
     page.clear();
     check(page.store->state().strikes.empty(), "the page is bare again");
     pass(before, "the eraser leaves text that core has deleted");
