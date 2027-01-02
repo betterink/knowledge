@@ -325,27 +325,38 @@ void placesHiddenFootnotes(MarkedPage &page) {
     QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
     page.show(page.view->property("marks").toList());
     check(areOn({"end"}, "Note"), "and has one when it is");
+    page.view->setProperty("rightMargin", margin);
+}
 
-    show("Para\n\n[^R&D]: Note\n\n[^R&D] first\n\n" + QString("Far.\n\n").repeated(40), {"Note"});
+// A footnote's reference may lead back to that footnote.
+void placesLoopingReferences(MarkedPage &page) {
+    const QVariant margin = page.view->property("rightMargin");
+    page.view->setProperty("rightMargin", 264);
+    const QString above = "Para\n\n[^R&D]: Note\n\n[^R&D] first\n\n" + QString("Far.\n\n").repeated(40);
+    const QVariantList note{mark("Note", above.indexOf("Note"), above.indexOf("Note") + 4)};
+    page.view->setProperty("source", above);
+    const qreal start = page.value("originY") - page.value("topMargin");
+    page.view->setProperty("contentY", start);
+    page.show(note);
     const QVariantMap beside = page.place("Note");
-    const qreal start = page.value("contentY");
     QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
-    page.show(page.view->property("marks").toList());
+    page.show(note);
     check(!beside.isEmpty() && page.place("Note").isEmpty(), "a footnote defined above its reference scrolls away");
     page.view->setProperty("contentY", start);
-    page.show(page.view->property("marks").toList());
+    page.show(note);
     check(page.place("Note") == beside, "and back");
 
-    const QString cycle = "Body[^1][^2]\n\n[^1]: One\n\n[^2]: Two";
-    const QVariantList looped = show(cycle, {"Body", "One", "Two"});
+    const QString loop = "Body[^1][^2]\n\n[^1]: One\n\n[^2]: Two";
+    const qsizetype one = loop.indexOf("One"), two = loop.indexOf("Two");
+    page.view->setProperty("source", loop);
     QVariantList blocks = page.view->property("blocks").toList();
-    for (const auto &[index, other] : {std::pair(1, "Two"), {2, "One"}}) {
+    for (const auto &[index, reference] : {std::pair(1, two), {2, one}}) {
         QVariantMap footnote = blocks[index].toMap();
-        footnote["reference"] = cycle.indexOf(other);
+        footnote["reference"] = reference;
         blocks[index] = footnote;
     }
     page.view->setProperty("blocks", blocks);
-    page.show(looped);
+    page.show({mark("Body", 0, 4), mark("One", one, one + 3), mark("Two", two, two + 3)});
     check(!page.place("Body").isEmpty() && page.place("One").isEmpty() && page.place("Two").isEmpty(),
           "footnotes that only refer to each other have no place");
     page.view->setProperty("rightMargin", margin);
@@ -462,6 +473,7 @@ void marks(QQmlEngine &engine) {
     repaintsOnlyChanges(page);
     placesUndrawnSource(page);
     placesHiddenFootnotes(page);
+    placesLoopingReferences(page);
     placesHiddenPages(page);
 }
 } // namespace
