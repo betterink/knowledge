@@ -44,8 +44,10 @@ Rectangle {
         })))).sort((a, b) => a.start - b.start)
     // The IDs of the marked edits in source order.
     readonly property var queue: [...new Set(screen.marks.map(mark => mark.edit))]
-    // The ID of the edit whose menu is open; empty for none.
-    property string focusedEdit
+    // The mark the menu is open at; null for none.
+    property var focused: null
+    // The ID of its edit; empty for none.
+    readonly property string focusedEdit: screen.focused?.edit ?? ""
     // Its line is scrolled to once it is drawn.
     property bool seeking
     // Proposal IDs of accepted edits by edit ID, sent when the menu closes.
@@ -136,9 +138,9 @@ Rectangle {
     function choose(id: string): bool {
         if (menu.settling) return true
         const open = menu.visible
-        const edit = screen.marks.find(mark => mark.id === id)?.edit ?? ""
-        screen.show(open && edit === screen.focusedEdit ? "" : edit)
-        return open || edit !== ""
+        const mark = screen.marks.find(mark => mark.id === id)
+        screen.openAt(open && mark?.edit === screen.focusedEdit ? null : mark)
+        return open || !!mark
     }
     // The undecided edit after the open one; empty when it is the last.
     function following(): string {
@@ -182,10 +184,13 @@ Rectangle {
                                          markdown.contentY + (line.top + line.bottom - markdown.height) / 2)
         return !!line
     }
-    // Opens a marked edit's menu and scrolls the edit into view; any other ID closes the menu.
+    // Opens the menu at an edit's first mark; none closes it.
     function show(edit: string) {
-        const mark = screen.marks.find(each => each.edit === edit)
-        screen.focusedEdit = mark?.edit ?? ""
+        screen.openAt(screen.marks.find(mark => mark.edit === edit))
+    }
+    // Opens the menu at a mark in view; none closes it.
+    function openAt(mark: var) {
+        screen.focused = mark ?? null
         screen.seeking = !!mark && !screen.reach(mark.id)
         if (!screen.seeking) return
         const host = markdown.blocks.filter(block => block.start <= mark.start).sort((a, b) => b.start - a.start)[0]
@@ -219,13 +224,13 @@ Rectangle {
     Component.onDestruction: screen.write()
     onFocusedEditChanged: if (!screen.focusedEdit) screen.write()
     // Before the ink of the new path takes its place.
-    onPathChanged: screen.focusedEdit = ""
+    onPathChanged: screen.focused = null
     onVisibleChanged: {
-        if (!screen.visible) screen.focusedEdit = ""
+        if (!screen.visible) screen.focused = null
         screen.adopt()
     }
     onWaitingChanged: {
-        if (!JSON.parse(screen.waiting).some(edit => edit.id === screen.focusedEdit)) screen.focusedEdit = ""
+        if (!JSON.parse(screen.waiting).some(edit => edit.id === screen.focusedEdit)) screen.focused = null
         // Later, as adopting moves edits itself.
         Qt.callLater(screen.adopt)
     }
@@ -305,7 +310,7 @@ Rectangle {
         room: pageInk.inkBelow + markdown.height * 2 / 3
         visible: screen.status === "shown" || screen.status === "saved"
         marks: screen.marks
-        focusedMark: screen.marks.find(mark => mark.edit === screen.focusedEdit)?.id ?? ""
+        focusedMark: screen.focused?.id ?? ""
         onMarkPlacesChanged: if (screen.seeking) screen.seeking = !screen.reach(markdown.focusedMark)
         // Drops a leading H1 that repeats the title above.
         blocks: {
@@ -365,7 +370,7 @@ Rectangle {
                 readonly property bool held: !!screen.held[bar.modelData.edit]
                 x: gutter.middle - bar.width / 2
                 y: bar.place?.top ?? 0
-                width: bar.modelData.id === markdown.focusedMark ? Tokens.dp(10) : Tokens.space4
+                width: bar.modelData.edit === screen.focusedEdit ? Tokens.dp(10) : Tokens.space4
                 height: (bar.place?.bottom ?? 0) - bar.y
                 // An undecided edit on the same line shows over it.
                 z: bar.held ? 0 : 1

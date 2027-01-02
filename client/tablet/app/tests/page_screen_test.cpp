@@ -1591,6 +1591,12 @@ void opensTheMenu(const ReviewedPage &page) {
     check(!page.menu(), "a tap elsewhere closes it");
     page.touch(blank);
     check(!page.menu(), "and opens none");
+    page.open({{"pair", {ReviewedPage::over("bravo"), ReviewedPage::over("echo")}}});
+    page.touch(echo);
+    check(page.view->property("focusedMark") == "pair:1" && widths() == QList{10, 10},
+          "a tap on an edit's second range opens the menu there, and both its bars stand out");
+    page.touch(echo);
+    check(!page.menu(), "the next one closes it too");
     pass(before, "a tap on a mark, a bar or Review opens one menu, and the next closes it");
 }
 
@@ -1878,6 +1884,22 @@ void placesTheMenu(const ReviewedPage &page) {
           "without room below it is above the line");
     page.review();
     check(!page.menu() && page.blockRects() == rects, "closing it moves no block");
+    page.open({{"far", {ReviewedPage::over("bravo"), ReviewedPage::over("Words")}},
+               {"next", {ReviewedPage::over("echo"), ReviewedPage::over("zulu")}}});
+    page.scroll(300);
+    page.window.grabWindow();
+    const qreal top = page.top();
+    const QPointF words = page.place("Words").center();
+    for (const QPointF tapped : {words, QPointF(40 + page.screen->property("textWidth").toReal() + 16, words.y())}) {
+        page.touch(tapped);
+        check(below("Words") && page.top() == top, "a tap on a range far from the edit's first one scrolls nothing");
+        page.touch(tapped);
+    }
+    page.review();
+    check(below("bravo"), "Review opens the menu at the edit's first range");
+    page.decide("Reject");
+    check(below("echo"), "so does the step to the next edit");
+    page.touch({5, 5});
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "the menu stays beside its line and inside the page");
 }
