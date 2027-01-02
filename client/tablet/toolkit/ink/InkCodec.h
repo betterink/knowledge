@@ -1,7 +1,7 @@
 #pragma once
 #include "InkState.h"
 
-// One saved part of a file's ink: the clock, a stroke, group, submission, request body or edit.
+// One saved part of a file's ink: the clock, a stroke, strike, group, submission, request body or edit.
 struct InkRecord {
     QString key;
     // Null removes the key.

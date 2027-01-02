@@ -43,9 +43,10 @@ void revise(InkState &ink, Change &change) {
         setPhase(ink, change, Drafting{});
 }
 
-// LocalOnly ink never goes Stale.
+// LocalOnly ink and Applied strikes never go Stale.
 void stale(InkState &ink, Change &change, Stale::Reason reason) {
-    if (!std::holds_alternative<LocalOnly>(change.phase)) setPhase(ink, change, Stale{reason});
+    if (!std::holds_alternative<LocalOnly>(change.phase) && !std::holds_alternative<Applied>(change.phase))
+        setPhase(ink, change, Stale{reason});
 }
 
 // Removes strokes and names the groups that held them.
@@ -176,7 +177,7 @@ void record(InkState &ink, InkChange change) {
 
 void apply(InkState &ink, const Draw &draw) {
     const InkStroke &stroke = draw.stroke;
-    if (ink.strokes.count(stroke.id)) return;
+    if (ink.strikes.count(stroke.groupId) || ink.strokes.count(stroke.id)) return;
     if (draw.originMs) ink.originMs = draw.originMs;
     const Phase phase = draw.localOnly ? Phase(LocalOnly{}) : Phase(Drafting{});
     // Its first stroke makes this revision 1.
@@ -196,6 +197,30 @@ void apply(InkState &ink, const Erase &erase) {
         if (touched.count(stroke.groupId) && (!ink.strokes.count(stroke.id) || erase.strokeIds.count(stroke.id)))
             erased.kept.push_back(stroke);
     if (!erased.taken.empty()) record(ink, std::move(erased));
+}
+
+// Withdraws the strikes that pass test.
+template <class Test> void unstrike(InkState &ink, Test test) {
+    for (auto entry = ink.strikes.begin(); entry != ink.strikes.end();) {
+        const GroupId group = entry->first;
+        const bool goes = test(entry->second);
+        entry = goes ? ink.strikes.erase(entry) : std::next(entry);
+        if (goes) withdraw(ink, group);
+    }
+}
+
+bool landed(const InkState &ink, const GroupId &strike) {
+    return ink.strikes.count(strike) && std::holds_alternative<Applied>(ink.groups.at(strike).phase);
+}
+
+// An Applied strike refuses the whole change.
+void apply(InkState &ink, const Restrike &restrike) {
+    const std::set<GroupId> &removed = restrike.removed;
+    if (std::any_of(removed.begin(), removed.end(), [&](const GroupId &group) { return landed(ink, group); })) return;
+    unstrike(ink, [&](const Strike &strike) { return removed.count(strike.groupId); });
+    for (const Strike &strike : restrike.added)
+        if (ink.groups.emplace(strike.groupId, Change{strike.groupId, 1, Drafting{}}).second)
+            ink.strikes.emplace(strike.groupId, strike);
 }
 
 // Longer than any pause within one burst of strokes.
@@ -251,8 +276,10 @@ void apply(InkState &ink, const Refuse &refuse) {
         if (group.second.phase == queued) setPhase(ink, group.second, Drafting{refuse.refusal});
 }
 
-// The groups drawing these proposals, or none if any no longer waits.
-std::vector<Member> contributors(const InkState &ink, const std::vector<Proposal> &proposals, const Phase &queued) {
+// The groups behind these proposals, or none if any no longer waits.
+std::vector<Member> contributors(const InkState &ink, const Change &carrier, const std::vector<Proposal> &proposals,
+                                 const Phase &queued) {
+    if (ink.strikes.count(carrier.id)) return {{carrier.id, carrier.revision}};
     std::map<GroupId, int> revisions;
     for (const Proposal &proposal : proposals)
         for (const StrokeId &id : proposal.strokeIds) {
@@ -307,7 +334,7 @@ void apply(InkState &ink, const Deliver &deliver) {
     for (const auto &[change, outcome] : waiting)
         if (const auto *recognised = std::get_if<Recognised>(outcome))
             for (const auto &[id, proposals] : recognised->edits)
-                if (const std::vector<Member> members = contributors(ink, proposals, queued); !members.empty())
+                if (const std::vector<Member> members = contributors(ink, *change, proposals, queued); !members.empty())
                     ink.edits.emplace(id, Edit{id, notePath, baseSourceHash, members, proposals, Open{}});
     for (const auto &[change, outcome] : waiting) {
         if (const auto *recognised = std::get_if<Recognised>(outcome)) separate(ink, change->id, *recognised);
@@ -360,6 +387,8 @@ void retireContributor(InkState &ink, const Change &change) {
 
 // Unchanged contributors keep the revision core read, so their other edits stand.
 void retire(InkState &ink, const Edit &applied, const StrokeIds &ids) {
+    for (const Member &member : applied.contributors)
+        if (ink.strikes.count(member.groupId)) setPhase(ink, ink.groups.at(member.groupId), Applied{});
     for (const GroupId &group : take(ink, ids)) {
         Change &change = ink.groups.at(group);
         const bool unchanged = contributes(change, applied);
@@ -387,7 +416,7 @@ std::optional<Outdated::Reason> outdated(ProposalState state) {
     Q_UNREACHABLE_RETURN(std::nullopt);
 }
 
-// Only an applied proposal takes ink, and only strokes it covers.
+// Only an applied proposal takes ink, and only what it covers.
 void apply(InkState &ink, const Receipt &receipt) {
     const auto entry = std::find_if(ink.edits.begin(), ink.edits.end(), [&](const auto &each) {
         const auto *awaiting = std::get_if<Applying>(&each.second.state);
@@ -478,6 +507,29 @@ bool covered(const InkState &ink, const std::set<ProposalId> &applied, const Str
     });
 }
 
+// Text inserted at either edge stays outside the strike.
+void move(Strike &strike, const std::vector<Splice> &splices) {
+    qsizetype kept = strike.end - strike.start;
+    for (const Splice &splice : splices)
+        kept -= std::max<qsizetype>(0, std::min(splice.end, strike.end) - std::max(splice.start, strike.start));
+    move(strike.start, strike.start, splices);
+    move(strike.end, strike.end - 1, splices);
+    if (kept == 0) strike.end = strike.start;
+}
+
+// Moves the strikes and returns the groups losing text.
+std::map<GroupId, bool> moveStrikes(InkState &ink, const Rebase &rebase) {
+    std::map<GroupId, bool> lost;
+    for (auto &[group, strike] : ink.strikes) {
+        if (strike.placedOn != rebase.from) continue;
+        strike.placedOn = rebase.to;
+        for (const Splice &splice : rebase.splices)
+            if (splice.start < strike.end && splice.end > strike.start) lost[group] |= splice.length > 0;
+        move(strike, rebase.splices);
+    }
+    return lost;
+}
+
 // Whether lost anchors' text was rewritten, if any.
 std::optional<bool> move(InkStroke &stroke, const Rebase &rebase) {
     if (stroke.placedOn != rebase.from) return std::nullopt;
@@ -502,8 +554,8 @@ bool move(InkStep &step, const Rebase &rebase, Way way) {
 
 void apply(InkState &ink, const Rebase &rebase) {
     if (rebase.from == rebase.to) return;
-    // Groups losing anchors; true when any text was rewritten.
-    std::map<GroupId, bool> lost;
+    // Groups losing text; true when any was rewritten.
+    std::map<GroupId, bool> lost = moveStrikes(ink, rebase);
     for (auto &[id, stroke] : ink.strokes)
         if (const auto rewritten = move(stroke, rebase); rewritten && !covered(ink, rebase.applied, id))
             lost[stroke.groupId] |= *rewritten;
@@ -517,6 +569,11 @@ void apply(InkState &ink, const Rebase &rebase) {
     follow(ink.history.redo, forward);
     for (auto &[id, edit] : ink.edits)
         if (std::holds_alternative<Open>(edit.state) && edit.placedOn == rebase.from) carry(edit, rebase);
+    unstrike(ink, [](const Strike &strike) { return strike.start == strike.end; });
+}
+
+void apply(InkState &ink, const Strand &strand) {
+    unstrike(ink, [&](const Strike &strike) { return strike.placedOn == strand.from && landed(ink, strike.groupId); });
 }
 
 // Whether every contributor is as core read it.
