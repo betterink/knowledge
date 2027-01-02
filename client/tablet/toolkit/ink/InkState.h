@@ -71,6 +71,18 @@ struct InkStroke {
     }
 };
 
+// Erased source text, kept until a revision drops it.
+struct Strike {
+    GroupId groupId;
+    // UTF-16 offsets in the full source; end is exclusive.
+    qsizetype start, end;
+    // The source revision the range refers to.
+    QString placedOn;
+    friend bool operator==(const Strike &a, const Strike &b) {
+        return a.groupId == b.groupId && a.start == b.start && a.end == b.end && a.placedOn == b.placedOn;
+    }
+};
+
 // Why core refused the last submission.
 struct Refusal {
     int status;
@@ -108,9 +120,13 @@ struct Stale {
 struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
-using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly>;
+// Core deleted the strike's text, which its revision still holds.
+struct Applied {
+    friend bool operator==(Applied, Applied) { return true; }
+};
+using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly, Applied>;
 
-// A stroke group; its strokes are those naming its id.
+// A group of the strokes, or the one strike, naming its id.
 struct Change {
     GroupId id;
     int revision = 1;
@@ -226,12 +242,13 @@ struct Edit {
 struct InkState {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
+    std::map<GroupId, Strike> strikes;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
     std::map<EditId, Edit> edits;
     friend bool operator==(const InkState &a, const InkState &b) {
-        return a.originMs == b.originMs && a.strokes == b.strokes && a.groups == b.groups && a.outbox == b.outbox
-               && a.edits == b.edits;
+        return a.originMs == b.originMs && a.strokes == b.strokes && a.strikes == b.strikes && a.groups == b.groups
+               && a.outbox == b.outbox && a.edits == b.edits;
     }
 };
 
@@ -251,6 +268,11 @@ struct Erase {
     StrokeIds strokeIds;
     // What is left of them, in the groups they were in.
     std::vector<InkStroke> kept = {};
+};
+// Strikes, unstrikes or trims; each strike added starts its own group.
+struct Restrike {
+    std::set<GroupId> removed;
+    std::vector<Strike> added = {};
 };
 // The first capture fixes the clock origin.
 struct StartClock {
@@ -336,7 +358,11 @@ struct Rebase {
     // Proposals whose application these splices include.
     std::set<ProposalId> applied;
 };
-using InkAction = std::variant<Draw, Erase, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry, Dismiss, Apply,
-                               ApplyEach, Receipt, Rebase>;
+// A revision the page left, with no splices onward.
+struct Strand {
+    QString from;
+};
+using InkAction = std::variant<Draw, Erase, Restrike, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry,
+                               Dismiss, Apply, ApplyEach, Receipt, Rebase, Strand>;
 
 InkState reduce(InkState ink, const InkAction &action);

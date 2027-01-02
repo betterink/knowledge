@@ -75,6 +75,7 @@ struct Describe {
     }
     QVariantMap operator()(const Stale &stale) const { return {{"phase", "stale"}, {"reason", toName(stale.reason)}}; }
     QVariantMap operator()(const LocalOnly &) const { return {{"phase", "localOnly"}}; }
+    QVariantMap operator()(const Applied &) const { return {{"phase", "applied"}}; }
     QVariantMap operator()(const Open &) const { return {{"state", "open"}}; }
     QVariantMap operator()(const Applying &applying) const {
         return {{"state", "applying"}, {"proposalId", applying.proposalId.value}};
@@ -111,6 +112,19 @@ QVariantList InkStore::groups() const {
         groups << group;
     }
     return groups;
+}
+
+QVariantList InkStore::strikes() const {
+    QVariantList strikes;
+    for (const auto &[id, strike] : m_ink.strikes) {
+        QVariantMap described = std::visit(Describe{}, m_ink.groups.at(id).phase);
+        described["groupId"] = id.uuid.toString(QUuid::WithoutBraces);
+        described["start"] = qint64(strike.start);
+        described["end"] = qint64(strike.end);
+        described["placedOn"] = strike.placedOn;
+        strikes << described;
+    }
+    return strikes;
 }
 
 QVariantList InkStore::edits() const {
@@ -156,6 +170,8 @@ QStringList InkStore::outstanding() const {
     QStringList hashes;
     for (const auto &[id, stroke] : m_ink.strokes)
         hashes << stroke.placedOn;
+    for (const auto &[id, strike] : m_ink.strikes)
+        hashes << strike.placedOn;
     for (const auto &[id, edit] : m_ink.edits)
         if (std::holds_alternative<Open>(edit.state)) hashes << edit.placedOn;
     hashes.removeDuplicates();
@@ -186,6 +202,25 @@ void InkStore::erase(const QStringList &strokeIds) {
     for (const QString &id : strokeIds)
         erase.strokeIds.insert(StrokeId{QUuid::fromString(id)});
     dispatch(erase);
+}
+
+// One malformed strike drops the whole change.
+void InkStore::restrike(const QStringList &removed, const QJsonArray &added) {
+    Restrike restrike;
+    for (const QString &id : removed)
+        restrike.removed.insert(GroupId{QUuid::fromString(id)});
+    for (const QJsonValue &value : added) {
+        const QJsonObject json = value.toObject();
+        // Missing, fractional or non-numeric offsets read as -1.
+        const Strike strike{{QUuid::fromString(json["groupId"].toString())},
+                            json["start"].toInteger(-1),
+                            json["end"].toInteger(-1),
+                            json["placedOn"].toString()};
+        if (strike.groupId.uuid.isNull() || strike.start < 0 || strike.end <= strike.start || strike.placedOn.isEmpty())
+            return;
+        restrike.added.push_back(strike);
+    }
+    dispatch(restrike);
 }
 
 // Drops malformed transformations, including a changed hash without splices.
