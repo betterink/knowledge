@@ -919,6 +919,154 @@ void strikesLanded() {
     check(reduce(other, Strand{"s1"}) == other, "other ink outlives a revision that leads nowhere");
 }
 
+// Group G's block at 10 to 20, moved or deleted.
+const BlockEdit moved{G, 10, 20, 40, "s1"}, removed{G, 10, 20, std::nullopt, "s1"};
+
+// Group G's edit beside group H's strike.
+InkState edited(const BlockEdit &edit) { return apply(apply({}, EditBlock{edit}), Restrike{{}, {strike(H, 3, 7)}}); }
+
+void blockEditing() {
+    const GroupId K = id<GroupId>("k");
+    for (const BlockEdit &edit : {moved, removed}) {
+        const InkState alone = apply({}, EditBlock{edit}), ink = edited(edit);
+        check(in<Drafting>(alone) && revision(alone) == 1 && alone.groups.size() == 1 && alone.strikes.empty()
+                  && alone.blockEdits == std::map<GroupId, BlockEdit>{{G, edit}},
+              "a block edit starts its own group Drafting at revision 1 and strikes nothing");
+        check(reduce(alone, EditBlock{{G, 50, 60, {}, "s1"}}) == alone && reduce(alone, draw("a")) == alone
+                  && reduce(alone, Restrike{{}, {strike(G, 1, 2)}}) == alone,
+              "a block edit's group takes no other edit, stroke or strike");
+        check(reduce(ink, Restrike{{G}}) == ink, "the eraser leaves a block edit");
+        const InkState trimmed = apply(ink, Restrike{{G, H}, {strike(K, 3, 4)}});
+        check(trimmed.blockEdits == ink.blockEdits && in<Drafting>(trimmed) && !trimmed.strikes.count(H)
+                  && trimmed.strikes.count(K),
+              "erasing strikes beside a block edit changes only the strikes");
+        check(apply(alone, Withdraw{G}) == InkState{} && reduce(ink, Withdraw{H}) == ink,
+              "withdrawing takes back a block edit and never a strike");
+        const InkState pending = apply(ink, queue({{G, 1}, {H, 1}}));
+        check(apply(pending, Withdraw{G}) == apply({}, Restrike{{}, {strike(H, 3, 7)}}),
+              "withdrawing a Pending block edit voids the submission and returns the other member");
+    }
+    const InkState drawn = apply({}, draw("a"));
+    check(reduce(drawn, EditBlock{moved}) == drawn && reduce(drawn, Withdraw{G}) == drawn,
+          "a stroke's group is neither a block edit nor withdrawn");
+    const InkState undone = undo(drawn), later = apply(undone, EditBlock{{H, 10, 20, 40, "s1"}});
+    check(later.history == undone.history && redo(later).blockEdits == later.blockEdits
+              && apply(later, Withdraw{H}) == undone,
+          "a block edit is no step to undo and keeps what can be redone");
+    for (const BlockEdit &nothing :
+         {BlockEdit{G, 10, 10, {}, "s1"}, {G, 10, 20, 10, "s1"}, {G, 10, 20, 15, "s1"}, {G, 10, 20, 20, "s1"}})
+        check(reduce({}, EditBlock{nothing}) == InkState{}, "an empty block or a move onto itself is refused");
+}
+
+// Block edit G and strike H after core's answer.
+InkState editedAndStruck(const BlockEdit &edit) {
+    const InkState sent = send(apply(edited(edit), queue({{G, 1}, {H, 1}})));
+    const Recognised struck{key<ResultId>("h"), {{F, {proposal("q", {})}}}, {}};
+    return apply(sent, Deliver{S, {{G, 1, recognised({})}, {H, 1, struck}}});
+}
+
+void blockEditsConverted() {
+    for (const BlockEdit &edit : {moved, removed}) {
+        const InkState ink = editedAndStruck(edit);
+        check(in<Delivered>(ink) && ink.edits.at(E) == Edit{E, "note.md", "s1", {{G, 1}}, {proposal("p", {})}, Open{}},
+              "a block edit's result opens an edit that its group alone contributes to");
+        const InkState sent = send(apply(apply({}, EditBlock{edit}), queue({{G, 1}})));
+        check(apply(apply(sent, Withdraw{G}), Deliver{S, {{G, 1, recognised({})}}}) == InkState{}
+                  && !apply(ink, Withdraw{G}).edits.count(E),
+              "a block edit can be withdrawn until it is applied");
+
+        const InkState applying = apply(ink, Apply{E, P}), landed = apply(applying, applied({}));
+        check(in<Applied>(landed) && landed.blockEdits == ink.blockEdits && !landed.edits.count(E)
+                  && landed.strikes == ink.strikes && in<Delivered>(landed, H) && landed.edits.count(F),
+              "an applied receipt keeps the block edit, ends its edit and leaves the strike");
+        check(reduce(applying, Withdraw{G}) == applying, "a block edit core may be writing cannot be withdrawn");
+        const std::vector<InkAction> ignored{Withdraw{G}, Retry{G, 1}, queue({{G, 1}}), Restrike{{G}}};
+        for (const InkAction &action : ignored)
+            check(reduce(landed, action) == landed,
+                  QString("an applied block edit ignores action %1").arg(action.index()));
+        const InkState other = apply(apply(ink, Apply{F, key<ProposalId>("q")}),
+                                     Receipt{key<ProposalId>("q"), ProposalState::Applied, {}});
+        check(in<Applied>(other, H) && in<Delivered>(other) && other.blockEdits == ink.blockEdits,
+              "applying a strike leaves the block edit");
+
+        const InkState attempted = apply(apply(apply({}, EditBlock{edit}), queue({{G, 1}})), Attempt{S});
+        const InkState refused = apply(attempted, Refuse{S, {409, "Source changed"}});
+        check(refused.groups.at(G).phase == Phase(Drafting{Refusal{409, "Source changed"}})
+                  && refused.blockEdits == attempted.blockEdits,
+              "a refused block edit waits with the cause");
+        for (const InkState &closed : {apply(ink, Dismiss{E}), apply(applying, Receipt{P, ProposalState::Conflict, {}}),
+                                       apply(sent, Deliver{S, {{G, 1, Rejected{"unsupported_target"}}}})}) {
+            const InkState again = apply(apply(closed, Retry{G, 1}), queue({{G, 2}}, id<SubmissionId>("again")));
+            check(in<Queued>(again) && again.blockEdits.at(G) == edit && !apply(closed, Withdraw{G}).groups.count(G),
+                  "a block edit that did not land can be queued again or withdrawn");
+        }
+    }
+}
+
+void blockEditsRebased() {
+    const auto rebased = [](const BlockEdit &edit, const std::vector<Splice> &splices) {
+        return apply(apply({}, EditBlock{edit}), Rebase{"s1", "s2", splices});
+    };
+    const auto left = [&](const std::vector<Splice> &splices, const Phase &phase, qsizetype start, qsizetype end,
+                          qsizetype destination) {
+        const InkState move = rebased(moved, splices);
+        return move.groups.at(G).phase == phase && move.blockEdits.at(G) == BlockEdit{G, start, end, destination, "s2"};
+    };
+    const Phase drafting = Drafting{};
+    check(left({{0, 0, 2}, {25, 30, 0}, {50, 60, 1}}, drafting, 12, 22, 37),
+          "a move and its destination follow the text before each");
+    check(left({{10, 10, 2}}, drafting, 12, 22, 42) && left({{20, 20, 2}}, drafting, 10, 20, 42),
+          "an insertion at either edge does not join the block");
+    check(left({{40, 40, 3}}, drafting, 10, 20, 43) && left({{30, 40, 0}}, drafting, 10, 20, 30)
+              && left({{40, 45, 1}}, drafting, 10, 20, 40),
+          "a destination stays with the line below it");
+    check(left({{12, 14, 0}}, deleted, 10, 18, 38) && left({{12, 14, 1}}, rewritten, 10, 19, 39),
+          "a change inside the block stales its move");
+    check(left({{35, 45, 0}}, deleted, 10, 20, 35) && left({{35, 45, 4}}, rewritten, 10, 20, 35),
+          "a change across the destination stales the move");
+    check(phase(rebased(removed, {{12, 14, 1}})) == rewritten && in<Drafting>(rebased(removed, {{35, 45, 4}})),
+          "only a change inside the block stales its deletion");
+    check(apply(rebased(moved, {{12, 14, 0}}), Withdraw{G}) == InkState{}, "a stale block edit can be withdrawn");
+    check(rebased(moved, {{8, 22, 0}}) == InkState{} && rebased(removed, {{10, 20, 3}}) == InkState{}
+              && rebased(moved, {{10, 15, 2}, {15, 20, 1}}) == InkState{}
+              && rebased(moved, {{20, 40, 0}}) == InkState{},
+          "a block edit with nothing left to do is withdrawn");
+
+    const InkState ink = edited(moved), cut = apply(ink, Rebase{"s1", "s2", {{4, 5, 0}}});
+    check(reduce(ink, Rebase{"unknown", "s2", replacement}) == ink && reduce(ink, Strand{"s1"}) == ink,
+          "a block edit waits on a revision that leads nowhere");
+    check(in<Stale>(cut, H) && in<Drafting>(cut), "a change to struck text leaves the block edit");
+    check(in<Queued>(apply(apply(ink, queue({{G, 1}, {H, 1}})), Rebase{"s1", "s2", {{0, 0, 2}}})),
+          "a queued block edit stays queued as it moves");
+}
+
+void blockEditsLanding() {
+    // Core describes a move by the block or its surroundings.
+    const std::vector<Splice> taken{{10, 21, 0}}, carried{{10, 21, 0}, {40, 40, 11}}, passed{{10, 10, 19}, {21, 40, 0}};
+    const std::vector<std::pair<BlockEdit, std::vector<Splice>>> results{
+        {removed, taken}, {moved, carried}, {moved, passed}};
+    for (const auto &[edit, splices] : results) {
+        const InkState sent = send(apply(apply({}, EditBlock{edit}), queue({{G, 1}})));
+        const InkState ink = apply(apply(sent, Deliver{S, {{G, 1, recognised({})}}}), Apply{E, P});
+        const Rebase landed{"s1", "s2", splices, {P}};
+        const InkState rebasedFirst = apply(ink, landed);
+        check(rebasedFirst.blockEdits.empty() && rebasedFirst.groups.empty() && rebasedFirst.edits == ink.edits,
+              "a block edit goes with its result while its edit awaits the receipt");
+        check(apply(rebasedFirst, applied({})) == InkState{} && apply(apply(ink, applied({})), landed) == InkState{},
+              "a receipt and its rebase leave nothing in either order");
+
+        const InkState early = apply(ink, Rebase{"s1", "s2", {{0, 0, 2}}, {key<ProposalId>("q")}});
+        check(in<Delivered>(early) && early.blockEdits.at(G).start == 12 && early.edits == ink.edits,
+              "another applied proposal only moves the block edit");
+        check(apply(apply(early, applied({})), Rebase{"s2", "s3", {{0, 0, 1}}}) == InkState{},
+              "an applied block edit ends at the next revision");
+        const InkState done = apply(ink, applied({}));
+        check(apply(done, Strand{"s1"}) == InkState{} && reduce(done, Strand{"s2"}) == done
+                  && reduce(done, Rebase{"s2", "s3", splices}) == done,
+              "an applied block edit goes only with the revision it is placed on");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -949,6 +1097,10 @@ int main() {
     strikesRebased();
     strikesLanding();
     strikesLanded();
+    blockEditing();
+    blockEditsConverted();
+    blockEditsRebased();
+    blockEditsLanding();
     undoing();
     undoingErasure();
     undoingAroundCore();
@@ -957,6 +1109,6 @@ int main() {
         << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
            "local-only ink, accepted strokes, rebases,"
         << "revisions, applications, carried edits, residue, recovery, clock restarts, lists, strikes, undo and redo, "
-           "strokes drawn together";
+           "strokes drawn together, block edits";
     return 0;
 }

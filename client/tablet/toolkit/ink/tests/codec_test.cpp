@@ -45,6 +45,8 @@ InkState everything() {
     ink.strokes[B] = {B, first, "s1", {}, {}, "s1"};
     const GroupId struck = ink.groups.rbegin()->first;
     ink.strikes[struck] = {struck, 3, qsizetype(1) << 40, "s2"};
+    ink.blockEdits[first] = {first, 0, 4, qsizetype(1) << 40, "s2"};
+    ink.blockEdits[struck] = {struck, 3, 9, std::nullopt, "s1"};
     const std::vector<Member> members{{first, 3}, {id<GroupId>("1"), 1}};
     // Their order is not the order of their IDs.
     ink.outbox = {{U, "Notes/a.md", "s1", members, bytes, Pending{}},
@@ -169,6 +171,11 @@ void savesOnlyChanges() {
           "a strike's receipt saves its phase and removes its edit together");
     check(step(ink, Rebase{"s2", "s3", {{3, 4, 0}}, {Q}}) == QStringList{"-strike", "-group"},
           "a rebase removes an applied strike and its group together");
+    const GroupId block = id<GroupId>("block");
+    check(step(ink, EditBlock{{block, 3, 7, 9, "s3"}}) == QStringList{"block", "group"},
+          "a new block edit saves itself and its group");
+    check(step(ink, Withdraw{block}) == QStringList{"-block", "-group"},
+          "a withdrawn block edit is removed with its group");
 }
 
 void reportsUnreadable() {

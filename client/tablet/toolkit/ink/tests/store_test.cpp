@@ -319,6 +319,41 @@ void landing() {
     }
 }
 
+// A move and a deletion, unsent across a restart.
+void blockEdits() {
+    const GroupId first{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const GroupId second{QUuid("8d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    InkState disk;
+    const auto save = [&](const InkState &, const InkState &to) {
+        disk = to;
+        return true;
+    };
+    InkStore store({}, save);
+    store.dispatch(EditBlock{{first, 10, 20, 40, "s1"}});
+    store.dispatch(EditBlock{{second, 50, 60, std::nullopt, "s2"}});
+    QString error;
+    InkStore restarted(readRecords(changedRecords({}, disk), &error).value_or(InkState()), save);
+    QVariantMap move{{"groupId", first.uuid.toString(QUuid::WithoutBraces)},
+                     {"phase", "drafting"},
+                     {"placedOn", "s1"},
+                     {"start", 10},
+                     {"end", 20},
+                     {"destination", 40}};
+    const QVariantMap deletion{{"groupId", second.uuid.toString(QUuid::WithoutBraces)},
+                               {"phase", "drafting"},
+                               {"placedOn", "s2"},
+                               {"start", 50},
+                               {"end", 60}};
+    check(restarted.blockEdits() == QVariantList{move, deletion} && restarted.strikes().isEmpty(),
+          "unsent block edits show their place and no strike after a restart " + error);
+    check(restarted.outstanding() == QStringList{"s1", "s2"}, "a block edit's revision is outstanding");
+    restarted.rebase("s1", "s2", {QJsonObject{{"start", 35}, {"end", 45}, {"length", 2}}}, {});
+    move.insert({{"placedOn", "s2"}, {"destination", 35}, {"phase", "stale"}, {"reason", "textRewritten"}});
+    check(restarted.blockEdits().value(0) == move, "a stale block edit shows why");
+    restarted.dispatch(Withdraw{first});
+    check(restarted.blockEdits() == QVariantList{deletion}, "a withdrawn block edit is gone");
+}
+
 // A disk that fills up under an open store.
 void saving() {
     const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
@@ -560,6 +595,7 @@ int main(int argc, char **argv) {
     catchingUp();
     applyingAll();
     landing();
+    blockEdits();
     saving();
     drawingMany();
     reopening();

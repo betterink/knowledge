@@ -86,6 +86,16 @@ struct Describe {
     }
 };
 
+// A strike or block edit with its group's phase.
+template <class Command> QVariantMap toMap(const Command &command, const Change &change) {
+    QVariantMap described = std::visit(Describe{}, change.phase);
+    described["groupId"] = command.groupId.uuid.toString(QUuid::WithoutBraces);
+    described["start"] = qint64(command.start);
+    described["end"] = qint64(command.end);
+    described["placedOn"] = command.placedOn;
+    return described;
+}
+
 QVariantMap toMap(const Proposal &proposal) {
     QStringList strokeIds;
     for (const StrokeId &id : proposal.strokeIds)
@@ -116,15 +126,19 @@ QVariantList InkStore::groups() const {
 
 QVariantList InkStore::strikes() const {
     QVariantList strikes;
-    for (const auto &[id, strike] : m_ink.strikes) {
-        QVariantMap described = std::visit(Describe{}, m_ink.groups.at(id).phase);
-        described["groupId"] = id.uuid.toString(QUuid::WithoutBraces);
-        described["start"] = qint64(strike.start);
-        described["end"] = qint64(strike.end);
-        described["placedOn"] = strike.placedOn;
-        strikes << described;
-    }
+    for (const auto &[id, strike] : m_ink.strikes)
+        strikes << toMap(strike, m_ink.groups.at(id));
     return strikes;
+}
+
+QVariantList InkStore::blockEdits() const {
+    QVariantList edits;
+    for (const auto &[id, edit] : m_ink.blockEdits) {
+        QVariantMap described = toMap(edit, m_ink.groups.at(id));
+        if (edit.destination) described["destination"] = qint64(*edit.destination);
+        edits << described;
+    }
+    return edits;
 }
 
 QVariantList InkStore::edits() const {
@@ -171,6 +185,8 @@ QStringList InkStore::outstanding() const {
     QStringList hashes(placed.begin(), placed.end());
     for (const auto &[id, strike] : m_ink.strikes)
         hashes << strike.placedOn;
+    for (const auto &[id, edit] : m_ink.blockEdits)
+        hashes << edit.placedOn;
     for (const auto &[id, edit] : m_ink.edits)
         if (std::holds_alternative<Open>(edit.state)) hashes << edit.placedOn;
     hashes.removeDuplicates();

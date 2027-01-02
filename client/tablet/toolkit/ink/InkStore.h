@@ -25,6 +25,8 @@ class InkStore : public QObject {
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
     // {groupId, start, end, placedOn, phase}, with reason or refusal when the phase has one.
     Q_PROPERTY(QVariantList strikes READ strikes NOTIFY changed)
+    // As strikes, with the destination of a move.
+    Q_PROPERTY(QVariantList blockEdits READ blockEdits NOTIFY changed)
     // {id, state, placedOn, contributors, proposals}, with proposalId while applying and reason once outdated.
     Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
@@ -53,11 +55,12 @@ public:
     QVariantList strokes() const;
     QVariantList groups() const;
     QVariantList strikes() const;
+    QVariantList blockEdits() const;
     QVariantList edits() const;
     QVariant originMs() const { return m_originMs ? QVariant(*m_originMs) : QVariant(); }
     bool canUndo() const { return !m_ink.history.undo.empty(); }
     bool canRedo() const { return !m_ink.history.redo.empty(); }
-    // Revisions of shown and undoable ink, strikes and open edits.
+    // Revisions of ink, undo steps, strikes, block and open edits.
     Q_INVOKABLE QStringList outstanding() const;
     Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
@@ -72,7 +75,7 @@ public:
     Q_INVOKABLE void restrike(const QStringList &removed, const QJsonArray &added);
     Q_INVOKABLE void rebase(const QString &from, const QString &to, const QJsonArray &splices,
                             const QStringList &applied);
-    // Ends applied strikes on a revision with no splices onward.
+    // Ends applied strikes and block edits whose revision leads nowhere.
     Q_INVOKABLE void strand(const QString &from) { dispatch(Strand{from}); }
     Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
         dispatch(Apply{{editId}, {proposalId}});
