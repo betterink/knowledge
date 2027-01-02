@@ -23,7 +23,7 @@ qt_add_qml_module(knowledge-app
         ui/PageOrientation.h ui/PageDisplay.h
         page/PagePicture.cpp page/PagePicture.h page/PageDrawings.cpp page/PageDrawings.h
         page/DrawingPictures.cpp page/DrawingPictures.h
-        page/PageStrokeSurface.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h
+        page/PageStrokeSurface.h page/PageDoubleTapGesture.h page/FileInkStates.cpp page/FileInkStates.h page/Uuid.h
         page/InkGeometry.cpp page/InkGeometry.h page/InkCrops.cpp page/InkCrops.h
         page/PageInkCanvas.cpp page/PageInkCanvas.h page/PageEvidence.cpp page/PageEvidence.h
         connection/ConnectionStore.cpp connection/ConnectionStore.h connection/PairingStore.cpp
