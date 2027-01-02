@@ -6008,6 +6008,7 @@ int main(int argc, char **argv) {
     }
     {
         vault.files[StruckPage::path] = StruckPage::text.toUtf8();
+        queries.setVersion({"file", StruckPage::path}, sha256(StruckPage::text.toUtf8()));
         const auto railDatabase = openInkDatabase({}, {}, &error);
         FileInkStates railInk(*railDatabase);
         ApplyingCore core;
