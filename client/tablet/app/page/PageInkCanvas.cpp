@@ -14,6 +14,8 @@ namespace {
 constexpr qreal splitTolerance = 8;
 // Fades ink to this alpha, as StrokeSurface::preview does.
 constexpr int fadedInk = 85;
+// Gap between the points an eraser counts, in dp.
+constexpr qreal trailStep = 3;
 // Black at this alpha turns paper to Wash.
 constexpr int rubberBand = 20;
 
@@ -303,6 +305,175 @@ QRectF changedInk(const QList<InkPath> &before, const QList<InkPath> &after, qre
     return rect;
 }
 
+// Whether paths' ink lies within radius of a point.
+bool inked(QPointF at, const QList<InkPath> &paths, qreal radius, qreal unit) {
+    const QRectF around(at - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius));
+    return std::any_of(paths.begin(), paths.end(), [&](const InkPath &path) {
+        if (!path.area.intersects(around)) return false;
+        for (qsizetype i = 0; i < path.points.size(); ++i)
+            if (lineBounds(path.points, i, unit).intersects(around)
+                && geometry::hits({at}, {path.points[std::max<qsizetype>(0, i - 1)].at, path.points[i].at},
+                                  radius + path.points[i].width * unit / 2))
+                return true;
+        return false;
+    });
+}
+
+// Points one step apart along the paths.
+QList<QPointF> trail(const QList<InkPath> &paths, qreal step) {
+    QList<QPointF> points;
+    for (const InkPath &path : paths) {
+        points.append(path.points.first().at);
+        for (const geometry::InkPoint &point : path.points) {
+            const QLineF gap(points.last(), point.at);
+            const int steps = int(gap.length() / step);
+            for (int each = 1; each <= steps; ++each)
+                points.append(gap.pointAt(each * step / gap.length()));
+        }
+    }
+    return points;
+}
+
+// A word that is struck or could be.
+struct ErasableWord {
+    const TargetBlock *block;
+    PaintedWord painted;
+    bool struck;
+    bool held = false; // Under the eraser or inside its outline.
+    // Whether any of its painted parts passes test.
+    template <class Test> bool any(Test test) const {
+        return std::any_of(painted.bounds.begin(), painted.bounds.end(), test);
+    }
+};
+
+// Whether span shares source with any of spans.
+template <class Span, class Spans> bool meetsAny(const Span &span, const Spans &spans) {
+    return std::any_of(spans.begin(), spans.end(),
+                       [&span](const auto &each) { return each.start < span.end && span.start < each.end; });
+}
+
+// Counts a held word, or the ink over it.
+void hold(ErasableWord &word, bool ink, geometry::Coverage &covered) {
+    word.held = true;
+    ++(ink ? covered.ink : word.struck ? covered.strike : covered.text);
+}
+
+// Holds the words whose middle outline winds around.
+geometry::Coverage enclose(QList<ErasableWord> &words, const QPolygonF &outline, const QList<InkPath> &faded) {
+    const auto inside = [&outline](const QRectF &rect) {
+        return outline.containsPoint(rect.center(), Qt::WindingFill);
+    };
+    const auto inkOver = [&faded](const QRectF &rect) {
+        return std::any_of(faded.begin(), faded.end(),
+                           [&rect](const InkPath &path) { return path.area.intersects(rect); });
+    };
+    geometry::Coverage covered;
+    for (ErasableWord &word : words)
+        if (word.any(inside)) hold(word, word.any(inkOver), covered);
+    covered.ink += std::count_if(faded.begin(), faded.end(), [&words](const InkPath &path) {
+        return std::none_of(words.begin(), words.end(), [&path](const ErasableWord &word) {
+            return word.held && word.any([&path](const QRectF &rect) { return path.area.intersects(rect); });
+        });
+    });
+    return covered;
+}
+
+// Holds the words under a rubber's points.
+geometry::Coverage rub(QList<ErasableWord> &words, const QList<QPointF> &points, const QList<InkPath> &faded,
+                       qreal radius, qreal unit) {
+    geometry::Coverage covered;
+    for (const QPointF at : points) {
+        const bool ink = inked(at, faded, radius, unit);
+        const auto under = std::find_if(words.begin(), words.end(), [at](const ErasableWord &word) {
+            return word.any([at](const QRectF &rect) { return rect.contains(at); });
+        });
+        if (under != words.end()) hold(*under, ink, covered);
+        else covered.ink += ink;
+    }
+    return covered;
+}
+
+// Whether core deleted a strike's text, or may have.
+bool deleted(const InkState &ink, const GroupId &strike) {
+    const auto holds = [&strike](const Member &member) { return member.groupId == strike; };
+    return std::holds_alternative<Applied>(ink.groups.at(strike).phase)
+           || std::any_of(ink.edits.begin(), ink.edits.end(), [&holds](const auto &entry) {
+                  const std::vector<Member> &members = entry.second.contributors;
+                  return std::holds_alternative<Applying>(entry.second.state)
+                         && std::any_of(members.begin(), members.end(), holds);
+              });
+}
+
+// The shown revision's text and strikes.
+struct StruckText {
+    QString source, hash;
+    QList<TargetBlock> blocks;
+    // Strikes on deleted text take no eraser.
+    QList<Strike> strikes, gone;
+
+    QList<ErasableWord> wordsIn(const QRectF &reach) const {
+        QList<ErasableWord> words;
+        for (const TargetBlock &block : blocks)
+            if (block.rect.intersects(reach))
+                for (const PaintedWord &word : paintedWords(block, blocks, source))
+                    if (const bool struck = meetsAny(word.span, strikes);
+                        (struck || word.safe) && !meetsAny(word.span, gone))
+                        words.append({&block, word, struck});
+        return words;
+    }
+
+    // Strikes block's held words, or restores them if struck.
+    void flip(const TargetBlock &block, const QList<ErasableWord> &words, bool struck, Restrike &restrike) const {
+        // Where strikes may change: first at the words that flip.
+        QList<SourceSpan> changed;
+        QSet<qsizetype> chosen;
+        for (const ErasableWord &word : words) {
+            if (word.block != &block) continue;
+            const bool flips = word.held && word.struck == struck;
+            if (flips) changed.append(word.painted.span);
+            if (word.struck != flips) chosen.insert(word.painted.span.start);
+        }
+        if (changed.isEmpty()) return;
+        const QList<SourceSpan> ranges = strikeRanges(
+            block, blocks, source, [&chosen](const PaintedWord &word) { return chosen.contains(word.span.start); });
+        for (const SourceSpan range : ranges)
+            if (meetsAny(range, changed)) changed.append(range);
+        for (const Strike &strike : strikes)
+            if (meetsAny(strike, changed)) {
+                changed.append({strike.start, strike.end});
+                restrike.removed.insert(strike.groupId);
+            }
+        for (const SourceSpan range : ranges)
+            if (meetsAny(range, changed))
+                restrike.added.push_back({{QUuid::createUuid()}, range.start, range.end, hash});
+    }
+};
+
+// The lines that cross out strikes' text.
+QList<QRectF> strikeLines(const QList<Strike> &strikes, const Page &page, qreal unit) {
+    QList<QRectF> lines;
+    for (const Slot &slot : page)
+        for (const Label &label : slot.labels)
+            for (const Strike &strike : strikes) {
+                const qsizetype start = std::max(strike.start, label.span.start);
+                const qsizetype end = std::min(strike.end, label.span.end);
+                if (start >= end) continue;
+                for (const QVariant &fragment : label.layout->fragments(start, end)) {
+                    const QRectF rect = fragment.toRectF().translated(label.origin);
+                    lines.append({rect.left(), rect.center().y() - unit, rect.width(), 2 * unit});
+                }
+            }
+    return lines;
+}
+
+// What must repaint when before becomes after.
+QRectF changedLines(const QList<QRectF> &before, const QList<QRectF> &after) {
+    QRectF rect;
+    for (const QRectF &line : before + after)
+        if (!before.contains(line) || !after.contains(line)) rect |= line;
+    return rect;
+}
+
 // Samples that go, and samples whose line before them goes.
 struct Cuts {
     QSet<qsizetype> samples, lines;
@@ -510,10 +681,11 @@ QVariantList PageInkCanvas::targets(bool selecting) const {
     return result;
 }
 
-void PageInkCanvas::erase() {
+void PageInkCanvas::erase(bool onText) {
     if (!m_inkStore) return;
     ensurePolished();
     if (m_eraser.type == InkPen::Eraser::Selection) fade(samplePoints());
+    const Restrike restrike = onText ? this->restrike() : Restrike();
     const QHash<QString, Cuts> cuts = cutsBetween(m_faded, m_paths);
     Erase erase;
     for (const PageStroke &stroke : m_strokes) {
@@ -531,6 +703,33 @@ void PageInkCanvas::erase() {
             erase.kept.push_back(part(m_inkStore->state().strokes.at(id), run, stroke.samples[run.begin].point.width));
     }
     if (!erase.strokeIds.empty()) m_inkStore->dispatch(erase);
+    if (!restrike.removed.empty() || !restrike.added.empty()) m_inkStore->dispatch(restrike);
+}
+
+QList<Strike> PageInkCanvas::strikes() const {
+    QList<Strike> strikes;
+    if (m_inkStore)
+        for (const auto &[group, strike] : m_inkStore->state().strikes)
+            if (strike.placedOn == m_sourceHash) strikes.append(strike);
+    return strikes;
+}
+
+Restrike PageInkCanvas::restrike() const {
+    StruckText text{m_source, m_sourceHash, targetBlocks(laidOut(m_content), m_content), {}, {}};
+    for (const Strike &strike : strikes())
+        (deleted(m_inkStore->state(), strike.groupId) ? text.gone : text.strikes).append(strike);
+    QRectF reach;
+    for (const InkPath &path : m_samplePaths)
+        reach |= path.area;
+    QList<ErasableWord> words = text.wordsIn(reach);
+    const std::optional<geometry::Layer> layer = geometry::dominant(
+        encircles() ? enclose(words, samplePoints(), m_faded)
+                    : rub(words, trail(m_samplePaths, trailStep * m_unit), m_faded, eraserRadius(), m_unit));
+    Restrike restrike;
+    if (!layer || layer == geometry::Layer::Ink) return restrike;
+    for (const TargetBlock &block : text.blocks)
+        text.flip(block, words, layer == geometry::Layer::Strike, restrike);
+    return restrike;
 }
 
 void PageInkCanvas::eraseAll() {
@@ -645,6 +844,9 @@ void PageInkCanvas::updatePolish() {
     const QList<QRectF> layout = rectsOf(page);
     const bool moved = std::exchange(m_layout, layout) != layout || m_repaint;
     if (std::exchange(m_place, false) || moved) {
+        const QList<QRectF> lines = strikeLines(strikes(), page, m_unit);
+        dirty = changedLines(m_strikeLines, lines);
+        m_strikeLines = lines;
         m_rubbed = 0;
         m_faded.clear();
         QList<InkPath> paths;
@@ -657,7 +859,7 @@ void PageInkCanvas::updatePolish() {
             }
             paths += *stroke.paths;
         }
-        dirty = changedInk(m_paths, paths, m_unit);
+        dirty |= changedInk(m_paths, paths, m_unit);
         m_paths = paths;
         // A new layout may not hold the ink's blocks yet.
         if (!paths.isEmpty() || m_strokes.isEmpty()) {
@@ -748,6 +950,8 @@ void PageInkCanvas::paint(QPainter *painter) {
         const auto rect = m_bounds.constFind(target.toMap().value("id").toString());
         if (rect != m_bounds.constEnd()) painter->fillRect(*rect, highlight);
     }
+    for (const QRectF &line : m_strikeLines)
+        if (line.intersects(shown)) painter->fillRect(line, m_inkColor);
     drawInk(ink, false);
     if (m_selecting)
         for (const InkPath &path : m_samplePaths)

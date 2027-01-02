@@ -91,6 +91,7 @@ Rectangle {
         // Ink already on the newest revision stays there.
         steps?.filter(step => step.from !== next.hash)
             .forEach(step => pageInk.inkStore.rebase(step.from, step.to, step.splices, step.applied))
+        if (steps) changes.data.unavailable.forEach(from => pageInk.inkStore.strand(from))
         // Assigning the same file does not redraw it.
         screen.file = screen.file?.hash === next.hash ? screen.file : next
         screen.trace(next.hash)
