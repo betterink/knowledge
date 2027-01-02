@@ -670,11 +670,11 @@ QVariantList PageInkCanvas::targets(bool selecting) const {
     return result;
 }
 
-void PageInkCanvas::erase() {
+void PageInkCanvas::erase(bool onText) {
     if (!m_inkStore) return;
     ensurePolished();
     if (m_eraser.type == InkPen::Eraser::Selection) fade(samplePoints());
-    const Restrike restrike = this->restrike();
+    const Restrike restrike = onText ? this->restrike() : Restrike();
     const QHash<QString, Cuts> cuts = cutsBetween(m_faded, m_paths);
     Erase erase;
     for (const PageStroke &stroke : m_strokes) {

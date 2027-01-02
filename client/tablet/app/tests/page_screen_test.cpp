@@ -2364,6 +2364,19 @@ void erasesDrawings(const Inking &inking, WorkareaState &workarea) {
     inking.stroke(1, {250, 60}, {250, 75});
     check(inking.visible().size() == 3 && inking.saved(7), "an eraser that touches nothing saves nothing");
     check(recorded(inking.ink).size() == pageInk, "page ink beside the eraser stays");
+    const QRectF above = wordIn(labelAt(inking.page.screen, 0), inking.ink, 0, 5);
+    const QPointF left(above.left(), above.center().y());
+    workarea.setTool(WorkareaState::Tool::Pen);
+    tabletStroke(inking.window, inking.ink, along(left - QPointF(0, 5), left + QPointF(0, 5)));
+    check(recorded(inking.ink).size() == pageInk + 1, "the pen writes over the text above the drawing");
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    // Starts between the boxes, clear of both.
+    const auto *view = blockAt(inking.page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QPointF from = view->mapToItem(inking.ink, QPointF(200, 5));
+    tabletStroke(inking.window, inking.ink, along(from, {from.x(), left.y()}) + along({from.x(), left.y()}, left));
+    check(inking.ink->findChild<PageInkCanvas *>()->inkStore()->state().strikes.empty()
+              && recorded(inking.ink).size() == pageInk,
+          "an eraser that starts on the drawing takes ink from the text above it and strikes none");
     inking.plan->store()->undo();
     check(inking.visible().size() == 4 && inking.saved(8), "each gesture is one step to undo");
     workarea.setTool(WorkareaState::Tool::Pen);
