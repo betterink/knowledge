@@ -34,6 +34,18 @@ QList<Frame> framesIn(const QList<TargetBlock> &blocks) {
     return frames;
 }
 
+// A label's tags, each one link to the parser.
+QList<Frame> tagsIn(const InlineLayout &label) {
+    QList<Frame> tags;
+    for (const InlineLink &link : label.links()) {
+        if (!link.href.startsWith("tag:"_L1)) continue;
+        const SourceSpan span{label.sourceMap().source(link.start, Affinity::After),
+                              label.sourceMap().source(link.end, Affinity::Before)};
+        tags << Frame{span, span, true};
+    }
+    return tags;
+}
+
 bool cuts(SourceSpan span, const Frame &frame) {
     const bool apart = span.end <= frame.whole.start || frame.whole.end <= span.start;
     const bool around = span.start <= frame.whole.start && frame.whole.end <= span.end;
@@ -132,9 +144,44 @@ QList<SourceSpan> runsOf(const QList<PaintedWord> &words, const QList<Frame> &fr
         // Words of one atomic run share its source.
         const bool shared = !runs.isEmpty() && word.span.start < last.end;
         if (shared || (follows && joins(joined))) runs.last() = joined;
-        else runs << word.span;
+        else runs << widened(word.span, frames);
     }
     return runs;
+}
+
+// A run with the markup it would leave bare.
+SourceSpan emptied(SourceSpan run, const QList<Frame> &frames, const QString &source) {
+    const auto at = [&source](qsizetype i) { return i < 0 || i >= source.size() ? QChar() : source[i]; };
+    const auto blank = [&source](qsizetype from, qsizetype to) {
+        return from >= to || QStringView(source).mid(from, to - from).trimmed().isEmpty();
+    };
+    SourceSpan grown = run;
+    while (at(grown.start - 1) == u'#')
+        --grown.start;
+    if (at(grown.start - 1).isLetterOrNumber() || at(grown.start - 1) == u'\\') grown.start = run.start;
+    while (at(grown.end) == u'#')
+        ++grown.end;
+    while (at(grown.start - 1) == u'~' && at(grown.end) == u'~')
+        grown = {grown.start - 1, grown.end + 1};
+    for (const Frame &frame : frames)
+        if (blank(frame.content.start, grown.start) && blank(grown.end, frame.content.end))
+            grown = {std::min(grown.start, frame.whole.start), std::max(grown.end, frame.whole.end)};
+    return grown.start == run.start && grown.end == run.end ? run : emptied(grown, frames, source);
+}
+
+// A run with the spaces that would detach ~~.
+SourceSpan spaced(SourceSpan run, const QList<Frame> &frames, const QString &source) {
+    for (const auto &[whole, content, atomic] : frames) {
+        if (source[whole.start] != u'~' || run.start < content.start || content.end < run.end) continue;
+        SourceSpan grown = run;
+        while (run.start == content.start && u" \t"_s.contains(source[grown.end]))
+            ++grown.end;
+        while (run.end == content.end && u" \t"_s.contains(source[grown.start - 1]))
+            --grown.start;
+        // Tildes that meet could open a fence.
+        if (source[grown.start - 1] != u'~' || source[grown.end] != u'~') run = grown;
+    }
+    return run;
 }
 
 // Whether the segment from a to b meets rect.
@@ -308,14 +355,25 @@ QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBloc
 QList<SourceSpan> strikeRanges(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source,
                                const std::function<bool(const PaintedWord &)> &chosen) {
     const QList<Frame> frames = framesIn(blocks);
-    const auto struck = [&chosen](const PaintedWord &word) { return word.safe && chosen(word); };
     QList<SourceSpan> ranges;
     for (const TargetLabel &label : block.labels) {
         const QList<PaintedWord> words = wordsOf(label, source, frames);
         if (words.isEmpty()) continue;
+        const QList<Frame> tags = tagsIn(*label.layout);
+        // One chosen word strikes its whole tag.
+        const auto tagged = [&](SourceSpan tag) {
+            return std::any_of(words.begin(), words.end(), [&](const PaintedWord &word) {
+                return tag.start < word.span.start && word.span.end <= tag.end && chosen(word);
+            });
+        };
+        const auto struck = [&](const PaintedWord &word) {
+            return word.safe && (chosen(word) || tagged(widened(word.span, tags)));
+        };
         const SourceSpan whole = extent(*label.layout->span(), frames);
         if (std::all_of(words.begin(), words.end(), struck) && !cutsAny(whole, frames)) ranges << whole;
-        else ranges << runsOf(words, frames, whole, struck);
+        else
+            for (const SourceSpan run : runsOf(words, frames + tags, whole, struck))
+                ranges << spaced(emptied(run, frames, source), frames, source);
     }
     return ranges;
 }

@@ -44,10 +44,10 @@ struct PaintedWord {
     bool safe;
 };
 
-// Words of block's own labels in source order; blocks holds every block.
+// Words of block's own labels, in source order.
 QList<PaintedWord> paintedWords(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source);
 
-// Ranges deleting a block's chosen words; none cuts markup.
+// Ranges deleting chosen words and their tags, cutting no frame.
 QList<SourceSpan> strikeRanges(const TargetBlock &block, const QList<TargetBlock> &blocks, const QString &source,
                                const std::function<bool(const PaintedWord &)> &chosen);
 
