@@ -170,8 +170,10 @@ void spoiling() {
     page.tapTwo({100, -50});
     page.tapTwo({100, -50});
     check(page.doubles() == 0, "fingers beside the item are no tap");
-    QTest::qWait(page.interval + 100);
+}
 
+void straying() {
+    Page page;
     for (int tap = 0; tap < 2; ++tap) {
         page.touch({{0, {100, 100}}});
         page.touch({{1, {160, 100}}});
@@ -258,6 +260,7 @@ int main(int argc, char **argv) {
     Ink::registerTypes();
     tapping();
     spoiling();
+    straying();
     blocking();
     sharing();
     return failures ? 1 : 0;

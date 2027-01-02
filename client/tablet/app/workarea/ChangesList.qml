@@ -11,6 +11,8 @@ Flickable {
     required property InkStore inkStore
     // Edits waiting for a decision.
     required property int undecided
+    // IDs of the edits marked on the page.
+    required property var queue
     required property QueryClient client
     // IDs of the note's open conflicts.
     required property var conflicts
@@ -21,7 +23,8 @@ Flickable {
     readonly property var groups: changes.inkStore?.groups ?? []
     // Strings compare by value, so unrelated ink holds up no tap.
     readonly property string review: JSON.stringify(
-        changes.edits.filter(edit => edit.state === "open" || edit.state === "applying"))
+        changes.edits.filter(edit => edit.state === "open" || edit.state === "applying")
+            .map(edit => Object.assign({ marked: changes.queue.includes(edit.id) }, edit)))
     readonly property string again: JSON.stringify(changes.outdatedRows().concat(changes.closedRows()))
     readonly property int converting: changes.groups.filter(group => group.phase === "queued").length
     readonly property int unsent: changes.groups.filter(group => group.phase === "drafting" && !group.refusal).length
@@ -41,6 +44,8 @@ Flickable {
     })
 
     signal conflictChosen(string id)
+    // A waiting edit to decide on the page, by ID.
+    signal editChosen(string id)
 
     function startLine(edit: var): int {
         return edit.proposals[0].hunks[0]?.startLine ?? 0
@@ -113,11 +118,13 @@ Flickable {
                 spacing: Tokens.space4
                 Source {
                     lines: hunk.modelData.before
-                    color: Tokens.ink3
-                    font.strikeout: true
+                    color: Tokens.removed
+                    struck: true
                 }
                 Source {
                     lines: hunk.modelData.after
+                    color: Tokens.added
+                    underlined: true
                 }
             }
         }
@@ -187,38 +194,38 @@ Flickable {
                     required property var modelData
                     readonly property bool open: edit.modelData.state === "open"
                     readonly property bool choice: edit.open && edit.modelData.proposals.length > 1
-                    Line {
-                        visible: edit.choice
-                        variant: "navStrong"
-                        text: "Which edit did you mean?"
-                    }
-                    Repeater {
-                        model: edit.modelData.proposals.filter(
-                            each => edit.open || each.id === edit.modelData.proposalId)
-                        Preview {
-                            id: shown
-                            required property var modelData
-                            proposal: shown.modelData
-                            bottomPadding: edit.choice ? Tokens.space12 : 0
-                            Row {
-                                visible: edit.open
-                                spacing: Tokens.space8
-                                Button {
-                                    text: "Accept"
-                                    onClicked: changes.inkStore.apply(edit.modelData.id, shown.modelData.id)
-                                }
-                                Button {
-                                    visible: !edit.choice
-                                    variant: "ghost"
-                                    text: "Reject"
-                                    onClicked: changes.inkStore.dismiss(edit.modelData.id)
+                    T.AbstractButton {
+                        id: row
+                        width: changes.rowWidth
+                        height: Math.max(Tokens.target, row.implicitContentHeight)
+                        enabled: edit.open && edit.modelData.marked
+                        text: "Show on page"
+                        background: Rectangle {
+                            color: row.down ? Tokens.wash : Tokens.paper
+                        }
+                        contentItem: Column {
+                            spacing: Tokens.space12
+                            Line {
+                                visible: edit.choice && edit.modelData.marked
+                                variant: "navStrong"
+                                text: "Which edit did you mean?"
+                            }
+                            Repeater {
+                                model: edit.modelData.proposals.filter(
+                                    each => edit.open || each.id === edit.modelData.proposalId)
+                                Preview {
+                                    required property var modelData
+                                    proposal: modelData
+                                    bottomPadding: edit.choice ? Tokens.space12 : 0
                                 }
                             }
                         }
+                        onClicked: changes.editChosen(edit.modelData.id)
                     }
                     Button {
-                        visible: edit.choice
-                        text: "None of these"
+                        visible: edit.open && !edit.modelData.marked
+                        variant: "ghost"
+                        text: "Reject"
                         onClicked: changes.inkStore.dismiss(edit.modelData.id)
                     }
                     Line {
@@ -283,7 +290,7 @@ Flickable {
         color: Tokens.ink3
         text: "No changes on this page."
     }
-    // A list that just moved ignores taps, so a double tap decides once.
+    // A list that just moved ignores taps, so a double tap acts once.
     MouseArea {
         anchors.fill: column
         enabled: settle.running
