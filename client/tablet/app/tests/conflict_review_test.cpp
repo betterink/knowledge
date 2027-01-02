@@ -208,7 +208,8 @@ int main(int argc, char **argv) {
                                                {"conflictStore", QVariant::fromValue(&conflicts)},
                                                {"path", "a.md"},
                                                {"blocks", QVariantList()},
-                                               {"inkStore", QVariant::fromValue<InkStore *>(nullptr)}}));
+                                               {"inkStore", QVariant::fromValue<InkStore *>(nullptr)},
+                                               {"held", QVariantMap()}}));
     if (!item) qFatal() << component.errors();
     {
         Panel panel(server, qobject_cast<QQuickItem *>(item.get()));

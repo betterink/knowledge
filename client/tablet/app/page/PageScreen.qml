@@ -46,6 +46,10 @@ Rectangle {
     readonly property var queue: [...new Set(screen.marks.map(mark => mark.edit))]
     // The ID of the edit whose menu is open; empty for none.
     property string focusedEdit
+    // Proposal IDs of accepted edits by edit ID, sent when the menu closes.
+    property var held: ({})
+    // The marked edits still to decide.
+    readonly property var undecided: screen.queue.filter(edit => !screen.held[edit])
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property alias scrolling: markdown.moving
@@ -108,9 +112,9 @@ Rectangle {
                                                 && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
     }
-    // Opens the first waiting edit's menu, or closes the open one.
+    // Opens the first undecided edit's menu, or closes the open one.
     function review() {
-        screen.show(menu.visible ? "" : screen.queue[0] ?? "")
+        screen.show(menu.visible ? "" : screen.undecided[0] ?? "")
     }
     // The mark a tap at a point in the view means, by its text or its bar.
     function markAt(at: point): string {
@@ -134,17 +138,44 @@ Rectangle {
         screen.show(open && edit === screen.focusedEdit ? "" : edit)
         return open || edit !== ""
     }
-    // Decides the open edit and moves on to the next one waiting.
-    function decide(decision: var) {
-        const edit = screen.focusedEdit
-        const next = screen.queue[menu.position % menu.count]
-        decision(edit)
-        screen.show(next === edit ? "" : next)
+    // The undecided edit after the open one; empty when it is the last.
+    function following(): string {
+        const next = screen.undecided[menu.position % menu.count]
+        return next === screen.focusedEdit ? "" : next
     }
-    // Opens an edit's menu and scrolls the edit into view; an empty ID closes the menu.
+    function accept(proposalId: string) {
+        const next = screen.following()
+        screen.held = Object.assign({}, screen.held, { [screen.focusedEdit]: proposalId })
+        screen.show(next)
+    }
+    function reject() {
+        const edit = screen.focusedEdit
+        // First, as a dismissed edit closes its menu.
+        screen.show(screen.following())
+        screen.inkStore.dismiss(edit)
+    }
+    function undo() {
+        const held = Object.assign({}, screen.held)
+        delete held[screen.focusedEdit]
+        screen.held = held
+    }
+    // Accepts every undecided edit with one reading and stops at the first with several.
+    function acceptAll() {
+        const plain = screen.placed.filter(edit => edit.proposals.length === 1 && screen.undecided.includes(edit.id))
+        screen.held = Object.assign({}, screen.held, ...plain.map(edit => ({ [edit.id]: edit.proposals[0].id })))
+        screen.show(screen.undecided[0] ?? "")
+    }
+    // Sends the accepted edits in one request, so the note changes once.
+    function write() {
+        const held = screen.held
+        if (Object.keys(held).length === 0) return
+        screen.held = ({})
+        screen.inkStore.applyAll(held)
+    }
+    // Opens a marked edit's menu and scrolls the edit into view; any other ID closes the menu.
     function show(edit: string) {
-        screen.focusedEdit = edit
         const mark = screen.marks.find(each => each.edit === edit)
+        screen.focusedEdit = mark?.edit ?? ""
         const line = markdown.markPlaces[mark?.id]?.first
         if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
         const index = Math.max(0, markdown.model.filter(block => block.start <= mark.start).length - 1)
@@ -179,7 +210,14 @@ Rectangle {
 
     color: Tokens.paper
     Component.onCompleted: screen.adopt()
-    onVisibleChanged: screen.adopt()
+    Component.onDestruction: screen.write()
+    onFocusedEditChanged: if (!screen.focusedEdit) screen.write()
+    // Before the ink of the new path takes its place.
+    onPathChanged: screen.focusedEdit = ""
+    onVisibleChanged: {
+        if (!screen.visible) screen.focusedEdit = ""
+        screen.adopt()
+    }
     onWaitingChanged: {
         if (!JSON.parse(screen.waiting).some(edit => edit.id === screen.focusedEdit)) screen.focusedEdit = ""
         // Later, as adopting moves edits itself.
@@ -211,7 +249,7 @@ Rectangle {
         }
         InkText {
             id: syncLabel
-            anchors.right: contextButton.left
+            anchors.right: acceptAll.visible ? acceptAll.left : contextButton.left
             anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
@@ -221,6 +259,16 @@ Rectangle {
                 markdown.visible && screen.unplaced ? "[" + String(screen.unplaced).padStart(2, "0") + "] STROKES NOT PLACED" : "",
                 screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
             ].filter(Boolean).join(" · ")
+        }
+        Button {
+            id: acceptAll
+            anchors.right: contextButton.left
+            anchors.rightMargin: Tokens.space8
+            anchors.verticalCenter: header.verticalCenter
+            visible: menu.visible && screen.undecided.length >= 3
+            text: "Accept all"
+            // A palm here during a stroke does nothing.
+            onClicked: if (!pageInk.drawing) screen.acceptAll()
         }
         IconButton {
             id: contextButton
@@ -307,11 +355,14 @@ Rectangle {
                 id: bar
                 required property var modelData
                 readonly property var place: markdown.markPlaces[bar.modelData.id]
+                readonly property bool held: !!screen.held[bar.modelData.edit]
                 x: gutter.middle - bar.width / 2
                 y: bar.place?.top ?? 0
                 width: bar.modelData.id === markdown.focusedMark ? Tokens.dp(10) : Tokens.space4
                 height: (bar.place?.bottom ?? 0) - bar.y
-                color: Tokens.ink
+                // An undecided edit on the same line shows over it.
+                z: bar.held ? 0 : 1
+                color: bar.held ? Tokens.ink3 : Tokens.ink
             }
         }
     }
@@ -328,11 +379,9 @@ Rectangle {
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
         covers: [menu]
-        lifted: (at, still) => {
-            if (still) return screen.tap(at)
-            screen.show("")
-            return false
-        }
+        lifted: (at, still) => still && screen.tap(at)
+        // Sends accepted edits, which an erasure would drop.
+        onChanging: screen.show("")
         onDrawingChanged: screen.adopt()
         onInkStoreChanged: screen.adopt()
     }
@@ -350,10 +399,12 @@ Rectangle {
                                    ? menu.below : Math.max(0, (menu.line?.top ?? 0) - menu.gap - menu.height))
         edit: screen.placed.find(edit => edit.id === screen.focusedEdit) ?? null
         removed: menu.replacements.map(range => pageInk.source.slice(range.start, range.end))
-        position: screen.queue.indexOf(screen.focusedEdit) + 1
-        count: screen.queue.length
-        onAccepted: proposalId => screen.decide(edit => screen.inkStore.apply(edit, proposalId))
-        onRejected: screen.decide(edit => screen.inkStore.dismiss(edit))
+        held: screen.held[screen.focusedEdit] ?? ""
+        position: screen.undecided.indexOf(screen.focusedEdit) + 1
+        count: screen.undecided.length
+        onAccepted: proposalId => screen.accept(proposalId)
+        onRejected: screen.reject()
+        onUndone: screen.undo()
     }
     PageConversion {
         id: conversion
