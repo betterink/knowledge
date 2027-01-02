@@ -4331,22 +4331,27 @@ int main(int argc, char **argv) {
 
         before = failures;
         awaitTaps(root);
-        const auto tapRow = [&] {
+        const auto tapOn = [&](const QString &text) {
             for (QQuickItem *item : descendants(root))
-                if (item->isVisible() && item->isEnabled() && item->property("text") == "Show on page")
+                if (item->isVisible() && item->isEnabled() && item->property("text") == text)
                     return tap(shell, item), true;
             return false;
         };
+        const auto tapRow = [&] { return tapOn("Show on page"); };
+        const auto edits = [&] { return pageStore()->state().edits; };
+        const auto undecided = edits();
         const auto drawnLine = along({100, 600}, {160, 600});
         tabletSample(shell, longInk, drawnLine.first(), QEvent::TabletPress, 90000, 0.5);
         check(tapRow() && !editMenu(shell, page()), "a palm on a row during a stroke does nothing");
+        check(tapOn("Reject") && edits() == undecided, "nor does one on Reject");
         tabletSample(shell, longInk, drawnLine.last(), QEvent::TabletRelease, 90100, 0);
         check(!editMenu(shell, page()) && tapRow() && menu("01 / 01 · REPLACE"), "after the stroke a tap opens it");
+        check(press("Review") && tapOn("Reject") && !(edits() == undecided), "and a tap on Reject decides");
         pageStore()->erase(strokeIds(longInk));
         check(press("Backlinks, 0") && press("Close panel") && press("Files") && treeOpen() && press("Pointer")
                   && press("Back") && page() && page()->property("path") == pagePath,
               "Back returns beside the explorer");
-        pass(before, "a row in Changes takes no palm while the pen is down");
+        pass(before, "Changes takes no palm while the pen is down");
 
         before = failures;
         const auto at = [&](const QString &path) {

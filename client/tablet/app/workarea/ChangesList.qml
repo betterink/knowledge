@@ -13,6 +13,8 @@ Flickable {
     required property int undecided
     // IDs of the edits marked on the page.
     required property var queue
+    // The pen is down, so a palm decides nothing.
+    required property bool drawing
     required property QueryClient client
     // IDs of the note's open conflicts.
     required property var conflicts
@@ -228,7 +230,7 @@ Flickable {
                         visible: edit.open && !edit.modelData.marked
                         variant: "ghost"
                         text: "Reject"
-                        onClicked: changes.inkStore.dismiss(edit.modelData.id)
+                        onClicked: if (!changes.drawing) changes.inkStore.dismiss(edit.modelData.id)
                     }
                     Line {
                         visible: !edit.open
@@ -264,7 +266,7 @@ Flickable {
                     Button {
                         visible: ended.modelData.retryable
                         text: "Convert again"
-                        onClicked: changes.retry(ended.modelData.members)
+                        onClicked: if (!changes.drawing) changes.retry(ended.modelData.members)
                     }
                 }
             }
