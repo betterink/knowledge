@@ -14,6 +14,7 @@ namespace {
 struct Block {
     const QQuickItem *item;
     SourceSpan span;
+    qsizetype reference; // Of a footnote that is not drawn, else -1.
     QList<const InlineLayout *> labels = {};
     bool nests = false; // Whether other blocks draw what it holds.
 };
@@ -35,7 +36,9 @@ void addBlocks(const QQuickItem *item, qsizetype owner, QList<Block> &blocks) {
         if (child->metaObject()->indexOfProperty("block") >= 0) {
             if (owner >= 0) blocks[owner].nests = true;
             drawn = blocks.size();
-            blocks << Block{child, spanOf(child->property("block").toMap())};
+            const QVariantMap block = child->property("block").toMap();
+            blocks << Block{child, spanOf(block),
+                            child->isVisible() ? -1 : block.value(u"reference"_s, -1).toLongLong()};
         }
         const auto *label = qobject_cast<const InlineLayout *>(child);
         if (label && label->span() && drawn >= 0) blocks[drawn].labels << label;
@@ -68,10 +71,19 @@ const Block *hostOf(SourceSpan span, const QList<Block> &blocks, const QList<int
     auto host = std::find_if(blocks.rbegin(), blocks.rend(),
                              [&](const Block &block) { return block.span.start <= std::max(from, span.start); });
     if (host == blocks.rend() || host->span.start < from) return nullptr;
-    // A quote has no text of its own; the next block is in it.
-    while (host != blocks.rbegin() && host->nests && host->labels.isEmpty())
+    if (host->reference >= 0) return &*host;
+    // A quote has no text of its own; the next drawn block is in it.
+    while (host != blocks.rbegin() && (host->reference >= 0 || (host->nests && host->labels.isEmpty())))
         --host;
     return &*host;
+}
+
+// The innermost laid-out block that holds the source at offset.
+const Block *holderOf(qsizetype offset, const QList<Block> &blocks) {
+    const auto holder = std::find_if(blocks.rbegin(), blocks.rend(), [offset](const Block &block) {
+        return block.span.start <= offset && offset < block.span.end;
+    });
+    return holder == blocks.rend() ? nullptr : &*holder;
 }
 
 // The lines of the last word before offset, else of the first after it.
@@ -88,17 +100,26 @@ QList<Line> wordLines(qsizetype offset, const Block &block, const QQuickItem *vi
 }
 
 // Every line span covers; one that shows no text is on the word beside it.
-QList<Line> linesOf(SourceSpan span, const QList<Block> &blocks, const QList<int> &starts, const QQuickItem *view) {
+QList<Line> linesOf(SourceSpan span, const QList<Block> &blocks, const QList<int> &starts, const QList<int> &column,
+                    const Line &top, const QQuickItem *view) {
+    if (isAbove(span, starts)) return {top};
     QList<Line> lines;
     for (const Block &block : blocks) {
-        if (block.span.start >= span.end || span.start >= block.span.end) continue;
+        if (block.reference >= 0 || block.span.start >= span.end || span.start >= block.span.end) continue;
         if (block.labels.isEmpty() && !block.nests) lines << whole(block, view);
         for (const InlineLayout *label : block.labels)
             lines << textLines(label, span, view);
     }
     if (!lines.isEmpty()) return lines;
     const Block *host = hostOf(span, blocks, starts);
-    return host ? wordLines(span.start, *host, view) : lines;
+    qsizetype offset = span.start;
+    // A hidden footnote is at its reference; references may loop.
+    for (qsizetype left = blocks.size(); host && host->reference >= 0; --left) {
+        offset = host->reference;
+        if (isAbove({offset, offset + 1}, column)) return {top};
+        host = left > 0 ? holderOf(offset, blocks) : nullptr;
+    }
+    return host ? wordLines(offset, *host, view) : lines;
 }
 } // namespace
 
@@ -116,7 +137,8 @@ void RangeMarks::updatePolish() {
     // Under whatever the host lays over the view.
     if (parentItem() && parentItem() == m_page->parentItem()->parentItem()) stackAfter(m_page->parentItem());
     QList<Block> blocks;
-    if (!m_marks.isEmpty()) addBlocks(m_page, -1, blocks);
+    // In a hidden view, every footnote would seem not drawn.
+    if (isVisible() && !m_marks.isEmpty()) addBlocks(m_page, -1, blocks);
     QSet<const QQuickItem *> movers{m_page};
     for (const Block &block : std::as_const(blocks))
         movers << block.item->parentItem();
@@ -124,10 +146,14 @@ void RangeMarks::updatePolish() {
         for (const auto signal : {&QQuickItem::childrenChanged, &QQuickItem::visibleChanged, &QQuickItem::xChanged,
                                   &QQuickItem::yChanged, &QQuickItem::widthChanged, &QQuickItem::heightChanged})
             connect(item, signal, this, &QQuickItem::polish, Qt::UniqueConnection);
-    blocks.removeIf([](const Block &block) { return !block.item->isVisible(); });
+    blocks.removeIf([](const Block &block) { return !block.item->isVisible() && block.reference < 0; });
     std::stable_sort(blocks.begin(), blocks.end(),
                      [](const Block &a, const Block &b) { return a.span.start < b.span.start; });
-    QList<int> starts = m_starts;
+    QList<int> column = m_starts;
+    std::sort(column.begin(), column.end());
+    QList<int> starts = column;
+    for (const Block &block : std::as_const(blocks))
+        starts << block.span.start;
     std::sort(starts.begin(), starts.end());
     QVariantMap places;
     QList<Underline> underlines;
@@ -135,8 +161,7 @@ void RangeMarks::updatePolish() {
     for (const QVariant &value : std::as_const(m_marks)) {
         const QVariantMap mark = value.toMap();
         const QString id = mark.value(u"id"_s).toString();
-        const SourceSpan span = spanOf(mark);
-        const QList<Line> lines = isAbove(span, starts) ? QList<Line>{firstLine} : linesOf(span, blocks, starts, this);
+        const QList<Line> lines = linesOf(spanOf(mark), blocks, starts, column, firstLine, this);
         if (lines.isEmpty()) continue;
         QRectF extent;
         for (const Line &line : lines) {
