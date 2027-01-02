@@ -230,13 +230,13 @@ void forgetsRemovedFiles() {
 }
 
 // Core's result of one edit over these strokes; a strike's has none.
-QJsonObject edit(const std::vector<StrokeId> &strokes, const QString &proposal = "p") {
+QJsonObject edit(const std::vector<StrokeId> &strokes, const QString &proposal = "p", const QJsonArray &splices = {}) {
     QJsonArray ids;
     for (const StrokeId &id : strokes)
         ids << text(id.uuid);
-    const QJsonObject proposed{
-        {"kind", "proposed"},      {"proposalId", proposal}, {"baseSourceHash", hash}, {"strokeIds", ids},
-        {"splices", QJsonArray()}, {"resultHash", "r"},      {"hunks", QJsonArray()},  {"position", 0}};
+    const QJsonObject proposed{{"kind", "proposed"},    {"proposalId", proposal}, {"baseSourceHash", hash},
+                               {"strokeIds", ids},      {"splices", splices},     {"resultHash", "r"},
+                               {"hunks", QJsonArray()}, {"position", 0}};
     return {{"kind", "recognised"},
             {"recognitionId", "n"},
             {"edits", QJsonArray{proposed}},
@@ -375,6 +375,94 @@ void keepsStrikes() {
         jobs.states.clear();
         convert(ink, {});
         check(waitUntil([&] { return in<Applied>(ink, K); }), "it can be converted again: " + state);
+    }
+}
+
+// Core deletes a strike's text and the space after it.
+const QJsonArray deletion{QJsonObject{{"start", 8}, {"end", 23}, {"text", ""}}};
+
+// Ink on the character at an offset.
+void drawOn(InkStore &ink, const StrokeId &stroke, const GroupId &group, qsizetype offset) {
+    const QJsonArray anchors{toJson(TextAnchor{offset, TextAnchor::Affinity::After, 0, 0})};
+    ink.draw({{"id", text(stroke.uuid)}, {"sourceHash", hash}, {"anchors", anchors}}, text(group.uuid));
+}
+
+void waitsForInk() {
+    struct Case {
+        qsizetype offset;
+        std::function<void(InkStore &)> settle;
+    };
+    for (const auto &[offset, settle] :
+         {Case{8, [](InkStore &ink) { ink.apply("p", "p"); }}, Case{22, [](InkStore &ink) { ink.dismiss("p"); }},
+          Case{21, [](InkStore &ink) { ink.erase({text(A.uuid)}); }}}) {
+        InkStore ink;
+        strike(ink, K);
+        drawOn(ink, A, G, offset);
+        Jobs jobs;
+        jobs.outcomes[text(K.uuid)] = edit({}, "k", deletion);
+        convert(ink, {evidence(G, {A})});
+        new ConversionOutbox(jobs.http, ink);
+        check(waitUntil([&] { return editIs<Open>(ink, "k"); }) && in<Queued>(ink, G), "a strike waits for queued ink");
+        jobs.outcomes[text(G.uuid)] = edit({A});
+        check(waitUntil([&] { return editIs<Open>(ink); }), "the ink's edit arrives");
+        idle(300);
+        check(editIs<Open>(ink, "k") && jobs.asked("k") == 0, "a strike waits while its ink is in review");
+        settle(ink);
+        check(waitUntil([&] { return in<Applied>(ink, K); }) && jobs.asked("k") == 1,
+              "a strike is applied once the ink on it is settled");
+    }
+}
+
+void waitsForChangedInk() {
+    InkStore ink;
+    strike(ink, K);
+    drawOn(ink, A, G, 8);
+    Jobs jobs;
+    jobs.outcomes[text(K.uuid)] = edit({}, "k", deletion);
+    jobs.outcomes[text(G.uuid)] = edit({A});
+    convert(ink, {evidence(G, {A})});
+    // The page moves on before core answers.
+    ink.rebase(hash, "next", {QJsonObject{{"start", 0}, {"end", 0}, {"length", 5}}}, {});
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return ink.state().edits.size() == 2; }), "both edits arrive");
+    idle(300);
+    check(jobs.asked("k") == 0, "a strike waits for ink on a newer revision");
+    draw(ink, B, G);
+    idle(300);
+    check(in<Drafting>(ink, G) && jobs.asked("k") == 0, "a strike waits for ink to convert again");
+}
+
+void sparesInkBeside() {
+    InkStore ink;
+    strike(ink, K);
+    drawOn(ink, A, G, 23);
+    Jobs jobs;
+    jobs.outcomes[text(K.uuid)] = edit({}, "k", deletion);
+    convert(ink, {evidence(G, {A})});
+    new ConversionOutbox(jobs.http, ink);
+    check(waitUntil([&] { return in<Applied>(ink, K); }) && in<Queued>(ink, G),
+          "ink beside a strike holds nothing back");
+}
+
+// Ink's edit p changes text that strike K deletes.
+void yieldsToInk() {
+    for (const qsizetype start : {8, 22}) {
+        InkStore ink;
+        strike(ink, K);
+        drawOn(ink, A, G, 8);
+        Jobs jobs;
+        jobs.outcomes[text(K.uuid)] = edit({}, "k", deletion);
+        jobs.outcomes[text(G.uuid)] = edit({A}, "p", {QJsonObject{{"start", start}, {"end", 22}, {"text", "Monday"}}});
+        convert(ink, {evidence(G, {A})});
+        new ConversionOutbox(jobs.http, ink);
+        waitUntil([&] { return ink.state().edits.size() == 2; });
+        ink.apply("p", "p");
+        check(waitUntil([&] { return ink.state().strokes.empty(); }), "the ink's edit is applied");
+        idle(300);
+        check(jobs.asked("k") == 0, "core is not asked to delete what the ink changed");
+        ink.rebase(hash, "next", {QJsonObject{{"start", start}, {"end", 22}, {"length", 6}}}, {"p"});
+        check(ink.state().edits.empty() && convertible(ink.state()) == (start == 8 ? std::set<GroupId>{} : std::set{K}),
+              "a strike ends with its text, else it can be converted again");
     }
 }
 
@@ -664,6 +752,10 @@ int main(int argc, char **argv) {
     refusedApplication();
     deletesStrikes();
     keepsStrikes();
+    waitsForInk();
+    waitsForChangedInk();
+    sparesInkBeside();
+    yieldsToInk();
     reviewsLeftoverEdits();
     resumesStrikes();
     waitsToApply();

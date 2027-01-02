@@ -37,18 +37,65 @@ Deliver lost(const InkState &ink, const SubmissionId &request) {
     return deliver;
 }
 
+// The strike that an open edit deletes, or none.
+const Strike *struck(const InkState &ink, const Edit &edit) {
+    const bool single = edit.contributors.size() == 1 && edit.proposals.size() == 1;
+    if (!single || !std::holds_alternative<Open>(edit.state)) return nullptr;
+    const auto strike = ink.strikes.find(edit.contributors.front().groupId);
+    return strike != ink.strikes.end() ? &strike->second : nullptr;
+}
+
+// What applying a proposal does to the page's text.
+Rebase effect(const Edit &edit, const ProposalId &applied) {
+    Rebase rebase{edit.placedOn, {}, {}, {applied}};
+    for (const Proposal &proposal : edit.proposals)
+        if (proposal.id == applied)
+            for (const Replacement &range : proposal.replacements)
+                rebase.splices.push_back({range.start, range.end, range.text.size()});
+    return rebase;
+}
+
+// Whether ink not yet settled would lose its text.
+bool losesInk(const InkState &ink, const Rebase &deletion) {
+    const InkState after = reduce(ink, deletion);
+    return std::any_of(ink.groups.begin(), ink.groups.end(), [&](const auto &entry) {
+        const Change &group = entry.second;
+        const bool settled = std::holds_alternative<Stale>(group.phase) || retryable(ink, group);
+        return !settled && !ink.strikes.count(group.id)
+               && std::holds_alternative<Stale>(after.groups.at(group.id).phase);
+    });
+}
+
 // Open edits that only delete struck text need no review.
 std::vector<Apply> unreviewed(const InkState &ink) {
     std::vector<Apply> applications;
     for (const auto &[id, edit] : ink.edits) {
-        const std::vector<Member> &members = edit.contributors;
-        const bool struck = !members.empty() && std::all_of(members.begin(), members.end(), [&](const Member &member) {
-            return ink.strikes.count(member.groupId);
-        });
-        if (struck && edit.proposals.size() == 1 && std::holds_alternative<Open>(edit.state))
-            applications.push_back({id, edit.proposals.front().id});
+        const Strike *strike = struck(ink, edit);
+        if (!strike) continue;
+        const ProposalId &proposal = edit.proposals.front().id;
+        // An edit can arrive after its strike has moved on.
+        const Rebase moved{strike->placedOn, {}, {{strike->start, strike->end, 0}}, {}};
+        if (!losesInk(ink, effect(edit, proposal)) && !losesInk(ink, moved)) applications.push_back({id, proposal});
     }
     return applications;
+}
+
+// Reopens strikes whose text an applied edit changed.
+std::vector<InkAction> overtaken(const InkState &ink, const Receipt &receipt) {
+    std::vector<InkAction> actions;
+    const auto applied = std::find_if(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
+        const auto *applying = std::get_if<Applying>(&entry.second.state);
+        return applying && applying->proposalId == receipt.proposalId;
+    });
+    if (applied == ink.edits.end() || receipt.state != ProposalState::Applied) return actions;
+    const InkState after = reduce(ink, effect(applied->second, receipt.proposalId));
+    for (const auto &[id, edit] : ink.edits) {
+        const auto left = after.edits.find(id);
+        if (!struck(ink, edit) || (left != after.edits.end() && struck(after, left->second))) continue;
+        const Member &strike = edit.contributors.front();
+        actions.insert(actions.end(), {Dismiss{id}, Retry{strike.groupId, strike.revision}});
+    }
+    return actions;
 }
 
 template <class Tag> QString name(const Id<Tag> &id) { return id.uuid.toString(QUuid::WithoutBraces); }
@@ -173,10 +220,16 @@ void ConversionOutbox::receive(const Owed &owed, const std::vector<ProposalId> &
                                const HttpResponse &response) {
     QString error = response.error;
     const auto receipts = response.ok() ? readReceipts(proposals, response.body, &error) : std::nullopt;
-    if (receipts) m_ink.dispatch(std::vector<InkAction>(receipts->begin(), receipts->end()));
-    else
+    if (receipts) {
+        std::vector<InkAction> actions(receipts->begin(), receipts->end());
+        for (const Receipt &receipt : *receipts)
+            for (const InkAction &action : overtaken(m_ink.state(), receipt))
+                actions.push_back(action);
+        m_ink.dispatch(actions);
+    } else {
         qWarning().noquote() << "Application" << name(owed) << "got HTTP" << response.status << message(response)
                              << error;
+    }
     if (refused(response)) {
         if (const auto *list = std::get_if<ApplicationId>(&owed)) m_ink.dispatch(ApplyEach{*list});
         // Core no longer holds the proposal or its note, so only a new reading helps.
