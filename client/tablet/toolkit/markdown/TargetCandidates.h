@@ -34,6 +34,9 @@ struct Target {
     bool safe;
 };
 
+// Painted words; given the source, hidden letters and footnote markers split them.
+QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source = {});
+
 // A word as its Word target would report it.
 struct PaintedWord {
     SourceSpan span;

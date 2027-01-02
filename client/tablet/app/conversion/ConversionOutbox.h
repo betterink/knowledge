@@ -24,7 +24,7 @@ public:
     void hurry();
 private:
     // What core has yet to settle.
-    using Owed = std::variant<SubmissionId, ProposalId>;
+    using Owed = std::variant<SubmissionId, ProposalId, ApplicationId>;
     // Whether an owed item is with core, else when it goes next.
     struct Turn {
         bool inFlight = false;
@@ -36,8 +36,11 @@ private:
     std::vector<Owed> owed() const;
     void send(const SubmissionId &request);
     void send(const ProposalId &proposal);
+    void send(const ApplicationId &request);
+    // Asks core to apply proposals, together or one alone.
+    void apply(const Owed &owed, const std::vector<ProposalId> &proposals, const QString &path, const QByteArray &body);
     void receive(const SubmissionId &request, const HttpResponse &response);
-    void receive(const ProposalId &proposal, const HttpResponse &response);
+    void receive(const Owed &owed, const std::vector<ProposalId> &proposals, const HttpResponse &response);
     void wait(const Owed &owed, bool answered);
     HttpClient &m_http;
     InkStore &m_ink;

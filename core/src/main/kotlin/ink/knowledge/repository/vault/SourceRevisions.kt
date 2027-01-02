@@ -58,6 +58,23 @@ internal object SourceRevisions : Table("source_revisions") {
         append(notePath, source, latest?.let { NoteSources.find(notePath, it) }?.let { sourceSplices(it, source) }, emptyList())
     }
 
+    /** Proposals published since [source] was last current, if it ever was. */
+    fun publishedSince(
+        notePath: String,
+        source: String,
+    ): List<String> {
+        val revisions =
+            SourceRevisions
+                .select(SourceRevisions.sourceHash, SourceRevisions.appliedProposalIds)
+                .where { SourceRevisions.notePath eq notePath }
+                .orderBy(SourceRevisions.revisionId)
+                .toList()
+        val hash = sha256(source.encodeToByteArray())
+        val captured = revisions.indexOfLast { it[SourceRevisions.sourceHash] == hash }
+        if (captured < 0) return emptyList()
+        return revisions.drop(captured + 1).flatMap { ApiJson.decodeFromString<List<String>>(it[SourceRevisions.appliedProposalIds]) }
+    }
+
     /** The proven steps from [origins] to [current]; a repeated hash names no single origin. */
     fun transformations(
         notePath: String,

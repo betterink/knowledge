@@ -6,6 +6,7 @@
 #include "InkDatabase.h"
 #include "TestSupport.h"
 #include "VaultEvents.h"
+#include <QtCore/QCborArray>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -42,8 +43,10 @@ struct Jobs {
     // By group ID; a group without an outcome is queued.
     QHash<QString, QJsonObject> outcomes;
     QSet<QByteArray> applied;
-    // What core says of each proposal it is asked to apply.
-    QByteArray state = "applied";
+    // By proposal ID; one without a state is applied.
+    QHash<QString, QString> states;
+    // Lists to apply by request ID, as first sent.
+    QHash<QString, QByteArray> lists;
     // Replies to lose after core has done its part.
     int lost = 0;
     Jobs() {
@@ -54,7 +57,15 @@ struct Jobs {
         if (request.path.startsWith(applications)) {
             const QByteArray id = request.path.mid(applications.size());
             applied << id;
-            return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, receipt(id)};
+            return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, receipt(id, {id})};
+        }
+        if (request.path == "/v1/conversions/applications") {
+            const auto json = QJsonDocument::fromJson(request.body);
+            const QString id = json["requestId"].toString();
+            if (lists.value(id, request.body) != request.body) return {409, R"({"message":"Request ID already used"})"};
+            lists[id] = request.body;
+            const QStringList proposals = json["proposalIds"].toVariant().toStringList();
+            return lost-- > 0 ? CoreAnswer{} : CoreAnswer{200, receipt(id, proposals)};
         }
         if (request.method == "POST") {
             const auto json = QJsonDocument::fromJson(request.body);
@@ -66,10 +77,16 @@ struct Jobs {
                 return {200, job(QJsonDocument::fromJson(body))};
         return {404, R"({"status":404,"message":"Conversion job not found"})"};
     }
-    // Every ink proposal in these tests covers stroke A.
-    QByteArray receipt(const QByteArray &id) const {
-        return R"({"applicationId":")" + id + R"(","proposals":[{"proposalId":")" + id + R"(","state":")" + state
-               + R"(","retiredStrokeIds":[")" + text(A.uuid).toUtf8() + R"("]}]})";
+    // Proposals p, q and r cover strokes A, B and C.
+    QByteArray receipt(const QString &id, const QStringList &proposals) const {
+        const QHash<QString, StrokeId> covered{{"p", A}, {"q", B}, {"r", C}};
+        QJsonArray each;
+        for (const QString &proposal : proposals) {
+            const QString state = states.value(proposal, "applied");
+            const QJsonArray retired = state == "applied" ? QJsonArray{text(covered[proposal].uuid)} : QJsonArray();
+            each << QJsonObject{{"proposalId", proposal}, {"state", state}, {"retiredStrokeIds", retired}};
+        }
+        return QJsonDocument(QJsonObject{{"applicationId", id}, {"proposals", each}}).toJson(QJsonDocument::Compact);
     }
     QByteArray job(const QJsonDocument &request) const {
         QJsonArray groups;
@@ -229,8 +246,8 @@ QJsonObject edit(const std::vector<StrokeId> &strokes, const QString &proposal =
 template <class T> bool in(const InkStore &ink, const GroupId &group) {
     return std::holds_alternative<T>(ink.state().groups.at(group).phase);
 }
-template <class T> bool editIs(const InkStore &ink) {
-    const auto edit = ink.state().edits.find(EditId{"p"});
+template <class T> bool editIs(const InkStore &ink, const char *name = "p") {
+    const auto edit = ink.state().edits.find(EditId{name});
     return edit != ink.state().edits.end() && std::holds_alternative<T>(edit->second.state);
 }
 
@@ -342,11 +359,11 @@ void deletesStrikes() {
 }
 
 void keepsStrikes() {
-    for (const QByteArray state : {"stale", "conflict"}) {
+    for (const QString state : {"stale", "conflict"}) {
         InkStore ink;
         strike(ink, K);
         Jobs jobs;
-        jobs.state = state;
+        jobs.states["p"] = state;
         jobs.outcomes[text(K.uuid)] = edit({});
         convert(ink, {});
         new ConversionOutbox(jobs.http, ink);
@@ -355,7 +372,7 @@ void keepsStrikes() {
         idle(1300);
         check(jobs.asked("p") == 1, "it is not applied again by itself: " + state);
         ink.retry(text(K.uuid), 1);
-        jobs.state = "applied";
+        jobs.states.clear();
         convert(ink, {});
         check(waitUntil([&] { return in<Applied>(ink, K); }), "it can be converted again: " + state);
     }
@@ -418,15 +435,130 @@ void waitsToApply() {
     InkStore ink;
     answer(ink, {{ProposalId{"p"}, {}, {}, {}}});
     Jobs jobs;
-    jobs.state = "pending";
+    jobs.states["p"] = "pending";
     auto *outbox = new ConversionOutbox(jobs.http, ink);
     // Tries at 0, 1 and 3 s, as for a failed one.
     idle(3700);
     check(jobs.asked("p") == 3 && ink.state().strikes.count(K),
           "a strike core leaves pending is tried ever less often");
-    jobs.state = "applied";
+    jobs.states.clear();
     outbox->hurry();
     check(waitUntil([&] { return in<Applied>(ink, K); }, 500), "it lands once core can write");
+}
+
+const QVariantMap everyEdit{{"p", "p"}, {"q", "q"}, {"r", "r"}};
+
+// Open edits p, q and r over strokes A, B and C.
+void review(InkStore &ink) {
+    const SubmissionId request = id<SubmissionId>("s");
+    const auto edit = [](const char *name, const StrokeId &stroke) {
+        return std::pair<const EditId, std::vector<Proposal>>{{name}, {{{name}, {stroke}, {}, {}}}};
+    };
+    drawBoth(ink);
+    ink.dispatch(Queue{request, path, hash, {{G, 2}, {H, 1}}, "body"});
+    ink.dispatch(Attempt{request});
+    ink.dispatch(Accept{request, JobId{"job"}, "job"});
+    ink.dispatch(Deliver{request,
+                         {{G, 2, Recognised{ResultId{"n"}, {edit("p", A), edit("q", B)}, {}}},
+                          {H, 1, Recognised{ResultId{"m"}, {edit("r", C)}, {}}}}});
+}
+
+void appliesLists() {
+    InkStore ink;
+    review(ink);
+    Jobs jobs;
+    new ConversionOutbox(jobs.http, ink);
+    ink.applyAll(everyEdit);
+    check(waitUntil([&] { return ink.state().edits.empty(); }) && ink.state().strokes.empty(),
+          "one receipt settles a whole list");
+    const CoreRequest sent = jobs.core.requests.first();
+    check(jobs.core.requests.size() == 1 && sent.method == "POST" && sent.path == "/v1/conversions/applications",
+          "three accepted edits make one request");
+    const auto body = api::parse<api::ApplyRequest>(sent.body);
+    check(body && !QUuid::fromString(body->requestId).isNull() && body->notePath == path
+              && body->proposalIds == std::vector<QString>{"p", "q", "r"},
+          "it has an ID and names the note and every proposal");
+}
+
+void settlesListsAsSingles() {
+    InkStore singles, list;
+    Jobs jobs;
+    jobs.states = {{"q", "conflict"}, {"r", "pending"}};
+    for (InkStore *ink : {&singles, &list}) {
+        review(*ink);
+        new ConversionOutbox(jobs.http, *ink);
+    }
+    for (const char *edit : {"p", "q", "r"})
+        singles.apply(edit, edit);
+    list.applyAll(everyEdit);
+    int steps = 0;
+    QObject::connect(&list, &InkStore::changed, [&] { ++steps; });
+    for (const InkStore *ink : {&singles, &list})
+        check(waitUntil([&] { return editIs<Outdated>(*ink, "q") && editIs<Open>(*ink, "r"); })
+                  && !ink->state().edits.count(EditId{"p"}),
+              "an applied edit goes, a conflict is outdated and a pending edit reopens");
+    check(list.state() == singles.state() && steps == 1, "a list settles as single edits would, in one step");
+}
+
+void repeatsLists() {
+    QString error;
+    const auto db = openInkDatabase({}, {}, &error);
+    if (!db) qFatal("%s", qPrintable(error));
+    Jobs jobs;
+    jobs.lost = 2;
+    VaultEvents events(nullptr);
+    {
+        FileInkStates before(*db);
+        ConversionOutbox::serve(before, jobs.http, events);
+        review(*before.forFile("note"));
+        before.forFile("note")->applyAll(everyEdit);
+        check(waitUntil([&] { return jobs.core.requests.size() == 2; }), "a list is sent again after a lost reply");
+    }
+    FileInkStates files(*db);
+    ConversionOutbox::serve(files, jobs.http, events);
+    check(waitUntil([&] { return files.forFile("note")->state().edits.empty(); }), "a restart resumes the list");
+    const QList<CoreRequest> &sent = jobs.core.requests;
+    check(sent.size() == 3 && sent[1].body == sent[0].body && sent[2].body == sent[0].body,
+          "every repeat has the same request ID and list");
+}
+
+void splitsRefusedLists() {
+    InkStore ink;
+    review(ink);
+    Jobs jobs;
+    // Core knows no edit q, so it refuses its lists.
+    jobs.core.answer = [&](const CoreRequest &request) {
+        const bool refused = request.path.endsWith("/applications") || request.path.endsWith("/q");
+        return refused ? CoreAnswer{404, R"({"message":"Not found"})"} : jobs.answer(request);
+    };
+    new ConversionOutbox(jobs.http, ink);
+    ink.applyAll(everyEdit);
+    check(waitUntil([&] { return ink.state().edits.size() == 1 && editIs<Outdated>(ink, "q"); }),
+          "one edit core cannot apply does not hold back its list");
+    idle(1300);
+    check(jobs.core.requests.size() == 4, "each edit of a refused list is sent once more, alone");
+}
+
+void resumesFormatTwo() {
+    QString error;
+    const auto db = openInkDatabase({}, {}, &error);
+    if (!db) qFatal("%s", qPrintable(error));
+    {
+        FileInkStates before(*db);
+        accept(*before.forFile("note"));
+    }
+    // Format 2 saved an edit being applied without a list.
+    const auto rows = db->query("SELECT value FROM ink WHERE key = 'edit/p'");
+    QCborArray edit = QCborValue::fromCbor(rows->first().first().toByteArray()).toArray().at(1).toArray();
+    edit[4] = QCborArray{"applying", "p"};
+    db->exec("UPDATE ink SET value = ? WHERE key = 'edit/p'", {QCborValue(QCborArray{2, edit}).toCbor()});
+    Jobs jobs;
+    VaultEvents events(nullptr);
+    FileInkStates files(*db);
+    ConversionOutbox::serve(files, jobs.http, events);
+    check(waitUntil([&] { return jobs.applied.size() == 1 && files.forFile("note")->state().edits.empty(); })
+              && jobs.core.requests.first().path == "/v1/conversions/applications/p",
+          "an edit the previous version was applying is finished");
 }
 
 void waitsOffline() {
@@ -535,6 +667,11 @@ int main(int argc, char **argv) {
     reviewsLeftoverEdits();
     resumesStrikes();
     waitsToApply();
+    appliesLists();
+    settlesListsAsSingles();
+    repeatsLists();
+    splitsRefusedLists();
+    resumesFormatTwo();
     waitsForSaves();
     servesFiles();
     if (failures == 0) std::puts("PASS: conversion outbox");

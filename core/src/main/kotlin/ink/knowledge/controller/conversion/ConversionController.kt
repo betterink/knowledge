@@ -1,5 +1,6 @@
 package ink.knowledge.controller.conversion
 
+import ink.knowledge.models.conversion.ApplyRequest
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.service.conversion.ApplicationService
 import ink.knowledge.service.conversion.ConversionService
@@ -31,6 +32,11 @@ fun Route.conversionController(
         get("/{jobId}") {
             call.response.header(HttpHeaders.CacheControl, "no-store")
             call.respond(withContext(Dispatchers.IO) { service.status(call.parameters["jobId"].orEmpty()) })
+        }
+
+        post("/applications") {
+            val request = call.receive<ApplyRequest>()
+            call.respond(withContext(Dispatchers.IO) { applications.apply(request) })
         }
 
         post("/applications/{id}") {
