@@ -325,7 +325,49 @@ void placesHiddenFootnotes(MarkedPage &page) {
     QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
     page.show(page.view->property("marks").toList());
     check(areOn({"end"}, "Note"), "and has one when it is");
+
+    show("Para\n\n[^R&D]: Note\n\n[^R&D] first\n\n" + QString("Far.\n\n").repeated(40), {"Note"});
+    const QVariantMap beside = page.place("Note");
+    const qreal start = page.value("contentY");
+    QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
+    page.show(page.view->property("marks").toList());
+    check(!beside.isEmpty() && page.place("Note").isEmpty(), "a footnote defined above its reference scrolls away");
+    page.view->setProperty("contentY", start);
+    page.show(page.view->property("marks").toList());
+    check(page.place("Note") == beside, "and back");
+
+    const QString cycle = "Body[^1][^2]\n\n[^1]: One\n\n[^2]: Two";
+    const QVariantList looped = show(cycle, {"Body", "One", "Two"});
+    QVariantList blocks = page.view->property("blocks").toList();
+    for (const auto &[index, other] : {std::pair(1, "Two"), {2, "One"}}) {
+        QVariantMap footnote = blocks[index].toMap();
+        footnote["reference"] = cycle.indexOf(other);
+        blocks[index] = footnote;
+    }
+    page.view->setProperty("blocks", blocks);
+    page.show(looped);
+    check(!page.place("Body").isEmpty() && page.place("One").isEmpty() && page.place("Two").isEmpty(),
+          "footnotes that only refer to each other have no place");
     page.view->setProperty("rightMargin", margin);
+}
+
+// A page stays loaded while another covers it.
+void placesHiddenPages(MarkedPage &page) {
+    for (const QString &source :
+         {"[^1]: Note\n\n| Head |\n|---|\n| cell | left out[^1] |", "# Titled[^1]\n\nBody\n\n[^1]: Note"}) {
+        page.view->setProperty("source", source);
+        page.view->setProperty("blocks", page.view->property("blocks").toList().mid(source.startsWith('#')));
+        const qsizetype note = source.indexOf("Note");
+        const QVariantList marks{mark("Note", note, note + 4)};
+        page.show(marks);
+        const QVariantMap shown = page.place("Note");
+        page.view->setVisible(false);
+        page.show(marks);
+        check(!shown.isEmpty() && page.place("Note").isEmpty(), "a mark on a hidden page has no place");
+        page.view->setVisible(true);
+        page.show(marks);
+        check(page.place("Note") == shown, "and has it again when the page is back");
+    }
 }
 
 void placesQuotes(MarkedPage &page) {
@@ -420,6 +462,7 @@ void marks(QQmlEngine &engine) {
     repaintsOnlyChanges(page);
     placesUndrawnSource(page);
     placesHiddenFootnotes(page);
+    placesHiddenPages(page);
 }
 } // namespace
 

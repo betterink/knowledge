@@ -113,11 +113,11 @@ QList<Line> linesOf(SourceSpan span, const QList<Block> &blocks, const QList<int
     if (!lines.isEmpty()) return lines;
     const Block *host = hostOf(span, blocks, starts);
     qsizetype offset = span.start;
-    // A footnote not drawn is where its reference is.
-    while (host && host->reference >= 0) {
+    // A hidden footnote is at its reference; references may loop.
+    for (qsizetype left = blocks.size(); host && host->reference >= 0; --left) {
         offset = host->reference;
         if (isAbove({offset, offset + 1}, column)) return {top};
-        host = holderOf(offset, blocks);
+        host = left > 0 ? holderOf(offset, blocks) : nullptr;
     }
     return host ? wordLines(offset, *host, view) : lines;
 }
@@ -137,7 +137,8 @@ void RangeMarks::updatePolish() {
     // Under whatever the host lays over the view.
     if (parentItem() && parentItem() == m_page->parentItem()->parentItem()) stackAfter(m_page->parentItem());
     QList<Block> blocks;
-    if (!m_marks.isEmpty()) addBlocks(m_page, -1, blocks);
+    // In a hidden view, every footnote would seem not drawn.
+    if (isVisible() && !m_marks.isEmpty()) addBlocks(m_page, -1, blocks);
     QSet<const QQuickItem *> movers{m_page};
     for (const Block &block : std::as_const(blocks))
         movers << block.item->parentItem();
