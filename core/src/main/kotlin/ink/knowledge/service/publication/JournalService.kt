@@ -152,7 +152,8 @@ class JournalService(
     private fun ownSplices(publication: StoredPublication): List<Splice>? {
         val jobs =
             targets(publication).values.distinctBy { it.jobId }.map { target ->
-                target.edits(publications.receipts(target.jobId)) { it.selected in publication.edits }
+                val published = conversions.transaction { publishedSince(target) }
+                target.edits(publications.receipts(target.jobId), published) { it.selected in publication.edits }
             }
         return publishedSplices(jobs, publication.expected, publication.candidate)
     }

@@ -17,6 +17,8 @@ internal data class Leaf(
     val editId: String,
     val proposal: Proposal,
     val choice: Boolean,
+    /** The other job that published it; null for this job. */
+    val otherJob: String? = null,
 ) {
     val selected get() = SelectedEdit(editId, proposal.proposalId)
 }

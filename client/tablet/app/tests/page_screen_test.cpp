@@ -1367,12 +1367,20 @@ struct ReviewedPage {
     QQuickItem *menu() const { return editMenu(window, screen); }
     bool says(const QString &text) const { return menu() && shows(menu(), text); }
     QRectF area() const { return menu() ? menu()->mapRectToItem(ink, {{}, menu()->size()}) : QRectF(); }
-    QFont font(const QString &text) const {
+    // Whether menu text has a token's colour and the decorated body font.
+    bool looks(const QString &text, const char *token, bool struck, bool underlined) const {
         const QQuickItem *item = menu() ? showing(menu(), text) : nullptr;
-        return item ? item->property("font").value<QFont>() : QFont();
+        if (!item) return false;
+        auto *tokens = qmlEngine(item)->singletonInstance<QObject *>("Ink.Design", "Tokens");
+        QFont font;
+        if (!QMetaObject::invokeMethod(tokens, "font", qReturnArg(font), QString("body"))) return false;
+        font.setStrikeOut(struck);
+        font.setUnderline(underlined);
+        return item->property("color").value<QColor>() == tokens->property(token).value<QColor>()
+               && item->property("font").value<QFont>() == font;
     }
-    bool removes(const QString &text) const { return font(text).strikeOut() && !font(text).underline(); }
-    bool adds(const QString &text) const { return font(text).underline() && !font(text).strikeOut(); }
+    bool removes(const QString &text) const { return looks(text, "removed", true, false); }
+    bool adds(const QString &text) const { return looks(text, "added", false, true); }
     // The middle of a button or reading in the menu.
     QPointF button(const QString &name) const {
         const QQuickItem *item = menu() ? showing(menu(), name) : nullptr;
@@ -1578,7 +1586,7 @@ void saysWhatChanges(const ReviewedPage &page) {
     page.review();
     check(page.says("01 / 01 · REPLACE") && page.removes("bravo") && page.adds("new") && page.removes("echo")
               && page.adds("a <b>&") && page.button("echo").y() > page.button("bravo").y(),
-          "a replace strikes out the note's text and underlines the new, one line for each range");
+          "a replace strikes out the note's text in red and underlines the new in green, one line for each range");
     page.open({{"mixed", {{bravo.start, bravo.start, "new"}, {echo.start, echo.end, ""}}}});
     page.review();
     check(page.says("01 / 01 · REPLACE"), "so does an edit that adds here and removes there");
@@ -1655,6 +1663,23 @@ void choosesAReading(const ReviewedPage &page) {
     page.decide("Reading newt");
     check(page.sent() == "choice:newt" && !page.menu(), "a tap on a reading accepts it");
     pass(before, "a reading is chosen in the menu");
+}
+
+void scalesTheDiff(const ReviewedPage &page, QObject *tokens) {
+    const int before = failures;
+    const Replacement bravo = ReviewedPage::over("bravo");
+    for (const qreal scale : {1.8, 1.0}) {
+        tokens->setProperty("scale", scale);
+        const QString at = QString(" in the menu's font at scale %1").arg(scale);
+        page.open({{"replace", {bravo}}});
+        page.review();
+        check(page.removes("bravo") && page.adds("new"), "a replace shows both sides" + at);
+        page.open({}, sha256(ReviewedPage::source), {{"new", {bravo}}, {"newt", {{bravo.start, bravo.end, "newt"}}}});
+        page.review();
+        check(page.removes("bravo") && page.adds("new") && page.adds("newt"), "a choice shows its readings" + at);
+    }
+    page.open({});
+    pass(before, "the diff follows the page's scale");
 }
 
 void showsOnlyWaiting(const ReviewedPage &page) {
@@ -1865,6 +1890,77 @@ void takesThePen(const ReviewedPage &page) {
     tap(page.button("Accept"));
     check(page.says("01 / 01 · REPLACE") && written() == 3, "its buttons take the pen");
     pass(before, "a pen tap works the marks and the menu, and a stroke still writes");
+}
+
+// A footnote in the margin shows only while its reference does.
+void findsFootnotes(const ReviewedPage &page, const QByteArray &source) {
+    const int before = failures;
+    const qsizetype end = source.size();
+    page.open({{"a", {{end, end, "More\n"}}}}, sha256(source));
+    QMetaObject::invokeMethod(page.view, "positionViewAtEnd");
+    check(page.bars().isEmpty(), "the footnote is out of sight at the note's end");
+    page.review();
+    check(page.says("01 / 01 · INSERT") && page.bars().size() == 1, "Review goes to its reference");
+    pass(before, "an edit in a footnote opens beside the footnote");
+}
+
+// An edit where the page draws no block.
+struct Undrawn {
+    QString name;
+    QByteArray source;
+    Replacement range;
+    QString kind;
+};
+const Undrawn undrawn[]{{"Blank", "", {0, 0, "Buy milk\n"}, "INSERT"},
+                        {"Fresh", "# Fresh\n", {8, 8, "Buy milk\n"}, "INSERT"},
+                        {"Headed", "# Headed\n\nSome words.\n", {2, 8, "Renamed"}, "REPLACE"}};
+
+// Two edits on one such range.
+void decidesUndrawnSource(const ReviewedPage &page, const QByteArray &source, const Replacement &range,
+                          const QString &kind) {
+    const int before = failures;
+    const QString title = page.screen->property("label").toString(), in = " in " + title;
+    const QString first = "01 / 02 · " + kind, left = "01 / 01 · " + kind;
+    page.open({{"a", {range}}, {"b", {range}}}, sha256(source));
+    const QQuickItem *heading = showing(page.view, title);
+    const qreal line = heading->mapRectToItem(page.ink, {{}, heading->size()}).bottom() + 8;
+    const QPointF bar(40 + page.screen->property("textWidth").toReal() + 16, line + 13);
+    const auto barred = [&] {
+        const QList<QRect> bars = page.bars();
+        return bars.size() == 1 && std::abs(bars[0].top() - line) <= 1 && std::abs(bars[0].height() - 27) <= 1;
+    };
+    check(barred(), "the edits have a bar where the first line of text goes" + in);
+    check(markAt(page.screen, bar).isEmpty() && markAt(page.screen, {50, line + 20}).isEmpty(),
+          "and no underline to tap" + in);
+    page.touch(bar);
+    check(page.says(first), "a tap on the bar opens the menu" + in);
+    page.touch(bar);
+    check(!page.menu(), "and the next one closes it" + in);
+    const qsizetype strokes = strokeIds(page.ink).size();
+    tabletStroke(page.window, page.ink, {bar, bar + QPointF(1, 1), bar});
+    check(page.says(first) && strokeIds(page.ink).size() == strokes, "so does a pen tap" + in);
+    page.review();
+    check(!page.menu(), "Review closes it" + in);
+    page.review();
+    check(page.says(first) && std::abs(page.area().top() - (line + 27 + 6)) <= 1, "and opens it under that line" + in);
+    page.review();
+
+    // Ink far down lets a page without text scroll.
+    const QPointF low(100, page.ink->height() - 20);
+    penStroke(page.window, page.ink, along(low, low + QPointF(60, 0)), 90000);
+    page.window.grabWindow(); // The page grows in a frame.
+    page.scroll(200);
+    QMetaObject::invokeMethod(page.view, "returnToBounds");
+    check(page.bars().isEmpty(), "the bar scrolls away" + in);
+    page.review();
+    check(page.says(first) && barred(), "Review brings it back into view" + in);
+
+    page.decide("Accept");
+    check(page.sent().isEmpty() && page.waits("a") && page.says(left), "an accepted edit is held" + in);
+    page.decide("Reject");
+    check(page.sent() == "a:a" && page.edit("b").value("state") == "dismissed" && !page.menu(),
+          "Reject dismisses the other, and closing the menu sends the accepted one" + in);
+    pass(before, qPrintable("edits that no block draws are decided on the page" + in));
 }
 
 // A scene of outlined boxes.
@@ -4115,14 +4211,25 @@ int main(int argc, char **argv) {
               "so does one accepted but not sent");
         check(press("Context panel") && press("Changes, 2") && !shows(page(), "Accept all"),
               "the panel counts it as decided too");
-        check(press("Close panel"), "the panel closes over the open menu");
-        waitUntil([] { return false; }, 600); // The menu takes taps again.
+        waitUntil([] { return false; }, 600); // The list takes taps again.
+        QList<QQuickItem *> rows;
+        shell.grabWindow();
+        for (QQuickItem *item : descendants(root))
+            if (item->isVisible() && item->property("text") == "Show on page") rows << item;
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto *a, const auto *b) { return a->mapToScene({}).y() < b->mapToScene({}).y(); });
+        check(rows.size() == 3, "and lists all three");
+        if (rows.size() == 3) tap(shell, rows[2]);
+        check(menu("02 / 02 · REPLACE") && !shows(root, "Close panel")
+                  && wordOver(page(), longInk, last, last + 9).top() > 0,
+              "a tap on a row closes the panel over the page and opens the menu on its edit");
+        waitUntil([] { return false; }, 600);
         check(press("Accept") && menu("01 / 01 · REPLACE"), "Accept goes on to the edit left");
         check(!waitUntil([&] { return core.requests.size() > earlier; }, 600) && counts("[01]"),
               "nothing is sent while the menu is open");
         check(press("Reject") && waitUntil([&] { return core.requests.size() > earlier; }), "closing it sends");
         const auto list = api::parse<api::ApplyRequest>(core.requests.last().body);
-        check(core.requests.size() == earlier + 1 && list && list->proposalIds == decltype(list->proposalIds){"c", "d"},
+        check(core.requests.size() == earlier + 1 && list && list->proposalIds == decltype(list->proposalIds){"c", "e"},
               "core gets the accepted edits in one request");
         check(waitUntil([&] { return pageStore()->state().edits.size() == 1; }), "which it settles together");
         pageStore()->erase(strokeIds(longInk));
@@ -4130,6 +4237,76 @@ int main(int argc, char **argv) {
         check(!enabled("Review"), "the last one disables Review");
         check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
         pass(before, "the rail counts the page's open edits and Review opens the first");
+
+        before = failures;
+        for (const auto &[name, source, range, kind] : undrawn) {
+            const QString path = "Notes/" + name + ".md", in = " in " + name;
+            vault.files[path] = source;
+            store.refresh();
+            check(press(name) && waitUntil([&] { return page() && page()->property("path") == path; })
+                      && waitUntil([&] { return status(page()) == "shown"; }) && press("Pen"),
+                  name + " opens");
+            openReview(*pageStore(),
+                       penStroke(shell, page()->findChild<QQuickItem *>("pageInk"), along({100, 300}, {160, 300})),
+                       {{"a", {range}}, {"b", {range}}}, sha256(source));
+            check(counts("[02]") && press("Context panel") && press("Changes, 2") && !shows(root, "Reject"),
+                  "the rail and the Changes tab count both edits" + in);
+            waitUntil([] { return false; }, 600); // The list takes taps again.
+            check(press("Show on page") && menu("01 / 02 · " + kind) && !shows(root, "Close panel"),
+                  "a tap on a row opens the menu" + in);
+            const qsizetype posted = core.requests.size();
+            check(press("Accept") && menu("01 / 01 · " + kind)
+                      && !waitUntil([&] { return core.requests.size() > posted; }, 600),
+                  "an accepted edit is held" + in);
+            check(press("Reject") && waitUntil([&] { return core.requests.size() > posted; }),
+                  "the last decision writes it" + in);
+            const auto list = api::parse<api::ApplyRequest>(core.requests.last().body);
+            check(list && list->proposalIds == decltype(list->proposalIds){"a"}, "and not the rejected one" + in);
+            check(waitUntil([&] { return pageStore()->state().edits.size() == 1; }) && !enabled("Review"),
+                  "no edit is left to decide" + in);
+            check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
+            vault.files.remove(path);
+            store.refresh();
+        }
+        pass(before, "edits that no block draws are decided from the Changes tab and sent to core");
+
+        before = failures;
+        check(press("Long") && waitUntil([&] { return page() && status(page()) == "shown" && blockAt(page(), 2); })
+                  && press("Pen") && press("Files") && press("Context panel"),
+              "the long page opens beside the docked panel");
+        longInk = page()->findChild<QQuickItem *>("pageInk");
+        const auto review = [&](const Edits &edits) {
+            pageStore()->erase(strokeIds(longInk));
+            openReview(*pageStore(), penStroke(shell, longInk, along({100, 300}, {160, 300})), edits, sha256(longPage));
+        };
+        // An edit saved without its ranges has no mark.
+        review({{"bare", {}}});
+        check(shows(root, "Changes, 1") && shows(root, "Reject") && !enabled("Review") && !counts("[01]"),
+              "Review is disabled when it can open no edit");
+        review({{"bare", {}}, {"c", {{sixth, sixth + 9, "Section"}}}});
+        check(shows(root, "Changes, 2") && counts("[01]") && press("Review") && menu("01 / 01 · REPLACE")
+                  && press("Review"),
+              "the rail counts what the menu does, and the tab counts every edit");
+        pass(before, "the rail counts only the edits that Review can open");
+
+        before = failures;
+        waitUntil([] { return false; }, 600);
+        const auto tapRow = [&] {
+            for (QQuickItem *item : descendants(root))
+                if (item->isVisible() && item->isEnabled() && item->property("text") == "Show on page")
+                    return tap(shell, item), true;
+            return false;
+        };
+        const auto drawnLine = along({100, 600}, {160, 600});
+        tabletSample(shell, longInk, drawnLine.first(), QEvent::TabletPress, 90000, 0.5);
+        check(tapRow() && !editMenu(shell, page()), "a palm on a row during a stroke does nothing");
+        tabletSample(shell, longInk, drawnLine.last(), QEvent::TabletRelease, 90100, 0);
+        check(!editMenu(shell, page()) && tapRow() && menu("01 / 01 · REPLACE"), "after the stroke a tap opens it");
+        pageStore()->erase(strokeIds(longInk));
+        check(press("Backlinks, 0") && press("Close panel") && press("Files") && treeOpen() && press("Pointer")
+                  && press("Back") && page() && page()->property("path") == pagePath,
+              "Back returns beside the explorer");
+        pass(before, "a row in Changes takes no palm while the pen is down");
 
         before = failures;
         const auto at = [&](const QString &path) {
@@ -5211,6 +5388,7 @@ int main(int argc, char **argv) {
         saysWhatChanges(page);
         decidesInTurn(page);
         choosesAReading(page);
+        scalesTheDiff(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
         showsOnlyWaiting(page);
         writesOnClose(page);
         showsHeldEdits(page);
@@ -5224,6 +5402,30 @@ int main(int argc, char **argv) {
         check(page.sent().isEmpty() && page.says("01 / 01 · REPLACE"), "an edit is accepted in an open menu");
         screen.reset();
         check(page.sent() == "a:a", "closing the page sends it");
+    }
+    {
+        const QString path = "Notes/Footnoted.md";
+        const QByteArray source = "Opens[^1].\n\n" + QByteArray("Filler.\n\n").repeated(60) + "[^1]: Lastly this.\n";
+        vault.files[path] = source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const auto screen = open(queries, path);
+        const QSize size = window.size();
+        // Wide enough for footnotes in the margin.
+        window.resize(844, 800);
+        screen->setSize(window.size());
+        check(waitUntil([&] { return labelAt(screen.get(), 0); }), "the page with a footnote is laid out");
+        findsFootnotes({window, screen.get()}, source);
+        window.resize(size);
+    }
+    for (const auto &[name, source, range, kind] : undrawn) {
+        const QString path = "Notes/" + name + ".md";
+        vault.files[path] = source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const TabletNavigation navigation(&window, nullptr);
+        const auto screen = open(queries, path);
+        screen->setProperty("label", name);
+        check(waitUntil([&] { return status(screen.get()) == "shown"; }), name + " is shown");
+        decidesUndrawnSource({window, screen.get()}, source, range, kind);
     }
     {
         vault.files[PenPage::path] = PenPage::text;
