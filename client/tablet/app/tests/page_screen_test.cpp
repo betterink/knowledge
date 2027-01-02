@@ -3171,6 +3171,11 @@ struct PenPage {
         press(points);
         return lift(points.last());
     }
+    // Taps as a hand does: 5 trembling samples, 44 ms.
+    void touch(QPointF at) {
+        press({at, at + QPointF(1.5, -1), at + QPointF(-1, 2), at + QPointF(2, 1)}, [this] { clock += 6; });
+        lift(at + QPointF(1, 1));
+    }
     QImage picture() const { return pageImage(canvas).image; }
     // Where picked ink and its outline show.
     QRect picked() const {
@@ -3181,6 +3186,16 @@ struct PenPage {
     QQuickItem *action(const QString &name) const {
         window.grabWindow();
         return showing(screen, name);
+    }
+    void choose(const QString &name) const {
+        QQuickItem *button = action(name);
+        check(button, "the bar offers " + name);
+        if (button) tap(window, button);
+    }
+    // The middle of picked ink; a paste there covers it.
+    QPointF middle() const {
+        canvas->ensurePolished();
+        return canvas->pickedArea().center() - canvas->property("offset").toPointF();
     }
     // Whether partial repaints left what a whole repaint draws.
     bool whole() const {
@@ -4184,6 +4199,7 @@ void writesBeforePickedInk(const ReviewedPage &page, WorkareaState &workarea) {
     const QPointF grip(330, 20);
     const std::pair<QString, std::function<void()>> changes[]{
         {"a drag", [&] { tabletStroke(page.window, page.ink, along(grip, grip + QPointF(0, 200))); }},
+        {"Cut", [&] { tap(page.window, showing(page.screen, "Cut")); }},
         {"Delete", [&] { tap(page.window, showing(page.screen, "Delete")); }}};
     for (const auto &[name, change] : changes) {
         workarea.setTool(WorkareaState::Tool::Pen);
@@ -4200,7 +4216,238 @@ void writesBeforePickedInk(const ReviewedPage &page, WorkareaState &workarea) {
               name + " first sends what was accepted");
     }
     workarea.setTool(WorkareaState::Tool::Pen);
+    // The next page starts with nothing copied.
+    auto *clipboard = qmlEngine(page.screen)->singletonInstance<QObject *>("KnowledgeApp", "InkClipboard");
+    clipboard->setProperty("ink", QVariant::fromValue(CopiedInk()));
     pass(before, "picked ink changes after the accepted edits are written");
+}
+
+void tapsWithSelect(PenPage &page, QObject *tokens) {
+    const int before = failures;
+    const auto highlighted = [&] { return list(page.ink->property("selection")).size(); };
+    const QPointF dot(300, 300);
+    page.pick(marker);
+    page.draw({dot});
+    const auto drawn = page.store->state().strokes;
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.touch(page.word("highlight").center());
+    check(highlighted() == 0 && !page.action("Paste") && !page.action("Delete"),
+          "a hand's tap on text highlights nothing and shows no bar");
+    page.draw(around(page.word("highlight")));
+    check(highlighted() == 1, "a lasso highlights the block");
+    page.touch({300, 600});
+    check(highlighted() == 0, "a tap elsewhere clears the highlight");
+    page.touch(dot);
+    check(page.picked().isEmpty() && !page.action("Delete"), "a tap on ink does not pick it");
+    for (const qreal scale : {1.8, 1.0}) {
+        tokens->setProperty("scale", scale);
+        page.window.grabWindow();
+        const QPointF at = page.word("highlight").center();
+        page.draw({at, at + QPointF(14, 0)});
+        check(highlighted() == (scale > 1 ? 0 : 1), QString("a tap may slip further at scale %1").arg(scale));
+    }
+
+    page.draw(around({dot.x() - 8, dot.y() - 8, 16, 16}));
+    check(!page.picked().isEmpty() && page.action("Copy") && highlighted() == 0,
+          "a small loop still picks the ink in it");
+    check(page.store->state().strokes == drawn, "none of it changes ink");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "a tap with Select picks and highlights nothing, however the pen trembles");
+}
+
+// The strokes that are not among old.
+QList<InkStroke> added(const InkStore &store, const std::map<StrokeId, InkStroke> &old) {
+    QList<InkStroke> strokes;
+    for (const auto &[id, stroke] : store.state().strokes)
+        if (!old.count(id)) strokes.append(stroke);
+    return strokes;
+}
+
+// Whether old gained two strokes in one new group.
+bool grouped(const InkStore &store, const std::map<StrokeId, InkStroke> &old) {
+    const auto copies = added(store, old);
+    return copies.size() == 2 && copies[0].groupId == copies[1].groupId
+           && std::none_of(old.begin(), old.end(),
+                           [&](const auto &each) { return each.second.groupId == copies[0].groupId; });
+}
+
+// Holds what drawTwo draws.
+const QRectF aroundTwo(120, 260, 180, 100);
+
+// Two strokes in different pens, ready to pick.
+void drawTwo(PenPage &page) {
+    page.pick(marker);
+    page.draw(wave({150, 300}));
+    page.pick(widePens[3]);
+    page.draw(along({150, 330}, {270, 340}));
+    page.workarea.setTool(WorkareaState::Tool::Select);
+}
+
+void copiesInk(PenPage &page) {
+    const int before = failures;
+    const auto &strokes = page.store->state().strokes;
+    drawTwo(page);
+    const auto drawn = strokes;
+    page.draw({{300, 600}});
+    check(!page.action("Paste") && !page.action("Copy"), "a tap with nothing copied shows no bar");
+    page.draw(around(aroundTwo));
+    check(page.action("Cut") && page.action("Copy") && page.action("Delete") && !page.action("Paste"),
+          "the bar offers to cut, copy or delete picked ink");
+    const QRect from = page.picked(), to = from.translated(60, 240);
+    const QImage still = page.picture();
+    const QPointF place = page.middle() + QPointF(60, 240);
+    page.choose("Copy");
+    check(page.action("Copy") && page.picked() == from && page.picture() == still && strokes == drawn,
+          "copied ink stays as it was, picked");
+
+    page.touch(place);
+    const QQuickItem *button = page.action("Paste");
+    const QRectF bar = button ? button->mapRectToItem(page.ink, button->boundingRect()) : QRectF();
+    check(button && !page.action("Copy") && page.picked().isEmpty() && std::abs(bar.left() - place.x()) < 20
+              && std::abs(bar.bottom() - place.y()) < 20,
+          "a tap lets the ink go and offers only Paste, beside the pen");
+    page.press(around({80, 480, 40, 40}));
+    check(!page.action("Paste"), "the pen elsewhere dismisses Paste");
+    page.lift({80, 480});
+    check(!page.action("Paste") && strokes == drawn, "a lasso does not bring it back");
+
+    page.draw({place});
+    page.choose("Paste");
+    check(strokes.size() == 4 && grouped(*page.store, drawn), "a paste adds the copied strokes as one new group");
+    check(page.action("Copy") && !page.action("Paste") && page.picked() == to && page.whole()
+              && page.picture().copy(to) == still.copy(from),
+          "pasted ink is picked, centred on the tap, and looks like the copied ink");
+    page.draw(along(place, place + QPointF(0, 60)));
+    check(page.picked() == to.translated(0, 60) && strokes.size() == 4, "a drag moves pasted ink");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "copied ink pastes where the pen taps");
+}
+
+void pastesAgain(PenPage &page) {
+    const int before = failures;
+    const auto &strokes = page.store->state().strokes;
+    drawTwo(page);
+    page.draw(around(aroundTwo));
+    const QRect from = page.picked();
+    const QImage still = page.picture();
+    const QPointF place = page.middle();
+    page.choose("Copy");
+    const auto drawn = strokes;
+    page.touch({300, 420});
+    page.choose("Paste");
+    check(grouped(*page.store, drawn), "a paste adds copies of its own");
+    const auto pasted = strokes;
+    page.touch({300, 620});
+    page.choose("Paste");
+    check(grouped(*page.store, pasted), "so does a second one");
+    page.choose("Delete");
+    check(strokes == pasted, "deleting it leaves the first");
+    page.store->erase(strokeIds(page.ink));
+    page.touch(place);
+    page.choose("Paste");
+    check(strokes.size() == 2 && page.picked() == from && page.picture() == still,
+          "ink pastes after its source is gone");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "copied ink pastes as often as wanted, also without its source");
+}
+
+void copiesTornInk(PenPage &page) {
+    const int before = failures;
+    page.pick(marker);
+    page.draw(along(page.word("highlight").center(), page.word("stay").center()));
+    const qreal width = page.wrap();
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around(page.word("stay").united(page.word("highlight")).adjusted(-20, -10, 40, 10)));
+    const QRect from = page.picked();
+    const QImage torn = page.picture();
+    const QPointF place = page.middle() + QPointF(0, 200);
+    page.choose("Copy");
+    page.draw({place});
+    page.choose("Paste");
+    check(page.picture().copy(from.translated(0, 200)) == torn.copy(from),
+          "ink torn between two lines pastes as it shows");
+    page.screen->setWidth(width);
+    waitUntil([&] { return page.word("stay").top() == page.word("highlight").top(); });
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "torn ink is copied as it shows");
+}
+
+void undoesClipboard(PenPage &page) {
+    const int before = failures;
+    const auto &strokes = page.store->state().strokes;
+    drawTwo(page);
+    const auto drawn = strokes;
+    const QImage bare = page.picture();
+    page.draw(around(aroundTwo));
+    const QPointF place = page.middle() + QPointF(60, 240);
+    page.choose("Cut");
+    check(strokes.empty(), "Cut takes both strokes");
+    crossesStep(page, drawn, bare, page.picture(), "Cut");
+    page.store->undo();
+    page.draw({place});
+    page.choose("Paste");
+    check(strokes.size() == 4, "Paste adds both strokes");
+    page.draw({{500, 700}});
+    const QImage after = page.picture();
+    page.draw(around(aroundTwo.translated(60, 240)));
+    check(page.action("Copy"), "pasted ink is picked again");
+    crossesStep(page, drawn, bare, after, "Paste, every stroke at once");
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "Cut and Paste are one step each to undo and redo");
+}
+
+void cutsInk(PenPage &page, PenPage &other) {
+    const int before = failures;
+    const auto &strokes = page.store->state().strokes;
+    page.pick(marker);
+    page.draw(along({40, 500}, {100, 500}));
+    const auto kept = strokes;
+    InkStroke cut = page.draw(wave({150, 300}));
+    page.store->erase({cut.capture["id"].toString()});
+    // The last samples' text is not laid out.
+    std::fill(cut.anchors.end() - 3, cut.anchors.end(), TextAnchor{9999, TextAnchor::Affinity::After, 0, 0});
+    page.store->dispatch(Draw{cut});
+    page.workarea.setTool(WorkareaState::Tool::Select);
+    page.draw(around({120, 260, 180, 100}));
+    int saves = 0;
+    const auto counting = QObject::connect(page.store, &InkStore::changed, [&] { ++saves; });
+    page.choose("Cut");
+    QObject::disconnect(counting);
+    check(saves == 1 && strokes == kept && page.picked().isEmpty() && !page.action("Copy") && page.whole(),
+          "Cut takes the picked ink in one change");
+    const auto size = [](const InkStroke &stroke) { return stroke.capture["points"].toArray().size(); };
+    page.draw({{210, 300}});
+    page.choose("Paste");
+    const auto back = added(*page.store, kept);
+    check(back.size() == 1 && size(back[0]) == size(cut), "cut ink pastes back whole, unseen samples too");
+
+    page.screen->setVisible(false);
+    other.screen->setVisible(true);
+    const auto pasteAt = [&](QPointF place) {
+        const auto old = other.store->state().strokes;
+        other.draw({place});
+        other.choose("Paste");
+        return added(*other.store, old).value(0);
+    };
+    const InkStroke pasted = pasteAt({300, 600});
+    check(size(pasted) == size(cut) && accepts(other.store->state(), pasted.groupId) == Accepts::Convertible
+              && pasted.capture["points"][0]["elapsedMs"] == 0
+              && inked(other.picture(), other.picked().adjusted(4, 4, -4, -4)) > 0,
+          "ink pastes into another note, to convert there");
+    const QQuickItem *base = baseBlock(other.screen);
+    const InkStroke over = pasteAt(base->mapToItem(other.ink, base->boundingRect().center()));
+    check(accepts(other.store->state(), over.groupId) == Accepts::LocalOnly, "ink pasted on a Base stays here");
+    other.store->erase(strokeIds(other.ink));
+    other.screen->setVisible(false);
+    page.screen->setVisible(true);
+    page.store->erase(strokeIds(page.ink));
+    page.workarea.setTool(WorkareaState::Tool::Pen);
+    pass(before, "cut ink pastes back and into another note");
 }
 
 template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
@@ -6317,6 +6564,17 @@ int main(int argc, char **argv) {
         movesPickedInk(page);
         undoesDrags(page);
         anchorsMovedInk(page);
+        tapsWithSelect(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
+        copiesInk(page);
+        pastesAgain(page);
+        copiesTornInk(page);
+        undoesClipboard(page);
+        vault.files["Notes/Pasted.md"] = "Words.\n\n![[Tasks.base]]\n";
+        const auto pasted = open(queries, "Notes/Pasted.md");
+        check(waitUntil([&] { return baseBlock(pasted.get()); }), "the page to paste into is laid out");
+        PenPage other{window, workarea, pasted.get()};
+        pasted->setVisible(false);
+        cutsInk(page, other);
         erasesEveryGroup();
         highlightsText(page);
         showsCoreTheSameInk(page);
