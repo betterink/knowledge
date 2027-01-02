@@ -266,8 +266,10 @@ void choices(const Setup &setup) {
     Tab unmarked(setup.engine, setup.workspace);
     unmarked.answer({{"a", choice}});
     unmarked.panel->setProperty("unmarked", QVariantList{"e"});
-    check(unmarked.buttons("Reject").size() == 1 && unmarked.does("Reject", 0, {Dismiss{{"e"}}}),
-          "without a mark one Reject declines every choice");
+    unmarked.shows(
+        {"Changes, 1", "To review", "[01]", "Tue", "Meet Mon", "Meet Tue", "Fri", "Meet Mon", "Meet Fri", "Reject"},
+        "without a mark it asks for no choice and has one Reject");
+    check(unmarked.does("Reject", 0, {Dismiss{{"e"}}}), "which declines every choice");
 }
 
 void withoutAMark(const Setup &setup) {

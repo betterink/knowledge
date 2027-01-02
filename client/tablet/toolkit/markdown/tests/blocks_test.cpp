@@ -1,6 +1,7 @@
 #include "InkDesign.h"
 #include "InkMarkdown.h"
 #include "InlineLayout.h"
+#include "RangeMarks.h"
 #include "TestApplication.h"
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
@@ -176,6 +177,21 @@ void takesTaps(MarkedPage &page) {
     check(page.tapped() == QStringList{"wrapped"}, "only a tap on a mark emits its ID");
 }
 
+void takesTapsOverBlocks(MarkedPage &page) {
+    const QString source = "A [link](http://x.y) and a [[Page]].\n\n> [!note]+ Fold\n> Body";
+    const QStringList words{"link", "Page", "Fold"}, before = page.tapped();
+    page.view->setProperty("source", source);
+    page.show({});
+    const QList<QRectF> blocks = page.blocks();
+    for (const QString &word : words) {
+        page.show({mark(word, source.indexOf(word), source.indexOf(word) + word.size())});
+        page.drag(page.first(word).center(), {});
+    }
+    page.show({});
+    check(page.tapped() == before + words, "a mark takes the tap of a link under it");
+    check(page.blocks() == blocks, "and of a callout that folds");
+}
+
 // The placed property is bound to the mark's top.
 void followsThePage(MarkedPage &page) {
     page.show({wrapped});
@@ -214,9 +230,102 @@ void placesTheRest(MarkedPage &page) {
     check(lines.size() > 1 && lines[0].inked == 1 && lines[1].inked < 0.7
               && lines[0].extent.height() > lines[1].extent.height(),
           "only the mark in focus is solid, and it is thicker");
+}
+
+// A host may leave out blocks, such as a title it shows itself.
+void placesUndrawnSource(MarkedPage &page) {
+    const auto isTop = [&page](const QString &id, const QRectF &line) {
+        const QVariantMap place = page.place(id);
+        return page.first(id).topLeft() == line.topLeft() && page.first(id).height() == line.height()
+               && place["top"] == line.top() && place["bottom"] == line.bottom();
+    };
+    page.view->setProperty("header", page.view->property("title"));
+    page.view->setProperty("source", "Fresh");
+    page.show({mark("text", 0, 5)});
+    const QRectF line = page.first("text");
+    page.view->setProperty("source", "");
+    const QImage empty = page.show({});
+    check(page.show({mark("end", 0, 0)}) == empty && isTop("end", line),
+          "on an empty page a mark is where the first line goes, with no underline");
+    page.view->setProperty("source", "# Fresh\n");
+    page.view->setProperty("blocks", QVariantList());
+    page.show({mark("end", 8, 8), mark("title", 2, 7)});
+    check(isTop("end", line) && isTop("title", line), "so are marks on a page whose one block is left out");
+
+    const qsizetype some = markedSource.indexOf("Some");
+    page.view->setProperty("source", markedSource);
     page.view->setProperty("blocks", page.view->property("blocks").toList().mid(1));
-    page.show({mark("intro", 0, 5), wrapped});
-    check(page.place("intro").isEmpty() && !page.place("wrapped").isEmpty(), "a mark in no block has no place");
+    const QVariantList marks{mark("above", 0, 5), mark("into", 0, some + 4), mark("before", 0, 0),
+                             mark("some", some, some + 4)};
+    page.show(marks);
+    check(isTop("above", page.first("some")), "a mark above the first block is at the top of the text");
+    check(page.place("into") == page.place("some") && page.place("before") == page.place("some"),
+          "one that reaches it is on it");
+    // The current block stays loaded wherever the page is.
+    page.view->setProperty("currentIndex", -1);
+    QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
+    page.show(marks);
+    check(page.first("above").bottom() < 0, "the top scrolls away with the page");
+    check(page.place("into").isEmpty() && page.place("before").isEmpty(),
+          "and a mark on a block that is not loaded has no place");
+}
+
+void placesQuotes(MarkedPage &page) {
+    const QString source = "> Quoted words";
+    const qsizetype word = source.indexOf("Quoted");
+    page.view->setProperty("source", source);
+    page.show({mark("word", word, word + 6), mark("insertion", 0, 0), mark("markers", 0, 2)});
+    check(!page.place("word").isEmpty() && page.place("insertion") == page.place("word")
+              && page.place("markers") == page.place("word"),
+          "a mark on a quote's markers is on its first word");
+    check(underlines(page.show({}), page.show({mark("insertion", 0, 0)})).size() == 1, "and is underlined");
+}
+
+struct CountedMarks : RangeMarks {
+    int paints = 0;
+    void paint(QPainter *painter) override {
+        ++paints;
+        RangeMarks::paint(painter);
+    }
+};
+
+void repaintsOnlyChanges(MarkedPage &page) {
+    page.view->setProperty("source", markedSource);
+    page.view->setProperty("contentY", 0);
+    CountedMarks marks;
+    marks.setParentItem(page.window.contentItem());
+    marks.setSize(page.view->size());
+    marks.setProperty("page", page.view->property("contentItem"));
+    QList<int> starts;
+    for (const QVariant &block : page.view->property("blocks").toList())
+        starts << block.toMap().value("start").toInt();
+    marks.setProperty("starts", QVariant::fromValue(starts));
+    page.show({});
+    // How often the marks paint once a property has changed.
+    const auto paints = [&](QObject *item, const char *property, const QVariant &value) {
+        marks.paints = 0;
+        item->setProperty(property, value);
+        page.show({});
+        page.show({});
+        return marks.paints;
+    };
+    QObject *view = page.view.get();
+    check(paints(view, "contentY", 5) == 0, "without marks a scroll repaints nothing");
+    check(paints(&marks, "marks", QVariantList{mark("intro", 0, 5)}) == 1, "a new mark paints once");
+    const QVariant buffer = view->property("cacheBuffer");
+    check(paints(view, "cacheBuffer", 900) == 0 && paints(view, "cacheBuffer", buffer) == 0,
+          "blocks that come and go out of sight repaint no mark");
+    check(paints(view, "contentY", 10) == 1, "a mark that moves repaints");
+    check(paints(&marks, "focused", "intro") == 1, "so does one that gets the focus");
+    check(paints(&marks, "color", QColor(Qt::red)) == 1, "and one in another colour");
+    check(paints(&marks, "height", 20) == 1, "and one on a view that is resized");
+    paints(&marks, "marks", QVariantList{wrapped});
+    const QPointF below = marks.places()["wrapped"].toMap()["first"].toRectF().center();
+    check(marks.markAt(below).isEmpty(), "a mark out of sight takes no tap");
+    check(paints(&marks, "height", 400) == 1 && marks.markAt(below) == "wrapped", "until the view grows over it");
+    paints(&marks, "marks", QVariantList{mark("intro", 0, 5)});
+    check(paints(view, "contentY", 100) == 1 && paints(view, "contentY", 110) == 0,
+          "a mark out of sight repaints only as it leaves");
 }
 
 void marks(QQmlEngine &engine) {
@@ -227,7 +336,9 @@ void marks(QQmlEngine &engine) {
                       "    property var tapped: []\n"
                       "    readonly property real placed: markPlaces.wrapped?.top ?? -1\n"
                       "    width: 400; height: 400\n"
+                      "    property Component title: Component { Item { height: 50 } }\n"
                       "    onMarkTapped: id => tapped = [...tapped, id]\n"
+                      "    onLinkActivated: (kind, value) => tapped = [...tapped, value]\n"
                       "    Rectangle { parent: view; anchors.fill: parent; z: -1; color: \"white\" }\n"
                       "}",
                       QUrl());
@@ -246,6 +357,10 @@ void marks(QQmlEngine &engine) {
     followsThePage(page);
     placesInsertions(page);
     placesTheRest(page);
+    takesTapsOverBlocks(page);
+    placesQuotes(page);
+    repaintsOnlyChanges(page);
+    placesUndrawnSource(page);
 }
 } // namespace
 

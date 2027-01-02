@@ -654,6 +654,6 @@ int main() {
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
                "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, carried edits, residue, recovery, clock restarts";
+            << "revisions, applications, carried edits, residue, recovery, clock restarts, lists";
     return 0;
 }
