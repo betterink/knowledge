@@ -1867,6 +1867,65 @@ void takesThePen(const ReviewedPage &page) {
     pass(before, "a pen tap works the marks and the menu, and a stroke still writes");
 }
 
+// An edit where the page draws no block.
+struct Undrawn {
+    QString name;
+    QByteArray source;
+    Replacement range;
+    QString kind;
+};
+const Undrawn undrawn[]{{"Blank", "", {0, 0, "Buy milk\n"}, "INSERT"},
+                        {"Fresh", "# Fresh\n", {8, 8, "Buy milk\n"}, "INSERT"},
+                        {"Headed", "# Headed\n\nSome words.\n", {2, 8, "Renamed"}, "REPLACE"}};
+
+// Two edits on one such range.
+void decidesUndrawnSource(const ReviewedPage &page, const QByteArray &source, const Replacement &range,
+                          const QString &kind) {
+    const int before = failures;
+    const QString title = page.screen->property("label").toString(), in = " in " + title;
+    const QString first = "01 / 02 · " + kind, left = "01 / 01 · " + kind;
+    page.open({{"a", {range}}, {"b", {range}}}, sha256(source));
+    const QQuickItem *heading = showing(page.view, title);
+    const qreal line = heading->mapRectToItem(page.ink, {{}, heading->size()}).bottom() + 8;
+    const QPointF bar(40 + page.screen->property("textWidth").toReal() + 16, line + 13);
+    const auto barred = [&] {
+        const QList<QRect> bars = page.bars();
+        return bars.size() == 1 && std::abs(bars[0].top() - line) <= 1 && std::abs(bars[0].height() - 27) <= 1;
+    };
+    check(barred(), "the edits have a bar where the first line of text goes" + in);
+    check(markAt(page.screen, bar).isEmpty() && markAt(page.screen, {50, line + 20}).isEmpty(),
+          "and no underline to tap" + in);
+    page.touch(bar);
+    check(page.says(first), "a tap on the bar opens the menu" + in);
+    page.touch(bar);
+    check(!page.menu(), "and the next one closes it" + in);
+    const qsizetype strokes = strokeIds(page.ink).size();
+    tabletStroke(page.window, page.ink, {bar, bar + QPointF(1, 1), bar});
+    check(page.says(first) && strokeIds(page.ink).size() == strokes, "so does a pen tap" + in);
+    page.review();
+    check(!page.menu(), "Review closes it" + in);
+    page.review();
+    check(page.says(first) && std::abs(page.area().top() - (line + 27 + 6)) <= 1, "and opens it under that line" + in);
+    page.review();
+
+    // Ink far down lets a page without text scroll.
+    const QPointF low(100, page.ink->height() - 20);
+    penStroke(page.window, page.ink, along(low, low + QPointF(60, 0)), 90000);
+    page.window.grabWindow(); // The page grows in a frame.
+    page.scroll(200);
+    QMetaObject::invokeMethod(page.view, "returnToBounds");
+    check(page.bars().isEmpty(), "the bar scrolls away" + in);
+    page.review();
+    check(page.says(first) && barred(), "Review brings it back into view" + in);
+
+    page.decide("Accept");
+    check(page.sent().isEmpty() && page.waits("a") && page.says(left), "an accepted edit is held" + in);
+    page.decide("Reject");
+    check(page.sent() == "a:a" && page.edit("b").value("state") == "dismissed" && !page.menu(),
+          "Reject dismisses the other, and closing the menu sends the accepted one" + in);
+    pass(before, qPrintable("edits that no block draws are decided on the page" + in));
+}
+
 // A scene of outlined boxes.
 QByteArray sceneOf(const QList<QRectF> &boxes) {
     QJsonArray elements;
@@ -4140,6 +4199,38 @@ int main(int argc, char **argv) {
         pass(before, "the rail counts the page's open edits and Review opens the first");
 
         before = failures;
+        for (const auto &[name, source, range, kind] : undrawn) {
+            const QString path = "Notes/" + name + ".md", in = " in " + name;
+            vault.files[path] = source;
+            store.refresh();
+            check(press(name) && waitUntil([&] { return page() && page()->property("path") == path; })
+                      && waitUntil([&] { return status(page()) == "shown"; }) && press("Pen"),
+                  name + " opens");
+            openReview(*pageStore(),
+                       penStroke(shell, page()->findChild<QQuickItem *>("pageInk"), along({100, 300}, {160, 300})),
+                       {{"a", {range}}, {"b", {range}}}, sha256(source));
+            check(counts("[02]") && press("Context panel") && press("Changes, 2") && !shows(root, "Reject"),
+                  "the rail and the Changes tab count both edits" + in);
+            waitUntil([] { return false; }, 600); // The list takes taps again.
+            check(press("Show on page") && menu("01 / 02 · " + kind) && !shows(root, "Close panel"),
+                  "a tap on a row opens the menu" + in);
+            const qsizetype posted = core.requests.size();
+            check(press("Accept") && menu("01 / 01 · " + kind)
+                      && !waitUntil([&] { return core.requests.size() > posted; }, 600),
+                  "an accepted edit is held" + in);
+            check(press("Reject") && waitUntil([&] { return core.requests.size() > posted; }),
+                  "the last decision writes it" + in);
+            const auto list = api::parse<api::ApplyRequest>(core.requests.last().body);
+            check(list && list->proposalIds == decltype(list->proposalIds){"a"}, "and not the rejected one" + in);
+            check(waitUntil([&] { return pageStore()->state().edits.size() == 1; }) && !enabled("Review"),
+                  "no edit is left to decide" + in);
+            check(press("Pointer") && press("Back") && page() && page()->property("path") == pagePath, "Back returns");
+            vault.files.remove(path);
+            store.refresh();
+        }
+        pass(before, "edits that no block draws are decided from the Changes tab and sent to core");
+
+        before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };
@@ -5232,6 +5323,16 @@ int main(int argc, char **argv) {
         check(page.sent().isEmpty() && page.says("01 / 01 · REPLACE"), "an edit is accepted in an open menu");
         screen.reset();
         check(page.sent() == "a:a", "closing the page sends it");
+    }
+    for (const auto &[name, source, range, kind] : undrawn) {
+        const QString path = "Notes/" + name + ".md";
+        vault.files[path] = source;
+        workarea.setTool(WorkareaState::Tool::Pen);
+        const TabletNavigation navigation(&window, nullptr);
+        const auto screen = open(queries, path);
+        screen->setProperty("label", name);
+        check(waitUntil([&] { return status(screen.get()) == "shown"; }), name + " is shown");
+        decidesUndrawnSource({window, screen.get()}, source, range, kind);
     }
     {
         vault.files[PenPage::path] = PenPage::text;

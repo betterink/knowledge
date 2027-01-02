@@ -178,6 +178,8 @@ Rectangle {
         screen.focusedEdit = mark?.edit ?? ""
         const line = markdown.markPlaces[mark?.id]?.first
         if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
+        // A page without blocks has no index to go to.
+        if (markdown.count === 0) markdown.contentY = markdown.originY - markdown.topMargin
         const index = Math.max(0, markdown.model.filter(block => block.start <= mark.start).length - 1)
         markdown.positionViewAtIndex(index, ListView.Center)
         const item = markdown.itemAtIndex(index)
