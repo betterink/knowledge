@@ -624,7 +624,109 @@ void recovering() {
     const InkState one = apply(ink, Erase{{A}});
     check(one.strokes.size() == 1 && one.strokes.count(B) && phase(one) == deleted && revision(one) == 3,
           "erasing one stroke over deleted text keeps the rest Stale");
-    check(apply(one, Erase{{B}}) == InkState{}, "erasing the last stroke over deleted text withdraws its group");
+    InkState none = apply(one, Erase{{B}});
+    none.history = {};
+    check(none == InkState{}, "erasing the last stroke over deleted text withdraws its group");
+}
+
+InkState undo(const InkState &ink) { return reduce(ink, Undo{}); }
+InkState redo(const InkState &ink) { return reduce(ink, Redo{}); }
+
+void undoing() {
+    check(undo({}) == InkState{} && redo({}) == InkState{}, "ink without a history has nothing to undo or redo");
+    const InkState one = apply({}, draw("a")), two = apply(one, draw("b"));
+    const InkState undone = undo(two);
+    check(undone.strokes == one.strokes && in<Drafting>(undone) && revision(undone) == 3,
+          "undoing a stroke takes it off the page and revises its group");
+    check(undo(undone).strokes.empty() && undo(undone).groups.empty() && undo(undone).history.undo.empty(),
+          "undoing a group's first stroke withdraws the group");
+    const InkState redone = redo(redo(undo(undone)));
+    check(redone.strokes == two.strokes && revision(redone) == 5 && redone.history.redo.empty(),
+          "redo draws every stroke again, in order and at new revisions");
+    check(apply(undone, draw("c")).history.redo.empty() && apply(undone, Erase{{A}}).history.redo.empty(),
+          "a new change leaves nothing to redo");
+    check(!apply(undone, queue({{G, 3}})).history.redo.empty(), "a conversion keeps what can be redone");
+
+    InkState many;
+    for (int i = 0; i <= 100; ++i)
+        many = reduce(many, draw(QByteArray::number(i).constData()));
+    while (!many.history.undo.empty())
+        many = undo(many);
+    check(many.strokes.size() == 1 && many.strokes.count(id<StrokeId>("0")) && many.history.redo.size() == 100,
+          "the last hundred changes can be undone");
+}
+
+void undoingErasure() {
+    const InkState drawn = apply(apply({}, draw("a")), draw("b", H));
+    const InkStroke &whole = drawn.strokes.at(A);
+    InkStroke left = whole, right = whole;
+    left.id = C;
+    right.id = id<StrokeId>("d");
+    const InkState cut = apply(drawn, Erase{{A}, {left, right}}), back = undo(cut);
+    check(back.strokes == drawn.strokes && revision(back) == 3, "undoing a cut swaps the pieces for the whole stroke");
+    check(redo(back).strokes == cut.strokes && undo(redo(back)).strokes == drawn.strokes, "redo cuts it again");
+
+    InkStroke shorter = whole;
+    shorter.capture["points"] = QJsonArray{1};
+    const InkState cropped = reduce(drawn, Erase{{A}, {shorter}});
+    check(cropped.strokes.at(A) == shorter && undo(cropped).strokes == drawn.strokes && revision(undo(cropped)) == 3
+              && redo(undo(cropped)).strokes == cropped.strokes,
+          "a stroke that kept its ID changes back and forth, revising its group once each way");
+    const InkState two = apply(apply({}, draw("a")), draw("b"));
+    InkStroke other = two.strokes.at(B);
+    other.capture["points"] = QJsonArray{1};
+    check(undo(reduce(two, Erase{{A}, {other}})).strokes == two.strokes, "a piece of a stroke not erased is not kept");
+
+    const InkState sent = sentAB(), returned = undo(apply(sent, Erase{{A, B}}));
+    check(returned.strokes == sent.strokes && in<Drafting>(returned) && revision(returned) == 3,
+          "a withdrawn group returns to Drafting past the revision core read");
+    const InkState local = apply({}, draw("a", G, "s1", true));
+    check(in<LocalOnly>(undo(apply(local, Erase{{A}}))) && in<LocalOnly>(redo(undo(local))),
+          "LocalOnly ink returns LocalOnly");
+}
+
+// The writer travels while core answers and the note changes.
+void undoingAroundCore() {
+    const InkState landed = apply(applyingAB(), applied({A, B}));
+    check(landed.history.undo.empty(), "strokes that were applied cannot be undone");
+    const InkState rest = apply(apply(applyingAB(), Erase{{A}}), applied({A, B}));
+    check(rest.groups.empty() && rest.history.undo.empty(), "erased ink does not return to a group that was applied");
+    check(apply(undo(applyingAB()), applied({A})).history.redo.empty(), "nor does an undone stroke");
+    const InkState shared = apply(apply(apply(applyingAB(), draw("c")), Erase{{A}}), applied({A, B}));
+    check(shared.history.undo.size() == 1 && undo(shared).strokes.empty(), "nor to a group that other ink keeps open");
+    const InkState gone = apply(apply(applyingAB(), Erase{{A}}), applied({B}));
+    check(gone.history.undo.empty() && undo(gone) == gone, "a step whose ink was applied is nothing to undo");
+    const InkState kept = apply(undo(applyingAB()), applied({B}));
+    check(kept.strokes.count(A) && kept.history.redo.empty(), "an undone stroke that was applied cannot be redrawn");
+
+    const InkState child = apply(sentAB(), deliver(recognised({A}, {B})));
+    check(redo(undo(child)).strokes == child.strokes, "redo returns a stroke to the group it was moved to");
+
+    const InkState applying = apply(applyingAB(), draw("c", H));
+    const InkState waiting = apply(applying, queue({{H, 1}}, id<SubmissionId>("again")));
+    const InkState busy = apply(waiting, draw("d", id<GroupId>("k")));
+    for (const InkState &ink : {undo(busy), redo(undo(busy))})
+        check(ink.outbox == waiting.outbox && ink.edits == waiting.edits && in<Queued>(ink, H),
+              "undo and redo leave requests and applying edits as they are");
+    check(undo(undo(undo(busy))).edits == applying.edits, "undoing ink being applied still awaits its receipt");
+
+    const InkState erased = apply(apply({}, draw("a", G, "s1", false, {text(9)})), Erase{{A}});
+    const InkState moved = apply(erased, Rebase{"s1", "s2", replacement});
+    check(placements(erased) == std::set<QString>{"s1"} && placements(moved) == std::set<QString>{"s2"},
+          "erased ink still asks for the way to the next revision");
+    check(undo(moved).strokes.at(A).placedOn == "s2" && undo(moved).strokes.at(A).anchors == Slots{text(6)},
+          "erased ink returns on the revision the page moved to");
+    check(apply(erased, Rebase{"s1", "s2", {{8, 10, 0}}}).history.undo.empty(),
+          "erased ink does not return once its text is gone");
+    const InkState undone = undo(apply({}, draw("a", G, "s1", false, {text(9)})));
+    const InkState later = redo(apply(undone, Rebase{"s1", "s2", replacement}));
+    check(placements(undone) == std::set<QString>{"s1"} && later.strokes.at(A).placedOn == "s2"
+              && later.strokes.at(A).anchors == Slots{text(6)},
+          "an undone stroke follows the note and is redrawn where it moved");
+    const InkState behind =
+        apply(apply(apply({}, draw("b", H)), draw("a", G, "s1", false, {text(9)})), Rebase{"s1", "s2", {{8, 10, 0}}});
+    check(in<Stale>(behind) && undo(behind).strokes.count(B) && !undo(behind).strokes.count(A),
+          "ink left on text that is gone is still the first undone");
 }
 
 Strike strike(GroupId group, qsizetype start, qsizetype end, const QString &placedOn = "s1") {
@@ -808,9 +910,13 @@ int main() {
     strikesRebased();
     strikesLanding();
     strikesLanded();
+    undoing();
+    undoingErasure();
+    undoingAroundCore();
     if (failures) return 1;
-    qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
-               "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, carried edits, residue, recovery, clock restarts, lists, strikes";
+    qInfo()
+        << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
+           "local-only ink, accepted strokes, rebases,"
+        << "revisions, applications, carried edits, residue, recovery, clock restarts, lists, strikes, undo and redo";
     return 0;
 }

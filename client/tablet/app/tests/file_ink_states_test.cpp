@@ -43,6 +43,12 @@ std::vector<InkAction> sending() {
             Receipt{{"p"}, ProposalState::Applied, {A}}};
 }
 
+// The history lasts as long as the app.
+InkState saved(InkState ink) {
+    ink.history = {};
+    return ink;
+}
+
 std::unique_ptr<Database> open(const QString &path, const QString &instance = "aa11") {
     QString error;
     auto db = openInkDatabase(path, instance, &error);
@@ -80,11 +86,11 @@ void resumesAfterACrash() {
         const bool waiting = !expected.outbox.empty() || std::holds_alternative<Apply>(actions[steps - 1]);
         check(files.unsettled() == (waiting ? QStringList{note} : QStringList{}), step + " lists work to resume");
         InkStore *store = files.forFile(note);
-        check(store->state() == expected, step + " is on disk with every ID, revision, phase, byte and edit");
+        check(store->state() == saved(expected), step + " is on disk with every ID, revision, phase, byte and edit");
         // The caller repeats what it had not seen finish.
         for (size_t i = steps - 1; i < actions.size(); ++i)
             store->dispatch(actions[i]);
-        check(store->state() == finished, step + " resumes with nothing lost or repeated");
+        check(saved(store->state()) == saved(finished), step + " resumes with nothing lost or repeated");
     }
 }
 
@@ -134,7 +140,7 @@ void reportsAFullDisk() {
     files.resave();
     check(store->state().strokes.size() == 2 && store->writable() && !files.unsaved(),
           "once there is room the refused stroke is saved");
-    check(FileInkStates(*open(directory.path())).forFile(note)->state() == store->state(), "and is on disk");
+    check(FileInkStates(*open(directory.path())).forFile(note)->state() == saved(store->state()), "and is on disk");
 }
 
 void leavesUnreadableInkAlone() {
