@@ -8,9 +8,7 @@ static constexpr int maxRetries = 3;
 
 namespace {
 
-QString pathOf(const QString &id) {
-    return "v1/conversions/conflicts/" + QString::fromLatin1(QUrl::toPercentEncoding(id));
-}
+QString pathOf(const QString &id) { return "v1/conflicts/" + QString::fromLatin1(QUrl::toPercentEncoding(id)); }
 
 QVariant toConflict(const QByteArray &body, QString *error) {
     const auto conflict = api::parse<api::MergeConflict>(body, error);

@@ -31,6 +31,7 @@ using ProposalId = Key<struct ProposalTag>;
 using ResultId = Key<struct ResultTag>;
 using JobId = Key<struct JobTag>;
 using SubmissionId = Id<struct SubmissionTag>;
+using ApplicationId = Id<struct ApplicationTag>;
 using StrokeIds = std::set<StrokeId>;
 
 // A UTF-16 caret in the full source, plus displacement.
@@ -173,6 +174,15 @@ struct Submission {
     }
 };
 
+// source[start, end) replaced by text, in UTF-16 units.
+struct Replacement {
+    qsizetype start, end;
+    QString text;
+    friend bool operator==(const Replacement &a, const Replacement &b) {
+        return a.start == b.start && a.end == b.end && a.text == b.text;
+    }
+};
+
 // One reading of an edit, applied by its ID.
 struct Proposal {
     ProposalId id;
@@ -181,8 +191,10 @@ struct Proposal {
     QString label;
     // Core's preview, shown as is.
     QJsonArray hunks;
+    std::vector<Replacement> replacements = {};
     friend bool operator==(const Proposal &a, const Proposal &b) {
-        return a.id == b.id && a.strokeIds == b.strokeIds && a.label == b.label && a.hunks == b.hunks;
+        return a.id == b.id && a.strokeIds == b.strokeIds && a.label == b.label && a.hunks == b.hunks
+               && a.replacements == b.replacements;
     }
 };
 
@@ -192,7 +204,11 @@ struct Open {
 // Possibly sent: only its receipt settles it.
 struct Applying {
     ProposalId proposalId;
-    friend bool operator==(const Applying &a, const Applying &b) { return a.proposalId == b.proposalId; }
+    // The list it is sent in; none when sent alone.
+    std::optional<ApplicationId> requestId = {};
+    friend bool operator==(const Applying &a, const Applying &b) {
+        return a.proposalId == b.proposalId && a.requestId == b.requestId;
+    }
 };
 struct Dismissed {
     friend bool operator==(Dismissed, Dismissed) { return true; }
@@ -214,9 +230,12 @@ struct Edit {
     // Several proposals are choices of which one applies.
     std::vector<Proposal> proposals;
     EditState state;
+    // The source revision the replacements refer to.
+    QString placedOn = baseSourceHash;
     friend bool operator==(const Edit &a, const Edit &b) {
         return a.id == b.id && a.notePath == b.notePath && a.baseSourceHash == b.baseSourceHash
-               && a.contributors == b.contributors && a.proposals == b.proposals && a.state == b.state;
+               && a.contributors == b.contributors && a.proposals == b.proposals && a.state == b.state
+               && a.placedOn == b.placedOn;
     }
 };
 
@@ -315,6 +334,11 @@ struct Dismiss {
 struct Apply {
     EditId editId;
     ProposalId proposalId;
+    std::optional<ApplicationId> requestId = {};
+};
+// Core refused the list unwritten, so its edits go alone.
+struct ApplyEach {
+    ApplicationId requestId;
 };
 // Core's states of a proposal after an apply request.
 enum class ProposalState { Pending, Confirmed, Applied, Spent, Stale, Conflict, Dismissed, Superseded };
@@ -339,6 +363,6 @@ struct Strand {
     QString from;
 };
 using InkAction = std::variant<Draw, Erase, Restrike, StartClock, Queue, Attempt, Accept, Refuse, Deliver, Retry,
-                               Dismiss, Apply, Receipt, Rebase, Strand>;
+                               Dismiss, Apply, ApplyEach, Receipt, Rebase, Strand>;
 
 InkState reduce(InkState ink, const InkAction &action);

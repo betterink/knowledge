@@ -19,6 +19,10 @@ Item {
     required property int convertible
     // The shown page's ink; null with none.
     required property InkStore inkStore
+    // Its edits accepted but not sent, as keys.
+    required property var held
+    // IDs of its edits marked on the page.
+    required property var queue
     // The pen is down on the shown page.
     required property bool drawing
     // Pages fill the pane between the rail and docked panels.
@@ -27,7 +31,9 @@ Item {
     readonly property bool scrolling: sidebar.scrolling || contextPanel.scrolling
     signal fileOpened(var node)
     signal headingChosen(string heading)
+    signal editChosen(string id)
     signal convertRequested()
+    signal reviewRequested()
     signal rotateRequested()
     signal exitRequested()
 
@@ -72,6 +78,30 @@ Item {
         Connections {
             target: menu
             function onAboutToShow() { settings.close() }
+        }
+    }
+
+    // A rail button over its count; with none it is disabled.
+    component CountedButton: Column {
+        id: counted
+        required property int count
+        property alias label: button.text
+        property alias glyph: button.icon.name
+        property alias countColor: number.color
+        signal clicked()
+        IconButton {
+            id: button
+            icon.color: counted.count > 0 ? Tokens.ink : Tokens.ink3
+            enabled: counted.count > 0
+            onClicked: counted.clicked()
+        }
+        // Its width keeps an empty line, so nothing below moves.
+        InkText {
+            id: number
+            width: Tokens.target
+            horizontalAlignment: Text.AlignHCenter
+            variant: "meta"
+            text: counted.count > 0 ? "[" + String(counted.count).padStart(2, "0") + "]" : ""
         }
     }
 
@@ -151,21 +181,24 @@ Item {
                 width: Tokens.target
                 height: Tokens.space16
             }
-            Column {
-                IconButton {
-                    text: "Convert"
-                    icon.name: "scan-text"
-                    icon.color: screen.convertible > 0 ? Tokens.ink : Tokens.ink3
-                    enabled: screen.convertible > 0
-                    onClicked: screen.convertRequested()
-                }
-                InkText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: screen.convertible > 0
-                    variant: "meta"
-                    color: Tokens.ink3
-                    text: "[" + String(screen.convertible).padStart(2, "0") + "]"
-                }
+            CountedButton {
+                label: "Convert"
+                glyph: "scan-text"
+                count: screen.convertible
+                countColor: Tokens.ink3
+                onClicked: screen.convertRequested()
+            }
+            Item {
+                width: Tokens.target
+                height: Tokens.space16
+            }
+            CountedButton {
+                label: "Review"
+                glyph: "git-compare"
+                // Those the Edit Menu can open.
+                count: screen.queue.filter(edit => !screen.held[edit]).length
+                countColor: Tokens.ink
+                onClicked: screen.reviewRequested()
             }
         }
         LocationMark {
@@ -268,11 +301,17 @@ Item {
             path: screen.path
             blocks: screen.blocks
             inkStore: screen.inkStore
+            held: screen.held
+            queue: screen.queue
             onCloseRequested: screen.workarea.toggleContext()
             // A choice made over the page closes the panel.
             onHeadingChosen: heading => {
                 screen.workarea.closeOverlays()
                 screen.headingChosen(heading)
+            }
+            onEditChosen: id => {
+                screen.workarea.closeOverlays()
+                screen.editChosen(id)
             }
             onPageOpened: node => {
                 screen.workarea.closeOverlays()

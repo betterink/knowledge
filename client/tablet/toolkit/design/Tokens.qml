@@ -5,7 +5,7 @@ import QtQuick
 QtObject {
     // Device px per dp; the host binds it to the short side / 900.
     property real scale: 1
-    // Maps the accent to ink for monochrome panels.
+    // Maps each colour to ink or grey for monochrome panels.
     property bool monochrome: false
 
     readonly property color paper: "#ffffff"
@@ -15,6 +15,9 @@ QtObject {
     readonly property color rule: "#c4c4c4"
     readonly property color wash: "#ebebeb"
     readonly property color accent: monochrome ? ink : "#2b4fd6"
+    // Text an edit removes and adds.
+    readonly property color removed: monochrome ? ink3 : "#cf222e"
+    readonly property color added: monochrome ? ink : "#00571b"
     readonly property color scrim: "#b3ffffff"
 
     readonly property real hairline: Math.max(1, Math.round(scale))

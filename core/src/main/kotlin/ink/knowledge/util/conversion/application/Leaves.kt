@@ -17,6 +17,8 @@ internal data class Leaf(
     val editId: String,
     val proposal: Proposal,
     val choice: Boolean,
+    /** The other job that published it; null for this job. */
+    val otherJob: String? = null,
 ) {
     val selected get() = SelectedEdit(editId, proposal.proposalId)
 }
@@ -36,6 +38,9 @@ private val ReviewableEdit.editLeaves: List<Leaf>
             is Proposal -> listOf(Leaf(proposalId, this, false))
             is Ambiguous -> choices.map { Leaf(editId, it.proposal, true) }
         }
+
+/** The leaf of [proposalId], or null for any other ID. */
+internal fun GroupOutcome.leaf(proposalId: String): Leaf? = leaves.find { it.proposal.proposalId == proposalId }
 
 /** Every ID an apply request can name in this outcome. */
 internal val GroupOutcome.applicationIds: Set<String>

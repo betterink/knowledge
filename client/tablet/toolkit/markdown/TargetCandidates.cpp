@@ -69,7 +69,8 @@ bool lettered(QStringView text) {
     return std::any_of(points.begin(), points.end(), [](uint point) { return QChar::isLetterOrNumber(point); });
 }
 
-// Painted words in source; hidden letters and footnote markers split them.
+} // namespace
+
 QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
     const QTextLayout &layout = label.layout();
     const QString text = layout.text();
@@ -95,6 +96,7 @@ QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source) {
     return words;
 }
 
+namespace {
 // A source range's rects, one per line, in content coordinates.
 QList<QRectF> painted(const TargetLabel &label, SourceSpan span) {
     QList<QRectF> rects;
