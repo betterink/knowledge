@@ -21,6 +21,8 @@ Item {
     required property var held
     // IDs of its edits marked on the page.
     required property var queue
+    // The pen is down on the shown page.
+    required property bool drawing
     enum Tab { Backlinks, Outgoing, Outline, Changes }
     property int tab: ContextPanel.Tab.Backlinks
     readonly property real inset: Tokens.dp(20)
@@ -185,6 +187,7 @@ Item {
             inkStore: panel.inkStore
             undecided: panel.undecided
             queue: panel.queue
+            drawing: panel.drawing
             client: panel.client
             conflicts: panel.conflicts
             inset: panel.inset
