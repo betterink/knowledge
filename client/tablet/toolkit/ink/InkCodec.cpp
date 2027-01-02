@@ -29,6 +29,7 @@ template <class Io> void fields(Io &io, InkStroke &stroke) {
     io(stroke.groupId, stroke.drawnOn, stroke.placedOn, stroke.capture, stroke.anchors);
 }
 template <class Io> void fields(Io &io, Strike &strike) { io(strike.start, strike.end, strike.placedOn); }
+template <class Io> void fields(Io &io, BlockEdit &edit) { io(edit.start, edit.end, edit.destination, edit.placedOn); }
 template <class Io> void fields(Io &io, Refusal &refusal) { io(refusal.status, refusal.message); }
 template <class Io> void fields(Io &io, Drafting &drafting) { io(drafting.refusal); }
 template <class Io> void fields(Io &io, Queued &queued) { io(queued.submissionId); }
@@ -161,6 +162,7 @@ QString named(const char *kind, const QUuid &id) { return kind + id.toString(QUu
 QString keyOf(const StrokeId &id) { return named("stroke/", id.uuid); }
 QString keyOf(const GroupId &id) { return named("group/", id.uuid); }
 QString strikeKey(const GroupId &id) { return named("strike/", id.uuid); }
+QString blockEditKey(const GroupId &id) { return named("block/", id.uuid); }
 QString keyOf(const SubmissionId &id) { return named("submission/", id.uuid); }
 QString bodyKey(const SubmissionId &id) { return named("body/", id.uuid); }
 QString keyOf(const EditId &id) { return "edit/" + id.value; }
@@ -231,6 +233,7 @@ bool read(const InkRecord &record, const QCborValue &value, InkState &ink) {
     if (record.key == clockKey) reader.read(value, ink.originMs.emplace());
     else if (kind == "stroke") reader.read(value, ink.strokes[{uuid}] = {{uuid}});
     else if (kind == "strike") reader.read(value, ink.strikes[{uuid}] = {{uuid}});
+    else if (kind == "block") reader.read(value, ink.blockEdits[{uuid}] = {{uuid}});
     else if (kind == "group") reader.read(value, ink.groups[{uuid}] = {{uuid}});
     else if (kind == "edit") reader.read(value, ink.edits[{id}] = {{id}});
     else if (kind == "submission") reader.read(value, ink.outbox.emplace_back(Submission{{uuid}}));
@@ -248,6 +251,7 @@ std::vector<InkRecord> changedRecords(const InkState &from, const InkState &to) 
         records.push_back(to.originMs ? record(clockKey, *to.originMs) : removal(clockKey));
     compare(from.strokes, to.strokes, records);
     compare(from.strikes, to.strikes, records, strikeKey);
+    compare(from.blockEdits, to.blockEdits, records, blockEditKey);
     compare(from.groups, to.groups, records);
     compareOutboxes(from, to, records);
     compare(from.edits, to.edits, records);

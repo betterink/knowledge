@@ -83,6 +83,21 @@ struct Strike {
     }
 };
 
+// A block to move or delete, kept until it lands.
+struct BlockEdit {
+    GroupId groupId;
+    // UTF-16 offsets in the full source; end is exclusive.
+    qsizetype start, end;
+    // The line start it moves to; none deletes it.
+    std::optional<qsizetype> destination;
+    // The source revision the offsets refer to.
+    QString placedOn;
+    friend bool operator==(const BlockEdit &a, const BlockEdit &b) {
+        return a.groupId == b.groupId && a.start == b.start && a.end == b.end && a.destination == b.destination
+               && a.placedOn == b.placedOn;
+    }
+};
+
 // Why core refused the last submission.
 struct Refusal {
     int status;
@@ -120,13 +135,13 @@ struct Stale {
 struct LocalOnly {
     friend bool operator==(LocalOnly, LocalOnly) { return true; }
 };
-// Core deleted the strike's text, which its revision still holds.
+// Core wrote the change, which its revision does not show.
 struct Applied {
     friend bool operator==(Applied, Applied) { return true; }
 };
 using Phase = std::variant<Drafting, Queued, Delivered, Unresolved, Rejected, Stale, LocalOnly, Applied>;
 
-// A group of the strokes, or the one strike, naming its id.
+// The strokes, strike or block edit that name its id.
 struct Change {
     GroupId id;
     int revision = 1;
@@ -270,13 +285,15 @@ struct InkState {
     std::optional<qint64> originMs;
     std::map<StrokeId, InkStroke> strokes;
     std::map<GroupId, Strike> strikes;
+    std::map<GroupId, BlockEdit> blockEdits;
     std::map<GroupId, Change> groups;
     std::vector<Submission> outbox;
     std::map<EditId, Edit> edits;
     InkHistory history;
     friend bool operator==(const InkState &a, const InkState &b) {
-        return a.originMs == b.originMs && a.strokes == b.strokes && a.strikes == b.strikes && a.groups == b.groups
-               && a.outbox == b.outbox && a.edits == b.edits && a.history == b.history;
+        return a.originMs == b.originMs && a.strokes == b.strokes && a.strikes == b.strikes
+               && a.blockEdits == b.blockEdits && a.groups == b.groups && a.outbox == b.outbox && a.edits == b.edits
+               && a.history == b.history;
     }
 };
 
@@ -312,6 +329,14 @@ struct Redo {};
 struct Restrike {
     std::set<GroupId> removed;
     std::vector<Strike> added = {};
+};
+// Starts its own group unless the edit changes nothing.
+struct EditBlock {
+    BlockEdit edit;
+};
+// Takes back a block edit core cannot have written yet.
+struct Withdraw {
+    GroupId groupId;
 };
 // The first capture fixes the clock origin.
 struct StartClock {
@@ -401,7 +426,8 @@ struct Rebase {
 struct Strand {
     QString from;
 };
-using InkAction = std::variant<Draw, DrawMany, Erase, Undo, Redo, Restrike, StartClock, Queue, Attempt, Accept, Refuse,
-                               Deliver, Retry, Dismiss, Apply, ApplyEach, Receipt, Rebase, Strand>;
+using InkAction =
+    std::variant<Draw, DrawMany, Erase, Undo, Redo, Restrike, EditBlock, Withdraw, StartClock, Queue, Attempt, Accept,
+                 Refuse, Deliver, Retry, Dismiss, Apply, ApplyEach, Receipt, Rebase, Strand>;
 
 InkState reduce(InkState ink, const InkAction &action);
