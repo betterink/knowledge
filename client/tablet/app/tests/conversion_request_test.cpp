@@ -1,6 +1,5 @@
 #include "ConversionFixtures.h"
 #include "ConversionRequest.h"
-#include "PageConversion.h"
 #include "TestSupport.h"
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -63,11 +62,8 @@ void convertsStrikes() {
     InkStore ink;
     PageEvidence evidence;
     PageConversion conversion;
-    conversion.setInkStore(&ink);
+    show(conversion, ink);
     conversion.setProperty("evidence", QVariant::fromValue(&evidence));
-    conversion.setProperty("notePath", path);
-    conversion.setProperty("sourceHash", hash);
-    conversion.setProperty("source", source);
     int left = 0;
     QObject::connect(&conversion, &PageConversion::leftOut, [&](int groups) { left += groups; });
 
@@ -87,12 +83,116 @@ void convertsStrikes() {
     check(left == 0 && conversion.count() == 0, "a sent strike is neither counted nor reported");
 }
 
+const QString blocks = "Alpha 😀\n\n- one\n  - child\n- two\n\nOmega";
+
+QJsonObject blockTarget(const QString &id, const QString &kind, int start, int end, const QString &markdown) {
+    return {{"id", id},
+            {"blockId", ""},
+            {"kind", kind},
+            {"start", start},
+            {"end", end},
+            {"markdown", markdown},
+            {"bounds", QJsonArray()},
+            {"frontmatterTarget", QJsonValue::Null},
+            {"blockKind", QJsonValue::Null}};
+}
+
+void sendsBlockEdits() {
+    const QJsonObject item = blockTarget("block", "BLOCK", 10, 25, "- one\n  - child");
+    const QJsonObject move{{"kind", "move_range"}, {"targetId", "block"}, {"destinationGapId", "gap"}};
+    const QJsonObject deletion{{"kind", "delete_range"}, {"targetId", "block"}};
+    struct Case {
+        std::optional<qsizetype> destination;
+        QJsonArray candidates;
+        QJsonObject command;
+    };
+    for (const auto &[destination, candidates, command] :
+         {Case{0, {item, blockTarget("gap", "GAP", 0, 0, "")}, move},
+          Case{32, {item, blockTarget("gap", "GAP", 32, 32, "")}, move},
+          Case{38, {item, blockTarget("gap", "GAP", 38, 38, "")}, move}, Case{{}, {item}, deletion}}) {
+        InkStore ink;
+        PageConversion page;
+        show(page, ink, blocks);
+        drawBoth(ink);
+        ink.dispatch(EditBlock{{K, 10, 25, destination, hash}});
+        check(page.count() == 2, "Convert does not count a block edit");
+        check(waitUntil([&] { return !ink.state().outbox.empty(); }, 500), "a block edit is sent without a tap");
+        if (ink.state().outbox.empty()) continue;
+        const Submission &sent = ink.state().outbox.front();
+        const QJsonObject body = QJsonDocument::fromJson(sent.body).object();
+        const QJsonObject action{{"kind", "explicit_command"},
+                                 {"groupId", text(K.uuid)},
+                                 {"revision", 1},
+                                 {"candidates", candidates},
+                                 {"command", command}};
+        check(body["notePath"] == path && body["baseSourceHash"] == hash && body["actions"] == QJsonArray{action},
+              "core is asked to move or delete exactly the block: " + sent.body);
+        check(body["requestId"] == text(sent.requestId.uuid) && sent.members == std::vector<Member>{{K, 1}}
+                  && page.count() == 2,
+              "ink waits for a tap");
+    }
+}
+
+// A block edit from an earlier run, opened before its note.
+void sendsSavedBlockEdits() {
+    InkStore ink;
+    PageConversion page;
+    ink.dispatch(EditBlock{{K, 33, 38, {}, "next"}});
+    show(page, ink);
+    waitUntil([] { return false; }, 50);
+    page.setProperty("sourceHash", "next");
+    page.setProperty("source", blocks);
+    waitUntil([&] { return !ink.state().outbox.empty(); }, 500);
+    check(!ink.state().outbox.empty() && ink.state().outbox.front().body.contains(R"("markdown":"Omega")"),
+          "a saved block edit is sent once its note is shown");
+}
+
+// Moves made on older notes that then became blocks.
+void followsNoteChanges() {
+    struct Case {
+        BlockEdit made;
+        int start, end, length;
+        // Where the block goes; none when it would stay.
+        std::optional<int> gap;
+    };
+    for (const auto &[made, start, end, length, gap] : {
+             Case{{K, 31, 36, 26, "older"}, 26, 26, 2, 26}, // The line below the gap became an item.
+             Case{{K, 10, 25, 37, "older"}, 36, 37, 0, 33}, // It joined the line above.
+             Case{{K, 26, 31, 37, "older"}, 36, 37, 0, {}}, // So did this, just below the block.
+             Case{{K, 26, 31, 39, "older"}, 32, 38, 0, {}}, // The text above the gap went.
+             Case{{K, 37, 42, 32, "older"}, 32, 36, 0, {}}, // The text below it went.
+         }) {
+        InkStore ink;
+        PageConversion page;
+        show(page, ink, blocks);
+        ink.dispatch(EditBlock{made});
+        waitUntil([] { return false; }, 50);
+        check(ink.state().blockEdits.size() == 1 && ink.state().outbox.empty() && page.count() == 0,
+              "a block edit waits until the page shows its revision");
+        ink.rebase("older", hash, {QJsonObject{{"start", start}, {"end", end}, {"length", length}}}, {});
+        const auto sent = [&] { return !ink.state().outbox.empty(); };
+        if (!gap) {
+            check(waitUntil([&] { return ink.state() == InkState{}; }, 500), "a move past blank lines only is dropped");
+            continue;
+        }
+        check(waitUntil(sent, 500), "a move is sent from the revision it followed the note to");
+        if (!sent()) continue;
+        const QJsonValue action = QJsonDocument::fromJson(ink.state().outbox.front().body)["actions"][0];
+        check(action["candidates"][1] == blockTarget("gap", "GAP", *gap, *gap, ""),
+              "it goes above the line its gap is in: " + ink.state().outbox.front().body);
+    }
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const QCoreApplication app(argc, argv);
     heldBack();
     strikes();
     convertsStrikes();
+    sendsBlockEdits();
+    sendsSavedBlockEdits();
+    followsNoteChanges();
     InkStore ink;
     drawBoth(ink);
     const auto queue = conversionRequest(ink.state(), path, hash, source, {evidence(G, {A, B}), evidence(H, {C}, 7)});

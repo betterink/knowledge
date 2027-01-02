@@ -466,6 +466,93 @@ void yieldsToInk() {
     }
 }
 
+const QString blocks = "Ship it.\n\nFriday review.\n";
+const BlockEdit removed{K, 10, 24, {}, hash}, moved{K, 10, 24, 0, hash};
+const QJsonObject cut{{"start", 9}, {"end", 25}, {"text", ""}},
+    paste{{"start", 0}, {"end", 0}, {"text", "Friday review.\n\n"}};
+
+void appliesBlockEdits() {
+    for (const auto &[made, splices] : {std::pair{removed, QJsonArray{cut}}, {moved, {paste, cut}}}) {
+        InkStore ink;
+        PageConversion page;
+        show(page, ink, blocks);
+        drawBoth(ink);
+        Jobs jobs;
+        jobs.outcomes[text(K.uuid)] = edit({}, "k", splices);
+        new ConversionOutbox(jobs.http, ink);
+        ink.dispatch(EditBlock{made});
+        check(waitUntil([&] { return in<Applied>(ink, K); }) && jobs.asked("k") == 1,
+              "a block edit is applied without a tap or review");
+        idle(300);
+        check(jobs.core.requests.size() == 2 && jobs.bodies.size() == 1, "it is sent and applied once");
+        check(in<Drafting>(ink, G) && in<Drafting>(ink, H), "ink beside it still waits for a tap");
+    }
+}
+
+void keepsRefusedBlockEdits() {
+    InkStore ink;
+    PageConversion page;
+    show(page, ink, blocks);
+    Jobs jobs;
+    jobs.core.answer = [](const CoreRequest &) { return CoreAnswer{404, R"({"message":"No."})"}; };
+    new ConversionOutbox(jobs.http, ink);
+    ink.dispatch(EditBlock{moved});
+    check(waitUntil([&] { return drafting(ink, K) && drafting(ink, K)->refusal == Refusal{404, "No."}; }),
+          "a refused block edit says why");
+    draw(ink, A, G);
+    idle(1200);
+    check(jobs.core.requests.size() == 1 && ink.state().blockEdits.size() == 1, "it stays and is not sent again");
+    check(convertible(ink.state()) == std::set<GroupId>{G}, "Convert leaves it out");
+}
+
+void blockEditsWaitForInk() {
+    for (const bool behind : {false, true}) {
+        InkStore ink;
+        PageConversion page;
+        show(page, ink, blocks);
+        drawOn(ink, A, G, 10);
+        Jobs jobs;
+        jobs.outcomes[text(K.uuid)] = edit({}, "k", {paste, cut});
+        ink.dispatch(EditBlock{moved});
+        waitUntil([&] { return in<Queued>(ink, K); });
+        // The page moves on before core answers.
+        if (behind) ink.rebase(hash, "next", {QJsonObject{{"start", 0}, {"end", 0}, {"length", 5}}}, {});
+        new ConversionOutbox(jobs.http, ink);
+        check(waitUntil([&] { return editIs<Open>(ink, "k"); }), "the block edit is answered");
+        idle(300);
+        check(jobs.asked("k") == 0, "a block edit waits while ink on its text is unsettled");
+        ink.erase({text(A.uuid)});
+        check(waitUntil([&] { return in<Applied>(ink, K); }) && jobs.asked("k") == 1, "it is applied once that ink is");
+    }
+}
+
+// Ink's edit p changes the block, or adds text below it.
+void blockEditsYieldToInk() {
+    for (const int start : {17, 24}) {
+        InkStore ink;
+        PageConversion page;
+        show(page, ink, blocks);
+        drawOn(ink, A, G, 10);
+        Jobs jobs;
+        jobs.outcomes[text(K.uuid)] = edit({}, "k", {cut});
+        jobs.outcomes[text(G.uuid)] = edit({A}, "p", {QJsonObject{{"start", start}, {"end", 24}, {"text", "report."}}});
+        convert(ink, {evidence(G, {A})});
+        ink.dispatch(EditBlock{removed});
+        new ConversionOutbox(jobs.http, ink);
+        waitUntil([&] { return ink.state().edits.size() == 2; });
+        ink.apply("p", "p");
+        check(waitUntil([&] { return ink.state().strokes.empty(); }), "the ink's edit is applied");
+        idle(300);
+        check(jobs.asked("k") == 0 && jobs.bodies.size() == 2, "a block edit on the old text is not applied or resent");
+        ink.rebase(hash, "next", {QJsonObject{{"start", start}, {"end", 24}, {"length", 7}}}, {"p"});
+        check(start == 17 ? in<Stale>(ink, K) : in<Delivered>(ink, K), "it is stale only if its block changed");
+        if (start == 17) continue;
+        show(page, ink, blocks.left(24) + "report.\n", "next");
+        ink.retry(text(K.uuid), 1);
+        check(waitUntil([&] { return in<Applied>(ink, K); }), "a retry sends it on the new text");
+    }
+}
+
 // Applying p takes the only ink that q also covers.
 void reviewsLeftoverEdits() {
     InkStore ink;
@@ -756,6 +843,10 @@ int main(int argc, char **argv) {
     waitsForChangedInk();
     sparesInkBeside();
     yieldsToInk();
+    appliesBlockEdits();
+    keepsRefusedBlockEdits();
+    blockEditsWaitForInk();
+    blockEditsYieldToInk();
     reviewsLeftoverEdits();
     resumesStrikes();
     waitsToApply();

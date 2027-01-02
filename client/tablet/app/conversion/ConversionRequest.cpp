@@ -1,4 +1,5 @@
 #include "ConversionRequest.h"
+#include <algorithm>
 
 namespace {
 
@@ -16,16 +17,45 @@ bool showsInk(const api::InkGroup &evidence, const InkState &ink, const GroupId 
     return shown == held;
 }
 
+api::TargetCandidate candidate(const QString &id, api::TargetKind kind, qsizetype start, qsizetype end,
+                               const QString &source) {
+    return {id, {}, kind, int(start), int(end), source.mid(start, end - start)};
+}
+
 // Core deletes this slice, widened to whole words.
 api::ExplicitCommand deletion(const Strike &strike, int revision, const QString &source) {
     const QString target = "strike";
-    const api::TargetCandidate struck{target,
-                                      {},
-                                      api::TargetKind::RANGE,
-                                      int(strike.start),
-                                      int(strike.end),
-                                      source.mid(strike.start, strike.end - strike.start)};
-    return {strike.groupId.uuid.toString(QUuid::WithoutBraces), revision, {struck}, api::DeleteRange{target}};
+    return {strike.groupId.uuid.toString(QUuid::WithoutBraces),
+            revision,
+            {candidate(target, api::TargetKind::RANGE, strike.start, strike.end, source)},
+            api::DeleteRange{target}};
+}
+
+// Core moves or deletes the block as whole lines.
+api::ExplicitCommand blockCommand(const BlockEdit &edit, int revision, const QString &source) {
+    const QString block = "block", gap = "gap";
+    api::ExplicitCommand command{edit.groupId.uuid.toString(QUuid::WithoutBraces),
+                                 revision,
+                                 {candidate(block, api::TargetKind::BLOCK, edit.start, edit.end, source)},
+                                 api::DeleteRange{block}};
+    if (edit.destination) {
+        command.candidates.push_back(
+            candidate(gap, api::TargetKind::GAP, *edit.destination, *edit.destination, source));
+        command.command = api::MoveRange{block, gap};
+    }
+    return command;
+}
+
+// A note change can leave the gap inside a line.
+qsizetype lineStart(const QString &source, qsizetype at) {
+    return at > 0 && at < source.size() ? source.lastIndexOf('\n', at - 1) + 1 : at;
+}
+
+// Whether only blank lines part the block from its gap.
+bool stays(const BlockEdit &edit, const QString &source) {
+    if (!edit.destination) return false;
+    const qsizetype from = std::min(edit.end, *edit.destination), to = std::max(edit.start, *edit.destination);
+    return source.mid(from, to - from).trimmed().isEmpty();
 }
 
 } // namespace
@@ -33,7 +63,7 @@ api::ExplicitCommand deletion(const Strike &strike, int revision, const QString 
 std::set<GroupId> convertible(const InkState &ink) {
     std::set<GroupId> groups;
     for (const auto &[id, change] : ink.groups)
-        if (std::holds_alternative<Drafting>(change.phase)) groups.insert(id);
+        if (std::holds_alternative<Drafting>(change.phase) && !ink.blockEdits.count(id)) groups.insert(id);
     // Core may have written these strokes already.
     for (const auto &entry : ink.edits) {
         if (!std::holds_alternative<Applying>(entry.second.state)) continue;
@@ -68,4 +98,26 @@ std::optional<Queue> conversionRequest(const InkState &ink, const QString &noteP
     if (queue.members.empty()) return std::nullopt;
     queue.body = api::encode(request);
     return queue;
+}
+
+std::vector<InkAction> blockEditActions(const InkState &ink, const QString &notePath, const QString &baseSourceHash,
+                                        const QString &source) {
+    std::vector<InkAction> actions;
+    for (auto [group, edit] : ink.blockEdits) {
+        const Change &change = ink.groups.at(group);
+        const auto *drafting = std::get_if<Drafting>(&change.phase);
+        if (!drafting || drafting->refusal || edit.placedOn != baseSourceHash) continue;
+        if (edit.destination) edit.destination = lineStart(source, *edit.destination);
+        if (stays(edit, source)) {
+            actions.emplace_back(Withdraw{group});
+            continue;
+        }
+        const SubmissionId id{QUuid::createUuid()};
+        const api::ConversionRequest request{id.uuid.toString(QUuid::WithoutBraces),
+                                             notePath,
+                                             baseSourceHash,
+                                             {blockCommand(edit, change.revision, source)}};
+        actions.emplace_back(Queue{id, notePath, baseSourceHash, {{group, change.revision}}, api::encode(request)});
+    }
+    return actions;
 }
