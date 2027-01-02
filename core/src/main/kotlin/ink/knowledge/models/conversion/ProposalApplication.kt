@@ -54,6 +54,15 @@ data class ProposalApplication(
     }
 }
 
+/** Applies proposals to one note; the receipt's ID is [requestId]. */
+@Serializable
+data class ApplyRequest(
+    val requestId: String,
+    val notePath: String,
+    /** An ambiguous edit is named by its chosen proposal. */
+    val proposalIds: List<String>,
+)
+
 /** Durable receipt of applying a recognition, an edit or a proposal by ID. */
 @Serializable
 data class ApplicationReceipt(

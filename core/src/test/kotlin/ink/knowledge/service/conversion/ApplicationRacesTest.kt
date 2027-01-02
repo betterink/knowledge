@@ -8,6 +8,7 @@ import ink.knowledge.models.conflict.ConflictResolution
 import ink.knowledge.models.conflict.ResolutionChoice
 import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conflict.StoredResolution
+import ink.knowledge.models.conversion.ApplyRequest
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.InkGroup
 import ink.knowledge.models.conversion.Proposal
@@ -153,6 +154,17 @@ class ApplicationRacesTest {
             val receipts = racing(BEFORE, { List(8) { async { applications.apply("ship") } }.map { it.finished() } }) {}
             assertEquals(1, receipts.distinct().size)
             assertEquals(PUBLISHED, revisions())
+            assertEquals(1, runs())
+        }
+
+    @Test
+    fun repeatedListsExchangeOnce() =
+        Race("ship", "test").run {
+            val list = ApplyRequest("list", "Tasks.md", listOf("ship", "test"))
+            val receipts = racing(BEFORE, { List(8) { async { applications.apply(list) } }.map { it.finished() } }) {}
+            assertEquals(1, receipts.distinct().size)
+            assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), receipts.first().proposals.map { it.state })
+            assertEquals(listOf("$TASKS[]", TICKED.replace("[ ] test", "[x] test") + "[\"ship\",\"test\"]"), revisions())
             assertEquals(1, runs())
         }
 
@@ -311,6 +323,8 @@ class ApplicationRacesTest {
         private val resolver = ConflictService(files, conversions, publications, conflicts, journal)
 
         fun apply(id: String) = applications.apply(id)
+
+        fun apply(request: ApplyRequest) = applications.apply(request)
 
         fun resolve(
             id: String,

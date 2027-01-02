@@ -3,6 +3,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
+#include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <functional>
 #include <optional>
@@ -22,7 +23,7 @@ class InkStore : public QObject {
     Q_PROPERTY(QVariant originMs READ originMs NOTIFY changed)
     // {id, revision, phase, retryable}, with reason or refusal when the phase has one.
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
-    // {id, state, contributors, proposals}, with proposalId while applying and reason once outdated.
+    // {id, state, placedOn, contributors, proposals}, with proposalId while applying and reason once outdated.
     Q_PROPERTY(QVariantList edits READ edits NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
@@ -38,7 +39,9 @@ public:
     const InkState &state() const { return m_ink; }
     int strokeCount() const { return int(m_ink.strokes.size()); }
     // A change that cannot be saved leaves state() as it was and waits for resave.
-    void dispatch(const InkAction &action);
+    void dispatch(const InkAction &action) { dispatch(std::vector{action}); }
+    // Saves and shows several actions as one change.
+    void dispatch(const std::vector<InkAction> &actions);
     bool writable() const { return m_save && !unsaved(); }
     bool unsaved() const { return m_unsaved.has_value(); }
     // Saves the refused changes again.
@@ -51,7 +54,7 @@ public:
     QVariant originMs() const { return m_originMs ? QVariant(*m_originMs) : QVariant(); }
     bool canUndo() const { return !m_ink.history.undo.empty(); }
     bool canRedo() const { return !m_ink.history.redo.empty(); }
-    // Revisions shown and undoable ink is placed on, once each.
+    // Revisions of shown and undoable ink and open edits.
     Q_INVOKABLE QStringList outstanding() const;
     Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
@@ -63,6 +66,8 @@ public:
     Q_INVOKABLE void apply(const QString &editId, const QString &proposalId) {
         dispatch(Apply{{editId}, {proposalId}});
     }
+    // Applies several edits in one request: proposal IDs by edit ID.
+    Q_INVOKABLE void applyAll(const QVariantMap &proposals);
     Q_INVOKABLE void dismiss(const QString &editId) { dispatch(Dismiss{{editId}}); }
     Q_INVOKABLE void retry(const QString &groupId, int revision) {
         dispatch(Retry{{QUuid::fromString(groupId)}, revision});

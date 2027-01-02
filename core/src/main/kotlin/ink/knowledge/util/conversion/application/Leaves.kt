@@ -37,6 +37,9 @@ private val ReviewableEdit.editLeaves: List<Leaf>
             is Ambiguous -> choices.map { Leaf(editId, it.proposal, true) }
         }
 
+/** The leaf of [proposalId], or null for any other ID. */
+internal fun GroupOutcome.leaf(proposalId: String): Leaf? = leaves.find { it.proposal.proposalId == proposalId }
+
 /** Every ID an apply request can name in this outcome. */
 internal val GroupOutcome.applicationIds: Set<String>
     get() = setOfNotNull((this as? Recognised)?.recognitionId) + leaves.flatMap { listOf(it.editId, it.proposal.proposalId) }
