@@ -21,6 +21,8 @@ Item {
     required property InkStore inkStore
     // Its edits accepted but not sent, as keys.
     required property var held
+    // IDs of its edits marked on the page.
+    required property var queue
     // The pen is down on the shown page.
     required property bool drawing
     // Pages fill the pane between the rail and docked panels.
@@ -29,6 +31,7 @@ Item {
     readonly property bool scrolling: sidebar.scrolling || contextPanel.scrolling
     signal fileOpened(var node)
     signal headingChosen(string heading)
+    signal editChosen(string id)
     signal convertRequested()
     signal reviewRequested()
     signal rotateRequested()
@@ -216,7 +219,8 @@ Item {
             CountedButton {
                 label: "Review"
                 glyph: "git-compare"
-                count: contextPanel.undecided
+                // Those the Edit Menu can open.
+                count: screen.queue.filter(edit => !screen.held[edit]).length
                 countColor: Tokens.ink
                 onClicked: screen.reviewRequested()
             }
@@ -322,11 +326,16 @@ Item {
             blocks: screen.blocks
             inkStore: screen.inkStore
             held: screen.held
+            queue: screen.queue
             onCloseRequested: screen.workarea.toggleContext()
             // A choice made over the page closes the panel.
             onHeadingChosen: heading => {
                 screen.workarea.closeOverlays()
                 screen.headingChosen(heading)
+            }
+            onEditChosen: id => {
+                screen.workarea.closeOverlays()
+                screen.editChosen(id)
             }
             onPageOpened: node => {
                 screen.workarea.closeOverlays()

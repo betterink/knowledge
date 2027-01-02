@@ -178,14 +178,19 @@ Rectangle {
         screen.focusedEdit = mark?.edit ?? ""
         const line = markdown.markPlaces[mark?.id]?.first
         if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
-        const index = Math.max(0, markdown.model.filter(block => block.start <= mark.start).length - 1)
+        // A page without blocks has no index to go to.
+        if (markdown.count === 0) markdown.contentY = markdown.originY - markdown.topMargin
+        const host = markdown.blocks.filter(block => block.start <= mark.start).sort((a, b) => b.start - a.start)[0]
+        // A footnote in the margin is beside its reference.
+        const start = markdown.roomy && host?.kind === "footnote" ? host.reference : mark.start
+        const index = Math.max(0, markdown.model.filter(block => block.start <= start).length - 1)
         markdown.positionViewAtIndex(index, ListView.Center)
         const item = markdown.itemAtIndex(index)
         const beyond = (item?.height ?? 0) - markdown.height
         if (beyond <= 0) return
         // Centring a taller block can leave the edit out.
         const block = markdown.model[index]
-        const at = item.height * (mark.start - block.start) / (block.end - block.start)
+        const at = item.height * (start - block.start) / (block.end - block.start)
         markdown.contentY = item.y + Math.max(0, Math.min(beyond, at - markdown.height / 2))
     }
     // Core's ID for the file; looked up again when the workspace changes.

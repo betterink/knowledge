@@ -19,6 +19,8 @@ Item {
     required property InkStore inkStore
     // Its edits accepted but not sent, as keys.
     required property var held
+    // IDs of its edits marked on the page.
+    required property var queue
     enum Tab { Backlinks, Outgoing, Outline, Changes }
     property int tab: ContextPanel.Tab.Backlinks
     readonly property real inset: Tokens.dp(20)
@@ -46,6 +48,7 @@ Item {
     readonly property var current: panel.tabs.find(item => item.tab === panel.tab)
     signal closeRequested()
     signal headingChosen(string heading)
+    signal editChosen(string id)
     signal pageOpened(var node)
 
     onPathChanged: panel.reviewing = ""
@@ -181,10 +184,12 @@ Item {
         ChangesList {
             inkStore: panel.inkStore
             undecided: panel.undecided
+            queue: panel.queue
             client: panel.client
             conflicts: panel.conflicts
             inset: panel.inset
             onConflictChosen: id => panel.reviewing = id
+            onEditChosen: id => panel.editChosen(id)
         }
     }
     Component {
