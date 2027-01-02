@@ -6,12 +6,19 @@ import ink.knowledge.enums.conversion.ReceiptState
 /** One attempt to replace [expected] with [candidate] in a note. */
 data class StoredPublication(
     val publicationId: String,
+    /** The first job written; [edits] can span several. */
     val jobId: String,
     val notePath: String,
     val expected: String,
     val candidate: String,
     val edits: List<SelectedEdit>,
     val state: PublicationState = PublicationState.PREPARED,
+)
+
+/** An accepted list and its [receipt] once nothing stays pending. */
+data class StoredRequest(
+    val request: ApplyRequest,
+    val receipt: ApplicationReceipt?,
 )
 
 /** The proposal chosen for an edit. */

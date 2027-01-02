@@ -90,10 +90,14 @@ QVariantMap toMap(const Proposal &proposal) {
     QStringList strokeIds;
     for (const StrokeId &id : proposal.strokeIds)
         strokeIds << id.uuid.toString(QUuid::WithoutBraces);
+    QVariantList replacements;
+    for (const Replacement &range : proposal.replacements)
+        replacements << QVariantMap{{"start", qint64(range.start)}, {"end", qint64(range.end)}, {"text", range.text}};
     return {{"id", proposal.id.value},
             {"label", proposal.label},
             {"strokeIds", strokeIds},
-            {"hunks", proposal.hunks.toVariantList()}};
+            {"hunks", proposal.hunks.toVariantList()},
+            {"replacements", replacements}};
 }
 
 } // namespace
@@ -134,6 +138,7 @@ QVariantList InkStore::edits() const {
             proposals << toMap(proposal);
         QVariantMap described = std::visit(Describe{}, edit.state);
         described["id"] = id.value;
+        described["placedOn"] = edit.placedOn;
         described["contributors"] = contributors;
         described["proposals"] = proposals;
         edits << described;
@@ -167,6 +172,8 @@ QStringList InkStore::outstanding() const {
         hashes << stroke.placedOn;
     for (const auto &[id, strike] : m_ink.strikes)
         hashes << strike.placedOn;
+    for (const auto &[id, edit] : m_ink.edits)
+        if (std::holds_alternative<Open>(edit.state)) hashes << edit.placedOn;
     hashes.removeDuplicates();
     return hashes;
 }
@@ -234,8 +241,20 @@ void InkStore::rebase(const QString &from, const QString &to, const QJsonArray &
     dispatch(rebase);
 }
 
-void InkStore::dispatch(const InkAction &action) {
-    if (m_save) settle(reduce(m_unsaved.value_or(m_ink), action));
+void InkStore::applyAll(const QVariantMap &proposals) {
+    const ApplicationId request{QUuid::createUuid()};
+    std::vector<InkAction> actions;
+    for (const auto &[editId, proposalId] : proposals.asKeyValueRange())
+        actions.emplace_back(Apply{{editId}, {proposalId.toString()}, request});
+    dispatch(actions);
+}
+
+void InkStore::dispatch(const std::vector<InkAction> &actions) {
+    if (!m_save) return;
+    InkState next = m_unsaved.value_or(m_ink);
+    for (const InkAction &action : actions)
+        next = reduce(std::move(next), action);
+    settle(std::move(next));
 }
 
 void InkStore::resave() {

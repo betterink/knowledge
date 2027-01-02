@@ -107,7 +107,7 @@ void decisions(const QString &path) {
     const Query changes(&fixture.client, {"changes", "a.md"});
     waitUntil([&] { return changes.fetchStatus() == Query::FetchStatus::Idle; });
     const QVariantMap shown = fixture.conflict.data().toMap();
-    const QByteArray target = "/v1/conversions/conflicts/c%201";
+    const QByteArray target = "/v1/conflicts/c%201";
     check(shown
                   == QVariantMap{{"id", "c 1"},
                                  {"path", "a.md"},

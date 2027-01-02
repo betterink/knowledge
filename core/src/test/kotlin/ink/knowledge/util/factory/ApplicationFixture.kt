@@ -134,8 +134,10 @@ abstract class ApplicationFixture {
         outcome: GroupOutcome,
         requestId: String = "request",
         revision: Long = 1,
+        source: String = tasks,
     ) = ConversionRepository(openDatabase(directory)).transaction {
-        insert(requestId, ConversionRequest(requestId, "Tasks.md", base, listOf(group(revision))), listOf(outcome), tasks)
+        val hash = sha256(source.encodeToByteArray())
+        insert(requestId, ConversionRequest(requestId, "Tasks.md", hash, listOf(group(revision))), listOf(outcome), source)
     }
 
     protected fun group(revision: Long) =

@@ -1,4 +1,5 @@
 #include "ConversionOutbox.h"
+#include "ApiModels.h"
 #include "ConversionResults.h"
 #include "FileInkStates.h"
 #include "VaultEvents.h"
@@ -36,7 +37,11 @@ Deliver lost(const InkState &ink, const SubmissionId &request) {
     return deliver;
 }
 
-QString name(const SubmissionId &request) { return request.uuid.toString(QUuid::WithoutBraces); }
+template <class Tag> QString name(const Id<Tag> &id) { return id.uuid.toString(QUuid::WithoutBraces); }
+template <class Tag> QString name(const Key<Tag> &key) { return key.value; }
+template <class... Ids> QString name(const std::variant<Ids...> &owed) {
+    return std::visit([](const auto &id) { return name(id); }, owed);
+}
 
 } // namespace
 
@@ -67,7 +72,8 @@ void ConversionOutbox::wake() { QMetaObject::invokeMethod(this, &ConversionOutbo
 std::vector<ConversionOutbox::Owed> ConversionOutbox::owed() const {
     std::vector<Owed> owed;
     for (const auto &entry : m_ink.state().edits)
-        if (const auto *applying = std::get_if<Applying>(&entry.second.state)) owed.emplace_back(applying->proposalId);
+        if (const auto *applying = std::get_if<Applying>(&entry.second.state))
+            owed.push_back(applying->requestId ? Owed(*applying->requestId) : Owed(applying->proposalId));
     for (const Submission &submission : m_ink.state().outbox)
         owed.emplace_back(submission.requestId);
     return owed;
@@ -105,11 +111,28 @@ void ConversionOutbox::send(const SubmissionId &request) {
 }
 
 // Core applies a proposal at most once, so a repeat returns the same receipt.
-void ConversionOutbox::send(const ProposalId &proposal) {
-    m_turns[proposal].inFlight = true;
-    qInfo().noquote() << "Application" << proposal.value << "sent";
-    m_http.postJson("v1/conversions/applications/" + proposal.value, {}, this,
-                    [this, proposal](const HttpResponse &response) { receive(proposal, response); });
+void ConversionOutbox::send(const ProposalId &proposal) { apply(proposal, {proposal}, "/" + proposal.value, {}); }
+
+// Sends the edits still applying under one request.
+void ConversionOutbox::send(const ApplicationId &request) {
+    api::ApplyRequest list{name(request), {}, {}};
+    std::vector<ProposalId> proposals;
+    for (const auto &[id, edit] : m_ink.state().edits) {
+        const auto *applying = std::get_if<Applying>(&edit.state);
+        if (!applying || applying->requestId != request) continue;
+        list.notePath = edit.notePath;
+        list.proposalIds.push_back(applying->proposalId.value);
+        proposals.push_back(applying->proposalId);
+    }
+    apply(request, proposals, {}, api::encode(list));
+}
+
+void ConversionOutbox::apply(const Owed &owed, const std::vector<ProposalId> &proposals, const QString &path,
+                             const QByteArray &body) {
+    m_turns[owed].inFlight = true;
+    qInfo().noquote() << "Application" << name(owed) << "sent:" << proposals.size() << "edits";
+    m_http.postJson("v1/conversions/applications" + path, body, this,
+                    [this, owed, proposals](const HttpResponse &response) { receive(owed, proposals, response); });
 }
 
 void ConversionOutbox::receive(const SubmissionId &request, const HttpResponse &response) {
@@ -130,17 +153,21 @@ void ConversionOutbox::receive(const SubmissionId &request, const HttpResponse &
     wait(request, job && !m_ink.unsaved());
 }
 
-void ConversionOutbox::receive(const ProposalId &proposal, const HttpResponse &response) {
+void ConversionOutbox::receive(const Owed &owed, const std::vector<ProposalId> &proposals,
+                               const HttpResponse &response) {
     QString error = response.error;
-    auto receipt = response.ok() ? readReceipt(proposal, response.body, &error) : std::nullopt;
-    if (!receipt)
-        qWarning().noquote() << "Application" << proposal.value << "got HTTP" << response.status << message(response)
+    const auto receipts = response.ok() ? readReceipts(proposals, response.body, &error) : std::nullopt;
+    if (receipts) m_ink.dispatch(std::vector<InkAction>(receipts->begin(), receipts->end()));
+    else
+        qWarning().noquote() << "Application" << name(owed) << "got HTTP" << response.status << message(response)
                              << error;
-    // Core no longer holds the proposal or its note, so only a new reading helps.
-    if (refused(response)) receipt = Receipt{proposal, ProposalState::Stale, {}};
-    if (receipt) m_ink.dispatch(*receipt);
+    if (refused(response)) {
+        if (const auto *list = std::get_if<ApplicationId>(&owed)) m_ink.dispatch(ApplyEach{*list});
+        // Core no longer holds the proposal or its note, so only a new reading helps.
+        else m_ink.dispatch(Receipt{proposals.front(), ProposalState::Stale, {}});
+    }
     // Still owed only when no receipt was saved.
-    wait(proposal, false);
+    wait(owed, false);
 }
 
 void ConversionOutbox::wait(const Owed &owed, bool answered) {
