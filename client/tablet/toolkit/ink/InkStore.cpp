@@ -167,9 +167,8 @@ QVariantList InkStore::strokes() const {
 }
 
 QStringList InkStore::outstanding() const {
-    QStringList hashes;
-    for (const auto &[id, stroke] : m_ink.strokes)
-        hashes << stroke.placedOn;
+    const std::set<QString> placed = placements(m_ink);
+    QStringList hashes(placed.begin(), placed.end());
     for (const auto &[id, strike] : m_ink.strikes)
         hashes << strike.placedOn;
     for (const auto &[id, edit] : m_ink.edits)

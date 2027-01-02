@@ -3483,7 +3483,10 @@ void erasesEveryGroup() {
     canvas.eraseAll();
     for (const char *name : {"1", "2", "3", "4", "5", "6"})
         single.erase({id<StrokeId>(name).uuid.toString()});
-    check(all.state() == single.state() && saves == 1, "erasing all at once ends as erasing one by one, in one save");
+    InkState atOnce = all.state(), oneByOne = single.state();
+    check(atOnce.history.undo.size() == ink.history.undo.size() + 1, "erasing all at once is one step to undo");
+    atOnce.history = oneByOne.history = {};
+    check(atOnce == oneByOne && saves == 1, "erasing all at once ends as erasing one by one, in one save");
     check(all.strokeCount() == 1 && canvas.strokeCount() == 0 && all.state().outbox.empty()
               && all.state().edits.size() == 1,
           "ink of another revision and an edit being applied stay");
