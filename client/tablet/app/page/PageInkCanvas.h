@@ -53,6 +53,8 @@ class PageInkCanvas : public QQuickPaintedItem {
     Q_PROPERTY(QColor lassoColor MEMBER m_lassoColor NOTIFY changed)
     Q_PROPERTY(qreal unit MEMBER m_unit NOTIFY changed)
     Q_PROPERTY(int sampleCount READ sampleCount NOTIFY samplesChanged)
+    // What picked ink covers now, with its outline; empty without any.
+    Q_PROPERTY(QRectF pickedArea READ pickedArea NOTIFY pickedAreaChanged)
 public:
     explicit PageInkCanvas(QQuickItem *parent = nullptr);
     QVariantList blocks() const { return m_blockValues; }
@@ -67,6 +69,7 @@ public:
     QQuickItem *content() const { return m_content; }
     void setContent(QQuickItem *content);
     int sampleCount() const { return static_cast<int>(m_samples.size()); }
+    QRectF pickedArea() const { return m_pickedArea; }
     // The next samples are this stroke's and keep its pen.
     Q_INVOKABLE void begin(const QString &strokeId, const InkPen::Style &pen);
     Q_INVOKABLE QJsonObject strokePen() const { return InkPen::toJson(m_pen); }
@@ -86,6 +89,16 @@ public:
     Q_INVOKABLE void erase(bool onText);
     // Erases every stroke drawn here as one change.
     Q_INVOKABLE void eraseAll();
+    // Picks the strokes mostly inside the samples' outline; false without any.
+    Q_INVOKABLE bool pick();
+    // Whether a drag from this point carries picked ink.
+    Q_INVOKABLE bool holds(QPointF point);
+    // Shifts picked ink until dropped; ignores a tap's slip.
+    Q_INVOKABLE void carry(QPointF shift);
+    // Saves picked ink where it shows, as one change.
+    Q_INVOKABLE void drop();
+    Q_INVOKABLE void erasePicked();
+    Q_INVOKABLE void letGo();
     // A typed anchor or null per sample.
     Q_INVOKABLE QVariantList sampleAnchors() const;
     // The accepting group the samples join; empty starts one.
@@ -105,6 +118,7 @@ signals:
     void strokesChanged();
     void inkBelowChanged();
     void samplesChanged();
+    void pickedAreaChanged();
 
 protected:
     void updatePolish() override;
@@ -129,7 +143,14 @@ private:
         // Where it draws; none until placed in this layout.
         std::optional<QList<InkPath>> paths = std::nullopt;
     };
+    // Strokes a lasso took, and how far a drag has carried them.
+    struct Picked {
+        QSet<QString> strokeIds;
+        QPointF shift;
+    };
     void readStrokes();
+    // Picked ink where it shows, with its outline.
+    QRectF outlined() const;
     // Moves what this eraser path takes from m_paths to m_faded.
     void fade(const QList<QPointF> &eraser);
     // Strikes on the shown revision.
@@ -144,6 +165,8 @@ private:
     QPointer<InkStore> m_inkStore;
     QString m_sourceHash;
     QList<PageStroke> m_strokes;
+    Picked m_picked;
+    QRectF m_pickedArea;
     QPointer<QQuickItem> m_content;
     InkPen::Style m_pen;
     InkPen::EraserStyle m_eraser{InkPen::Eraser::None}; // None while the samples draw.

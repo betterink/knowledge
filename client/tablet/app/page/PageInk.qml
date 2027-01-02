@@ -25,7 +25,7 @@ Item {
     property list<Item> covers
     // Told where the pen came down and whether it stayed; true draws no ink.
     property var lifted: (at, still) => false
-    // Before a stroke or Erase all takes effect.
+    // Before a stroke, Delete or Erase all takes effect.
     signal changing()
     // A drawing's ink has one look, whatever the rail's pen.
     property penStyle drawingPen
@@ -34,6 +34,11 @@ Item {
     // The stroke in that drawing's scene; an eraser's breaks off outside.
     property var sceneRuns: [[]]
     property var pressures: []
+    // What a Select stroke does, from its first sample on.
+    enum Gesture { Lasso, Drag }
+    property int gesture: PageInk.Gesture.Lasso
+    // Where a drag took hold of the picked ink.
+    property point grip
     // True from pen-down to pen-up.
     readonly property bool drawing: input.drawingActive
     readonly property var blocks: {
@@ -68,10 +73,21 @@ Item {
     function begin(at: point) {
         ink.drawn = ink.tool === WorkareaState.Tool.Select ? null : ink.drawingAt(at)
         if (ink.drawn && ink.tool === WorkareaState.Tool.Pen) canvas.begin(ink.captureId, ink.drawingPen)
+        if (ink.tool !== WorkareaState.Tool.Select) return
+        if (canvas.holds(at)) {
+            ink.gesture = PageInk.Gesture.Drag
+            ink.grip = at
+        } else {
+            canvas.letGo()
+        }
     }
     function sample(at: point, pressure: real, elapsedMs: real) {
-        if (canvas.sampleCount === 0)
+        if (canvas.sampleCount === 0 && ink.gesture === PageInk.Gesture.Lasso)
             ink.begin(at)
+        if (ink.gesture === PageInk.Gesture.Drag) {
+            canvas.carry(Qt.point(at.x - ink.grip.x, at.y - ink.grip.y))
+            return
+        }
         if (ink.drawn) {
             const inside = ink.drawn.mapFromItem(ink.view.contentItem, at)
             const shown = ink.contains(ink.mapFromItem(ink.view.contentItem, at)) && ink.drawn.holds(inside)
@@ -87,6 +103,7 @@ Item {
     function resetOverlay() {
         input.cancelCapture()
         ink.selection = []
+        canvas.letGo()
     }
 
     onSourceHashChanged: ink.resetOverlay()
@@ -95,6 +112,8 @@ Item {
         captures.settle()
     }
     onPathChanged: ink.resetOverlay()
+    // Pages kept for Back are hidden.
+    onVisibleChanged: canvas.letGo()
 
     // Whether the pen only tapped; an eraser always erases.
     function still(samples: var): bool {
@@ -103,6 +122,10 @@ Item {
             && samples.every(at => Math.hypot(at.x - from.x, at.y - from.y) <= Tokens.space4)
     }
     function finish() {
+        if (ink.gesture === PageInk.Gesture.Drag) {
+            ink.changing()
+            canvas.drop()
+        }
         if (canvas.sampleCount === 0)
             return
         const samples = canvas.samples()
@@ -118,7 +141,7 @@ Item {
             ink.drawn.write(ink.sceneRuns[0], ink.pressures)
         } else if (ink.tool === WorkareaState.Tool.Select) {
             if (canvas.sampleCount >= 3)
-                ink.selection = canvas.targets(true)
+                ink.selection = canvas.pick() ? [] : canvas.targets(true)
         } else {
             const localOnly = canvas.touches("baseEmbed")
             const groupId = canvas.groupFor(localOnly) || Uuid.create()
@@ -212,7 +235,7 @@ Item {
             else canvas.begin(strokeId, ink.pen)
             ink.inkStore.startClock(timestampMs)
         }
-        covers: ink.covers
+        covers: [...ink.covers, bar]
         onSampleCaptured: (position, pressure, timestampMs) => ink.sample(
             ink.mapToItem(ink.view.contentItem, position.x, position.y), pressure, timestampMs - ink.inkStore.originMs)
         onStrokeCaptured: ink.finish()
@@ -220,8 +243,22 @@ Item {
             ink.captureId = ""
             ink.sceneRuns = [[]]
             ink.pressures = []
+            ink.gesture = PageInk.Gesture.Lasso
+            canvas.carry(Qt.point(0, 0))
             canvas.clearSamples()
         }
     }
-
+    SelectionBar {
+        id: bar
+        readonly property rect area: canvas.pickedArea
+        readonly property real above: bar.area.top - ink.view.contentY - bar.height - Tokens.space8
+        readonly property real below: bar.area.bottom - ink.view.contentY + Tokens.space8
+        visible: input.enabled && bar.area.width > 0 && ink.gesture === PageInk.Gesture.Lasso
+        x: Math.max(0, Math.min(ink.width - bar.width, bar.area.left - ink.view.contentX))
+        y: Math.max(0, Math.min(ink.height - bar.height, bar.above >= 0 ? bar.above : bar.below))
+        onDeleteRequested: {
+            ink.changing()
+            canvas.erasePicked()
+        }
+    }
 }
