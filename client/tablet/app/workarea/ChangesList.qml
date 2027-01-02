@@ -204,7 +204,7 @@ Flickable {
                         contentItem: Column {
                             spacing: Tokens.space12
                             Line {
-                                visible: edit.choice
+                                visible: edit.choice && edit.modelData.marked
                                 variant: "navStrong"
                                 text: "Which edit did you mean?"
                             }
