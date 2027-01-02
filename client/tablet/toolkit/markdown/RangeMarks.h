@@ -8,7 +8,7 @@ class RangeMarks : public QQuickPaintedItem {
     QML_ELEMENT
     // Holds the view's blocks; only those near the viewport exist.
     Q_PROPERTY(QQuickItem *page MEMBER m_page NOTIFY changed REQUIRED)
-    // Where each block of the source starts, loaded or not.
+    // Where each block in the column starts, loaded or not.
     Q_PROPERTY(QList<int> starts MEMBER m_starts NOTIFY changed REQUIRED)
     // On the page; the place of marks above every block.
     Q_PROPERTY(QRectF firstLine MEMBER m_firstLine NOTIFY changed REQUIRED)
