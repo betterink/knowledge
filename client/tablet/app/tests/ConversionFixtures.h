@@ -1,6 +1,7 @@
 #pragma once
 #include "ApiModels.h"
 #include "InkStore.h"
+#include "PageConversion.h"
 
 template <class T> T id(const char *name) { return T{QUuid::createUuidV5(QUuid(), QString(name))}; }
 inline QString text(const QUuid &uuid) { return uuid.toString(QUuid::WithoutBraces); }
@@ -23,6 +24,15 @@ inline void drawBoth(InkStore &ink) {
 // Strikes "Friday, review" out of source.
 inline void strike(InkStore &ink, const GroupId &group, const QString &placedOn = hash) {
     ink.restrike({}, {QJsonObject{{"groupId", text(group.uuid)}, {"start", 8}, {"end", 22}, {"placedOn", placedOn}}});
+}
+
+// Shows a revision of the note and its ink.
+inline void show(PageConversion &page, InkStore &ink, const QString &markdown = source,
+                 const QString &revision = hash) {
+    page.setInkStore(&ink);
+    page.setProperty("notePath", path);
+    page.setProperty("sourceHash", revision);
+    page.setProperty("source", markdown);
 }
 
 // A group's evidence; each stroke's samples start at x.

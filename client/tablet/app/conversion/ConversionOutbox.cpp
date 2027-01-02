@@ -37,12 +37,17 @@ Deliver lost(const InkState &ink, const SubmissionId &request) {
     return deliver;
 }
 
-// The strike that an open edit deletes, or none.
-const Strike *struck(const InkState &ink, const Edit &edit) {
+// What an open strike or block edit removes, or none.
+std::optional<Rebase> taken(const InkState &ink, const Edit &edit) {
     const bool single = edit.contributors.size() == 1 && edit.proposals.size() == 1;
-    if (!single || !std::holds_alternative<Open>(edit.state)) return nullptr;
-    const auto strike = ink.strikes.find(edit.contributors.front().groupId);
-    return strike != ink.strikes.end() ? &strike->second : nullptr;
+    if (!single || !std::holds_alternative<Open>(edit.state)) return std::nullopt;
+    const auto removal = [](const auto &command) {
+        return Rebase{command.placedOn, {}, {{command.start, command.end, 0}}, {}};
+    };
+    const GroupId &group = edit.contributors.front().groupId;
+    if (const auto strike = ink.strikes.find(group); strike != ink.strikes.end()) return removal(strike->second);
+    if (const auto block = ink.blockEdits.find(group); block != ink.blockEdits.end()) return removal(block->second);
+    return std::nullopt;
 }
 
 // What applying a proposal does to the page's text.
@@ -61,26 +66,25 @@ bool losesInk(const InkState &ink, const Rebase &deletion) {
     return std::any_of(ink.groups.begin(), ink.groups.end(), [&](const auto &entry) {
         const Change &group = entry.second;
         const bool settled = std::holds_alternative<Stale>(group.phase) || retryable(ink, group);
-        return !settled && !ink.strikes.count(group.id)
+        return !settled && !ink.strikes.count(group.id) && !ink.blockEdits.count(group.id)
                && std::holds_alternative<Stale>(after.groups.at(group.id).phase);
     });
 }
 
-// Open edits that only delete struck text need no review.
+// Open edits of strikes and block edits need no review.
 std::vector<Apply> unreviewed(const InkState &ink) {
     std::vector<Apply> applications;
     for (const auto &[id, edit] : ink.edits) {
-        const Strike *strike = struck(ink, edit);
-        if (!strike) continue;
+        const std::optional<Rebase> removal = taken(ink, edit);
+        if (!removal) continue;
         const ProposalId &proposal = edit.proposals.front().id;
-        // An edit can arrive after its strike has moved on.
-        const Rebase moved{strike->placedOn, {}, {{strike->start, strike->end, 0}}, {}};
-        if (!losesInk(ink, effect(edit, proposal)) && !losesInk(ink, moved)) applications.push_back({id, proposal});
+        // An edit can arrive after its text has moved on.
+        if (!losesInk(ink, effect(edit, proposal)) && !losesInk(ink, *removal)) applications.push_back({id, proposal});
     }
     return applications;
 }
 
-// Reopens strikes whose text an applied edit changed.
+// Drops edits whose text an applied edit changed, reopening strikes.
 std::vector<InkAction> overtaken(const InkState &ink, const Receipt &receipt) {
     std::vector<InkAction> actions;
     const auto applied = std::find_if(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
@@ -91,9 +95,11 @@ std::vector<InkAction> overtaken(const InkState &ink, const Receipt &receipt) {
     const InkState after = reduce(ink, effect(applied->second, receipt.proposalId));
     for (const auto &[id, edit] : ink.edits) {
         const auto left = after.edits.find(id);
-        if (!struck(ink, edit) || (left != after.edits.end() && struck(after, left->second))) continue;
-        const Member &strike = edit.contributors.front();
-        actions.insert(actions.end(), {Dismiss{id}, Retry{strike.groupId, strike.revision}});
+        if (!taken(ink, edit) || (left != after.edits.end() && taken(after, left->second))) continue;
+        const Member &command = edit.contributors.front();
+        actions.emplace_back(Dismiss{id});
+        // Reopened, a block edit would go on the old text.
+        if (ink.strikes.count(command.groupId)) actions.emplace_back(Retry{command.groupId, command.revision});
     }
     return actions;
 }
