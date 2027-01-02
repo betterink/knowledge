@@ -210,7 +210,8 @@ int main(int argc, char **argv) {
                                                {"blocks", QVariantList()},
                                                {"inkStore", QVariant::fromValue<InkStore *>(nullptr)},
                                                {"held", QVariantMap()},
-                                               {"queue", QVariantList()}}));
+                                               {"queue", QVariantList()},
+                                               {"drawing", false}}));
     if (!item) qFatal() << component.errors();
     {
         Panel panel(server, qobject_cast<QQuickItem *>(item.get()));
