@@ -88,6 +88,109 @@ class ProposalCompilerTest {
             "‸a **«b»** c" to "**b** a c",
         )
 
+    /** «» marks the moved block and ‸ its gap; the second column is the note after the move. */
+    private val blockMoves =
+        listOf(
+            "‸- a\n«- b»\n" to "- b\n- a\n",
+            "«- a»\n- b\n‸- c\n" to "- b\n- a\n- c\n",
+            "«- a»\n- b‸" to "- b\n- a\n",
+            "‸- a\r\n«- b»" to "- b\r\n- a\r\n",
+            "‸- a\n«- b\n  - c»\n" to "- b\n  - c\n- a\n",
+            "«- a»\n- b\n  - c\n‸" to "- b\n  - c\n- a\n",
+            "- a\n  «- b»\n  - c\n‸- d\n" to "- a\n  - c\n  - b\n- d\n",
+            "‸- a\n\n- b\n\n«- c»\n" to "- c\n\n- a\n\n- b\n",
+            "«- a»\n\n- b\n\n- c\n‸" to "- b\n\n- c\n\n- a\n",
+            "‸1. a\n2. b\n«3. c»\n" to "1. c\n1. a\n2. b\n",
+            "«1. a»\n2. b\n‸" to "1. b\n2. a\n",
+            "1. a\n«2. b»\n3. c\n‸" to "1. a\n3. c\n4. b\n",
+            "«1. a»\n2. b\n3. c\n‸" to "1. b\n2. c\n3. a\n",
+            "«1. a»\n2. b\n‸3. c\n" to "1. b\n2. a\n3. c\n",
+            "«1. a»\n1. b\n1. c\n‸" to "1. b\n1. c\n1. a\n",
+            "«5. a»\n6. b\n‸" to "5. b\n6. a\n",
+            "«1. a»\r\n2. b\r\n3. c‸" to "1. b\r\n2. c\r\n3. a\r\n",
+            "«1. a»\n2. b\n3. c\n\nP\n\n- d\n‸" to "1. b\n2. c\n\nP\n\n- d\n- a\n",
+            "4. d\n‸\nP\n\n«1. a»\n2. b\n" to "4. d\n5. a\n\nP\n\n1. b\n",
+            "«1. a»\n2. b\n   - c\n‸   - d\n3. e\n" to "1. b\n   - c\n   - a\n   - d\n2. e\n",
+            "«1. a»\n2. b\n3. c\n\nP\n‸" to "1. b\n2. c\n\nP\n\n1. a\n",
+            "P\n‸\nQ\n\n«1. a»\n2. b\n" to "P\n\n1. a\n\nQ\n\n1. b\n",
+            "1. a\n   «1. b»\n   2. c\n   3. d\n2. e\n‸" to "1. a\n   1. c\n   2. d\n2. e\n3. b\n",
+            "«1. a»\n2. b\n   1. c\n   2. d\n‸" to "1. b\n   1. c\n   2. d\n2. a\n",
+            "«9. a\n   b»\n10. c\n    d\n11. e\n‸" to "9. c\n   d\n10. e\n11. a\n    b\n",
+            "«9. a»\n10. b\n    - c\n‸    - d\n" to "9. b\n   - c\n   - a\n   - d\n",
+            "«9.\ta»\n10.\tb\n\t- c\n‸" to "9.\tb\n\t- c\n10.\ta\n",
+            "‸- a\n  «- b»\n- c\n" to "- b\n- a\n- c\n",
+            "- a\n  «- b\n    - c»\n- d\n‸" to "- a\n- d\n- b\n  - c\n",
+            "- a\n\t«- b\n\t\t- c»\n- d\n‸" to "- a\n- d\n- b\n\t- c\n",
+            "- a\n  «1. b»\n  2. c\n- d\n‸" to "- a\n  1. c\n- d\n- b\n",
+            "«- a\n  - b»\n- c\n‸  - d\n" to "- c\n  - a\n    - b\n  - d\n",
+            "«- a\n\t- b»\n- c\n‸\t- d\n" to "- c\n\t- a\n\t\t- b\n\t- d\n",
+            "- a\n  - b\n‸\nP\n\n«- c»\n" to "- a\n  - b\n  - c\n\nP\n",
+            "1. a\n‸2. b\n\n«- [ ] c\n  - d»\n" to "1. a\n2. [ ] c\n   - d\n2. b\n",
+            "9. a\n‸\nP\n\n«* [x] b\n\n  c»\n" to "9. a\n10. [x] b\n\n    c\n\nP\n",
+            "* a\n‸* b\n\n«1. c\n   - d»\n" to "* a\n* c\n  - d\n* b\n",
+            "«- a»\n- b\n\nP\n‸" to "- b\n\nP\n\n- a\n",
+            "P\n‸\nQ\n\n- a\n  «- [ ] b\n    - c»\n" to "P\n\n- [ ] b\n  - c\n\nQ\n\n- a\n",
+            "‸A\n\n«B»\n" to "B\n\nA\n",
+            "‸A\n\n«B»" to "B\n\nA\n",
+            "«A»\r\n\r\nB‸" to "B\r\n\r\nA\r\n",
+            "«A\nB»\n\nC\n‸\nD\n" to "C\n\nA\nB\n\nD\n",
+            "A\n\n\n‸B\n\n\n«C»\n\n\nD\n" to "A\n\nC\n\nB\n\nD\n",
+            "---\nt: x\n---\n‸A\n\n«B»\n" to "---\nt: x\n---\nB\n\nA\n",
+            "- a\n‸- b\n\n«P»\n" to "- a\n\nP\n\n- b\n",
+            "A\n«# H»\nB\n‸" to "A\n\nB\n\n# H\n",
+            "# H\n‸A\n\n«```\nx\n\n y\n```»\n" to "# H\n\n```\nx\n\n y\n```\n\nA\n",
+            "- a\n\n  «```\n  x\n  ```»\n- b\n‸" to "- a\n\n- b\n\n```\nx\n```\n",
+            "«| a |\n|---|\n| b |»\n\nP\n‸" to "P\n\n| a |\n|---|\n| b |\n",
+            "A\n‸\nB\n\n«---»\n" to "A\n\n---\n\nB\n",
+            "«![[a.png]]»\n\nP\n‸" to "P\n\n![[a.png]]\n",
+            "«> a\n> b»\n\nP\n‸" to "P\n\n> a\n> b\n",
+        )
+
+    /** «» marks a block and ‸ a gap it cannot move to. */
+    private val refusedMoves =
+        listOf(
+            "«- a\n‸  - b»\n- c\n",
+            "‸«- a»\n- b\n",
+            "«- a»\n‸- b\n",
+            "«A»\n\n‸B\n",
+            "«A»\n\nB‸C\n",
+            "«A»\n\nB\n‸C\n",
+            "«A»\n\n```\nx\n‸y\n```\n",
+            "«A»\n\n> b\n‸> c\n",
+            "> a\n>\n> «b»\n\nC\n‸",
+            "> [!note]\n> «- a»\n> - b\n\nC\n‸",
+            "- a\n‸  - b\n\n«P»\n",
+            "- a\n\n‸  b\n\n«- c»\n",
+            "«- a»\n  - b\n- c\n‸",
+            "«A\n\nB»\n\nC\n‸",
+            "A\n‸\nB\n\n«```\ncode»\n",
+            "«A»\n\n```\ncode\n‸",
+            "‸A\n\n«---»\n\nB\n\n---\n",
+        )
+
+    /** «» marks the deleted block; the second column is the note after the deletion. */
+    private val blockDeletions =
+        listOf(
+            "- a\n«- b\n  - c»\n- d\n" to "- a\n- d\n",
+            "«- a\n  - b»\n" to "",
+            "- a\n«- b»\n  - c\n" to "- a\n  - c\n",
+            "- a\n  «1. b»\n  2. c\n" to "- a\n\n  2. c\n",
+            "# H\n«- [ ] a»\n- b\n" to "# H\n- b\n",
+            "P\n«- a»\n- \n" to "P\n\n- \n",
+            "- a\n\n«- b»\n\nP\n" to "- a\n\nP\n",
+            "A\n\n«```\nx\n\ny\n```»\n\nB\n" to "A\n\nB\n",
+            "«```\nx\n```»\n\nA\n" to "A\n",
+            "A\n\n«---»" to "A\n",
+            "A\r\n\r\n«---»\r\n\r\nB\r\n" to "A\r\n\r\nB\r\n",
+            "A\n«# H»\nB\n" to "A\n\nB\n",
+            "A\n\n\n«B»\n\n\nC\n" to "A\n\nC\n",
+            "---\nt: x\n---\n«A\nB»\n\nC\n" to "---\nt: x\n---\nC\n",
+            "A\n\n«| a |\n|---|»\n\nB\n" to "A\n\nB\n",
+            "A\n\n«![[a.png]]»\n\nB\n" to "A\n\nB\n",
+            "A\n\n«> a\n> b»\n\nB\n" to "A\n\nB\n",
+            "> a\n>\n> «b»\n>\n> c\n" to "> a\n>\n>\n> c\n",
+        )
+
     /** «» marks the target range and ‸ its gap; the second column is the note after the operation. */
     private val edits =
         mapOf(
@@ -439,6 +542,50 @@ class ProposalCompilerTest {
     }
 
     @Test
+    fun blockMovesKeepListsJoinedAndOneBlankLineBetweenBlocks() {
+        blockMoves.forEach { (marked, expected) ->
+            val source = marked.filter { it !in "«»‸" }
+            assertEquals(expected, assertOnlyHunksChange(source, marked.blockMove().propose(source)), marked)
+        }
+    }
+
+    @Test
+    fun aMovedFirstItemChangesOnlyTheNumbersOfTheItemsItPasses() {
+        assertEquals(
+            listOf(Splice(0, 5, ""), Splice(5, 6, "1"), Splice(10, 11, "2"), Splice(15, 15, "3. a\n")),
+            "«1. a»\n2. b\n3. c\n‸4. d\n".blockMove().propose("1. a\n2. b\n3. c\n4. d\n").splices,
+        )
+    }
+
+    @Test
+    fun itemsTakeTheTypeOfTheListTheyJoin() {
+        listOf(
+            "1. a\n‸2. b\n\n«- [ ] c\n  - d»\n" to
+                "OrderedList(tight)[ListItem[Paragraph] ListItem[Paragraph BulletList(tight)[ListItem[Paragraph]]] ListItem[Paragraph]]",
+            "* a\n‸* b\n\n«1. c»\n" to "BulletList(tight)[ListItem[Paragraph] ListItem[Paragraph] ListItem[Paragraph]]",
+        ).forEach { (marked, outline) ->
+            val source = marked.filter { it !in "«»‸" }
+            assertEquals(outline, parser.parse(applySplices(source, marked.blockMove().propose(source).splices)).outline(), marked)
+        }
+    }
+
+    @Test
+    fun blocksRejectMovesIntoThemselvesOtherBlocksOrQuotes() {
+        refusedMoves.forEach { marked ->
+            assertEquals(incompatible, marked.blockMove().compile(marked.filter { it !in "«»‸" }, request), marked)
+        }
+    }
+
+    @Test
+    fun blockDeletionsLeaveOneBlankLineBetweenBlocks() {
+        blockDeletions.forEach { (marked, expected) ->
+            val source = marked.filter { it !in "«»" }
+            assertEquals(expected, assertOnlyHunksChange(source, command(DeleteRange("t"), marked.block(null)).propose(source)), marked)
+            DeleteRange("t").compilesLikeItsCommand(source, marked.block(null))
+        }
+    }
+
+    @Test
     fun everyCommandLeavesUntouchedLinesByteIdentical() {
         val reordered = note.replace(item + done, done + item)
         val emoji = target("t", TargetKind.RANGE, note.indexOf("😀 notes"), "😀 ")
@@ -556,6 +703,9 @@ class ProposalCompilerTest {
 
     /** The «» range of this marked text as block candidate "t". */
     private fun String.block(kind: BlockKind?) = candidate().copy(kind = TargetKind.BLOCK, blockKind = kind)
+
+    /** Moves the «» block of this marked text to its ‸ gap. */
+    private fun String.blockMove() = command(MoveRange("t", "g"), replace("‸", "").block(null), gap("g", markAt('‸')))
 
     /** Offset of [mark] once every mark is removed from this marked text. */
     private fun String.markAt(mark: Char) = indexOf(mark).let { at -> at - take(at).count { it in "«»‸" } }
