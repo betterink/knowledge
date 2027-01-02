@@ -13,7 +13,7 @@ template <class Variant> constexpr const char *names[] = {nullptr};
 template <> constexpr const char *names<Anchor>[] = {"text", "margin"};
 template <>
 constexpr const char *names<Phase>[] = {"drafting", "queued", "delivered", "unresolved",
-                                        "rejected", "stale",  "localOnly"};
+                                        "rejected", "stale",  "localOnly", "applied"};
 template <> constexpr const char *names<Dispatch>[] = {"pending", "attempted", "accepted"};
 template <> constexpr const char *names<EditState>[] = {"open", "applying", "dismissed", "outdated"};
 
@@ -28,6 +28,7 @@ template <class Io> void fields(Io &io, MarginAnchor &margin) { io(margin.lineOf
 template <class Io> void fields(Io &io, InkStroke &stroke) {
     io(stroke.groupId, stroke.drawnOn, stroke.placedOn, stroke.capture, stroke.anchors);
 }
+template <class Io> void fields(Io &io, Strike &strike) { io(strike.start, strike.end, strike.placedOn); }
 template <class Io> void fields(Io &io, Refusal &refusal) { io(refusal.status, refusal.message); }
 template <class Io> void fields(Io &io, Drafting &drafting) { io(drafting.refusal); }
 template <class Io> void fields(Io &io, Queued &queued) { io(queued.submissionId); }
@@ -159,6 +160,7 @@ const QString clockKey = "clock";
 QString named(const char *kind, const QUuid &id) { return kind + id.toString(QUuid::WithoutBraces); }
 QString keyOf(const StrokeId &id) { return named("stroke/", id.uuid); }
 QString keyOf(const GroupId &id) { return named("group/", id.uuid); }
+QString strikeKey(const GroupId &id) { return named("strike/", id.uuid); }
 QString keyOf(const SubmissionId &id) { return named("submission/", id.uuid); }
 QString bodyKey(const SubmissionId &id) { return named("body/", id.uuid); }
 QString keyOf(const EditId &id) { return "edit/" + id.value; }
@@ -171,12 +173,14 @@ InkRecord removal(const QString &key) { return {key, {}, false}; }
 template <class Value> bool unsettled(const Value &) { return false; }
 bool unsettled(const Edit &edit) { return std::holds_alternative<Applying>(edit.state); }
 
-template <class Values> void compare(const Values &from, const Values &to, std::vector<InkRecord> &records) {
+template <class Values>
+void compare(const Values &from, const Values &to, std::vector<InkRecord> &records,
+             QString (*key)(const typename Values::key_type &) = keyOf) {
     for (const auto &[id, value] : from)
-        if (!to.count(id)) records.push_back(removal(keyOf(id)));
+        if (!to.count(id)) records.push_back(removal(key(id)));
     for (const auto &[id, value] : to)
         if (const auto saved = from.find(id); saved == from.end() || !(saved->second == value))
-            records.push_back(record(keyOf(id), value, unsettled(value)));
+            records.push_back(record(key(id), value, unsettled(value)));
 }
 
 const Submission *find(const InkState &ink, const SubmissionId &id) {
@@ -226,6 +230,7 @@ bool read(const InkRecord &record, const QCborValue &value, InkState &ink) {
     const QUuid uuid = QUuid::fromString(id);
     if (record.key == clockKey) reader.read(value, ink.originMs.emplace());
     else if (kind == "stroke") reader.read(value, ink.strokes[{uuid}] = {{uuid}});
+    else if (kind == "strike") reader.read(value, ink.strikes[{uuid}] = {{uuid}});
     else if (kind == "group") reader.read(value, ink.groups[{uuid}] = {{uuid}});
     else if (kind == "edit") reader.read(value, ink.edits[{id}] = {{id}});
     else if (kind == "submission") reader.read(value, ink.outbox.emplace_back(Submission{{uuid}}));
@@ -242,6 +247,7 @@ std::vector<InkRecord> changedRecords(const InkState &from, const InkState &to) 
     if (from.originMs != to.originMs)
         records.push_back(to.originMs ? record(clockKey, *to.originMs) : removal(clockKey));
     compare(from.strokes, to.strokes, records);
+    compare(from.strikes, to.strikes, records, strikeKey);
     compare(from.groups, to.groups, records);
     compareOutboxes(from, to, records);
     compare(from.edits, to.edits, records);

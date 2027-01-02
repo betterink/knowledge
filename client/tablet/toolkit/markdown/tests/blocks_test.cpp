@@ -270,6 +270,117 @@ void placesUndrawnSource(MarkedPage &page) {
           "and a mark on a block that is not loaded has no place");
 }
 
+// A footnote in the margin shows only beside its reference.
+void placesHiddenFootnotes(MarkedPage &page) {
+    const QVariant margin = page.view->property("rightMargin");
+    page.view->setProperty("rightMargin", 264);
+    // Shows source with its words and its end marked.
+    const auto show = [&page](const QString &source, const QStringList &words, int leftOut = 0) {
+        page.view->setProperty("source", source);
+        page.view->setProperty("blocks", page.view->property("blocks").toList().mid(leftOut));
+        page.view->setProperty("contentY", page.value("originY") - page.value("topMargin"));
+        QVariantList marks{mark("end", source.size(), source.size())};
+        for (const QString &word : words)
+            marks << mark(word, source.indexOf(word), source.indexOf(word) + word.size());
+        page.show(marks);
+        return marks;
+    };
+    const auto areOn = [&page](const QStringList &ids, const QString &word) {
+        return !page.place(word).isEmpty() && std::all_of(ids.begin(), ids.end(), [&](const QString &id) {
+            return page.place(id) == page.place(word);
+        });
+    };
+    for (const QString &source : {"# Titled[^1]\n\n[^1]: Note\n", "# Titled[^1]\n\nBody\n\n[^1]: Note\n"}) {
+        show(source, {"Titled", "Note"}, 1);
+        check(areOn({"Note", "end"}, "Titled"), "a footnote of a title left out has its marks at the top");
+    }
+    show("[^1]: Note\n\n# Titled[^1]\n\nBody", {"Note", "Body"}, 1);
+    check(page.first("Note").topLeft() == page.first("Body").topLeft(), "so has one defined before that title");
+
+    const QString untitled = "# Titled[^1]\n\n> [!note]\n>\n> [^1]: Note\n>\n> Quoted";
+    show(untitled, {"Quoted"}, 1);
+    page.show({mark("Quoted", untitled.indexOf("Quoted"), untitled.size()),
+               mark("insertion", untitled.indexOf(">"), untitled.indexOf(">"))});
+    check(areOn({"insertion"}, "Quoted"), "a mark at a callout's start passes over a footnote that is not drawn");
+
+    const QString folded = "> [!note]- Folded\n> Body[^1]\n\nAfter\n\n[^1]: Note";
+    const QVariantList marks = show(folded, {"Folded", "Note"});
+    check(areOn({"Note", "end"}, "Folded"), "a footnote of a folded callout has its marks on the callout");
+    const QPointF title = page.first("Folded").center();
+    page.show({});
+    page.drag(title, {});
+    page.show(marks);
+    check(page.first("Note").left() > page.first("Folded").right() && areOn({"end"}, "Note"),
+          "and on its own text once the callout unfolds");
+    show("> [!note]- Folded\n>\n> [^1]: Note\n>\n> Body[^1]", {"Folded", "Note"});
+    check(areOn({"Note", "end"}, "Folded"), "so has one defined in that callout");
+    show("[^1]: Note\n\n| Head |\n|---|\n| cell | left out[^1] |", {"Note", "Head"});
+    check(!page.place("Head").isEmpty() && !page.place("Note").isEmpty(), "so has one that nothing shown refers to");
+    show("Body[^1]\n\n[^1]: First[^2]\n\n[^2]: Second", {"First[^2]", "Second"});
+    check(areOn({"Second", "end"}, "First[^2]"), "a footnote of a footnote has its marks on that footnote");
+
+    show("Near\n\n" + QString("Far.\n\n").repeated(40) + "Last[^1]\n\n[^1]: Note", {"Near", "Note"});
+    check(!page.place("Near").isEmpty() && page.place("Note").isEmpty() && page.place("end").isEmpty(),
+          "a footnote whose reference is not loaded has no place");
+    QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
+    page.show(page.view->property("marks").toList());
+    check(areOn({"end"}, "Note"), "and has one when it is");
+    page.view->setProperty("rightMargin", margin);
+}
+
+// A footnote's reference may lead back to that footnote.
+void placesLoopingReferences(MarkedPage &page) {
+    const QVariant margin = page.view->property("rightMargin");
+    page.view->setProperty("rightMargin", 264);
+    const QString above = "Para\n\n[^R&D]: Note\n\n[^R&D] first\n\n" + QString("Far.\n\n").repeated(40);
+    const QVariantList note{mark("Note", above.indexOf("Note"), above.indexOf("Note") + 4)};
+    page.view->setProperty("source", above);
+    const qreal start = page.value("originY") - page.value("topMargin");
+    page.view->setProperty("contentY", start);
+    page.show(note);
+    const QVariantMap beside = page.place("Note");
+    QMetaObject::invokeMethod(page.view.get(), "positionViewAtEnd");
+    page.show(note);
+    check(!beside.isEmpty() && page.place("Note").isEmpty(), "a footnote defined above its reference scrolls away");
+    page.view->setProperty("contentY", start);
+    page.show(note);
+    check(page.place("Note") == beside, "and back");
+
+    const QString loop = "Body[^1][^2]\n\n[^1]: One\n\n[^2]: Two";
+    const qsizetype one = loop.indexOf("One"), two = loop.indexOf("Two");
+    page.view->setProperty("source", loop);
+    QVariantList blocks = page.view->property("blocks").toList();
+    for (const auto &[index, reference] : {std::pair(1, two), {2, one}}) {
+        QVariantMap footnote = blocks[index].toMap();
+        footnote["reference"] = reference;
+        blocks[index] = footnote;
+    }
+    page.view->setProperty("blocks", blocks);
+    page.show({mark("Body", 0, 4), mark("One", one, one + 3), mark("Two", two, two + 3)});
+    check(!page.place("Body").isEmpty() && page.place("One").isEmpty() && page.place("Two").isEmpty(),
+          "footnotes that only refer to each other have no place");
+    page.view->setProperty("rightMargin", margin);
+}
+
+// A page stays loaded while another covers it.
+void placesHiddenPages(MarkedPage &page) {
+    for (const QString &source :
+         {"[^1]: Note\n\n| Head |\n|---|\n| cell | left out[^1] |", "# Titled[^1]\n\nBody\n\n[^1]: Note"}) {
+        page.view->setProperty("source", source);
+        page.view->setProperty("blocks", page.view->property("blocks").toList().mid(source.startsWith('#')));
+        const qsizetype note = source.indexOf("Note");
+        const QVariantList marks{mark("Note", note, note + 4)};
+        page.show(marks);
+        const QVariantMap shown = page.place("Note");
+        page.view->setVisible(false);
+        page.show(marks);
+        check(!shown.isEmpty() && page.place("Note").isEmpty(), "a mark on a hidden page has no place");
+        page.view->setVisible(true);
+        page.show(marks);
+        check(page.place("Note") == shown, "and has it again when the page is back");
+    }
+}
+
 void placesQuotes(MarkedPage &page) {
     const QString source = "> Quoted words";
     const qsizetype word = source.indexOf("Quoted");
@@ -361,6 +472,9 @@ void marks(QQmlEngine &engine) {
     placesQuotes(page);
     repaintsOnlyChanges(page);
     placesUndrawnSource(page);
+    placesHiddenFootnotes(page);
+    placesLoopingReferences(page);
+    placesHiddenPages(page);
 }
 } // namespace
 
