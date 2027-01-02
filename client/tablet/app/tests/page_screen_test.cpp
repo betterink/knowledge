@@ -3656,6 +3656,8 @@ struct ConvertedPage : StruckPage {
         const int start = splice["start"].toInt(), end = splice["end"].toInt();
         edit(start, end - start, splice["text"].toString(), {proposal});
     }
+    // The IDs of the edits marked for review.
+    QVariantList marked() const { return list(screen->property("queue")); }
     // Whether one strike is all that is left, applied by core.
     bool applied() const {
         const auto &groups = store->state().groups;
@@ -3699,6 +3701,7 @@ void reviewsInkOnStruckText(ConvertedPage &page) {
     waitUntil([] { return false; }, 300);
     check(page.struck() == QStringList{"charlie"} && page.core.requests.size() == 1,
           "the strike waits while that ink is in review");
+    check(page.marked() == QVariantList{ink}, "the ink's edit alone is marked for review");
     page.store->apply(ink, ink);
     check(waitUntil([&] { return store.state().strokes.empty(); }), "core takes the ink's edit");
     page.land(ink);
@@ -3718,10 +3721,14 @@ void deletesConvertedText(ConvertedPage &page) {
     const QString words = "bravo charlie delta";
     page.sweep("bravo", "delta");
     const QByteArray strike = page.named(words);
+    int marks = 0;
+    const auto marking = QObject::connect(page.store, &InkStore::changed, [&] { marks += int(page.marked().size()); });
     check(page.struck() == QStringList{words} && page.drawnOn("bravo") && waitUntil([&] { return page.offers(1); }),
           "the rail counts the struck words to convert");
     check(page.press("Convert") && waitUntil([&] { return page.applied(); }) && store.state().edits.empty(),
           "Convert alone gets the strike applied");
+    QObject::disconnect(marking);
+    check(marks == 0, "a strike is never marked for review");
     check(page.struck() == QStringList{words} && page.drawnOn("bravo") && page.offers(0),
           "the deleted words stay crossed out with nothing left to convert");
     const auto sent = api::parse<api::ConversionRequest>(page.core.requests.value(0).body);
