@@ -113,7 +113,7 @@ void ConversionOutbox::send(const SubmissionId &request) {
 // Core applies a proposal at most once, so a repeat returns the same receipt.
 void ConversionOutbox::send(const ProposalId &proposal) { apply(proposal, {proposal}, "/" + proposal.value, {}); }
 
-// A list settles whole, so every repeat of it is identical.
+// Sends the edits still applying under one request.
 void ConversionOutbox::send(const ApplicationId &request) {
     api::ApplyRequest list{name(request), {}, {}};
     std::vector<ProposalId> proposals;

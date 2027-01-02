@@ -144,6 +144,22 @@ class ApplicationPlanTest {
     }
 
     @Test
+    fun holdsAnEditOverlappingTheFirstOfTwoTouchingEdits() {
+        val line = leaf("line", Splice(0, 11, ""))
+        val touching = leaf("touching", Splice(5, 5, " now"))
+        val result = plan(listOf(ship, line, touching))
+        assertEquals(listOf(ship, touching) to listOf(listOf(line)), result.applied to result.held.map(HeldEdits::leaves))
+    }
+
+    @Test
+    fun holdsAnEditOverlappingTheFirstOfTwoEditsSharingStrokes() {
+        val line = leaf("line", Splice(0, 11, ""))
+        val shared = test.copy(proposal = test.proposal.copy(strokeIds = ship.proposal.strokeIds))
+        val result = plan(listOf(ship, line, shared))
+        assertEquals(listOf(ship, shared) to listOf(listOf(line)), result.applied to result.held.map(HeldEdits::leaves))
+    }
+
+    @Test
     fun countsAnEditReviewedTwiceOnce() {
         val again = ship.copy(editId = "again")
         val result = plan(listOf(ship, again, test))

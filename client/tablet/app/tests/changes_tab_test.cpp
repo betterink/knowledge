@@ -214,19 +214,25 @@ void direct(const Setup &setup) {
     tab.shows(lines, "a direct edit shows every hunk's lines");
     check(tab.buttons("Accept").isEmpty() && tab.buttons("Reject").isEmpty() && tab.opens(0, "e"),
           "it is decided on the page, where a tap on its row leads");
-    const auto *tokens = setup.engine.singletonInstance<QObject *>("Ink.Design", "Tokens");
+    auto *tokens = setup.engine.singletonInstance<QObject *>("Ink.Design", "Tokens");
     const auto looks = [&](const QString &line, const char *token, bool struck, bool underlined) {
+        QFont font;
+        if (!QMetaObject::invokeMethod(tokens, "font", qReturnArg(font), QString("nav"))) return false;
+        font.setStrikeOut(struck);
+        font.setUnderline(underlined);
         for (const QQuickItem *item : tab.visible("QQuickText"))
-            if (item->property("text") == line) {
-                const auto font = item->property("font").value<QFont>();
+            if (item->property("text") == line)
                 return item->property("color").value<QColor>() == tokens->property(token).value<QColor>()
-                       && font.strikeOut() == struck && font.underline() == underlined;
-            }
+                       && item->property("font").value<QFont>() == font;
         return false;
     };
-    check(looks("Call Ana\non Monday", "removed", true, false), "removed lines are red and struck through");
-    check(looks("Call Ana", "added", false, true) && looks("Buy milk", "added", false, true),
-          "added lines are green and underlined");
+    for (const qreal scale : {1.8, 1.0}) {
+        tokens->setProperty("scale", scale);
+        const QString at = QString(", in the panel's font at scale %1").arg(scale);
+        check(looks("Call Ana\non Monday", "removed", true, false), "removed lines are red and struck through" + at);
+        check(looks("Call Ana", "added", false, true) && looks("Buy milk", "added", false, true),
+              "added lines are green and underlined" + at);
+    }
     tab.panel->setProperty("held", QVariantMap{{"e", "p"}});
     tab.shows({"Changes, 0", "To review", "[00]", "Call Ana\non Monday", "Call Ana", "Buy milk"},
               "an edit accepted on the page leaves the count and keeps its row");
@@ -273,8 +279,10 @@ void choices(const Setup &setup) {
     Tab unmarked(setup.engine, setup.workspace);
     unmarked.answer({{"a", choice}});
     unmarked.panel->setProperty("unmarked", QVariantList{"e"});
-    check(unmarked.buttons("Reject").size() == 1 && unmarked.does("Reject", 0, {Dismiss{{"e"}}}),
-          "without a mark one Reject declines every choice");
+    unmarked.shows(
+        {"Changes, 1", "To review", "[01]", "Tue", "Meet Mon", "Meet Tue", "Fri", "Meet Mon", "Meet Fri", "Reject"},
+        "without a mark it asks for no choice and has one Reject");
+    check(unmarked.does("Reject", 0, {Dismiss{{"e"}}}), "which declines every choice");
 }
 
 void withoutAMark(const Setup &setup) {

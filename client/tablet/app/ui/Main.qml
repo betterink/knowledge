@@ -146,7 +146,10 @@ Window {
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
-            onEditChosen: id => window.page?.show(id)
+            onEditChosen: id => {
+                // A palm here during a stroke does nothing.
+                if (!window.drawing) window.page?.show(id)
+            }
             onConvertRequested: window.page?.conversion.convert()
             onReviewRequested: window.page?.review()
             onRotateRequested: surface.rotate()

@@ -2,9 +2,12 @@
 #include "TestApplication.h"
 #include "TestSupport.h"
 #include <QtGui/QColor>
+#include <QtGui/QFont>
+#include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace {
 
@@ -35,6 +38,24 @@ void diffPair(QObject *tokens) {
     tokens->setProperty("monochrome", false);
 }
 
+void decoratedText(QQmlEngine &engine, QObject *tokens) {
+    QQmlComponent component(&engine);
+    component.setData("import Ink.Design\nInkText { variant: 'nav' }", QUrl());
+    const std::unique_ptr<QObject> text(component.create());
+    if (!text) qFatal() << component.errors();
+    const auto font = [&] { return text->property("font").value<QFont>(); };
+    const QFont plain = font();
+    check(!plain.strikeOut() && !plain.underline(), "text has no line by default");
+    check(text->setProperty("struck", true) && font().strikeOut() && !font().underline(), "text can be struck out");
+    check(text->setProperty("struck", false) && text->setProperty("underlined", true) && font().underline()
+              && !font().strikeOut(),
+          "or underlined");
+    tokens->setProperty("scale", 1.8);
+    check(font().pixelSize() == 27 && font().family() == plain.family() && font().underline(),
+          "and keeps its role's family and size at every scale");
+    tokens->setProperty("scale", 1.0);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -44,5 +65,6 @@ int main(int argc, char **argv) {
     auto *tokens = engine.singletonInstance<QObject *>("Ink.Design", "Tokens");
     if (!tokens) qFatal("There are no tokens");
     diffPair(tokens);
+    decoratedText(engine, tokens);
     return failures ? 1 : 0;
 }
