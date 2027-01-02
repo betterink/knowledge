@@ -46,6 +46,8 @@ Rectangle {
     readonly property var queue: [...new Set(screen.marks.map(mark => mark.edit))]
     // The ID of the edit whose menu is open; empty for none.
     property string focusedEdit
+    // Its line is scrolled to once it is drawn.
+    property bool seeking
     // Proposal IDs of accepted edits by edit ID, sent when the menu closes.
     property var held: ({})
     // The marked edits still to decide.
@@ -172,26 +174,25 @@ Rectangle {
         screen.held = ({})
         screen.inkStore.applyAll(held)
     }
+    // Scrolls a mark's line into view; false until it is drawn.
+    function reach(id: string): bool {
+        const line = markdown.markPlaces[id]?.first
+        if (line?.top < 0 || line?.bottom > markdown.height)
+            markdown.contentY = Math.max(markdown.originY - markdown.topMargin,
+                                         markdown.contentY + (line.top + line.bottom - markdown.height) / 2)
+        return !!line
+    }
     // Opens a marked edit's menu and scrolls the edit into view; any other ID closes the menu.
     function show(edit: string) {
         const mark = screen.marks.find(each => each.edit === edit)
         screen.focusedEdit = mark?.edit ?? ""
-        const line = markdown.markPlaces[mark?.id]?.first
-        if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
-        // A page without blocks has no index to go to.
-        if (markdown.count === 0) markdown.contentY = markdown.originY - markdown.topMargin
+        screen.seeking = !!mark && !screen.reach(mark.id)
+        if (!screen.seeking) return
         const host = markdown.blocks.filter(block => block.start <= mark.start).sort((a, b) => b.start - a.start)[0]
         // A footnote in the margin is beside its reference.
         const start = markdown.roomy && host?.kind === "footnote" ? host.reference : mark.start
         const index = Math.max(0, markdown.model.filter(block => block.start <= start).length - 1)
         markdown.positionViewAtIndex(index, ListView.Center)
-        const item = markdown.itemAtIndex(index)
-        const beyond = (item?.height ?? 0) - markdown.height
-        if (beyond <= 0) return
-        // Centring a taller block can leave the edit out.
-        const block = markdown.model[index]
-        const at = item.height * (start - block.start) / (block.end - block.start)
-        markdown.contentY = item.y + Math.max(0, Math.min(beyond, at - markdown.height / 2))
     }
     // Core's ID for the file; looked up again when the workspace changes.
     function fileId(workspace: string): string {
@@ -305,6 +306,7 @@ Rectangle {
         visible: screen.status === "shown" || screen.status === "saved"
         marks: screen.marks
         focusedMark: screen.marks.find(mark => mark.edit === screen.focusedEdit)?.id ?? ""
+        onMarkPlacesChanged: if (screen.seeking) screen.seeking = !screen.reach(markdown.focusedMark)
         // Drops a leading H1 that repeats the title above.
         blocks: {
             const blocks = screen.file?.blocks ?? []

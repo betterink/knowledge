@@ -1299,11 +1299,15 @@ void staysOpen(const MovedInk &moved) {
 // Notes/Reviewed.md, with edits core proposed for its ink.
 struct ReviewedPage {
     static inline const QString path = "Notes/Reviewed.md";
+    // Taller than the page, with most text at its end.
+    static inline const QByteArray table = "| Key | Value |\n| --- | --- |\n" + QByteArray("| a | b |\n").repeated(60)
+                                           + "| yankee | xray |\n"
+                                           + ("| c | " + QByteArray("long ").repeated(60) + "|\n").repeated(25);
     // The last paragraph is taller than the page.
     static inline const QByteArray source = "Alpha bravo charlie.\n\nDelta echo foxtrot.\n\n"
                                             + QByteArray("Filler.\n\n").repeated(40)
                                             + QByteArray("Words fill a tall paragraph. ").repeated(300) + "Then zulu. "
-                                            + QByteArray("More follow it. ").repeated(100) + "\n";
+                                            + QByteArray("More follow it. ").repeated(100) + "\n\n" + table;
     QQuickWindow &window;
     QQuickItem *screen;
     QQuickItem *ink = screen->findChild<QQuickItem *>("pageInk");
@@ -1537,6 +1541,14 @@ void bringsIntoView(const ReviewedPage &page) {
     page.store->dismiss("b");
     review();
     check(page.inView("zulu"), "an edit inside a tall paragraph comes into view");
+    page.open({{"c", {ReviewedPage::over("yankee")}}});
+    const auto shown = [&] { return page.inView("yankee") && page.says("01 / 01 · REPLACE"); };
+    QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
+    review();
+    check(shown(), "so does one in a table whose text is mostly below it");
+    page.scroll(1000);
+    review();
+    check(shown(), "also from elsewhere in the table");
     QMetaObject::invokeMethod(page.view, "positionViewAtBeginning");
     pass(before, "Review brings the first waiting edit into view");
 }
