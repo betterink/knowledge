@@ -73,6 +73,9 @@ int checkMergeContracts() {
     const auto conflict = parse<MergeConflict>(
         R"({"id":"c","notePath":"Task.md","currentHash":"b","baseExcerpt":"base","currentExcerpt":"desk","proposedExcerpt":"pen"})");
     if (!conflict || conflict->currentExcerpt != "desk" || conflict->proposedExcerpt != "pen") return 16;
+    if (QJsonDocument::fromJson(encode(ApplyRequest{"r", "Task.md", {"p1", "p2"}}))
+        != QJsonDocument::fromJson(R"({"requestId":"r","notePath":"Task.md","proposalIds":["p1","p2"]})"))
+        return 30;
     return 0;
 }
 

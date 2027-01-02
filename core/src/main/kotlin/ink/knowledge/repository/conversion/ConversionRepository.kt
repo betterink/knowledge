@@ -11,11 +11,13 @@ import ink.knowledge.models.conversion.StoredGroup
 import ink.knowledge.models.conversion.StoredJob
 import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.repository.vault.NoteSources
+import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.util.conversion.application.applicationIds
 import org.jetbrains.exposed.v1.core.Expression
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.QueryBuilder
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.alias
 import org.jetbrains.exposed.v1.core.and
@@ -69,7 +71,13 @@ class ConversionRepository(
         ): Boolean
 
         /** The job holding the recognition, edit or proposal [id]. */
-        fun target(id: String): StoredTarget?
+        fun target(id: String): StoredTarget? = targets(listOf(id))[id]
+
+        /** The jobs holding [ids]; an unknown ID has no entry. */
+        fun targets(ids: List<String>): Map<String, StoredTarget>
+
+        /** Proposals published since [target] was captured, in landing order. */
+        fun publishedSince(target: StoredTarget): List<Pair<String, StoredTarget>>
     }
 
     private object ExposedTx : Tx {
@@ -163,7 +171,32 @@ class ConversionRepository(
             )
         }
 
-        override fun target(id: String): StoredTarget? =
+        override fun targets(ids: List<String>): Map<String, StoredTarget> {
+            val rows = targetRows(ids)
+            val jobIds = rows.map { it[ApplicationTargets.jobId] }.distinct()
+            val groups = jobIds.associateWith(::groups)
+            val applications = jobIds.associateWith(::applications)
+            return rows.associate {
+                val jobId = it[ApplicationTargets.jobId]
+                it[ApplicationTargets.targetId] to
+                    StoredTarget(
+                        jobId,
+                        it[ApplicationTargets.groupId],
+                        it[ConversionGroups.notePath],
+                        checkNotNull(it[ConversionJobs.noteSource]),
+                        groups.getValue(jobId),
+                        applications.getValue(jobId),
+                    )
+            }
+        }
+
+        override fun publishedSince(target: StoredTarget): List<Pair<String, StoredTarget>> {
+            val ids = SourceRevisions.publishedSince(target.notePath, target.source)
+            val targets = targets(ids)
+            return ids.mapNotNull { id -> targets[id]?.let { id to it } }
+        }
+
+        private fun targetRows(ids: List<String>): List<ResultRow> =
             ApplicationTargets
                 .join(
                     ConversionGroups,
@@ -172,20 +205,14 @@ class ConversionRepository(
                         (ConversionGroups.jobId eq ApplicationTargets.jobId) and (ConversionGroups.groupId eq ApplicationTargets.groupId)
                     },
                 ).join(ConversionJobs, JoinType.INNER, ApplicationTargets.jobId, ConversionJobs.jobId)
-                .select(ApplicationTargets.jobId, ApplicationTargets.groupId, ConversionGroups.notePath, ConversionJobs.noteSource)
-                .where { ApplicationTargets.targetId eq id }
-                .singleOrNull()
-                ?.let {
-                    val jobId = it[ApplicationTargets.jobId]
-                    StoredTarget(
-                        jobId,
-                        it[ApplicationTargets.groupId],
-                        it[ConversionGroups.notePath],
-                        checkNotNull(it[ConversionJobs.noteSource]),
-                        groups(jobId),
-                        applications(jobId),
-                    )
-                }
+                .select(
+                    ApplicationTargets.targetId,
+                    ApplicationTargets.jobId,
+                    ApplicationTargets.groupId,
+                    ConversionGroups.notePath,
+                    ConversionJobs.noteSource,
+                ).where { ApplicationTargets.targetId inList ids }
+                .toList()
 
         private fun applications(jobId: String): List<StoredApplication> =
             Applications

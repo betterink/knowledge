@@ -13,6 +13,13 @@ BlockView {
     property real room: 0
     // Markdown text; setting it replaces blocks, whose offsets index into it.
     property string source
+    // Source ranges to underline: maps with id, start and end.
+    property var marks: []
+    // The ID of the mark in focus.
+    property string focusedMark
+    // Loaded marks by ID: the first line's rect, and all lines' top and bottom.
+    readonly property alias markPlaces: overlay.places
+    signal markTapped(string id)
     builtins: ({
         heading: heading,
         paragraph: paragraph,
@@ -63,7 +70,51 @@ BlockView {
         markdown.contentY = markdown.itemAtIndex(index).y + anchor.offset
         markdown.returnToBounds()
     }
+    // The ID of the underlined mark a tap at this point means, or empty.
+    function markAt(at: point): string {
+        return overlay.markAt(at)
+    }
 
+    RangeMarks {
+        id: overlay
+        parent: markdown.parent
+        x: markdown.x
+        y: markdown.y
+        z: markdown.z
+        width: markdown.width
+        height: markdown.height
+        visible: markdown.visible && markdown.marks.length > 0
+        page: markdown.contentItem
+        starts: markdown.blocks.map(block => block.start ?? 0)
+        // Where a paragraph's text is when it comes first.
+        firstLine: Qt.rect(0, markdown.originY + (markdown.headerItem?.height ?? 0) + Tokens.space8,
+                           markdown.width - markdown.leftMargin - markdown.rightMargin,
+                           Tokens.dp(Tokens.type.documentBody.leading))
+        marks: markdown.marks
+        focused: markdown.focusedMark
+        color: Tokens.ink
+        thickness: Tokens.hairline
+        target: Tokens.target
+    }
+    // Inside the page, so a drag from a mark still scrolls.
+    MouseArea {
+        property string mark
+        parent: markdown.contentItem
+        x: markdown.contentX
+        y: markdown.contentY
+        // Over the blocks, which ListView puts at 1.
+        z: 2
+        width: markdown.width
+        height: markdown.height
+        visible: markdown.marks.length > 0
+        onPressed: mouse => {
+            mark = markdown.markAt(Qt.point(mouse.x, mouse.y))
+            mouse.accepted = mark !== ""
+        }
+        onClicked: mouse => {
+            if (markdown.markAt(Qt.point(mouse.x, mouse.y)) === mark) markdown.markTapped(mark)
+        }
+    }
     FootnoteMargin {
         id: margin
         parent: markdown.contentItem

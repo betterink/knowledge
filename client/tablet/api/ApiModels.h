@@ -80,6 +80,7 @@ struct Stroke;
 struct PenSample;
 struct CaptureFrame;
 struct PngImage;
+struct ApplyRequest;
 struct ConflictResolution;
 struct DrawingSave;
 struct LibrarySave;
@@ -501,6 +502,12 @@ struct PenSample {
     double pressure{};
 };
 
+struct ApplyRequest {
+    QString requestId{};
+    QString notePath{};
+    std::vector<QString> proposalIds{};
+};
+
 struct ConflictResolution {
     QString requestId{};
     QString reviewedHash{};
@@ -537,6 +544,7 @@ struct RedeemPairingCode {
 };
 
 QByteArray encode(const ConversionRequest &request);
+QByteArray encode(const ApplyRequest &request);
 QByteArray encode(const ConflictResolution &request);
 QByteArray encode(const DrawingSave &request);
 QByteArray encode(const LibrarySave &request);
@@ -558,6 +566,7 @@ extern template std::optional<VaultChange> parse<VaultChange>(const QByteArray &
 extern template std::optional<Dataview> parse<Dataview>(const QByteArray &, QString *);
 extern template std::optional<std::vector<ViewEntry>> parse<std::vector<ViewEntry>>(const QByteArray &, QString *);
 extern template std::optional<ConversionRequest> parse<ConversionRequest>(const QByteArray &, QString *);
+extern template std::optional<ApplyRequest> parse<ApplyRequest>(const QByteArray &, QString *);
 extern template std::optional<ConflictResolution> parse<ConflictResolution>(const QByteArray &, QString *);
 extern template std::optional<DrawingSave> parse<DrawingSave>(const QByteArray &, QString *);
 extern template std::optional<LibrarySave> parse<LibrarySave>(const QByteArray &, QString *);
