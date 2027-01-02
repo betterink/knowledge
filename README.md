@@ -2,7 +2,7 @@
 
 <h1><img src="docs/images/banner.webp" alt="Knowledge" width="100%"></h1>
 
-A native Obsidian client for the reMarkable tablet that turns handwriting and sketches into back into native Markdown. Synced in real time across devices.
+A native Obsidian client for the reMarkable tablet that turns handwriting, strokes and sketches into native Markdown. Synced in real time across devices.
 
 [Features](#features) · [How it works](#how-it-works) · [Self-hosting](#self-hosting) · [Development](#development)
 
