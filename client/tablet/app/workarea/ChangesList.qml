@@ -118,11 +118,13 @@ Flickable {
                 spacing: Tokens.space4
                 Source {
                     lines: hunk.modelData.before
-                    color: Tokens.ink3
-                    font.strikeout: true
+                    color: Tokens.removed
+                    struck: true
                 }
                 Source {
                     lines: hunk.modelData.after
+                    color: Tokens.added
+                    underlined: true
                 }
             }
         }

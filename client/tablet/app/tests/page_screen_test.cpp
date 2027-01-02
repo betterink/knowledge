@@ -1367,12 +1367,20 @@ struct ReviewedPage {
     QQuickItem *menu() const { return editMenu(window, screen); }
     bool says(const QString &text) const { return menu() && shows(menu(), text); }
     QRectF area() const { return menu() ? menu()->mapRectToItem(ink, {{}, menu()->size()}) : QRectF(); }
-    QFont font(const QString &text) const {
+    // Whether menu text has a token's colour and the decorated body font.
+    bool looks(const QString &text, const char *token, bool struck, bool underlined) const {
         const QQuickItem *item = menu() ? showing(menu(), text) : nullptr;
-        return item ? item->property("font").value<QFont>() : QFont();
+        if (!item) return false;
+        auto *tokens = qmlEngine(item)->singletonInstance<QObject *>("Ink.Design", "Tokens");
+        QFont font;
+        if (!QMetaObject::invokeMethod(tokens, "font", qReturnArg(font), QString("body"))) return false;
+        font.setStrikeOut(struck);
+        font.setUnderline(underlined);
+        return item->property("color").value<QColor>() == tokens->property(token).value<QColor>()
+               && item->property("font").value<QFont>() == font;
     }
-    bool removes(const QString &text) const { return font(text).strikeOut() && !font(text).underline(); }
-    bool adds(const QString &text) const { return font(text).underline() && !font(text).strikeOut(); }
+    bool removes(const QString &text) const { return looks(text, "removed", true, false); }
+    bool adds(const QString &text) const { return looks(text, "added", false, true); }
     // The middle of a button or reading in the menu.
     QPointF button(const QString &name) const {
         const QQuickItem *item = menu() ? showing(menu(), name) : nullptr;
@@ -1578,7 +1586,7 @@ void saysWhatChanges(const ReviewedPage &page) {
     page.review();
     check(page.says("01 / 01 · REPLACE") && page.removes("bravo") && page.adds("new") && page.removes("echo")
               && page.adds("a <b>&") && page.button("echo").y() > page.button("bravo").y(),
-          "a replace strikes out the note's text and underlines the new, one line for each range");
+          "a replace strikes out the note's text in red and underlines the new in green, one line for each range");
     page.open({{"mixed", {{bravo.start, bravo.start, "new"}, {echo.start, echo.end, ""}}}});
     page.review();
     check(page.says("01 / 01 · REPLACE"), "so does an edit that adds here and removes there");
@@ -1655,6 +1663,23 @@ void choosesAReading(const ReviewedPage &page) {
     page.decide("Reading newt");
     check(page.sent() == "choice:newt" && !page.menu(), "a tap on a reading accepts it");
     pass(before, "a reading is chosen in the menu");
+}
+
+void scalesTheDiff(const ReviewedPage &page, QObject *tokens) {
+    const int before = failures;
+    const Replacement bravo = ReviewedPage::over("bravo");
+    for (const qreal scale : {1.8, 1.0}) {
+        tokens->setProperty("scale", scale);
+        const QString at = QString(" in the menu's font at scale %1").arg(scale);
+        page.open({{"replace", {bravo}}});
+        page.review();
+        check(page.removes("bravo") && page.adds("new"), "a replace shows both sides" + at);
+        page.open({}, sha256(ReviewedPage::source), {{"new", {bravo}}, {"newt", {{bravo.start, bravo.end, "newt"}}}});
+        page.review();
+        check(page.removes("bravo") && page.adds("new") && page.adds("newt"), "a choice shows its readings" + at);
+    }
+    page.open({});
+    pass(before, "the diff follows the page's scale");
 }
 
 void showsOnlyWaiting(const ReviewedPage &page) {
@@ -5360,6 +5385,7 @@ int main(int argc, char **argv) {
         saysWhatChanges(page);
         decidesInTurn(page);
         choosesAReading(page);
+        scalesTheDiff(page, engine.singletonInstance<QObject *>("Ink.Design", "Tokens"));
         showsOnlyWaiting(page);
         writesOnClose(page);
         showsHeldEdits(page);
