@@ -85,6 +85,44 @@ static void drawing() {
 
 namespace {
 
+// Strokes c and d drawn together, as one change.
+void drawingMany() {
+    const InkStroke c = draw("c").stroke, d = draw("d").stroke;
+    const InkState opened = apply({}, DrawMany{{c, d}, false, 7});
+    check(in<Drafting>(opened) && revision(opened) == 1 && opened.strokes.size() == 2 && opened.originMs == 7,
+          "strokes drawn together open one Drafting group and set the clock");
+    check(in<LocalOnly>(apply({}, DrawMany{{c, d}, true})), "strokes drawn together can open a local-only group");
+
+    InkState stale = apply({}, draw("a"));
+    stale.groups.at(G).phase = Stale{};
+    const InkState sent = sentAB();
+    for (const InkState &before :
+         {InkState{}, apply({}, draw("a", G, "s1", true)), stale, sent, apply(sent, deliver(recognised({A})))})
+        for (const bool localOnly : {false, true}) {
+            const InkState together = apply(before, DrawMany{{c, d}, localOnly});
+            InkState inTurn = reduce(reduce(before, Draw{c, localOnly}), Draw{d, localOnly});
+            check(revision(inTurn) == revision(together) + 1
+                      && inTurn.history.undo.size() == together.history.undo.size() + 1,
+                  "strokes drawn together are one change, not one each");
+            --inTurn.groups.at(G).revision;
+            inTurn.history = together.history;
+            check(together == inTurn, "strokes drawn together leave the ink as drawing each in turn does");
+            const InkState undone = reduce(together, Undo{}), redone = reduce(undone, Redo{});
+            check(undone.strokes == before.strokes && undone.groups.size() == before.groups.size(),
+                  "one undo takes back every stroke drawn together");
+            check(redone.strokes == together.strokes && redone.groups.at(G).phase == together.groups.at(G).phase,
+                  "one redo draws them all again");
+        }
+
+    InkStroke moved = c;
+    moved.drawnOn = "s2";
+    check(reduce(opened, DrawMany{{moved, d}, false, 9}) == opened, "strokes already drawn change nothing");
+    const InkState joined = apply(opened, DrawMany{{moved, draw("e").stroke}, false, 9});
+    check(joined.strokes.at(C) == c && joined.strokes.size() == 3 && revision(joined) == 2,
+          "a new stroke joins without the one already drawn");
+    check(reduce(joined, Undo{}).strokes == opened.strokes, "and is the only one the next undo takes back");
+}
+
 void restartedClock() {
     Draw stroke = draw("a");
     stroke.stroke.capture["points"] = QJsonArray{QJsonObject{{"elapsedMs", 3000}}, QJsonObject{{"elapsedMs", 4000}}};
@@ -885,6 +923,7 @@ void strikesLanded() {
 
 int main() {
     drawing();
+    drawingMany();
     restartedClock();
     erasing();
     results();
@@ -917,6 +956,7 @@ int main() {
     qInfo()
         << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
            "local-only ink, accepted strokes, rebases,"
-        << "revisions, applications, carried edits, residue, recovery, clock restarts, lists, strikes, undo and redo";
+        << "revisions, applications, carried edits, residue, recovery, clock restarts, lists, strikes, undo and redo, "
+           "strokes drawn together";
     return 0;
 }

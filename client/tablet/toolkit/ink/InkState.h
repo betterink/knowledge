@@ -239,10 +239,10 @@ struct Edit {
     }
 };
 
-// A stroke the writer drew.
+// Strokes the writer added at once.
 struct Drawn {
-    InkStroke stroke;
-    friend bool operator==(const Drawn &a, const Drawn &b) { return a.stroke == b.stroke; }
+    std::vector<InkStroke> strokes;
+    friend bool operator==(const Drawn &a, const Drawn &b) { return a.strokes == b.strokes; }
 };
 // Strokes an eraser took, and what it left of them.
 struct Erased {
@@ -292,6 +292,12 @@ struct Draw {
     InkStroke stroke;
     bool localOnly = false;
     // The clock origin its times count from.
+    std::optional<qint64> originMs = {};
+};
+// Draws every stroke as one change to undo.
+struct DrawMany {
+    std::vector<InkStroke> strokes;
+    bool localOnly = false;
     std::optional<qint64> originMs = {};
 };
 struct Erase {
@@ -395,7 +401,7 @@ struct Rebase {
 struct Strand {
     QString from;
 };
-using InkAction = std::variant<Draw, Erase, Undo, Redo, Restrike, StartClock, Queue, Attempt, Accept, Refuse, Deliver,
-                               Retry, Dismiss, Apply, ApplyEach, Receipt, Rebase, Strand>;
+using InkAction = std::variant<Draw, DrawMany, Erase, Undo, Redo, Restrike, StartClock, Queue, Attempt, Accept, Refuse,
+                               Deliver, Retry, Dismiss, Apply, ApplyEach, Receipt, Rebase, Strand>;
 
 InkState reduce(InkState ink, const InkAction &action);

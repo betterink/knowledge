@@ -61,6 +61,10 @@ public:
     Q_INVOKABLE QStringList outstanding() const;
     Q_INVOKABLE void startClock(qint64 ms);
     Q_INVOKABLE void draw(const QJsonObject &capture, const QString &groupId, bool localOnly = false);
+    // Adds built strokes with one save.
+    void drawMany(const std::vector<InkStroke> &strokes, bool localOnly) {
+        dispatch(DrawMany{strokes, localOnly, m_originMs});
+    }
     Q_INVOKABLE void erase(const QStringList &strokeIds);
     Q_INVOKABLE void undo() { dispatch(Undo{}); }
     Q_INVOKABLE void redo() { dispatch(Redo{}); }

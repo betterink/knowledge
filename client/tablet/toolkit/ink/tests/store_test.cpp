@@ -368,6 +368,51 @@ void saving() {
     check(!closed.writable() && closed.state() == InkState{}, "a store without a save takes no ink");
 }
 
+// Two strokes drawn in one call, against two in turn.
+void drawingMany() {
+    const GroupId group{QUuid("7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6")};
+    const TextAnchor anchor{4, TextAnchor::Affinity::After, 1, 2};
+    std::vector<InkStroke> strokes;
+    for (const char *name : {"0b6f8c3e-6a1f-4f7e-9a8e-1f2d3c4b5a69", "5c2a9e41-7b3d-4f60-8e1a-2d4c6b8f0a13"})
+        strokes.push_back({{QUuid(name)},
+                           group,
+                           "s1",
+                           {{"id", name}, {"sourceHash", "s1"}, {"anchors", QJsonArray{toJson(anchor)}}},
+                           {anchor}});
+    for (const bool localOnly : {false, true}) {
+        InkStore inTurn;
+        inTurn.startClock(5);
+        for (const InkStroke &stroke : strokes)
+            inTurn.draw(stroke.capture, group.uuid.toString(), localOnly);
+
+        int saves = 0, changes = 0;
+        bool full = true;
+        InkStore store({}, [&](const InkState &, const InkState &) { return ++saves, !full; });
+        store.startClock(5);
+        QObject::connect(&store, &InkStore::changed, [&] { ++changes; });
+        store.drawMany(strokes, localOnly);
+        check(store.state() == InkState{} && !store.writable() && saves == 1,
+              "a failed save refuses every stroke drawn together");
+        full = false;
+        store.resave();
+        InkState expected = inTurn.state();
+        expected.groups.at(group).revision = 1;
+        expected.history = store.state().history;
+        check(store.state() == expected && store.state().originMs == 5,
+              "strokes drawn together are kept as if drawn in turn");
+        check(saves == 2 && changes == 1, "strokes drawn together are saved and shown once");
+        store.drawMany(strokes, localOnly);
+        check(saves == 2 && changes == 1, "strokes already drawn are not saved again");
+        store.undo();
+        check(store.strokeCount() == 0 && !store.canUndo() && store.canRedo(), "one undo takes them all back");
+        store.redo();
+        check(store.state().strokes == expected.strokes && !store.canRedo(), "one redo returns them all");
+    }
+    InkStore closed({}, nullptr);
+    closed.drawMany(strokes, false);
+    check(closed.state() == InkState{}, "a store without a save takes no strokes drawn together");
+}
+
 // A sketch over text its group's applied edit rewrites, saved and reopened.
 void reopening() {
     std::vector<InkRecord> disk;
@@ -516,6 +561,7 @@ int main(int argc, char **argv) {
     applyingAll();
     landing();
     saving();
+    drawingMany();
     reopening();
     travelling();
     relaunching();
