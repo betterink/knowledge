@@ -110,7 +110,7 @@ Item {
             return
         ink.changing()
         if (ink.tool === WorkareaState.Tool.Eraser) {
-            canvas.erase()
+            canvas.erase(!ink.drawn)
             if (canvas.encircles()) ink.drawn?.eraseInside([].concat(...ink.sceneRuns))
             else ink.drawn?.erase(ink.sceneRuns, canvas.eraserRadius(),
                                   ink.drawn.mapFromItem(ink, 0, 0, ink.width, ink.height))

@@ -14,7 +14,7 @@ namespace {
 constexpr qreal splitTolerance = 8;
 // Fades ink to this alpha, as StrokeSurface::preview does.
 constexpr int fadedInk = 85;
-// Longest gap between the points an eraser counts, in dp.
+// Gap between the points an eraser counts, in dp.
 constexpr qreal trailStep = 3;
 // Black at this alpha turns paper to Wash.
 constexpr int rubberBand = 20;
@@ -319,16 +319,18 @@ bool inked(QPointF at, const QList<InkPath> &paths, qreal radius, qreal unit) {
     });
 }
 
-// The paths' points, with gaps longer than step filled.
+// Points one step apart along the paths.
 QList<QPointF> trail(const QList<InkPath> &paths, qreal step) {
     QList<QPointF> points;
-    for (const InkPath &path : paths)
-        for (qsizetype i = 0; i < path.points.size(); ++i) {
-            const QPointF to = path.points[i].at, from = path.points[std::max<qsizetype>(0, i - 1)].at;
-            const int steps = std::max(1, int(std::ceil(QLineF(from, to).length() / step)));
+    for (const InkPath &path : paths) {
+        points.append(path.points.first().at);
+        for (const geometry::InkPoint &point : path.points) {
+            const QLineF gap(points.last(), point.at);
+            const int steps = int(gap.length() / step);
             for (int each = 1; each <= steps; ++each)
-                points.append(from + (to - from) * each / steps);
+                points.append(gap.pointAt(each * step / gap.length()));
         }
+    }
     return points;
 }
 
@@ -368,6 +370,11 @@ geometry::Coverage enclose(QList<ErasableWord> &words, const QPolygonF &outline,
     geometry::Coverage covered;
     for (ErasableWord &word : words)
         if (word.any(inside)) hold(word, word.any(inkOver), covered);
+    covered.ink += std::count_if(faded.begin(), faded.end(), [&words](const InkPath &path) {
+        return std::none_of(words.begin(), words.end(), [&path](const ErasableWord &word) {
+            return word.held && word.any([&path](const QRectF &rect) { return path.area.intersects(rect); });
+        });
+    });
     return covered;
 }
 
@@ -386,12 +393,23 @@ geometry::Coverage rub(QList<ErasableWord> &words, const QList<QPointF> &points,
     return covered;
 }
 
+// Whether core deleted a strike's text, or may have.
+bool deleted(const InkState &ink, const GroupId &strike) {
+    const auto holds = [&strike](const Member &member) { return member.groupId == strike; };
+    return std::holds_alternative<Applied>(ink.groups.at(strike).phase)
+           || std::any_of(ink.edits.begin(), ink.edits.end(), [&holds](const auto &entry) {
+                  const std::vector<Member> &members = entry.second.contributors;
+                  return std::holds_alternative<Applying>(entry.second.state)
+                         && std::any_of(members.begin(), members.end(), holds);
+              });
+}
+
 // The shown revision's text and strikes.
 struct StruckText {
     QString source, hash;
     QList<TargetBlock> blocks;
-    // Applied strikes take no eraser.
-    QList<Strike> strikes, applied;
+    // Strikes on deleted text take no eraser.
+    QList<Strike> strikes, gone;
 
     QList<ErasableWord> wordsIn(const QRectF &reach) const {
         QList<ErasableWord> words;
@@ -399,7 +417,7 @@ struct StruckText {
             if (block.rect.intersects(reach))
                 for (const PaintedWord &word : paintedWords(block, blocks, source))
                     if (const bool struck = meetsAny(word.span, strikes);
-                        (struck || word.safe) && !meetsAny(word.span, applied))
+                        (struck || word.safe) && !meetsAny(word.span, gone))
                         words.append({&block, word, struck});
         return words;
     }
@@ -663,11 +681,11 @@ QVariantList PageInkCanvas::targets(bool selecting) const {
     return result;
 }
 
-void PageInkCanvas::erase() {
+void PageInkCanvas::erase(bool onText) {
     if (!m_inkStore) return;
     ensurePolished();
     if (m_eraser.type == InkPen::Eraser::Selection) fade(samplePoints());
-    const Restrike restrike = this->restrike();
+    const Restrike restrike = onText ? this->restrike() : Restrike();
     const QHash<QString, Cuts> cuts = cutsBetween(m_faded, m_paths);
     Erase erase;
     for (const PageStroke &stroke : m_strokes) {
@@ -698,10 +716,8 @@ QList<Strike> PageInkCanvas::strikes() const {
 
 Restrike PageInkCanvas::restrike() const {
     StruckText text{m_source, m_sourceHash, targetBlocks(laidOut(m_content), m_content), {}, {}};
-    for (const Strike &strike : strikes()) {
-        const Phase &phase = m_inkStore->state().groups.at(strike.groupId).phase;
-        (std::holds_alternative<Applied>(phase) ? text.applied : text.strikes).append(strike);
-    }
+    for (const Strike &strike : strikes())
+        (deleted(m_inkStore->state(), strike.groupId) ? text.gone : text.strikes).append(strike);
     QRectF reach;
     for (const InkPath &path : m_samplePaths)
         reach |= path.area;

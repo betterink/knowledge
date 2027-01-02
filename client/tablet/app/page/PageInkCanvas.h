@@ -82,8 +82,8 @@ public:
     Q_INVOKABLE QVariantList samples() const;
     // Visible blocks the samples cover, or lasso when selecting, ordered by source start.
     Q_INVOKABLE QVariantList targets(bool selecting) const;
-    // Saves what the eraser leaves of the ink and does to text.
-    Q_INVOKABLE void erase();
+    // Saves what the eraser leaves; onText lets it strike text.
+    Q_INVOKABLE void erase(bool onText);
     // Erases every stroke drawn here as one change.
     Q_INVOKABLE void eraseAll();
     // A typed anchor or null per sample.

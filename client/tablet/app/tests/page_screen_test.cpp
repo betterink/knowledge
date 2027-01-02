@@ -2364,6 +2364,19 @@ void erasesDrawings(const Inking &inking, WorkareaState &workarea) {
     inking.stroke(1, {250, 60}, {250, 75});
     check(inking.visible().size() == 3 && inking.saved(7), "an eraser that touches nothing saves nothing");
     check(recorded(inking.ink).size() == pageInk, "page ink beside the eraser stays");
+    const QRectF above = wordIn(labelAt(inking.page.screen, 0), inking.ink, 0, 5);
+    const QPointF left(above.left(), above.center().y());
+    workarea.setTool(WorkareaState::Tool::Pen);
+    tabletStroke(inking.window, inking.ink, along(left - QPointF(0, 5), left + QPointF(0, 5)));
+    check(recorded(inking.ink).size() == pageInk + 1, "the pen writes over the text above the drawing");
+    workarea.setTool(WorkareaState::Tool::Eraser);
+    // Starts between the boxes, clear of both.
+    const auto *view = blockAt(inking.page.screen, 1)->findChild<excalidraw::SceneView *>();
+    const QPointF from = view->mapToItem(inking.ink, QPointF(200, 5));
+    tabletStroke(inking.window, inking.ink, along(from, {from.x(), left.y()}) + along({from.x(), left.y()}, left));
+    check(inking.ink->findChild<PageInkCanvas *>()->inkStore()->state().strikes.empty()
+              && recorded(inking.ink).size() == pageInk,
+          "an eraser that starts on the drawing takes ink from the text above it and strikes none");
     inking.plan->store()->undo();
     check(inking.visible().size() == 4 && inking.saved(8), "each gesture is one step to undo");
     workarea.setTool(WorkareaState::Tool::Pen);
@@ -3430,6 +3443,16 @@ struct StruckPage : PenPage {
         workarea.setTool(WorkareaState::Tool::Eraser);
     }
     bool drawnOn(const QString &wanted) const { return alphaAt(ink, at(wanted).center()) > 0; }
+    // Sends core a strike's deletion, still unanswered.
+    void apply(const GroupId &group) const {
+        const SubmissionId request{QUuid::createUuid()};
+        store->dispatch(Queue{request, path, sha256(text.toUtf8()), {{group, 1}}, "body"});
+        store->dispatch(Attempt{request});
+        store->dispatch(Accept{request, {"job"}, "job"});
+        store->dispatch(
+            Deliver{request, {{group, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
+        store->apply("e", "p");
+    }
     void clear() const {
         restore();
         store->erase(strokeIds(ink));
@@ -3479,6 +3502,13 @@ void actsOnWhatItCovers(StruckPage &page) {
     page.write(along(page.at("Alpha").center(), page.at("charlie").center()));
     page.sweep("Alpha", "delta");
     check(page.struck().isEmpty() && page.store->state().strokes.empty(), "a sweep mostly over ink spares the text");
+    page.write(along(page.at("Alpha").center(), page.at("charlie").center()));
+    QList<QPointF> rests = along(page.at("Alpha").center(), page.at("delta").center());
+    for (int i = 0; i < 60; ++i)
+        rests.append(page.at("delta").center() + QPointF(i % 2, 0));
+    page.draw(rests);
+    check(page.struck().isEmpty(), "an eraser that rests after such a sweep strikes " + page.struck().join(" | "));
+    page.clear();
     page.sweep("bravo", "delta");
     check(page.struck() == QStringList{"bravo charlie delta"}, "three words are struck");
     page.sweep("bravo", "echo");
@@ -3503,6 +3533,17 @@ void strikesOutlinedText(StruckPage &page) {
     page.lasso(kilo.adjusted(-9, -9, 9, 9));
     check(page.struck().isEmpty() && page.store->state().strokes.empty(),
           "an outline around a ringed word takes the ring alone");
+    const QRectF echo = page.at("echo");
+    for (const qreal x : {30, 60})
+        page.write(along(echo.topRight() + QPointF(x, 2), echo.bottomRight() + QPointF(x, -2)));
+    page.lasso(echo.adjusted(-3, -3, 80, 3));
+    check(page.struck().isEmpty() && page.store->state().strokes.empty(),
+          "an outline around a word and more ink beside it takes the ink alone: " + page.struck().join(" | "));
+    page.write(along(echo.topRight() + QPointF(30, 2), echo.bottomRight() + QPointF(30, -2)));
+    page.lasso((page.at("delta") | echo).adjusted(-3, -3, 80, 3));
+    check(page.struck() == QStringList{"delta echo"} && page.store->state().strokes.empty(),
+          "an outline around less ink than text strikes " + page.struck().join(" | "));
+    page.clear();
     pass(before, "the selection eraser acts on what it mostly encloses");
 }
 
@@ -3522,16 +3563,12 @@ void keepsOtherRevisions(StruckPage &page) {
 
 void leavesAppliedStrikes(StruckPage &page) {
     const int before = failures;
-    const QString hash = sha256(StruckPage::text.toUtf8());
-    const SubmissionId request{QUuid::createUuid()};
     page.sweep("juliet", "kilo");
-    const Member struck{page.groupOf("juliet kilo"), 1};
-    page.store->dispatch(Queue{request, StruckPage::path, hash, {struck}, "body"});
-    page.store->dispatch(Attempt{request});
-    page.store->dispatch(Accept{request, {"job"}, "job"});
-    page.store->dispatch(
-        Deliver{request, {{struck.groupId, 1, Recognised{{"r"}, {{{"e"}, {Proposal{{"p"}, {}, {}, {}}}}}, {}}}}});
-    page.store->apply("e", "p");
+    const GroupId struck = page.groupOf("juliet kilo");
+    page.apply(struck);
+    const InkState applying = page.store->state();
+    page.sweep("juliet", "kilo");
+    check(page.store->state() == applying, "the eraser leaves a strike that core may be applying");
     page.store->dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
     const InkState applied = page.store->state();
     check(page.drawnOn("juliet") && page.whole(), "a strike core applied stays drawn");
@@ -3539,10 +3576,9 @@ void leavesAppliedStrikes(StruckPage &page) {
     page.lasso(page.at("juliet kilo"));
     check(page.store->state() == applied, "the eraser leaves a strike core applied");
     page.sweep("india", "lima");
-    check(page.struck() == QStringList{"india", "juliet kilo", "lima"}
-              && page.store->state().groups.count(struck.groupId),
+    check(page.struck() == QStringList{"india", "juliet kilo", "lima"} && page.store->state().groups.count(struck),
           "words around it are struck apart from it: " + page.struck().join(" | "));
-    page.store->strand(hash);
+    page.store->strand(sha256(StruckPage::text.toUtf8()));
     page.clear();
     check(page.store->state().strikes.empty(), "the page is bare again");
     pass(before, "the eraser leaves text that core has deleted");
@@ -3782,6 +3818,22 @@ void reviewsInkBesideStrikes(ConvertedPage &page) {
               && page.offers(0),
           "the ink's edit alone waits for review");
     pass(before, "Convert leaves ink for review beside a strike it applies");
+}
+
+void dropsUnreachableStrikes(StruckPage &page, FakeVault &vault, QueryClient &queries) {
+    const int before = failures;
+    page.sweep("Alpha", "Alpha", 5);
+    page.apply(page.groupOf("Alpha"));
+    page.store->dispatch(Receipt{{"p"}, ProposalState::Applied, {}});
+    check(page.struck() == QStringList{"Alpha"} && page.drawnOn("Alpha"), "core applied a strike");
+    const QByteArray next = "Written elsewhere.\n";
+    vault.files[StruckPage::path] = next;
+    queries.setVersion({"file", StruckPage::path}, sha256(next));
+    queries.invalidate({"changes", StruckPage::path});
+    check(waitUntil([&] { return page.ink->property("sourceHash") == sha256(next); })
+              && waitUntil([&] { return page.store->state().strikes.empty(); }),
+          "an applied strike goes when nothing leads from its revision to the shown one");
+    pass(before, "a strike core applied ends with its revision");
 }
 
 template <class T> T id(const char *name) { return {QUuid::createUuidV5(QUuid(), QString(name))}; }
@@ -5862,6 +5914,7 @@ int main(int argc, char **argv) {
         keepsOtherRevisions(page);
         leavesAppliedStrikes(page);
         movesStrikes(page);
+        dropsUnreachableStrikes(page, vault, queries);
     }
     {
         vault.files[StruckPage::path] = StruckPage::text.toUtf8();
