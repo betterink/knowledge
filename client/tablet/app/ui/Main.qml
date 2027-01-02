@@ -140,11 +140,13 @@ Window {
             blocks: window.page?.blocks ?? []
             convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
+            held: window.page?.held ?? ({})
             drawing: window.page?.drawing ?? false
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
             onConvertRequested: window.page?.conversion.convert()
+            onReviewRequested: window.page?.review()
             onRotateRequested: surface.rotate()
             onExitRequested: exitDialog.open()
             Repeater {

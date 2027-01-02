@@ -1,6 +1,8 @@
 package ink.knowledge.util.conversion.application
 
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.StoredReceipt
+import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.util.conversion.markdown.applySplices
 import ink.knowledge.util.conversion.markdown.sourceSplices
 
@@ -21,6 +23,33 @@ internal data class HeldEdits(
     val proposed: String,
 )
 
+/** One job's edits over its [captured] source; [published] ones landed. */
+internal data class JobEdits(
+    val jobId: String,
+    val captured: String,
+    val published: List<Leaf>,
+    val selected: List<Leaf>,
+)
+
+/** This job's landed edits beside those [selected] picks. */
+internal fun StoredTarget.edits(
+    recorded: List<StoredReceipt>,
+    selected: (Leaf) -> Boolean,
+): JobEdits {
+    val landed = recorded.filter { it.landed }.map { it.edit }.toSet()
+    val leaves = groups.flatMap { it.outcome.leaves }
+    return JobEdits(jobId, source, leaves.filter { it.selected in landed }, leaves.filter(selected))
+}
+
+/** Plans each job on the source the previous one leaves. */
+internal fun planApplications(
+    jobs: List<JobEdits>,
+    current: ByteArray,
+): List<ApplicationPlan> =
+    jobs.fold(emptyList()) { plans, job ->
+        plans + planApplication(job.captured, job.published, job.selected, plans.lastOrNull()?.source?.encodeToByteArray() ?: current)
+    }
+
 /** Merges [selected] into [current]; [published] edits explain how [captured] became the expected note. */
 internal fun planApplication(
     captured: String,
@@ -31,7 +60,7 @@ internal fun planApplication(
     selected.coupled().fold(
         ApplicationPlan(current.decodeToString(throwOnInvalidSequence = true), emptyList(), emptyList(), emptyList()),
     ) { plan, leaves ->
-        val expected = (published + plan.applied + plan.satisfied).filterNot { it.overlaps(leaves) }
+        val expected = (published + plan.applied + plan.satisfied).filterNot { it.overlaps(leaves) }.apart()
         val base = captured.with(expected)
         val proposed = captured.with(expected + leaves)
         val merge = mergeSources(base.encodeToByteArray(), proposed.encodeToByteArray(), plan.source.encodeToByteArray())
@@ -42,20 +71,28 @@ internal fun planApplication(
         }
     }
 
-/** Edits [applied] made to [expected], placed through every earlier change to [captured]. */
+/** The selected edits as splices of [expected], else its diff. */
 internal fun publishedSplices(
-    captured: String,
-    published: List<Leaf>,
-    applied: List<Leaf>,
+    jobs: List<JobEdits>,
     expected: String,
     candidate: String,
 ): List<Splice>? {
-    val earlier = published.filterNot { it.overlaps(applied) }
-    val external = sourceSplices(captured.with(earlier), expected)
-    val placed = applied.placed.map { edit -> external?.let { edit.splice.after(earlier.placed.before(edit))?.after(it) } }
-    return placed.filterNotNull().takeIf { it.size == placed.size && applySplices(expected, it) == candidate }
+    val placed = jobs.flatMap { it.placedOn(expected) }
+    return placed
+        .filterNotNull()
+        .sortedWith(compareBy(Splice::start, Splice::end))
+        .takeIf { it.size == placed.size && it.areApart() && applySplices(expected, it) == candidate }
         ?: sourceSplices(expected, candidate)
 }
+
+/** Null for each edit whose place on [expected] is unproven. */
+private fun JobEdits.placedOn(expected: String): List<Splice?> {
+    val earlier = published.filterNot { it.overlaps(selected) }.apart()
+    val external = sourceSplices(captured.with(earlier), expected)
+    return selected.placed.map { edit -> external?.let { edit.splice.after(earlier.placed.before(edit))?.after(it) } }
+}
+
+private fun List<Splice>.areApart() = zipWithNext().all { (a, b) -> a.end <= b.start }
 
 /** Whether [live] already holds every change from [expected] to [external]. */
 internal fun alreadyHolds(
@@ -64,12 +101,18 @@ internal fun alreadyHolds(
     live: String,
 ): Boolean = mergeSources(expected.encodeToByteArray(), external.encodeToByteArray(), live.encodeToByteArray()) == MergedSource(live)
 
-/** Groups edits that share strokes or touch in the source. */
+/** Groups edits that share strokes or touch, never overlapping ones. */
 private fun List<Leaf>.coupled(): List<List<Leaf>> =
     fold(emptyList()) { groups, leaf ->
-        val (joined, apart) = groups.partition { group -> group.any(leaf::dependsOn) }
-        apart + listOf(joined.flatten() + leaf)
+        val joined =
+            groups.filter { group -> group.any(leaf::dependsOn) }.fold(emptyList<List<Leaf>>()) { joined, group ->
+                if (group.any { it.overlaps(joined.flatten() + leaf) }) joined else joined + listOf(group)
+            }
+        ((groups - joined.toSet()) + listOf(joined.flatten() + leaf)).sortedBy { indexOf(it.first()) }
     }
+
+/** Keeps the first of the edits that overlap. */
+private fun List<Leaf>.apart(): List<Leaf> = fold(emptyList()) { kept, leaf -> if (leaf.overlaps(kept)) kept else kept + leaf }
 
 private fun Leaf.dependsOn(other: Leaf): Boolean =
     proposal.strokeIds.any(other.proposal.strokeIds::contains) ||

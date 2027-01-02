@@ -340,7 +340,13 @@ void apply(InkState &ink, const Dismiss &dismiss) {
 
 void apply(InkState &ink, const Apply &apply) {
     Edit *edit = openEdit(ink, apply.editId);
-    if (edit && proposalOf(*edit, apply.proposalId)) edit->state = Applying{apply.proposalId};
+    if (edit && proposalOf(*edit, apply.proposalId)) edit->state = Applying{apply.proposalId, apply.requestId};
+}
+
+void apply(InkState &ink, const ApplyEach &refused) {
+    for (auto &[id, edit] : ink.edits)
+        if (auto *sent = std::get_if<Applying>(&edit.state); sent && sent->requestId == refused.requestId)
+            sent->requestId.reset();
 }
 
 // Other edits outlive a contributor whose last stroke was applied.
@@ -383,9 +389,10 @@ std::optional<Outdated::Reason> outdated(ProposalState state) {
 
 // Only an applied proposal takes ink, and only strokes it covers.
 void apply(InkState &ink, const Receipt &receipt) {
-    const EditState awaited = Applying{receipt.proposalId};
-    const auto entry = std::find_if(ink.edits.begin(), ink.edits.end(),
-                                    [&](const auto &each) { return each.second.state == awaited; });
+    const auto entry = std::find_if(ink.edits.begin(), ink.edits.end(), [&](const auto &each) {
+        const auto *awaiting = std::get_if<Applying>(&each.second.state);
+        return awaiting && awaiting->proposalId == receipt.proposalId;
+    });
     if (entry == ink.edits.end()) return;
     if (receipt.state != ProposalState::Applied) {
         const std::optional<Outdated::Reason> reason = outdated(receipt.state);
@@ -432,6 +439,35 @@ const Splice *move(Anchor &anchor, const std::vector<Splice> &splices) {
     return move(margin.lineOffset, margin.lineOffset, splices);
 }
 
+// Moves a range with its text; false if a splice rewrites any.
+bool move(Replacement &range, const std::vector<Splice> &splices) {
+    const bool insertion = range.start == range.end;
+    const bool kept = std::none_of(splices.begin(), splices.end(), [&](const Splice &splice) {
+        return splice.start < range.end && range.start < splice.end;
+    });
+    move(range.start, range.start, splices);
+    if (insertion) range.end = range.start;
+    else move(range.end, range.end - 1, splices);
+    return kept;
+}
+
+// An outdated edit keeps the ranges and revision it had.
+void carry(Edit &edit, const Rebase &rebase) {
+    std::vector<Proposal> moved = edit.proposals;
+    bool kept = true, landed = false;
+    for (Proposal &proposal : moved) {
+        landed |= rebase.applied.count(proposal.id) > 0;
+        for (Replacement &range : proposal.replacements)
+            kept &= move(range, rebase.splices);
+    }
+    if (!kept && !landed) {
+        edit.state = Outdated{Outdated::Reason::Stale};
+        return;
+    }
+    edit.proposals = std::move(moved);
+    edit.placedOn = rebase.to;
+}
+
 // Whether an applied proposal covered the stroke.
 bool covered(const InkState &ink, const std::set<ProposalId> &applied, const StrokeId &id) {
     return std::any_of(ink.edits.begin(), ink.edits.end(), [&](const auto &entry) {
@@ -453,10 +489,13 @@ std::optional<bool> move(InkStroke &stroke, const Rebase &rebase) {
     return rewritten;
 }
 
-// Whether any stroke of the step lost an anchor.
-bool move(InkStep &step, const Rebase &rebase) {
+// Whether a stroke the step would bring back lost an anchor.
+bool move(InkStep &step, const Rebase &rebase, Way way) {
+    const Swap swap = way(step);
+    for (InkStroke *stroke : swap.before)
+        move(*stroke, rebase);
     bool lost = false;
-    for (InkStroke *stroke : strokesOf(step))
+    for (InkStroke *stroke : swap.after)
         lost |= move(*stroke, rebase).has_value();
     return lost;
 }
@@ -470,9 +509,14 @@ void apply(InkState &ink, const Rebase &rebase) {
             lost[stroke.groupId] |= *rewritten;
     for (const auto &[group, rewritten] : lost)
         stale(ink, ink.groups.at(group), rewritten ? Stale::Reason::TextRewritten : Stale::Reason::TextDeleted);
-    for (std::vector<InkStep> *steps : {&ink.history.undo, &ink.history.redo})
-        for (auto step = steps->begin(); step != steps->end();)
-            step = move(*step, rebase) ? steps->erase(step) : std::next(step);
+    const auto follow = [&](std::vector<InkStep> &steps, Way way) {
+        steps.erase(std::remove_if(steps.begin(), steps.end(), [&](InkStep &step) { return move(step, rebase, way); }),
+                    steps.end());
+    };
+    follow(ink.history.undo, backward);
+    follow(ink.history.redo, forward);
+    for (auto &[id, edit] : ink.edits)
+        if (std::holds_alternative<Open>(edit.state) && edit.placedOn == rebase.from) carry(edit, rebase);
 }
 
 // Whether every contributor is as core read it.

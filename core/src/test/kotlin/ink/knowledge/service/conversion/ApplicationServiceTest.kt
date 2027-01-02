@@ -2,13 +2,17 @@ package ink.knowledge.service.conversion
 
 import ink.knowledge.configuration.core.openDatabase
 import ink.knowledge.enums.conversion.PublicationState
+import ink.knowledge.exceptions.ConflictException
 import ink.knowledge.exceptions.NotFoundException
 import ink.knowledge.models.conversion.ApplicationReceipt
+import ink.knowledge.models.conversion.ApplyRequest
 import ink.knowledge.models.conversion.OffsetSplice
 import ink.knowledge.models.conversion.ProposalApplication
 import ink.knowledge.models.conversion.ProposalState
 import ink.knowledge.models.conversion.Queued
+import ink.knowledge.models.conversion.SelectedEdit
 import ink.knowledge.models.conversion.Splice
+import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.vault.SourceRevisions
 import ink.knowledge.service.vault.PublicationService
@@ -22,6 +26,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.sql.DriverManager
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -300,4 +305,161 @@ class ApplicationServiceTest : ApplicationFixture() {
     fun unknownIdIsNotFound() {
         assertFailsWith<NotFoundException> { service.apply("missing") }
     }
+
+    @Test
+    fun aListLandsEditsOfTwoJobsInOneWrite() {
+        insert(ship, "first")
+        insert(test, "second")
+        val receipt = service.apply(list("test", "ship"))
+        val expected =
+            listOf(
+                ProposalApplication("test", ProposalState.APPLIED, listOf("test-stroke")),
+                ProposalApplication("ship", ProposalState.APPLIED, listOf("ship-stroke")),
+            )
+        assertEquals(ApplicationReceipt("list", expected, files.version("Tasks.md").hash), receipt)
+        assertEquals(ticked("ship", "test"), appliedTasks())
+        val write = transformations(base).single()
+        assertEquals(setOf("ship", "test"), write.appliedProposalIds.toSet())
+        assertEquals(listOf("ship", "test").map { tasks.indexOf("[ ] $it") }, write.splices.map { it.start })
+        assertEquals(expected, listOf("test", "ship").map { service.apply(it).proposals.single() })
+    }
+
+    @Test
+    fun aConflictingProposalNeverStopsTheRestOfItsList() {
+        insert(ship, "first")
+        insert(recognised(test), "second")
+        insert(deploy, "third")
+        Files.writeString(note, tasks.replace("test", "verify"))
+        val receipt = service.apply(list("ship", "test", "deploy"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals(ticked("ship", "deploy").replace("test", "verify"), appliedTasks())
+        assertEquals(files.version("Tasks.md").hash, receipt.resultingSourceHash)
+        val conflict = recorded().single()
+        assertEquals(receipt.proposals[1].conflictId to "second", conflict.conflictId to conflict.jobId)
+    }
+
+    @Test
+    fun aSupersededProposalNeverStopsTheRestOfItsList() {
+        insert(ship, "older")
+        insert(test, "newer", revision = 2)
+        val receipt = service.apply(list("ship", "test"))
+        assertEquals(listOf(ProposalState.SUPERSEDED, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals(ticked("test"), appliedTasks())
+    }
+
+    @Test
+    fun aListReportsEditsThatLandedEarlier() {
+        insert(recognised(ship, choice))
+        service.apply("ship")
+        service.apply("deploy")
+        val key = fileKey()
+        val landed = service.apply(list("ship", "test"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.SPENT), landed.proposals.map { it.state })
+        assertEquals(files.version("Tasks.md").hash, landed.resultingSourceHash)
+        assertEquals(key, fileKey())
+    }
+
+    @Test
+    fun aListMixesEarlierAndNewEdits() {
+        insert(ship, "first")
+        insert(test, "second")
+        service.apply("ship")
+        val receipt = service.apply(list("ship", "test"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals(files.version("Tasks.md").hash, receipt.resultingSourceHash)
+        assertEquals(ticked("ship", "test"), appliedTasks())
+    }
+
+    @Test
+    fun aRepeatedListReturnsItsReceiptWithoutAWrite() {
+        insert(ship, "first")
+        insert(test, "second")
+        val receipt = service.apply(list("ship", "test"))
+        val desktop = tasks + "- [ ] review\n"
+        Files.writeString(note, desktop)
+        repeat(3) { assertEquals(receipt, restarted().apply(list("ship", "test"))) }
+        assertEquals(desktop, appliedTasks())
+    }
+
+    @Test
+    fun aRequestIdNamesOneList() {
+        insert(recognised(ship, test))
+        service.apply(list("ship"))
+        listOf(list("test"), list("ship", "test")).forEach { assertFailsWith<ConflictException> { service.apply(it) } }
+        assertEquals(ticked("ship"), appliedTasks())
+    }
+
+    @Test
+    fun aMalformedListIsRefusedWhole() {
+        insert(recognised(ship, choice))
+        listOf(
+            list(),
+            list("ship", requestId = " "),
+            list("ship", "ship"),
+            list("ship", "test", "deploy"),
+            list("ship", notePath = "Home.md"),
+        ).forEach { assertFailsWith<IllegalArgumentException> { service.apply(it) } }
+        listOf("missing", "choice", "all").forEach { assertFailsWith<NotFoundException> { service.apply(list("ship", it)) } }
+        assertEquals(tasks, appliedTasks())
+        assertEquals(
+            ProposalState.APPLIED,
+            service
+                .apply(list("ship"))
+                .proposals
+                .single()
+                .state,
+        )
+    }
+
+    @Test
+    fun aListTheVaultRefusedCanRetry() {
+        insert(ship)
+        val readOnly = restarted(PublicationService(files, vault.copy(excluded = emptySet())))
+        val refused = ApplicationReceipt("list", listOf(ProposalApplication("ship", ProposalState.PENDING, emptyList())))
+        assertEquals(refused, readOnly.apply(list("ship")))
+        val landed = ProposalApplication("ship", ProposalState.APPLIED, listOf("ship-stroke"))
+        assertEquals(landed, service.apply(list("ship")).proposals.single())
+    }
+
+    @Test
+    fun aListInterruptedAfterItsWriteNeverWritesAgain() {
+        insert(ship, "first")
+        insert(test, "second")
+        val edits = listOf(ship, test).map { SelectedEdit(it.proposalId, it.proposalId) }
+        val written = StoredPublication(UUID.randomUUID().toString(), "first", "Tasks.md", tasks, ticked("ship", "test"), edits)
+        publications.prepare(written)
+        exchange(written, tasks)
+        val key = fileKey()
+        val receipt = service.apply(list("ship", "test"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals(key, fileKey())
+        assertEquals(listOf("first", "second"), listOf("first", "second").filter { publications.receipts(it).single().landed })
+    }
+
+    @Test
+    fun aDeletionTwoJobsShareLandsOnce() {
+        val delete = Splice(0, 11, "")
+        insert(ship.copy(proposalId = "delete", splices = listOf(delete)), "first")
+        insert(ship.copy(proposalId = "move", splices = listOf(delete, Splice(tasks.length, tasks.length, "- [ ] ship\n"))), "second")
+        val receipt = service.apply(list("delete", "move"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.APPLIED), receipt.proposals.map { it.state })
+        assertEquals("- [ ] test\n- [ ] deploy\n- [ ] ship\n", appliedTasks())
+    }
+
+    /** The merge is by line, so the second edit waits. */
+    @Test
+    fun editsOfTwoJobsOnOneLineHoldTheSecond() {
+        val word = ship.copy(proposalId = "word", strokeIds = listOf("word-stroke"), splices = listOf(Splice(6, 10, "sail")))
+        insert(ship, "first")
+        insert(word, "second")
+        val receipt = service.apply(list("ship", "word"))
+        assertEquals(listOf(ProposalState.APPLIED, ProposalState.CONFLICT), receipt.proposals.map { it.state })
+        assertEquals(ticked("ship"), appliedTasks())
+    }
+
+    private fun list(
+        vararg proposalIds: String,
+        requestId: String = "list",
+        notePath: String = "Tasks.md",
+    ) = ApplyRequest(requestId, notePath, proposalIds.toList())
 }

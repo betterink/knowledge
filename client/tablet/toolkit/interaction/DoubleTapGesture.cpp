@@ -27,6 +27,12 @@ bool DoubleTapGesture::eventFilter(QObject *watched, QEvent *event) {
         m_isTaken = false;
         return false;
     case QEvent::TouchBegin:
+        // An end that another filter took never came.
+        if (watched == window()) {
+            m_touch.reset();
+            m_isTaken = false;
+        }
+        [[fallthrough]];
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
         if (watched != window() || !follow(static_cast<QTouchEvent *>(event))) return false;
@@ -42,26 +48,25 @@ void DoubleTapGesture::forget() {
 bool DoubleTapGesture::follow(QTouchEvent *touch) {
     const bool isEnd = touch->type() == QEvent::TouchEnd;
     if (m_isTaken) return isEnd ? std::exchange(m_isTaken, false) : true;
-    if (!m_touch) m_touch = Touch{touch->timestamp(), {}, !m_isPenDown && isVisible() && isEnabled()};
+    if (!m_touch) m_touch = Touch{touch->timestamp(), {}, !m_isPenDown};
     Touch now = *m_touch;
     const QStyleHints *hints = QGuiApplication::styleHints();
     const quint64 interval = quint64(hints->mouseDoubleClickInterval());
-    bool hasLifted = false;
+    const QEventPoint::States states = touch->touchPointStates();
+    const bool hasLifted = states.testFlag(QEventPoint::Released);
+    // A finger that replaces another was never beside it.
+    const bool isRelay = hasLifted && states.testFlag(QEventPoint::Pressed);
     for (const QEventPoint &finger : touch->points()) {
         const QPointF at = mapFromScene(finger.position());
-        if (finger.state() == QEventPoint::Released) {
-            hasLifted = true;
-        } else if (finger.state() == QEventPoint::Pressed) {
+        if (finger.state() == QEventPoint::Pressed) {
             now.isTap = now.isTap && contains(at) && !underPopup(window(), finger.position());
             now.presses.insert(finger.id(), at);
-        } else {
-            const qreal slip = QLineF(now.presses.value(finger.id(), at), at).length();
-            now.isTap = now.isTap && slip < hints->startDragDistance();
         }
+        const qreal slip = QLineF(now.presses.value(finger.id(), at), at).length();
+        now.isTap = now.isTap && slip < hints->startDragDistance();
     }
-    now.isTap = now.isTap && now.presses.size() <= 2 && touch->timestamp() - now.since <= interval;
+    now.isTap = now.isTap && !isRelay && isVisible() && isEnabled() && touch->timestamp() - now.since <= interval;
     const bool isTapped = hasLifted && now.isTap && now.presses.size() == 2;
-    if (hasLifted) now.isTap = false;
     m_touch = isEnd ? std::nullopt : std::optional(now);
     if (!isTapped) {
         if (hasLifted) m_first.reset();

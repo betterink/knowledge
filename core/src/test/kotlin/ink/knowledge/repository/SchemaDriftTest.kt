@@ -9,6 +9,7 @@ import ink.knowledge.repository.conversion.ConversionGroups
 import ink.knowledge.repository.conversion.ConversionJobs
 import ink.knowledge.repository.device.Devices
 import ink.knowledge.repository.drawing.DrawingExchanges
+import ink.knowledge.repository.publication.ApplicationRequests
 import ink.knowledge.repository.publication.EditReceipts
 import ink.knowledge.repository.publication.PublicationEdits
 import ink.knowledge.repository.publication.Publications
@@ -35,6 +36,7 @@ private val tables =
         PublicationEdits,
         Conflicts,
         EditReceipts,
+        ApplicationRequests,
         ConflictResolutions,
         SourceRevisions,
         DrawingExchanges,
