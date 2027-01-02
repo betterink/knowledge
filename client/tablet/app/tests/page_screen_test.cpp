@@ -4175,13 +4175,21 @@ int main(int argc, char **argv) {
         check(press("Retry") && waitUntil([&] { return shows(root, "Retry"); }), "a retry that fails keeps the toast");
         shellDatabase->exec("PRAGMA query_only=OFF");
         scribble();
-        check(strokes() == kept, "the pen stays off until a save works");
+        check(strokes() == kept && !enabled("Undo"), "the pen and Undo stay off until a save works");
         check(press("Retry") && !waitUntil([&] { return shows(root, "Retry"); }, 300) && !shows(root, "PEN OFF"),
               "a retry that works closes the toast");
         check(kept > 0 && strokes() == kept + 1, "only the refused stroke changes the page");
         scribble();
         check(strokes() == kept + 2 && press("Pointer"), "the pen is on again");
         pass(before, "a failed save turns the pen off until a retry works");
+
+        before = failures;
+        check(enabled("Undo") && !enabled("Redo") && press("Undo") && strokes() == kept + 1,
+              "Undo takes back the last stroke");
+        check(enabled("Redo") && press("Redo") && strokes() == kept + 2 && !enabled("Redo"), "Redo draws it again");
+        page()->property("workarea").value<WorkareaState *>()->eraseAllRequested();
+        check(strokes() == 0 && press("Undo") && strokes() == kept + 2, "Undo brings back everything Erase all took");
+        pass(before, "the rail undoes and redoes strokes and erasures");
 
         before = failures;
         const auto pageStore = [&] {

@@ -81,6 +81,13 @@ Item {
         }
     }
 
+    // Keeps its look while a stroke disables the rail.
+    component Command: IconButton {
+        required property bool possible
+        enabled: possible
+        icon.color: possible ? Tokens.ink : Tokens.ink3
+    }
+
     // A rail button over its count; with none it is disabled.
     component CountedButton: Column {
         id: counted
@@ -107,6 +114,7 @@ Item {
 
     Rectangle {
         id: rail
+        readonly property bool writable: screen.inkStore?.writable ?? false
         x: tree.mode === WorkareaState.PanelMode.Docked ? tree.width : 0
         // A palm here during a stroke does nothing.
         enabled: !screen.workarea.scrim && !screen.drawing
@@ -176,6 +184,22 @@ Item {
                         }
                     }
                 }
+            }
+            Item {
+                width: Tokens.target
+                height: Tokens.space16
+            }
+            Command {
+                text: "Undo"
+                icon.name: "undo-2"
+                possible: rail.writable && screen.inkStore.canUndo
+                onClicked: screen.inkStore.undo()
+            }
+            Command {
+                text: "Redo"
+                icon.name: "redo-2"
+                possible: rail.writable && screen.inkStore.canRedo
+                onClicked: screen.inkStore.redo()
             }
             Item {
                 width: Tokens.target
