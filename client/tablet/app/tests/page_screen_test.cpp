@@ -4243,6 +4243,29 @@ int main(int argc, char **argv) {
         pass(before, "edits that no block draws are decided from the Changes tab and sent to core");
 
         before = failures;
+        check(press("Long") && waitUntil([&] { return page() && status(page()) == "shown" && blockAt(page(), 2); })
+                  && press("Pen") && press("Files") && press("Context panel"),
+              "the long page opens beside the docked panel");
+        longInk = page()->findChild<QQuickItem *>("pageInk");
+        const auto review = [&](const Edits &edits) {
+            pageStore()->erase(strokeIds(longInk));
+            openReview(*pageStore(), penStroke(shell, longInk, along({100, 300}, {160, 300})), edits, sha256(longPage));
+        };
+        // An edit saved without its ranges has no mark.
+        review({{"bare", {}}});
+        check(shows(root, "Changes, 1") && shows(root, "Reject") && !enabled("Review") && !counts("[01]"),
+              "Review is disabled when it can open no edit");
+        review({{"bare", {}}, {"c", {{sixth, sixth + 9, "Section"}}}});
+        check(shows(root, "Changes, 2") && counts("[01]") && press("Review") && menu("01 / 01 · REPLACE")
+                  && press("Review"),
+              "the rail counts what the menu does, and the tab counts every edit");
+        pageStore()->erase(strokeIds(longInk));
+        check(press("Backlinks, 0") && press("Close panel") && press("Files") && treeOpen() && press("Pointer")
+                  && press("Back") && page() && page()->property("path") == pagePath,
+              "Back returns beside the explorer");
+        pass(before, "the rail counts only the edits that Review can open");
+
+        before = failures;
         const auto at = [&](const QString &path) {
             return waitUntil([&] { return page() && page()->property("path") == path; });
         };

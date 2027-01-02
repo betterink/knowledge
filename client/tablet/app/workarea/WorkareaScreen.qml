@@ -195,7 +195,8 @@ Item {
             CountedButton {
                 label: "Review"
                 glyph: "git-compare"
-                count: contextPanel.undecided
+                // Those the Edit Menu can open.
+                count: screen.queue.filter(edit => !screen.held[edit]).length
                 countColor: Tokens.ink
                 onClicked: screen.reviewRequested()
             }
