@@ -8,6 +8,7 @@ import ink.knowledge.models.conflict.StoredConflict
 import ink.knowledge.models.conversion.Splice
 import ink.knowledge.models.conversion.StoredPublication
 import ink.knowledge.models.conversion.StoredReceipt
+import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.repository.conflict.ConflictRepository
 import ink.knowledge.repository.conversion.ConversionRepository
 import ink.knowledge.repository.publication.PublicationRepository
@@ -18,7 +19,7 @@ import ink.knowledge.util.conflict.companionNote
 import ink.knowledge.util.conflict.compareVersions
 import ink.knowledge.util.conflict.conflictId
 import ink.knowledge.util.conversion.application.alreadyHolds
-import ink.knowledge.util.conversion.application.leaves
+import ink.knowledge.util.conversion.application.edits
 import ink.knowledge.util.conversion.application.publishedSplices
 import ink.knowledge.util.conversion.markdown.sourceSplices
 import ink.knowledge.util.hash.sha256
@@ -127,7 +128,10 @@ class JournalService(
                     conflicts.close(decided)
                     publications.settleReceipts(decided, publication.jobId, receipts)
                 }
-                else -> publications.recordReceipts(publication.jobId, receipts)
+                else -> {
+                    val targets = targets(publication)
+                    receipts.groupBy { targets.getValue(it.edit.proposalId).jobId }.forEach(publications::recordReceipts)
+                }
             }
             conflict?.let(conflicts::open)
         }
@@ -146,18 +150,15 @@ class JournalService(
     }
 
     private fun ownSplices(publication: StoredPublication): List<Splice>? {
-        val edit = publication.edits.firstOrNull() ?: return sourceSplices(publication.expected, publication.candidate)
-        val target = checkNotNull(conversions.transaction { target(edit.proposalId) })
-        val landed = publications.receipts(publication.jobId).filter { it.landed }.map { it.edit }
-        val leaves = target.groups.flatMap { it.outcome.leaves }
-        return publishedSplices(
-            target.source,
-            leaves.filter { it.selected in landed },
-            leaves.filter { it.selected in publication.edits },
-            publication.expected,
-            publication.candidate,
-        )
+        val jobs =
+            targets(publication).values.distinctBy { it.jobId }.map { target ->
+                target.edits(publications.receipts(target.jobId)) { it.selected in publication.edits }
+            }
+        return publishedSplices(jobs, publication.expected, publication.candidate)
     }
+
+    private fun targets(publication: StoredPublication): Map<String, StoredTarget> =
+        conversions.transaction { targets(publication.edits.map { it.proposalId }) }
 
     /** The external version an exchange replaced, unless the live note already holds it. */
     private fun StoredPublication.displaced(external: String): StoredConflict? {

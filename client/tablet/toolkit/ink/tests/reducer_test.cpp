@@ -272,6 +272,26 @@ void receipts() {
     }
 }
 
+// Edits E and F accepted in one list, and edit L alone.
+void lists() {
+    const EditId L = key<EditId>("l");
+    const ProposalId Q = key<ProposalId>("q"), M = key<ProposalId>("m");
+    const ApplicationId list = id<ApplicationId>("list"), other = id<ApplicationId>("other");
+    const Recognised result{
+        R, {{E, {proposal("p", {A}, {})}}, {F, {proposal("q", {B}, {})}}, {L, {proposal("m", {A, B}, {})}}}, {}};
+    InkState ink = apply(apply(sentAB(), deliver(result)), Apply{E, P, list});
+    ink = apply(apply(ink, Apply{F, Q, list}), Apply{L, M});
+    check(ink.edits.at(F).state == EditState(Applying{Q, list}) && ink.edits.at(L).state == EditState(Applying{M}),
+          "an edit records the list it was accepted in");
+    check(apply(ink, Receipt{Q, ProposalState::Conflict, {}}).edits.at(F).state
+              == EditState(Outdated{Outdated::Reason::Conflict}),
+          "a receipt settles an edit of a list by its proposal");
+    const InkState split = apply(ink, ApplyEach{list});
+    check(split.edits.at(E).state == EditState(Applying{P}) && split.edits.at(F).state == EditState(Applying{Q}),
+          "a refused list leaves its edits applying alone");
+    check(reduce(ink, ApplyEach{other}) == ink, "refusing another list changes nothing");
+}
+
 // Group G's strokes a, b and c; proposal P covers a and b.
 void mixed() {
     InkState ink = apply(apply(apply(apply({}, draw("a")), draw("b")), draw("c")), queue({{G, 3}}));
@@ -524,6 +544,60 @@ void applications() {
     check(phase(deletion) == deleted && deletion.edits.empty(), "an external deletion drops an open edit");
 }
 
+// Edit E, open over group G on s1, replacing these ranges.
+InkState proposing(const std::vector<Replacement> &replacements) {
+    Proposal change = proposal("p", {A, B});
+    change.replacements = replacements;
+    return apply(sentAB(), deliver(Recognised{R, {{E, {change}}}, {}}));
+}
+
+// Edits carried from s1 to s2 with the text they replace.
+void carrying() {
+    const auto moved = [](const std::vector<Replacement> &replacements, const std::vector<Splice> &splices) {
+        return apply(proposing(replacements), Rebase{"s1", "s2", splices}).edits.at(E);
+    };
+    const InkState ink = proposing({{3, 7, "new"}, {9, 9, "more"}});
+    const Edit open = ink.edits.at(E);
+    check(open.placedOn == "s1", "a delivered edit is placed on its base");
+    Edit shifted = open;
+    shifted.placedOn = "s2";
+    shifted.proposals.at(0).replacements = {{5, 9, "new"}, {11, 11, "more"}};
+    check(apply(ink, Rebase{"s1", "s2", {{0, 1, 3}}}).edits.at(E) == shifted,
+          "a change before an edit moves its ranges and keeps its base");
+    using Ranges = std::vector<Replacement>;
+    const auto ranges = [](const Edit &edit) { return edit.proposals.at(0).replacements; };
+    check(ranges(moved({{3, 7, {}}}, {{8, 9, 0}})) == Ranges{{3, 7, {}}}, "a change after a range leaves it in place");
+    check(ranges(moved({{3, 7, {}}}, {{3, 3, 2}, {7, 7, 2}})) == Ranges{{5, 9, {}}},
+          "text inserted at a range's edges stays outside it");
+    check(ranges(moved({{5, 5, "a"}}, {{5, 5, 2}})) == Ranges{{7, 7, "a"}},
+          "an insertion moves past one at its offset");
+    check(ranges(moved({{5, 5, "a"}}, {{2, 5, 1}, {5, 8, 0}})) == Ranges{{3, 3, "a"}},
+          "an insertion survives changes on either side of it");
+
+    const EditState outdated = Outdated{Outdated::Reason::Stale};
+    for (const Splice &splice :
+         {Splice{4, 6, 1}, Splice{5, 5, 2}, Splice{1, 4, 0}, Splice{6, 9, 3}, Splice{0, 20, 0}}) {
+        const Edit rewritten = moved({{3, 7, "new"}}, {splice});
+        check(rewritten.state == outdated && rewritten.placedOn == "s1"
+                  && rewritten.proposals.at(0).replacements == Ranges{{3, 7, "new"}},
+              "a change inside a range outdates the edit where it stood");
+    }
+    check(moved({{5, 5, "a"}}, {{3, 7, 1}}).state == outdated, "rewriting around an insertion outdates it");
+    check(moved({{1, 2, {}}, {3, 7, {}}}, {{0, 0, 4}, {4, 6, 1}}).state == outdated,
+          "one rewritten range outdates its edit");
+
+    const Edit landed = apply(ink, Rebase{"s1", "s2", {{3, 7, 3}, {9, 9, 4}}, {P}}).edits.at(E);
+    check(landed.state == EditState(Open{}) && landed.placedOn == "s2",
+          "an edit's own application does not outdate it");
+    check(apply(ink, Rebase{"s1", "s2", {{3, 7, 3}}, {key<ProposalId>("other")}}).edits.at(E).state == outdated,
+          "another edit's application over its text does");
+    const InkState applying = apply(ink, Apply{E, P});
+    check(apply(applying, Rebase{"s1", "s2", {{4, 6, 1}}}).edits == applying.edits,
+          "an applying edit stays as it was sent");
+    check(apply(ink, Rebase{"s0", "s2", {{4, 6, 1}}}).edits == ink.edits,
+          "an edit placed on another source is untouched");
+}
+
 // Group G's sketch stroke b crosses text its applied edit E rewrites.
 void residue() {
     const InkState ink = apply(apply(sentAB({text(10), text(30)}), deliver(recognised({A}))), Apply{E, P});
@@ -578,7 +652,8 @@ void undoing() {
         many = reduce(many, draw(QByteArray::number(i).constData()));
     while (!many.history.undo.empty())
         many = undo(many);
-    check(many.strokes.size() == 1 && many.history.redo.size() == 100, "the last hundred changes can be undone");
+    check(many.strokes.size() == 1 && many.strokes.count(id<StrokeId>("0")) && many.history.redo.size() == 100,
+          "the last hundred changes can be undone");
 }
 
 void undoingErasure() {
@@ -597,6 +672,10 @@ void undoingErasure() {
     check(cropped.strokes.at(A) == shorter && undo(cropped).strokes == drawn.strokes && revision(undo(cropped)) == 3
               && redo(undo(cropped)).strokes == cropped.strokes,
           "a stroke that kept its ID changes back and forth, revising its group once each way");
+    const InkState two = apply(apply({}, draw("a")), draw("b"));
+    InkStroke other = two.strokes.at(B);
+    other.capture["points"] = QJsonArray{1};
+    check(undo(reduce(two, Erase{{A}, {other}})).strokes == two.strokes, "a piece of a stroke not erased is not kept");
 
     const InkState sent = sentAB(), returned = undo(apply(sent, Erase{{A, B}}));
     check(returned.strokes == sent.strokes && in<Drafting>(returned) && revision(returned) == 3,
@@ -615,6 +694,10 @@ void undoingAroundCore() {
     check(apply(undo(applyingAB()), applied({A})).history.redo.empty(), "nor does an undone stroke");
     const InkState shared = apply(apply(apply(applyingAB(), draw("c")), Erase{{A}}), applied({A, B}));
     check(shared.history.undo.size() == 1 && undo(shared).strokes.empty(), "nor to a group that other ink keeps open");
+    const InkState gone = apply(apply(applyingAB(), Erase{{A}}), applied({B}));
+    check(gone.history.undo.empty() && undo(gone) == gone, "a step whose ink was applied is nothing to undo");
+    const InkState kept = apply(undo(applyingAB()), applied({B}));
+    check(kept.strokes.count(A) && kept.history.redo.empty(), "an undone stroke that was applied cannot be redrawn");
 
     const InkState child = apply(sentAB(), deliver(recognised({A}, {B})));
     check(redo(undo(child)).strokes == child.strokes, "redo returns a stroke to the group it was moved to");
@@ -635,6 +718,15 @@ void undoingAroundCore() {
           "erased ink returns on the revision the page moved to");
     check(apply(erased, Rebase{"s1", "s2", {{8, 10, 0}}}).history.undo.empty(),
           "erased ink does not return once its text is gone");
+    const InkState undone = undo(apply({}, draw("a", G, "s1", false, {text(9)})));
+    const InkState later = redo(apply(undone, Rebase{"s1", "s2", replacement}));
+    check(placements(undone) == std::set<QString>{"s1"} && later.strokes.at(A).placedOn == "s2"
+              && later.strokes.at(A).anchors == Slots{text(6)},
+          "an undone stroke follows the note and is redrawn where it moved");
+    const InkState behind =
+        apply(apply(apply({}, draw("b", H)), draw("a", G, "s1", false, {text(9)})), Rebase{"s1", "s2", {{8, 10, 0}}});
+    check(in<Stale>(behind) && undo(behind).strokes.count(B) && !undo(behind).strokes.count(A),
+          "ink left on text that is gone is still the first undone");
 }
 
 } // namespace
@@ -648,6 +740,7 @@ int main() {
     merges();
     reviews();
     receipts();
+    lists();
     mixed();
     changesWhileApplying();
     siblings();
@@ -657,6 +750,7 @@ int main() {
     rebasing();
     revisions();
     applications();
+    carrying();
     residue();
     recovering();
     undoing();
@@ -665,6 +759,6 @@ int main() {
     if (failures) return 1;
     qInfo() << "PASS: drawing, erasing, results, retries, merges, reviews, receipts, mixed groups, siblings, outbox, "
                "local-only ink, accepted strokes, rebases,"
-            << "revisions, applications, residue, recovery, clock restarts, undo and redo";
+            << "revisions, applications, carried edits, residue, recovery, clock restarts, lists, undo and redo";
     return 0;
 }

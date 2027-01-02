@@ -2,13 +2,17 @@ package ink.knowledge.util.conversion
 
 import ink.knowledge.enums.vault.FileFormat
 import ink.knowledge.exceptions.ConflictException
+import ink.knowledge.exceptions.NotFoundException
+import ink.knowledge.models.conversion.ApplyRequest
 import ink.knowledge.models.conversion.ConversionRequest
 import ink.knowledge.models.conversion.DeleteRange
 import ink.knowledge.models.conversion.ExplicitCommand
 import ink.knowledge.models.conversion.MoveRange
+import ink.knowledge.models.conversion.StoredTarget
 import ink.knowledge.models.conversion.ToggleTask
 import ink.knowledge.models.page.TargetCandidate
 import ink.knowledge.models.page.TargetKind
+import ink.knowledge.util.conversion.application.leaf
 import ink.knowledge.util.hash.sha256
 import ink.knowledge.util.page.FrontmatterParser
 import ink.knowledge.util.vault.decodeNoteOrNull
@@ -65,6 +69,24 @@ internal fun validateConversion(
         if (action is ExplicitCommand) action.validateTargets(candidates)
     }
     return sources.mapValues { (_, source) -> source.markdown }
+}
+
+/** Refuses a list naming unknown, repeated or foreign edits. */
+internal fun validateApplication(
+    request: ApplyRequest,
+    targets: Map<String, StoredTarget>,
+) {
+    require(request.requestId.isNotBlank()) { "Application request ID is required" }
+    require(request.proposalIds.isNotEmpty()) { "Application requires at least one proposal" }
+    require(request.proposalIds.toSet().size == request.proposalIds.size) { "Proposal IDs must be unique within the request" }
+    val editIds =
+        request.proposalIds.map { id ->
+            val target = targets[id]
+            val leaf = target?.group?.outcome?.leaf(id) ?: throw NotFoundException("Proposal not found: $id")
+            require(target.notePath == request.notePath) { "Proposal belongs to another note: $id" }
+            leaf.editId
+        }
+    require(editIds.toSet().size == editIds.size) { "Only one choice of an edit can apply" }
 }
 
 internal fun ByteArray.decodeNote(path: String): String = requireNotNull(decodeNoteOrNull()) { "Note is not valid UTF-8: $path" }

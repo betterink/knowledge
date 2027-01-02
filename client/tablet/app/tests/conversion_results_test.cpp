@@ -10,7 +10,8 @@ const QByteArray hunks = R"([{"startLine":2,"before":["Move to Tue.\n"],"after":
 
 QByteArray proposed(const QByteArray &proposalId, const StrokeId &stroke, const QByteArray &kind = "") {
     return "{" + kind + R"("proposalId":")" + proposalId + R"(","baseSourceHash":"5ad9","strokeIds":[")"
-           + text(stroke.uuid).toUtf8() + R"("],"splices":[],"resultHash":"r","hunks":)" + hunks + R"(,"position":0})";
+           + text(stroke.uuid).toUtf8() + R"("],"splices":[{"start":10,"end":14,"text":")" + proposalId
+           + R"("},{"start":30,"end":30,"text":"more"}],"resultHash":"r","hunks":)" + hunks + R"(,"position":0})";
 }
 const QByteArray direct = proposed("p", A, R"("kind":"proposed",)");
 const QByteArray choice = R"({"kind":"ambiguous","editId":"e","choices":[{"label":"first","proposal":)"
@@ -45,11 +46,14 @@ void outcomes() {
                             + R"(],"unresolvedStrokeIds":[")" + text(C.uuid).toUtf8() + R"("]})");
     const QJsonArray shown = QJsonDocument::fromJson(hunks).array();
     const std::map<EditId, std::vector<Proposal>> edits{
-        {EditId{"p"}, {{ProposalId{"p"}, {A}, {}, shown}}},
-        {EditId{"e"}, {{ProposalId{"q"}, {A}, "first", shown}, {ProposalId{"r"}, {B}, "second", shown}}}};
+        {EditId{"p"}, {{ProposalId{"p"}, {A}, {}, shown, {{10, 14, "p"}, {30, 30, "more"}}}}},
+        {EditId{"e"},
+         {{ProposalId{"q"}, {A}, "first", shown, {{10, 14, "q"}, {30, 30, "more"}}},
+          {ProposalId{"r"}, {B}, "second", shown, {{10, 14, "r"}, {30, 30, "more"}}}}}};
     check(recognised && recognised->recognitionId == ResultId{"n"} && recognised->unresolvedStrokeIds == StrokeIds{C},
           "a recognition names itself and its unread strokes");
-    check(recognised && recognised->edits == edits, "each edit keeps its proposals, labels, strokes and hunks");
+    check(recognised && recognised->edits == edits,
+          "each edit keeps its proposals, labels, strokes, hunks and replacements");
     check(outcome<Recognised>(direct).value_or(Recognised{}).edits.count(EditId{"p"}) == 1
               && outcome<Recognised>(choice).value_or(Recognised{}).edits.at(EditId{"e"}).size() == 2,
           "an edit alone is the whole recognition");
@@ -67,12 +71,14 @@ void receipts() {
     for (const auto &[wire, state] : states) {
         const QByteArray json = R"({"applicationId":"p","proposals":[{"proposalId":"p","state":")" + wire
                                 + R"(","retiredStrokeIds":[")" + text(A.uuid).toUtf8() + R"("]}]})";
-        const auto receipt = readReceipt(ProposalId{"p"}, json, &error);
-        check(receipt && receipt->proposalId == ProposalId{"p"} && receipt->state == state
-                  && receipt->retiredStrokeIds == StrokeIds{A},
+        const auto receipts = readReceipts({ProposalId{"p"}}, json, &error);
+        check(receipts && receipts->size() == 1 && receipts->front().proposalId == ProposalId{"p"}
+                  && receipts->front().state == state && receipts->front().retiredStrokeIds == StrokeIds{A},
               "receipt state " + wire);
-        check(!readReceipt(ProposalId{"other"}, json, &error) && !error.isEmpty(),
+        check(!readReceipts({ProposalId{"other"}}, json, &error) && !error.isEmpty(),
               "a receipt for another proposal says nothing");
+        check(!readReceipts({ProposalId{"p"}, ProposalId{"other"}}, json, &error),
+              "a receipt without every proposal says nothing");
     }
 }
 

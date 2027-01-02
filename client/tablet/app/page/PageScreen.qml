@@ -30,6 +30,26 @@ Rectangle {
     property var file
     // Strokes on a revision this one cannot be reached from.
     readonly property int unplaced: pageInk.inkStore.strokeCount - pageInk.strokeCount
+    // Open edits, as text so an unrelated change redraws nothing.
+    readonly property string waiting: JSON.stringify(
+        pageInk.inkStore.edits.filter(edit => edit.state === "open").map(edit => ({
+            id: edit.id, placedOn: edit.placedOn, proposals: edit.proposals.map(
+                each => ({ id: each.id, label: each.label, replacements: each.replacements }))
+        })))
+    readonly property var placed: JSON.parse(screen.waiting).filter(edit => edit.placedOn === screen.file?.hash)
+    // Their ranges on the shown revision, each named edit:index.
+    readonly property var marks: [].concat(
+        ...screen.placed.map(edit => edit.proposals[0].replacements.map((range, index) => ({
+            id: edit.id + ":" + index, edit: edit.id, start: range.start, end: range.end
+        })))).sort((a, b) => a.start - b.start)
+    // The IDs of the marked edits in source order.
+    readonly property var queue: [...new Set(screen.marks.map(mark => mark.edit))]
+    // The ID of the edit whose menu is open; empty for none.
+    property string focusedEdit
+    // Proposal IDs of accepted edits by edit ID, sent when the menu closes.
+    property var held: ({})
+    // The marked edits still to decide.
+    readonly property var undecided: screen.queue.filter(edit => !screen.held[edit])
     // The blocks drawn under the title.
     readonly property alias blocks: markdown.blocks
     readonly property alias scrolling: markdown.moving
@@ -92,6 +112,82 @@ Rectangle {
                                                 && Blocks.plainText(block) === heading)
         if (index >= 0) markdown.positionViewAtIndex(index, ListView.Beginning)
     }
+    // Opens the first undecided edit's menu, or closes the open one.
+    function review() {
+        screen.show(menu.visible ? "" : screen.undecided[0] ?? "")
+    }
+    // The mark a tap at a point in the view means, by its text or its bar.
+    function markAt(at: point): string {
+        const text = markdown.markAt(at)
+        if (text || Math.abs(at.x - gutter.middle) > Tokens.target / 2) return text
+        return screen.marks.reduce((nearest, mark) => {
+            const place = markdown.markPlaces[mark.id]
+            const away = place ? Math.max(place.top - at.y, at.y - place.bottom, 0) : Infinity
+            return away < nearest.away ? { id: mark.id, away: away } : nearest
+        }, { id: "", away: Tokens.space8 }).id
+    }
+    function tap(at: point): bool {
+        const inside = menu.visible && menu.contains(menu.mapFromItem(markdown, at))
+        return inside || screen.choose(screen.markAt(at))
+    }
+    // Moves the menu to a mark's edit, else closes it; false when it did neither.
+    function choose(id: string): bool {
+        if (menu.settling) return true
+        const open = menu.visible
+        const edit = screen.marks.find(mark => mark.id === id)?.edit ?? ""
+        screen.show(open && edit === screen.focusedEdit ? "" : edit)
+        return open || edit !== ""
+    }
+    // The undecided edit after the open one; empty when it is the last.
+    function following(): string {
+        const next = screen.undecided[menu.position % menu.count]
+        return next === screen.focusedEdit ? "" : next
+    }
+    function accept(proposalId: string) {
+        const next = screen.following()
+        screen.held = Object.assign({}, screen.held, { [screen.focusedEdit]: proposalId })
+        screen.show(next)
+    }
+    function reject() {
+        const edit = screen.focusedEdit
+        // First, as a dismissed edit closes its menu.
+        screen.show(screen.following())
+        screen.inkStore.dismiss(edit)
+    }
+    function undo() {
+        const held = Object.assign({}, screen.held)
+        delete held[screen.focusedEdit]
+        screen.held = held
+    }
+    // Accepts every undecided edit with one reading and stops at the first with several.
+    function acceptAll() {
+        const plain = screen.placed.filter(edit => edit.proposals.length === 1 && screen.undecided.includes(edit.id))
+        screen.held = Object.assign({}, screen.held, ...plain.map(edit => ({ [edit.id]: edit.proposals[0].id })))
+        screen.show(screen.undecided[0] ?? "")
+    }
+    // Sends the accepted edits in one request, so the note changes once.
+    function write() {
+        const held = screen.held
+        if (Object.keys(held).length === 0) return
+        screen.held = ({})
+        screen.inkStore.applyAll(held)
+    }
+    // Opens a marked edit's menu and scrolls the edit into view; any other ID closes the menu.
+    function show(edit: string) {
+        const mark = screen.marks.find(each => each.edit === edit)
+        screen.focusedEdit = mark?.edit ?? ""
+        const line = markdown.markPlaces[mark?.id]?.first
+        if (!mark || (line?.top >= 0 && line.bottom <= markdown.height)) return
+        const index = Math.max(0, markdown.model.filter(block => block.start <= mark.start).length - 1)
+        markdown.positionViewAtIndex(index, ListView.Center)
+        const item = markdown.itemAtIndex(index)
+        const beyond = (item?.height ?? 0) - markdown.height
+        if (beyond <= 0) return
+        // Centring a taller block can leave the edit out.
+        const block = markdown.model[index]
+        const at = item.height * (mark.start - block.start) / (block.end - block.start)
+        markdown.contentY = item.y + Math.max(0, Math.min(beyond, at - markdown.height / 2))
+    }
     // Core's ID for the file; looked up again when the workspace changes.
     function fileId(workspace: string): string {
         return screen.store.file(screen.path).id ?? ""
@@ -114,7 +210,19 @@ Rectangle {
 
     color: Tokens.paper
     Component.onCompleted: screen.adopt()
-    onVisibleChanged: screen.adopt()
+    Component.onDestruction: screen.write()
+    onFocusedEditChanged: if (!screen.focusedEdit) screen.write()
+    // Before the ink of the new path takes its place.
+    onPathChanged: screen.focusedEdit = ""
+    onVisibleChanged: {
+        if (!screen.visible) screen.focusedEdit = ""
+        screen.adopt()
+    }
+    onWaitingChanged: {
+        if (!JSON.parse(screen.waiting).some(edit => edit.id === screen.focusedEdit)) screen.focusedEdit = ""
+        // Later, as adopting moves edits itself.
+        Qt.callLater(screen.adopt)
+    }
     Query {
         id: query
         client: screen.client
@@ -141,7 +249,7 @@ Rectangle {
         }
         InkText {
             id: syncLabel
-            anchors.right: contextButton.left
+            anchors.right: acceptAll.visible ? acceptAll.left : contextButton.left
             anchors.rightMargin: Tokens.space8
             anchors.verticalCenter: header.verticalCenter
             variant: "meta"
@@ -151,6 +259,16 @@ Rectangle {
                 markdown.visible && screen.unplaced ? "[" + String(screen.unplaced).padStart(2, "0") + "] STROKES NOT PLACED" : "",
                 screen.status === "saved" ? "OFFLINE · SAVED COPY" : ""
             ].filter(Boolean).join(" · ")
+        }
+        Button {
+            id: acceptAll
+            anchors.right: contextButton.left
+            anchors.rightMargin: Tokens.space8
+            anchors.verticalCenter: header.verticalCenter
+            visible: menu.visible && screen.undecided.length >= 3
+            text: "Accept all"
+            // A palm here during a stroke does nothing.
+            onClicked: if (!pageInk.drawing) screen.acceptAll()
         }
         IconButton {
             id: contextButton
@@ -180,6 +298,8 @@ Rectangle {
         // Leaves room to write below the text and ink.
         room: pageInk.inkBelow + markdown.height * 2 / 3
         visible: screen.status === "shown" || screen.status === "saved"
+        marks: screen.marks
+        focusedMark: screen.marks.find(mark => mark.edit === screen.focusedEdit)?.id ?? ""
         // Drops a leading H1 that repeats the title above.
         blocks: {
             const blocks = screen.file?.blocks ?? []
@@ -192,6 +312,9 @@ Rectangle {
         onLinkActivated: (kind, value) => {
             if (kind === "wikilink") screen.openLink(value)
         }
+        onMarkTapped: id => {
+            if (!pageInk.drawing) screen.choose(id)
+        }
         header: InkText {
             width: screen.textWidth
             bottomPadding: Tokens.space8
@@ -202,15 +325,45 @@ Rectangle {
             text: screen.label
         }
         TapHandler {
-            onTapped: screen.selectedEmbed = ""
+            onTapped: eventPoint => {
+                screen.selectedEmbed = ""
+                const at = markdown.mapFromItem(markdown.contentItem, eventPoint.position)
+                // A palm here during a stroke does nothing.
+                if (!pageInk.drawing && !markdown.markAt(at)) screen.tap(at)
+            }
         }
         // The writing margin's rule scrolls with the page.
         Rule {
+            id: marginRule
             parent: markdown.contentItem
             vertical: true
             x: screen.textWidth + screen.columns.gutter / 2
             y: markdown.originY - markdown.topMargin
             height: Math.max(markdown.contentHeight + markdown.topMargin + markdown.bottomMargin, markdown.height)
+        }
+    }
+    // Beside the view, so its pictures lack the bars.
+    Item {
+        id: gutter
+        readonly property real middle: markdown.leftMargin + marginRule.x + marginRule.width / 2
+        anchors.fill: markdown
+        visible: markdown.visible
+        clip: true
+        Repeater {
+            model: screen.marks
+            Rectangle {
+                id: bar
+                required property var modelData
+                readonly property var place: markdown.markPlaces[bar.modelData.id]
+                readonly property bool held: !!screen.held[bar.modelData.edit]
+                x: gutter.middle - bar.width / 2
+                y: bar.place?.top ?? 0
+                width: bar.modelData.id === markdown.focusedMark ? Tokens.dp(10) : Tokens.space4
+                height: (bar.place?.bottom ?? 0) - bar.y
+                // An undecided edit on the same line shows over it.
+                z: bar.held ? 0 : 1
+                color: bar.held ? Tokens.ink3 : Tokens.ink
+            }
         }
     }
     PageInk {
@@ -225,8 +378,33 @@ Rectangle {
         path: screen.path
         source: screen.file?.source ?? ""
         sourceHash: screen.file?.hash ?? ""
+        covers: [menu]
+        lifted: (at, still) => still && screen.tap(at)
+        // Sends accepted edits, which an erasure would drop.
+        onChanging: screen.show("")
         onDrawingChanged: screen.adopt()
         onInkStoreChanged: screen.adopt()
+    }
+    EditMenu {
+        id: menu
+        // Where its range starts; none while that line is not laid out.
+        readonly property var line: markdown.markPlaces[markdown.focusedMark]?.first
+        readonly property real gap: Tokens.dp(6)
+        readonly property real below: (menu.line?.bottom ?? 0) + menu.gap
+        readonly property real edge: Math.min(markdown.width, markdown.leftMargin + screen.textWidth
+                                              + screen.columns.gutter + screen.columns.margin)
+        visible: markdown.visible && menu.line?.bottom > 0 && menu.line.top < markdown.height
+        x: Math.round(Math.max(markdown.leftMargin, Math.min(menu.line?.left ?? 0, menu.edge - menu.width)))
+        y: markdown.y + Math.round(menu.below + menu.height <= markdown.height
+                                   ? menu.below : Math.max(0, (menu.line?.top ?? 0) - menu.gap - menu.height))
+        edit: screen.placed.find(edit => edit.id === screen.focusedEdit) ?? null
+        removed: menu.replacements.map(range => pageInk.source.slice(range.start, range.end))
+        held: screen.held[screen.focusedEdit] ?? ""
+        position: screen.undecided.indexOf(screen.focusedEdit) + 1
+        count: screen.undecided.length
+        onAccepted: proposalId => screen.accept(proposalId)
+        onRejected: screen.reject()
+        onUndone: screen.undo()
     }
     PageConversion {
         id: conversion

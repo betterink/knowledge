@@ -38,4 +38,21 @@ class ConversionControllerTest {
         AppFactory.testApp {
             assertEquals(HttpStatusCode.NotFound, client.post("/v1/conversions/applications/missing").status)
         }
+
+    @Test
+    fun aListNamingNothingApplicableIsRefused() =
+        AppFactory.testApp {
+            mapOf(
+                "{}" to HttpStatusCode.BadRequest,
+                """{"requestId":"r","notePath":"Home.md","proposalIds":[]}""" to HttpStatusCode.BadRequest,
+                """{"requestId":"r","notePath":"Home.md","proposalIds":["missing"]}""" to HttpStatusCode.NotFound,
+            ).forEach { (body, status) ->
+                val response =
+                    client.post("/v1/conversions/applications") {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }
+                assertEquals(status, response.status)
+            }
+        }
 }

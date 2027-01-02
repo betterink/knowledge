@@ -33,6 +33,9 @@ struct Target {
     bool safe;
 };
 
+// Painted words; given the source, hidden letters and footnote markers split them.
+QList<SourceSpan> wordsIn(const InlineLayout &label, const QString &source = {});
+
 // Targets under strokes on the laid-out page, by kind and position.
 QList<Target> targetsUnder(const QList<QList<QPointF>> &strokes, const QList<TargetBlock> &blocks, const QRectF &page,
                            const QString &source, qreal unit);
