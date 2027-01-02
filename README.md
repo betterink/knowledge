@@ -2,9 +2,7 @@
 
 <h1><img src="docs/images/banner.webp" alt="Knowledge" width="100%"></h1>
 
-**Your Obsidian vault, in your own handwriting.**
-
-An Obsidian workspace for the reMarkable Paper Pro.<br>Write on a note with the pen, and the edit lands in its Markdown.
+A native Obsidian client for the reMarkable tablet that turns handwriting, strokes and sketches into native Markdown. Synced in real time across devices.
 
 [Features](#features) · [How it works](#how-it-works) · [Self-hosting](#self-hosting) · [Development](#development)
 
@@ -48,8 +46,6 @@ The server runs in Docker Compose beside a vault folder that the host already sy
 3. [Install the app](#installing-on-a-tablet) on the tablet and open it.
 4. Pick the server on the Pairing Screen, or type its address. Approve the tablet at `http://127.0.0.1:3000` on the server, compare the fingerprints and enter the code.
 
-> [!IMPORTANT]
-> The server edits your notes, so back up the vault first. It also listens on **all IPv4 interfaces** by default. Keep it on a trusted network, or set `BIND_ADDRESS`.
 
 ### Installing on a tablet
 
@@ -143,7 +139,8 @@ The index updates on file events and on a full rescan every `VAULT_RESCAN_SECOND
 5. Node 20 or later and pnpm (workspace client).
 6. `just`, `uv` and `jq`.
 
-### Repository layout
+<details>
+<summary><b>Repository Layout</b></summary>
 
 | Directory | Contents |
 | --- | --- |
@@ -195,8 +192,7 @@ export AI_MULTIMODAL_PROVIDER=selfhosted SELF_HOSTED_BASE_URL=http://localhost:1
 ./gradlew run     # https://localhost:8080/health
 ./gradlew ktlintFormat
 ```
-
-The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secrets/identity` relative to its working directory. Set `IDENTITY_DIR` to override it.
+</details>
 
 <details>
 <summary><b>Backend layout rules</b></summary>
@@ -211,17 +207,6 @@ The backend keeps its TLS identity and SQLite database (`knowledge.db`) in `secr
 | `util/<domain>/` | Pure helpers: parsers, evaluators, lookups built per call. |
 | `models/<domain>/` | `@Serializable` types visible outside their file, and other domain types. |
 | `configuration/properties/` | `@Serializable` config read from `application.conf`. |
-
-A service is a long-lived class that the app builds once through DI. Every service:
-
-1. Lives in `service/<domain>/<Name>Service.kt` as the file's only non-private top-level declaration.
-2. Is provided in `DependencyConfig.kt`.
-3. Has a `<Name>ServiceTest`.
-4. Declares no `@Serializable` types.
-
-Services and repositories keep their data, enum, sealed and value classes private; shared ones live in `models/<domain>/` or `enums/<domain>/`.
-
-A class built per call is a util, not a service. `models/`, `util/` and `enums/` never import `service/`, `controller/` or `configuration/`.
 
 </details>
 
