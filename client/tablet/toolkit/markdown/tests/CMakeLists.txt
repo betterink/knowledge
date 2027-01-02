@@ -14,6 +14,7 @@ add_executable(blocks-test blocks_test.cpp)
 target_link_libraries(blocks-test PRIVATE rm::markdown rm::testing)
 target_compile_definitions(blocks-test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME markdown-blocks COMMAND blocks-test)
+set_tests_properties(markdown-blocks PROPERTIES TIMEOUT 60)
 # Source map check; the vault run needs SOURCE_MAP_VAULT=1 and ~/docs.
 add_executable(source-map-test source_map_test.cpp)
 target_link_libraries(source-map-test PRIVATE rm::markdown rm::testing)

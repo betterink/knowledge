@@ -13,6 +13,8 @@ Flickable {
     required property int undecided
     // IDs of the edits marked on the page.
     required property var queue
+    // The pen is down, so a palm decides nothing.
+    required property bool drawing
     required property QueryClient client
     // IDs of the note's open conflicts.
     required property var conflicts
@@ -29,6 +31,8 @@ Flickable {
     readonly property int converting: changes.groups.filter(group => group.phase === "queued").length
     readonly property int unsent: changes.groups.filter(group => group.phase === "drafting" && !group.refusal).length
     readonly property real rowWidth: changes.width - 2 * changes.inset
+    // The list just moved, so a double tap acts once.
+    readonly property alias settling: settle.running
     readonly property var reasons: ({
         spent: "Another choice for this ink is already in the note.",
         stale: "The note changed after this ink was read.",
@@ -226,7 +230,7 @@ Flickable {
                         visible: edit.open && !edit.modelData.marked
                         variant: "ghost"
                         text: "Reject"
-                        onClicked: changes.inkStore.dismiss(edit.modelData.id)
+                        onClicked: if (!changes.drawing) changes.inkStore.dismiss(edit.modelData.id)
                     }
                     Line {
                         visible: !edit.open
@@ -262,7 +266,7 @@ Flickable {
                     Button {
                         visible: ended.modelData.retryable
                         text: "Convert again"
-                        onClicked: changes.retry(ended.modelData.members)
+                        onClicked: if (!changes.drawing) changes.retry(ended.modelData.members)
                     }
                 }
             }
@@ -290,10 +294,9 @@ Flickable {
         color: Tokens.ink3
         text: "No changes on this page."
     }
-    // A list that just moved ignores taps, so a double tap acts once.
     MouseArea {
         anchors.fill: column
-        enabled: settle.running
+        enabled: changes.settling
     }
     Timer {
         id: settle
