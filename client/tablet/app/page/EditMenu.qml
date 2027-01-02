@@ -79,14 +79,15 @@ Rectangle {
                 Side {
                     id: before
                     alone: after.text === ""
-                    color: Tokens.ink3
-                    font.strikeout: true
+                    color: Tokens.removed
+                    struck: true
                     text: (menu.removed[change.index] ?? "").trim()
                 }
                 Side {
                     id: after
                     alone: before.text === ""
-                    font.underline: true
+                    color: Tokens.added
+                    underlined: true
                     text: menu.choice ? "" : change.modelData.text.trim()
                 }
             }
@@ -118,7 +119,8 @@ Rectangle {
                         }
                         InkText {
                             width: reading.width
-                            font.underline: true
+                            color: Tokens.added
+                            underlined: true
                             text: reading.modelData.replacements.map(range => range.text.trim()).join(" ")
                         }
                     }

@@ -9,6 +9,8 @@ colors:
   rule: "#c4c4c4"
   wash: "#ebebeb"
   accent: "#2b4fd6"
+  removed: "#cf222e"
+  added: "#00571b"
   scrim: "#ffffffb3"
 typography:
   h1:
@@ -198,12 +200,12 @@ components:
 
 The vault reads like the index of a carefully typeset book: black OpenMono on pure white, quiet density, hierarchy carried by weight, size and grey rather than by boxes or colour. The panel is reMarkable Paper Pro colour e-ink (1620x2160, 229 ppi), so every decision is made for a reflective, slow-refreshing surface: flat ink, hairlines, no motion, no soft edges.
 
-One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element in the system. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
+One blue square says "you are here". It marks the current tree row, the last breadcrumb segment and a live sync state, and it is the only chromatic element of the shell. Beyond the pen and drawing palettes, the only other colour is on the text of an edit, red where it is removed and green where it is added. Registration ticks where panel rules meet are the print-shop signature that makes the shell feel set rather than rendered.
 
 All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scale = max(0.65, min(w, h) / 900)`; on the Paper Pro, 1dp is 1.8 device px. Frontmatter `px` values are dp.
 
 **Key Characteristics:**
-- Pure white ground, black text, four greys, one accent.
+- Pure white ground, black text, four greys, one accent, and a red and green for diff text.
 - Square corners everywhere; borders are hairlines.
 - Geist for document prose and headings. OpenMono for interface text, data, and code.
 - Lucide line icons drawn as vector Shapes at one stroke weight.
@@ -212,10 +214,16 @@ All dimensions are in design units (dp). 1dp = short side / 900, so `Tokens.scal
 
 ## Colors
 
-A printed page: paper, ink, a short grey ladder, and one register blue.
+A printed page: paper, ink, a short grey ladder, one register blue, and a corrector's red and green.
 
 ### Primary
 - **Register Blue** (accent): the location marker only. Mapped to ink when `Tokens.monochrome` is set, so it degrades to a black square on monochrome panels.
+
+### Diff
+- **Strike Red** (removed): text an edit removes. As dark as Pencil, 5.36:1 on Paper. Mapped to Pencil when `Tokens.monochrome` is set.
+- **Insert Green** (added): text an edit adds. Near Graphite, 8.83:1 on Paper. Mapped to Ink when `Tokens.monochrome` is set.
+
+**Open item:** both are unverified on the physical Paper Pro panel, where they will look darker and less saturated than on an LCD.
 
 ### Neutral
 - **Paper** (paper): every background, including popups, tiles and cards.
@@ -229,7 +237,9 @@ A printed page: paper, ink, a short grey ladder, and one register blue.
 ### Named Rules
 **The Four Greys Rule.** Greys are exactly Graphite, Pencil, Hairline Grey and Wash. No new grey, no opacity tint that produces one.
 
-**The One Square Rule.** The accent appears only as a square location mark: one per location indicator (current tree row, current breadcrumb segment, sync state), plus the vault-row square while the vault root is open. It never fills a button, a text run, an icon or a border.
+**The One Square Rule.** Register Blue is the only accent, and it appears only as a square location mark: one per location indicator (current tree row, current breadcrumb segment, sync state), plus the vault-row square while the vault root is open. It never fills a button, a text run, an icon or a border.
+
+**The Diff Pair Rule.** Strike Red and Insert Green colour text only, and only where an edit shows what it removes and adds. Removed text is always struck through and added text always underlined, so the diff reads without colour. Neither one is an accent: no background tint, mark, icon, border or button takes it.
 
 **The Pure Ground Rule.** The ground is #ffffff. No off-white, cream or tinted surface.
 
@@ -271,11 +281,11 @@ Folder browsing is two panes under a single toolbar rule.
 
 An open page replaces both panes with the page workarea.
 
-1. **Rail:** 56dp wide at the left edge with a Hairline Grey right rule, 12dp top and bottom padding and 8dp between 40dp icon buttons. Top: Files, a 16dp space, then the Pen and Select tools, the chosen one Wash. Then a 16dp space and Convert, with the count of ink groups it would send below it in Meta Pencil; with none it is disabled, its icon Pencil and its count hidden. Then a 16dp space and Review, with the count of edits waiting for a decision below it in Meta Ink, disabled in the same way with none; it opens the Edit Menu at the first of them, scrolled into view, or closes the open menu. Bottom: the sync location mark above More (Refresh, Rotate, About, Exit).
+1. **Rail:** 56dp wide at the left edge with a Hairline Grey right rule, 12dp top and bottom padding and 8dp between 40dp icon buttons. Top: Files, a 16dp space, then the Pen and Select tools, the chosen one Wash. Then a 16dp space and Convert, with the count of ink groups it would send below it in Meta Pencil; with none it is disabled, its icon Pencil and its count hidden. Then a 16dp space and Review, with the count of edits marked on the page and waiting for a decision below it in Meta Ink, disabled in the same way with none; it opens the Edit Menu at the first of them, scrolled into view, or closes the open menu. Bottom: the sync location mark above More (Refresh, Rotate, About, Exit).
 2. **Header:** 48dp high over the page with a hairline below. Back and Forward sit 8dp from its left edge in fixed slots, each shown only while the history has a page that way. The page's folder path and name in Small Pencil follow 8dp after Forward's slot, or sit 40dp from the left edge when neither arrow shows; the context panel button sits 8dp from its right edge, Wash while the panel is open. While an Edit Menu is open and three or more edits wait for a decision, a secondary Accept all button sits 8dp left of it; the path gives up the room.
 3. **Page:** the H1 title then the blocks in a text column 40dp from the left and 16dp below the header. A gutter and a writing margin follow the column, with a Hairline Grey rule down the middle of the gutter. The margin is page space: it scrolls with the text and never collapses. An edit waiting for a decision has a dotted one-hairline Ink underline on the text it changes and a 4dp Ink bar on the gutter's rule beside those lines; both scroll with the text and move none of it. While its Edit Menu is open, the underline is solid and two hairlines thick and the bar is 10dp wide. An accepted edit keeps its underline until it is written, and its bar turns Pencil; an Ink bar on the same line covers it. Column, gutter and margin are 540, 32 and 232dp in portrait, 540, 32 and 240dp in landscape, and 520, 32 and 220dp in landscape beside a docked panel.
 4. **Tree panel:** 320dp of the sidebar's vault row, tree and footer, opened by Files.
-5. **Context panel:** 380dp as an overlay and 300dp docked, opened by the header button. Its 48dp header row shares the width left of a Close button, 4dp from the right edge, among four tabs: Backlinks, Outgoing links, Outline and Changes. Each tab is an 18dp icon and its bare count in Meta Pencil, 6dp apart; the chosen tab is Wash and stays chosen across pages and rotation. Below the header's hairline the chosen tab lists 40dp Nav rows inset 20dp with Wash rules between them, or says it has nothing in Pencil. Outline lists the page's drawn headings, the outermost level at the inset and each deeper level 16dp further in. Backlinks lists each page that links to or embeds this one, by name, with its number of mentions in Meta Pencil at the right inset, under a Linked mentions heading that counts them all. Outgoing lists each other file the page's wikilinks reach, once. Tapping a row scrolls to that heading or opens that page, and closes the panel when it lies over the page. Changes counts the edits waiting for a decision. It lists each edit's removed lines in Pencil, struck through, over its added lines in Ink, with 40dp buttons below and Hairline Grey rules between edits, then the ink to convert again with the reason in Graphite, and counts of the ink converting and not converted.
+5. **Context panel:** 380dp as an overlay and 300dp docked, opened by the header button. Its 48dp header row shares the width left of a Close button, 4dp from the right edge, among four tabs: Backlinks, Outgoing links, Outline and Changes. Each tab is an 18dp icon and its bare count in Meta Pencil, 6dp apart; the chosen tab is Wash and stays chosen across pages and rotation. Below the header's hairline the chosen tab lists 40dp Nav rows inset 20dp with Wash rules between them, or says it has nothing in Pencil. Outline lists the page's drawn headings, the outermost level at the inset and each deeper level 16dp further in. Backlinks lists each page that links to or embeds this one, by name, with its number of mentions in Meta Pencil at the right inset, under a Linked mentions heading that counts them all. Outgoing lists each other file the page's wikilinks reach, once. Tapping a row scrolls to that heading or opens that page, and closes the panel when it lies over the page. Changes counts the edits waiting for a decision. It lists each edit's removed lines in Strike Red, struck through, over its added lines in Insert Green, underlined, with Hairline Grey rules between edits. An edit is decided on the page: tapping its row opens the Edit Menu there, and closes the panel when it lies over the page, but the row of an edit with no mark on the page has a 40dp ghost Reject button instead. Below are the ink to convert again with the reason in Graphite, and counts of the ink converting and not converted.
 6. **Panel modes:** a docked panel sits beside the page behind a Hairline Grey rule. An overlay panel lies over the page behind a one-hairline Ink rule, with the Scrim over the rest of the page and any docked panel; tapping the Scrim closes it. In portrait every open panel is an overlay and opening one closes the other. In landscape a panel open alone docks; with both open, the one opened later is an overlay beside the docked one. Choosing a file closes the tree overlay. Rotating to portrait with both open closes the tree.
 
 Spacing steps are 4, 8, 12, 16, 24, 32dp. Section gaps: 24dp before FOLDERS, 32dp before PAGES, 12dp from a heading to its content.
@@ -332,8 +342,8 @@ The scene on Paper with no frame, no wider than the column until it is zoomed. S
 ### Edit Menu
 Paper with a one-hairline Ink border, 12dp around its text and 4dp under its buttons, open at one edit at a time. It starts 6dp under the first line of the text the edit changes, at the start of that text, or above the line when there is no room below. It stays inside the column and margin, scrolls with the text and moves no block.
 - **Label:** the edit's place among those waiting and its kind, such as `04 / 08 · REPLACE`, in Label Ink. Kinds are INSERT, DELETE and REPLACE, or the number of readings. An accepted edit has no place, so its label is `ACCEPTED`.
-- **Diff:** one line for each range, in Body wrapped at 320dp: the text it removes in Pencil struck through, then the text it adds in Ink underlined. Four lines at most, two for each side when both show.
-- **Decisions:** Accept and Reject as Icon Buttons at the right. An edit with several readings asks which was meant in Graphite, over a 40dp row for each with its label in Meta Pencil and its added text, then Reject. Tapping a row accepts that reading. An accepted edit has a single Undo, which makes it wait again.
+- **Diff:** one line for each range, in Body wrapped at 320dp: the text it removes in Strike Red struck through, then the text it adds in Insert Green underlined. Four lines at most, two for each side when both show.
+- **Decisions:** Accept and Reject as Icon Buttons at the right. An edit with several readings asks which was meant in Graphite, over a 40dp row for each with its label in Meta Pencil and its added text in Insert Green underlined, then Reject. Tapping a row accepts that reading. An accepted edit has a single Undo, which makes it wait again.
 
 A finger or pen tap on an edit's underline, or within 20dp of its bar, opens the menu. A decision moves it to the next edit waiting, and the last one closes it. So does a tap elsewhere on the page or a second one on the same marks. A pen stroke still writes over marked text, and closes the menu.
 

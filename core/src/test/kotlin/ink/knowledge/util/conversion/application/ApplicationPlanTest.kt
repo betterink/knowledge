@@ -189,6 +189,62 @@ class ApplicationPlanTest {
     }
 
     @Test
+    fun appliesEditsOfTwoJobsOnOneLine() {
+        val jobs = jobs(ship, leaf("word", Splice(6, 10, "sail")))
+        val plans = planApplications(jobs, tasks.encodeToByteArray())
+        assertEquals(ticked("ship").replace("ship", "sail"), plans.last().source)
+        assertEquals(jobs.map { it.selected }, plans.map { it.applied })
+        assertEquals(listOf(Splice(2, 5, "[x]"), Splice(6, 10, "sail")), publishedSplices(jobs, tasks, plans.last().source))
+    }
+
+    @Test
+    fun appliesJobsCapturedApartToOneLine() {
+        val later = "# Today\n$tasks"
+        val early = JobEdits("early", tasks, emptyList(), listOf(ship))
+        val late = JobEdits("late", later, emptyList(), listOf(leaf("word", Splice(14, 18, "sail"))))
+        listOf(listOf(early, late), listOf(late, early)).forEach { jobs ->
+            val plans = planApplications(jobs, later.encodeToByteArray())
+            assertEquals("# Today\n" + ticked("ship").replace("ship", "sail"), plans.last().source)
+        }
+    }
+
+    @Test
+    fun holdsALaterJobsOverlapAndCountsItsRepeatOnce() {
+        val rewrite = leaf("rewrite", Splice(2, 10, "row"))
+        val again = ship.copy(editId = "again")
+        val plans = planApplications(jobs(ship, leaf("word", Splice(6, 10, "sail")), rewrite, again), tasks.encodeToByteArray())
+        assertEquals(ticked("ship").replace("ship", "sail"), plans.last().source)
+        assertEquals(listOf(rewrite), plans[2].held.single().leaves)
+        assertEquals(listOf(again), plans[3].satisfied)
+    }
+
+    @Test
+    fun holdsAJobsEditBesideAnOutsideChangeAnotherJobAlsoProposed() {
+        val word = leaf("word", Splice(6, 10, "sail"))
+        val plans = planApplications(jobs(ship, word), ticked("ship").encodeToByteArray())
+        assertEquals(ticked("ship"), plans.last().source)
+        assertEquals(
+            listOf(ship) to listOf(word),
+            plans.first().satisfied to
+                plans
+                    .last()
+                    .held
+                    .single()
+                    .leaves,
+        )
+    }
+
+    @Test
+    fun keepsTheLinesOfEachJobTogetherAtOneOffset() {
+        val jobs =
+            listOf(listOf(line(0, "one"), line(1, "two")), listOf(line(0, "three"), line(1, "four")), listOf(line(0, "one")))
+                .mapIndexed { at, lines -> JobEdits("$at", tasks, emptyList(), lines) }
+        val plans = planApplications(jobs, tasks.encodeToByteArray())
+        assertEquals("$tasks\none\n\ntwo\n\nthree\n\nfour\n", plans.last().source)
+        assertEquals(jobs.last().selected, plans.last().satisfied)
+    }
+
+    @Test
     fun rejectsACurrentNoteThatIsNotUtf8() {
         assertFailsWith<CharacterCodingException> { planApplication(tasks, emptyList(), listOf(ship), byteArrayOf(-1)) }
     }
@@ -198,6 +254,9 @@ class ApplicationPlanTest {
         current: String = tasks,
         published: List<Leaf> = emptyList(),
     ) = planApplication(tasks, published, selected, current.encodeToByteArray())
+
+    /** One job for each edit, all captured from [tasks]. */
+    private fun jobs(vararg edits: Leaf) = edits.map { JobEdits(it.editId, tasks, emptyList(), listOf(it)) }
 
     private fun tick(label: String) = tasks.indexOf("[ ] $label").let { leaf(label, Splice(it, it + 3, "[x]")) }
 

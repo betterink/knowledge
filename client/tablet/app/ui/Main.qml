@@ -141,10 +141,15 @@ Window {
             convertible: window.page?.conversion.count ?? 0
             inkStore: window.page?.inkStore ?? null
             held: window.page?.held ?? ({})
+            queue: window.page?.queue ?? []
             drawing: window.page?.drawing ?? false
             workarea: panels
             onFileOpened: node => window.openFile(node)
             onHeadingChosen: heading => window.page?.scrollTo(heading)
+            onEditChosen: id => {
+                // A palm here during a stroke does nothing.
+                if (!window.drawing) window.page?.show(id)
+            }
             onConvertRequested: window.page?.conversion.convert()
             onReviewRequested: window.page?.review()
             onRotateRequested: surface.rotate()
